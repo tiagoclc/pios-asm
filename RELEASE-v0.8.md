@@ -191,8 +191,10 @@ jack não ouvido.
   descarta. Limites: metadados >62 blocos em lotes (corte
   pode vazar blocos, nunca corrompe); flush interno do
   cartão por provar em hardware.
-- **Imagem de distribuição de 2 GiB que expande para o
-  cartão inteiro**: gravada num cartão de 16/32/64/128 GB,
+- **Imagem mínima de distribuição de 42 MiB
+  (44.040.192 bytes: FAT32 de 33 MiB + PiOSFS de 8 MiB)
+  que expande para o cartão inteiro**: gravada num cartão
+  de 16/32/64/128 GB,
   na primeira inicialização o kernel lê o tamanho real do
   cartão, alarga a partição 2 e expande o PiOSFS para o
   resto do cartão, sem mover dados e sem corromper se a
@@ -216,10 +218,10 @@ jack não ouvido.
 
 | Pacote | Tamanho | SHA-256 |
 |---|---|---|
-| `pios-asm-pi3-v0.8-sd.img.xz` | 2.868.164 bytes | `7e2d52d8e39d12ae984456ebd416cf36857ffe181e95b9d93641d771f4981206` |
-| `pios-asm-pi4-v0.8-sd.img.xz` | 2.548.768 bytes | `589f8e167646919c786cc199859b9c15b6fd4d9b4aa3b29f030692b2ddf1b43f` |
-| `pios-asm-pi5-v0.8-sd.img.xz` | 1.414.176 bytes | `6e39f13ff833b0466ba4ae20c0c89e62ab10f04e02d5fb5382f8041cd3504983` |
-| `pios-asm-all-v0.8-sd.img.xz` | 3.077.848 bytes | `9228ab538ee4d697bb593125cf3ef42eb5508b7cc243f3047892f7b91210c360` |
+| `pios-asm-pi3-v0.8-sd.img.xz` | 2.530.308 bytes | `90eaf84a46551ef7f374905c3f3d6820d66c4020194190dc4fa223f993dac47b` |
+| `pios-asm-pi4-v0.8-sd.img.xz` | 2.204.976 bytes | `f1fdf765f296d5020025dfb2d7c5238688bfe70e8fa6ce4f467553b4bf827160` |
+| `pios-asm-pi5-v0.8-sd.img.xz` | 1.057.640 bytes | `bd4a5fba377adc1dbc054fdf7cc35b73554656f1db37e66de7084300d5bf4382` |
+| `pios-asm-all-v0.8-sd.img.xz` | 2.768.288 bytes | `43615a03fcd57cae34d72d5f5c8e85f6f74a770c369f01f7e837b391bc6465b5` |
 | `pios-asm-v0.8.zip` | 15.441.361 bytes | `58504da7e0eaf093e47fd10689855d5ef239c11e7dc01311a2606be0e2dc0c42` |
 
 ## Limitações (honesto)

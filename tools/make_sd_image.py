@@ -3,7 +3,9 @@
 
 Layout (omissao: cartao de 2 GiB; --size-gb/--size-mb muda):
   - MBR com 2 particoes
-  - Particao 1: FAT32 64 MiB, tipo 0x0C, bootavel, offset 1 MiB
+  - Particao 1: FAT32 64 MiB (omissao; --p1-mb 33 = minimo
+    FAT32 valido, >=65525 clusters de 512 B), tipo 0x0C,
+    bootavel, offset 1 MiB
       bootcode.bin, start.elf, fixup.dat (firmware oficial Raspberry Pi)
       config.txt (seccoes [pi3]/[pi4]/[pi5]), kernel8.img
       (Pi 3), kernel8-2711.img (Pi 4) e kernel_2712.img
@@ -25,8 +27,16 @@ em vez de descarregar). Licencas: ver README.
 
 Uso:
   python3 tools/make_sd_image.py [--board pi3|pi4|pi5|all]
-                                 [--size-gb 2 | --size-mb 128]
+                                 [--size-gb 2 | --size-mb 42]
+                                 [--p1-mb 33]
                                  [--output pios-asm-pi3-v0.8-sd.img]
+
+Imagem minima de distribuicao: --p1-mb 33 --size-mb 42
+(1 MiB de alinhamento + 33 MiB FAT32 + 8 MiB PiOSFS; o
+conteudo real da particao 2 sao ~2,1 MiB com metadados,
+8 MiB deixa ~5,9 MiB livres p/ o primeiro arranque antes
+da expansao). Gravada num cartao maior, expande no
+primeiro arranque p/ o resto do cartao.
 
 --size-gb aceita o tamanho do cartao (16/32/64/128 confirmado
 a gerar; teto do MBR/formato: 2 TiB). Tambem se pode gravar
@@ -90,8 +100,31 @@ BOARD_FIRMWARE = {
 
 SECTOR = 512
 P1_OFFSET = 1 * 1024 * 1024
-P1_SIZE = 64 * 1024 * 1024
+P1_SIZE = 64 * 1024 * 1024   # omissao; --p1-mb ajusta (min 33)
 P2_OFFSET = P1_OFFSET + P1_SIZE
+
+
+def set_p1_size(mib):
+    """Ajusta a particao 1; FAT32 exige >=65525 clusters
+    (com clusters de 512 B, 33 MiB e o minimo em MiB
+    inteiros: 66496 clusters)."""
+    global P1_SIZE, P2_OFFSET
+    size = int(mib * 1024 * 1024)
+    size -= size % SECTOR
+    total_sectors = size // SECTOR
+    reserved, nfats = 32, 2
+    fat_sectors = 1
+    while True:
+        clusters = total_sectors - reserved - nfats * fat_sectors
+        need = ((clusters + 2) * 4 + SECTOR - 1) // SECTOR
+        if need <= fat_sectors:
+            break
+        fat_sectors = need
+    if clusters < 65525:
+        sys.exit(f"particao 1 de {mib} MiB nao e FAT32 valido: "
+                 f"{clusters} clusters (< 65525); minimo 33 MiB")
+    P1_SIZE = size
+    P2_OFFSET = P1_OFFSET + P1_SIZE
 
 
 def img_size(size_gb, size_mb):
@@ -250,6 +283,10 @@ def build_fat32(files):
         nonlocal next_cluster
         n = max(1, (len(data) + SECTOR * spc - 1) // (SECTOR * spc))
         first = next_cluster
+        if first + n - 2 > clusters:
+            sys.exit("conteudo nao cabe na particao 1 FAT32 "
+                     f"({P1_SIZE // (1024 * 1024)} MiB); "
+                     "aumenta --p1-mb")
         for i in range(n):
             c = first + i
             nxt = c + 1 if i < n - 1 else 0x0FFFFFFF
@@ -356,7 +393,12 @@ def main():
                     help="tamanho do cartao em GiB (omissao 2)")
     ap.add_argument("--size-mb", type=float, default=0,
                     help="tamanho do cartao em MiB (testes)")
+    ap.add_argument("--p1-mb", type=float, default=0,
+                    help="tamanho da particao 1 FAT32 em MiB "
+                         "(omissao 64; minimo FAT32 33)")
     args = ap.parse_args()
+    if args.p1_mb:
+        set_p1_size(args.p1_mb)
     if args.output is None:
         args.output = os.path.join(
             os.path.dirname(ROOT), f"pios-asm-{args.board}-v0.8-sd.img")
@@ -389,8 +431,10 @@ def main():
     total_size = img_size(args.size_gb, args.size_mb)
     total_size -= total_size % SECTOR
     p2_size = total_size - P2_OFFSET
-    if p2_size < 16 * 1024 * 1024:
-        sys.exit("cartao pequeno demais: particao 2 < 16 MiB")
+    if p2_size < 4 * 1024 * 1024:
+        sys.exit("cartao pequeno demais: particao 2 < 4 MiB "
+                 "(conteudo+metadados ~2,1 MiB; 8 MiB e a "
+                 "margem segura da imagem minima)")
     if total_size // SECTOR > 0x100000000:
         sys.exit("cartao grande demais: teto de 2 TiB "
                  "(MBR + LBA/extents u32 do PiOSFS v4)")
