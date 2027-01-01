@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""PiOSFS v4 -- referencia do formato (host) e conversao v1/v2/v3.
+"""PiOSFS v4 -- referencia do formato (host).
 
 O sistema continua 100% assembly: este modulo e a ferramenta de PC
 (como tools/mkfs.py) e o modelo executavel do formato que o kernel
 (fs4.S/users.S + integracao em fs.S) tem de implementar. Serve para
-criar/converter imagens, fsck e provar journaling/permissoes/
+criar imagens, fsck e provar journaling/permissoes/
 utilizadores com injecao de falhas (tools/test_piosfs_v4.py).
 
 Formato v4 (blocos de 512 B, relativos ao inicio da particao 2):
@@ -27,7 +27,21 @@ Superbloco (little-endian):
   68 u32 flags               72 u64 seq (ultima transacao confirmada)
   80 u32 n_entradas          84 u32 reservado
   88 u32 crc32 (sobre os 512 B com este campo a zero)
-  92..511 zero
+  92 u64 data_min (primeiro bloco que pode ser dado;
+     0 = data_start, imagem nunca expandida; ver expansao)
+  100..511 zero
+
+Expansao p/ o resto do cartao (1o arranque, kernel fs.S
+fs_expand_if_needed + expand_blocks abaixo): imagem pequena
+gravada num cartao maior (16/32/64/128 GB) alarga a particao
+2 no MBR e constroi tabela maior (entradas conforme o
+tamanho, teto 65536), bitmap novo e diario zerado NA AREA
+ACRESCENTADA, copiando tabela/bitmap antigos -- arquivos e
+extents nao se movem, data_min guarda onde os dados antigos
+comecam. Superbloco novo grava-se na reserva (bloco 1),
+flush, e so depois no principal (bloco 0): corte a meio
+monta o layout antigo (ou repoe o principal da reserva nova
+se ele rasgar) e o arranque seguinte repete, idempotente.
 
 Entrada (512 B, id = slot+1, raiz = id 0 sintetico):
   0   nome[256] UTF-8, ate 255 bytes + NUL (vazio = slot livre)
@@ -44,7 +58,9 @@ Entrada (512 B, id = slot+1, raiz = id 0 sintetico):
       nao repara -- sem copia nao ha reparacao possivel)
   428..511 reservado (zero)
 
-Diario: transacao de metadados (max 256 blocos de metadados):
+Diario: transacao de metadados (max 64 blocos: o bloco de
+  alvos guarda 64 LBAs u64; bitmap grande vai em varias
+  transacoes, ver kernel fs.S):
   journal+0   cabecalho "PIOSJR04": u64 seq @8, u32 n_blocos @16,
               u32 estado @20 (1=preparada)
   journal+1   alvos: n x u64 LBA de destino
@@ -105,7 +121,7 @@ US_MAGIC = b"PIOSUS01"
 ENTRY_SIZE = 512
 MAX_NAME = 255
 MAX_DEPTH = 32
-MAX_TXN_META = 256
+MAX_TXN_META = 64   # alvos u64 num bloco de 512 B
 FAT_END = 0xFFFFFFFF
 
 ROLE_COMUM, ROLE_ADMIN, ROLE_GUARD = 0, 1, 2
@@ -210,7 +226,7 @@ def layout(total_blocks, max_entries=None, journal_blocks=512):
                 table_blocks=max_entries, max_entries=max_entries,
                 bitmap_lba=bitmap_lba, bitmap_blocks=bitmap_blocks,
                 journal_lba=journal_lba, journal_blocks=journal_blocks,
-                data_start=data_start)
+                data_start=data_start, data_min=data_start)
 
 
 def super_block(lay, seq=0, n_entries=0):
@@ -221,6 +237,7 @@ def super_block(lay, seq=0, n_entries=0):
                     lay["bitmap_blocks"], ENTRY_SIZE,
                     lay["journal_lba"], lay["journal_blocks"], 0,
                     seq, n_entries, 0, 0)
+    struct.pack_into("<Q", blk, 92, lay.get("data_min", 0))
     struct.pack_into("<I", blk, 88, crc32(bytes(blk)))
     return bytes(blk)
 
@@ -237,11 +254,15 @@ def parse_super(blk):
     struct.pack_into("<I", chk, 88, 0)
     if crc32(bytes(chk)) != crc:
         raise ValueError("CRC do superbloco errado")
+    data_start = journal_lba + journal_blocks
+    data_min = struct.unpack_from("<Q", blk, 92)[0] or data_start
+    if not (2 <= data_min <= data_start):
+        raise ValueError("data_min invalido no superbloco")
     lay = dict(total=total, table_lba=table_lba,
                table_blocks=table_blocks, max_entries=max_entries,
                bitmap_lba=bitmap_lba, bitmap_blocks=bitmap_blocks,
                journal_lba=journal_lba, journal_blocks=journal_blocks,
-               data_start=journal_lba + journal_blocks)
+               data_start=data_start, data_min=data_min)
     return lay, seq, n_entries
 
 
@@ -524,7 +545,9 @@ class PiOSFS4:
         """Reserva n blocos (extents) no bitmap em memoria."""
         extents, run_start, run = [], None, 0
         need = n_blocks
-        b = self.lay["data_start"]
+        # de data_min: apos expansao ha dados livres do layout
+        # antigo antes dos metadados novos (bitmap marca-os)
+        b = self.lay.get("data_min", self.lay["data_start"])
         while need > 0 and b < self.lay["total"]:
             used = (bmp[b // 8] >> (b % 8)) & 1
             if not used:
@@ -607,6 +630,9 @@ class PiOSFS4:
         "Sistema/Aplicativos/configuracoes.pia",
         "Sistema/Aplicativos/configuracoes.reg",
         "Sistema/Recuperação/configuracoes.pia",
+        "Sistema/Aplicativos/Configurações.pia",
+        "Sistema/Aplicativos/Configurações.reg",
+        "Sistema/Recuperação/Configurações.pia",
         "Sistema/Configurações/settings.cfg",
         "Sistema/Configurações/usuarios.db",
         "Sistema/Configurações/dock.cfg",
@@ -666,6 +692,27 @@ class PiOSFS4:
         meta[0] = sb
         meta[1] = sb
         return meta
+
+
+    def _bitmap_txns(self, target_bmp):
+        """Leva o bitmap em disco ate target_bmp em transacoes
+        de <=62 blocos de bitmap (+super x2). Usado quando a
+        operacao nao cabe numa so transacao (arquivo grande ou
+        muito fragmentado): marcar novos -> entrada -> libertar
+        antigos; corte entre fases vaza blocos, nunca corrompe
+        (o fsck acusa o vazamento)."""
+        while True:
+            cur = self._bmp
+            changed = [i for i in range(self.lay["bitmap_blocks"])
+                       if bytes(target_bmp[i * BLOCK:(i + 1) * BLOCK])
+                       != bytes(cur[i * BLOCK:(i + 1) * BLOCK])]
+            if not changed:
+                return
+            inter = bytearray(cur)
+            for i in changed[:MAX_TXN_META - 2]:
+                inter[i * BLOCK:(i + 1) * BLOCK] = \
+                    target_bmp[i * BLOCK:(i + 1) * BLOCK]
+            self._txn(self._meta_for([], bmp=inter))
 
     def _free_slot(self):
         for slot in range(self.lay["max_entries"]):
@@ -767,9 +814,28 @@ class PiOSFS4:
                  extents=extents, n_extents=len(extents),
                  overflow=overflow, seq=self.seq + 1,
                  data_crc=crc32(data))
-        self._txn(self._meta_for(
+        meta = self._meta_for(
             [e], bmp=bmp,
-            n_entries=self.n_entries + (0 if old else 1)))
+            n_entries=self.n_entries + (0 if old else 1))
+        if len(meta) <= MAX_TXN_META:
+            self._txn(meta)          # atomico numa so transacao
+        else:
+            # bitmap grande/fragmentado: marcar novos, entrada,
+            # libertar antigos (corte entre fases vaza, nao corrompe)
+            mark = bytearray(self._bmp)
+            for start, n in extents:
+                for bb in range(start, start + n):
+                    mark[bb // 8] |= 1 << (bb % 8)
+            if overflow:
+                ov = overflow
+                while ov:
+                    mark[ov // 8] |= 1 << (ov % 8)
+                    ov = struct.unpack_from(
+                        "<I", self.disk.read(ov), 0)[0]
+            self._bitmap_txns(mark)
+            self._txn(self._meta_for(
+                [e], n_entries=self.n_entries + (0 if old else 1)))
+            self._bitmap_txns(bmp)
         return e
 
     def delete(self, path, session=None, system=False):
@@ -806,14 +872,22 @@ class PiOSFS4:
         updates = [dict(cur, name="") for cur in order]
         # lotes: cada lote e atomico; arvore > limite nao e atomica
         # como um todo (documentado), mas nunca corrompe o resto.
-        batch = MAX_TXN_META - 8
+        batch = MAX_TXN_META - 8   # +super x2 no _meta_for
         for i in range(0, len(updates), batch):
             part = updates[i:i + batch]
             last = i + batch >= len(updates)
-            self._txn(self._meta_for(
+            meta = self._meta_for(
                 part, bmp=bmp if last else None,
                 n_entries=self.n_entries - len(order) if last
-                else self.n_entries - (i + len(part))))
+                else self.n_entries - (i + len(part)))
+            if len(meta) <= MAX_TXN_META:
+                self._txn(meta)
+            else:
+                # entradas primeiro, bitmap depois em lotes
+                self._txn(self._meta_for(
+                    part,
+                    n_entries=self.n_entries - len(order)))
+                self._bitmap_txns(bmp)
 
     def move(self, src, dst, session=None, system=False):
         self._check_immutable(src, system)
@@ -882,8 +956,9 @@ class PiOSFS4:
                         f"(escrita rasgada?)")
             for start, n in self._all_extents(e):
                 for b in range(start, start + n):
-                    if not (self.lay["data_start"] <= b <
-                            self.lay["total"]):
+                    if not (self.lay.get("data_min",
+                                         self.lay["data_start"])
+                            <= b < self.lay["total"]):
                         problems.append(f"bloco {b} fora dos dados")
                     if b in owner:
                         problems.append(f"bloco {b} partilhado")
@@ -898,16 +973,47 @@ class PiOSFS4:
                     ov = struct.unpack_from(
                         "<I", self.disk.read(ov), 0)[0]
         bmp = self._bitmap()
-        for b in range(self.lay["total"]):
-            bit = (bmp[b // 8] >> (b % 8)) & 1
-            expected = 1 if (b < self.lay["data_start"] or
-                             b in owner) else 0
-            if bit != expected:
-                problems.append(f"bloco {b} bitmap={bit} "
-                                f"esperado={expected}")
-                if len(problems) > 10:
-                    break
+        expected = bytearray(len(bmp))
+        # metadados: [0, data_min) do layout original mais o
+        # bloco tabela/bitmap/diario atual (apos expansao ele
+        # vive na area acrescentada, table_lba > data_min)
+        for ini, fim in ((0, self.lay.get(
+                              "data_min", self.lay["data_start"])),
+                         (self.lay["table_lba"],
+                          self.lay["data_start"])):
+            for b in range(ini, fim):
+                expected[b // 8] |= 1 << (b % 8)
+        for b in owner:
+            if 0 <= b < self.lay["total"]:
+                expected[b // 8] |= 1 << (b % 8)
+        # bits alem do total nao contam
+        tail = self.lay["total"] % 8
+        if tail:
+            mask = (1 << tail) - 1
+            bmp[self.lay["total"] // 8] &= mask
+            expected[self.lay["total"] // 8] &= mask
+        if bytes(bmp) != bytes(expected):
+            diff = [b for b in range(self.lay["total"])
+                    if ((bmp[b // 8] >> (b % 8)) & 1)
+                    != ((expected[b // 8] >> (b % 8)) & 1)][:11]
+            for b in diff:
+                problems.append(
+                    f"bloco {b} bitmap="
+                    f"{(bmp[b // 8] >> (b % 8)) & 1} esperado="
+                    f"{(expected[b // 8] >> (b % 8)) & 1}")
         return problems
+
+    def space_info(self):
+        """(total, usado, livre) em blocos, pelo bitmap."""
+        bmp = self._bitmap()
+        total = self.lay["total"]
+        used = int.from_bytes(bytes(bmp), "little").bit_count()
+        # descontar bits alem do total, se marcados
+        excess = len(bmp) * 8 - total
+        if excess > 0:
+            used -= (int.from_bytes(bytes(bmp), "little")
+                     >> total).bit_count()
+        return total, used, total - used
 
     # ---------- utilizadores / sessao ----------
     USERS_PATH = "Sistema/Configurações/usuarios.db"
@@ -984,6 +1090,70 @@ class PiOSFS4:
             self.delete(home, session=guard, system=True)
 
 
+def expand_blocks(read, write, flush, lay, seq, n_entries,
+                  new_total):
+    """Expande o FS p/ new_total blocos (modelo do protocolo
+    do kernel, fs_expand_if_needed em fs.S; o MBR trata-se
+    fora, antes). read/write(lba[,bloco]), flush().
+    Metadados novos na area acrescentada, tabela/bitmap
+    copiados, arquivos/extents intactos, superbloco novo na
+    reserva e so depois no principal: corte a meio deixa o
+    layout antigo montavel e repetir e idempotente.
+    Devolve o layout novo (ou o atual, se nao houver ganho
+    que chegue p/ os metadados novos)."""
+    if new_total <= lay["total"]:
+        return lay
+    max_entries = max(lay["max_entries"],
+                      min(65536, new_total // 512))
+    bitmap_blocks = (new_total + 4095) // 4096
+    table_lba = lay["total"]
+    bitmap_lba = table_lba + max_entries
+    journal_lba = bitmap_lba + bitmap_blocks
+    data_start = journal_lba + lay["journal_blocks"]
+    if data_start >= new_total:
+        return lay
+    data_min = lay.get("data_min", lay["data_start"])
+    # tabela: copiar a antiga, zerar as entradas novas
+    for slot in range(lay["max_entries"]):
+        write(table_lba + slot, read(lay["table_lba"] + slot))
+    for slot in range(lay["max_entries"], max_entries):
+        write(table_lba + slot, bytes(BLOCK))
+    # bitmap: copia do antigo, metadados novos marcados,
+    # metadados antigos reutilizaveis libertados, cauda marcada
+    bmp = bytearray(bitmap_blocks * BLOCK)
+    for i in range(lay["bitmap_blocks"]):
+        bmp[i * BLOCK:(i + 1) * BLOCK] = read(lay["bitmap_lba"] + i)
+
+    def marca(ini, fim, valor):
+        for b in range(ini, fim):
+            if valor:
+                bmp[b // 8] |= 1 << (b % 8)
+            else:
+                bmp[b // 8] &= ~(1 << (b % 8))
+
+    marca(max(lay["table_lba"], data_min), lay["data_start"], 0)
+    marca(table_lba, data_start, 1)
+    marca(new_total, bitmap_blocks * 4096, 1)
+    for i in range(bitmap_blocks):
+        write(bitmap_lba + i, bytes(bmp[i * BLOCK:(i + 1) * BLOCK]))
+    # diario novo zerado
+    for i in range(lay["journal_blocks"]):
+        write(journal_lba + i, bytes(BLOCK))
+    flush()
+    novo = dict(total=new_total, table_lba=table_lba,
+                table_blocks=max_entries, max_entries=max_entries,
+                bitmap_lba=bitmap_lba, bitmap_blocks=bitmap_blocks,
+                journal_lba=journal_lba,
+                journal_blocks=lay["journal_blocks"],
+                data_start=data_start, data_min=data_min)
+    sb = super_block(novo, seq=seq + 1, n_entries=n_entries)
+    write(1, sb)                    # reserva primeiro
+    flush()
+    write(0, sb)                    # principal: viragem
+    flush()
+    return novo
+
+
 def format_disk(total_blocks, sparse=False, max_entries=None):
     lay = layout(total_blocks, max_entries)
     disk = Disk(total_blocks, sparse=sparse)
@@ -1041,25 +1211,6 @@ def build_v4(tree, total_blocks, sparse=False, max_entries=None,
     fs.save_users(users, guard)
     return fs
 
-
-def convert_image(img, total_blocks=None, sparse=False,
-                  guard_salt=None, guard_iters=DEFAULT_ITERS):
-    """v1/v2/v3 -> v4 preservando arquivos, preferencias e apps.
-
-    Tudo o que existia fica do guard (dono unico anterior);
-    /Sistema ganha flag de sistema; settings.cfg e .pia/.reg
-    mantem caminho e conteudo exactos. O guard nasce com senha
-    inicial 1234 e aviso de troca no 1o inicio de sessao.
-    """
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import mkfs
-    tree = mkfs.tree_of(bytearray(img))
-    # v1/v2: ".lixo/<nome>" literal ja vem como caminho; vira pasta.
-    need = sum((len(d) + BLOCK - 1) // BLOCK
-               for d in tree.values() if d) + 4096
-    total = total_blocks or max(len(img) // BLOCK, need, 16384)
-    return build_v4(tree, total, sparse=sparse,
-                    guard_salt=guard_salt, guard_iters=guard_iters)
 
 
 if __name__ == "__main__":

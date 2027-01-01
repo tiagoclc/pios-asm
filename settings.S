@@ -1,4 +1,5 @@
 .section .text,"ax",@progbits
+.globl wifi_list_first, wifi_scan_n
 // ============================================================
 // Configuracoes (app 20) - v0.6.2, estilo Definicoes do
 // Sistema: barra lateral com secoes+icones, detalhe a direita,
@@ -657,6 +658,17 @@ settings_draw:
     bl      draw_text_title
     ldr     x0, =set_section
     ldr     w23, [x0]               // seccao atual
+    // status e da seccao onde nasceu: ao mudar de seccao
+    // limpa (ex. aviso Wi-Fi nao aparece nas outras)
+    ldr     x0, =set_status_section
+    ldr     w0, [x0]
+    cmp     w0, w23
+    b.eq    1f
+    ldr     x0, =set_status_section
+    str     w23, [x0]
+    ldr     x0, =set_status
+    str     xzr, [x0]
+1:
     mov     w24, #0                 // i
 set_side_loop:
     cmp     w24, #13
@@ -737,8 +749,13 @@ set_detail:
     cbz     w0, 5f
     ldr     x1, =set_sec_subs_en
 5:  ldr     x2, [x1, w23, uxtw #3]
+    str     x2, [sp, #72]
+    mov     x0, x2
+    bl      text_width
+    str     w0, [sp, #88]
     mov     w0, w24
     add     w1, w20, #42
+    ldr     x2, [sp, #72]
     ldr     w3, =COL_MUTED
     bl      draw_text_t
     // status: alinhado a direita na linha do subtitulo
@@ -752,7 +769,14 @@ set_detail:
     add     w1, w24, w25
     sub     w0, w1, w0
     add     w1, w20, #42
-    ldr     x2, [sp, #72]
+    ldr     w2, [sp, #88]
+    add     w2, w24, w2
+    add     w2, w2, #16
+    cmp     w0, w2
+    b.ge    2f
+    mov     w0, w24                // nao cabe: linha abaixo
+    add     w1, w20, #60
+2:  ldr     x2, [sp, #72]
     ldr     w3, =COL_TEAL
     bl      draw_text_t
 1:  cmp     w23, #SET_SEC_NET
@@ -1247,7 +1271,9 @@ set_draw_net_fields:
     mov     w0, #44
     mul     w0, w20, w0
     add     w21, w1, w0
-    add     w21, w21, #196
+    ldr     x0, =set_net_fields_y
+    ldr     w0, [x0]
+    add     w21, w21, w0
     mov     w0, w19
     mov     w1, w20
     bl      set_net_buf_ptr
@@ -1442,58 +1468,712 @@ set_draw_net:
     bl      draw_text_small
     b       set_draw_done
 
-// ---- Wi-Fi (honesto: sem driver; valores guardados) ----
+// ---- Wi-Fi: lista/senha/rede conhecida; sem driver ----
+// Sem driver SDIO ainda: a lista vem vazia (wifi_scan_n=0)
+// com mensagem clara. A interface e completa e provada com
+// dados injetados em teste (rotulado): nome/sinal/cadeado,
+// senha mostrar/ocultar, ligar guarda a rede conhecida com
+// a senha cifrada (ChaCha20-Poly1305, chave derivada da
+// conta), estado ligado/IP quando o driver existir.
+// IP manual fica como avancado. Driver: roadmap pos-TLS.
 set_draw_wifi:
-    mov     w0, w24
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, w24               // dx
+    mov     w21, w25               // dw
+    mov     w0, w19
     add     w1, w20, #76
-    mov     w2, w25
+    mov     w2, w21
     mov     w3, #430
     bl      set_card
-    mov     w0, w24
+    // estado: ligado (driver/teste) ou sem driver
+    ldr     x0, =wifi_connected
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    ldr     x4, =wifi_conn_str
+    b       2f
+1:  ldr     x4, =str_wifi_no_driver
+2:  mov     w0, w19
     add     w1, w20, #76
-    mov     w2, w25
+    mov     w2, w21
     ldr     x3, =str_set_state
-    ldr     x4, =str_set_wifi_none
     bl      set_row_val
+    ldr     x0, =wifi_advanced
+    ldr     w0, [x0]
+    cbnz    w0, set_draw_wifi_adv
+    // titulo + Atualizar (respiro: estado y+76, botao
+    // y+124, titulo y+150, lista y+186 passo 32)
+    add     w0, w19, #18
+    add     w1, w20, #150
+    ldr     x2, =str_wifi_networks
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    sub     w0, w21, #158
+    add     w0, w19, w0
+    add     w1, w20, #124
+    mov     w2, #140
+    ldr     x3, =str_wifi_refresh
+    mov     w4, #500
+    mov     w5, #0
+    bl      set_btn
+    // lista (max 5 visiveis)
+    ldr     x0, =wifi_scan_n
+    ldr     w22, [x0]
+    cbz     w22, set_draw_wifi_empty
+    // rolagem: primeira visivel limitada a [0, n-5]
+    ldr     x0, =wifi_list_first
+    ldr     w20, [x0]
+    cmp     w20, #0
+    b.ge    7f
+    mov     w20, #0
+7:  sub     w1, w22, #5
+    cmp     w1, #0
+    b.ge    7f
+    mov     w1, #0
+7:  cmp     w20, w1
+    b.le    7f
+    mov     w20, w1
+7:  ldr     x0, =wifi_list_first
+    str     w20, [x0]
+    str     wzr, [sp, #40]         // visivel 0..4
+1:  cmp     w20, w22
+    b.ge    set_draw_wifi_sel
+    ldr     w0, [sp, #40]
+    cmp     w0, #5
+    b.ge    set_draw_wifi_sel
+    ldr     x0, =win_content_y
+    ldr     w1, [x0]
+    ldr     w0, [sp, #40]
+    mov     w3, #32
+    mul     w0, w0, w3
+    add     w1, w1, w0
+    add     w1, w1, #186
+    add     w0, w19, #18
+    sub     w2, w21, #36
+    mov     w3, #30
+    ldr     w4, [sp, #40]
+    add     w4, w4, #501
+    bl      set_hit
+    // fundo da linha selecionada
+    ldr     x0, =wifi_sel
+    ldr     w0, [x0]
+    cmp     w0, w20
+    b.ne    2f
+    ldr     x0, =win_content_y
+    ldr     w1, [x0]
+    ldr     w0, [sp, #40]
+    mov     w3, #32
+    mul     w0, w0, w3
+    add     w1, w1, w0
+    add     w1, w1, #186
+    add     w0, w19, #18
+    sub     w2, w21, #36
+    mov     w3, #30
+    mov     w4, #9
+    ldr     w5, =0x00E8E0C8
+    bl      fill_squircle_rect
+2:  // nome
+    mov     w0, #33
+    mul     w0, w20, w0
+    ldr     x2, =wifi_scan_names
+    add     x2, x2, w0, uxtw
+    add     w0, w19, #30
+    ldr     x1, =win_content_y
+    ldr     w1, [x1]
+    ldr     w3, [sp, #40]
+    mov     w4, #32
+    mul     w3, w3, w4
+    add     w1, w1, w3
+    add     w1, w1, #196
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    // sinal + cadeado a direita: "82% Protegida"
+    ldr     x0, =wifi_scan_signal
+    ldrb    w0, [x0, x20]
+    ldr     x1, =wifi_tmp_str
+    bl      fmt_dec
+    ldr     x0, =wifi_tmp_str
+    bl      set_strlen
+    ldr     x1, =wifi_tmp_str
+    add     x1, x1, w0, uxtw
+    mov     w0, #'%'
+    strb    w0, [x1]
+    strb    wzr, [x1, #1]
+    sub     w0, w21, #190
+    add     w0, w19, w0
+    ldr     x1, =win_content_y
+    ldr     w1, [x1]
+    ldr     w3, [sp, #40]
+    mov     w4, #32
+    mul     w3, w3, w4
+    add     w1, w1, w3
+    add     w1, w1, #196
+    ldr     x2, =wifi_tmp_str
+    ldr     w3, =COL_MUTED
+    bl      draw_text_t
+    ldr     x0, =wifi_scan_secure
+    ldrb    w0, [x0, x20]
+    cbz     w0, 3f
+    ldr     x2, =str_wifi_secure
+    b       4f
+3:  ldr     x2, =str_wifi_open
+4:  sub     w0, w21, #120
+    add     w0, w19, w0
+    ldr     x1, =win_content_y
+    ldr     w1, [x1]
+    ldr     w3, [sp, #40]
+    mov     w4, #32
+    mul     w3, w3, w4
+    add     w1, w1, w3
+    add     w1, w1, #196
+    ldr     w3, =COL_MUTED
+    bl      draw_text_t
+    ldr     w0, [sp, #40]
+    add     w0, w0, #1
+    str     w0, [sp, #40]
+    add     w20, w20, #1
+    b       1b
+set_draw_wifi_empty:
+    add     w0, w19, #18
+    add     w1, w20, #210
+    ldr     x2, =str_wifi_empty1
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    add     w0, w19, #18
+    add     w1, w20, #236
+    ldr     x2, =str_wifi_empty2
+    ldr     w3, =COL_MUTED
+    bl      draw_text_small
+    ldr     x0, =cfg_wifi_ssid
+    ldrb    w0, [x0]
+    cbz     w0, set_draw_wifi_adv_btn
+    add     w0, w19, #18
+    add     w1, w20, #280
+    ldr     x2, =str_wifi_known
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    add     w0, w19, #18
+    add     w1, w20, #306
+    ldr     x2, =cfg_wifi_ssid
+    ldr     w3, =COL_MUTED
+    bl      draw_text_t
+    b       set_draw_wifi_adv_btn
+set_draw_wifi_sel:
+    // barra de rolagem (so se houver mais redes que as 5)
+    cmp     w22, #5
+    b.le    8f
+    add     w0, w19, w21
+    sub     w0, w0, #16
+    ldr     x1, =win_content_y
+    ldr     w1, [x1]
+    add     w1, w1, #186
+    mov     w2, #6
+    mov     w3, #158
+    mov     w4, #3
+    ldr     w5, =0x00D8D0BC
+    bl      fill_squircle_rect     // trilho
+    mov     w0, #790               // 158*5
+    udiv    w23, w0, w22           // altura do cursor
+    cmp     w23, #24
+    b.ge    7f
+    mov     w23, #24
+7:  mov     w0, #158
+    sub     w0, w0, w23
+    ldr     x1, =wifi_list_first
+    ldr     w1, [x1]
+    mul     w0, w0, w1
+    sub     w1, w22, #5
+    udiv    w0, w0, w1             // deslocamento
+    add     w0, w19, w21
+    sub     w0, w0, #16
+    ldr     x1, =win_content_y
+    ldr     w1, [x1]
+    add     w1, w1, #186
+    // w0 recomputado acima perdeu deslocamento: refazer
+    mov     w2, #158
+    sub     w2, w2, w23
+    ldr     x3, =wifi_list_first
+    ldr     w3, [x3]
+    mul     w2, w2, w3
+    sub     w3, w22, #5
+    udiv    w2, w2, w3
+    add     w1, w1, w2
+    mov     w2, #6
+    mov     w3, w23
+    mov     w4, #3
+    ldr     w5, =COL_MUTED
+    bl      fill_squircle_rect     // cursor
+8:  ldr     x0, =win_content_y
+    ldr     w20, [x0]
+    ldr     x0, =wifi_sel
+    ldr     w0, [x0]
+    cmp     w0, #0
+    b.lt    set_draw_wifi_adv_btn
+    // rotulo Senha + campo
+    add     w0, w19, #18
+    add     w1, w20, #360
+    ldr     x2, =str_wifi_pass
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    add     w0, w19, #18
+    add     w1, w20, #380
+    mov     w2, #250
+    mov     w3, #36
+    mov     w4, #510
+    bl      set_hit
+    add     w0, w19, #18
+    add     w1, w20, #380
+    mov     w2, #250
+    mov     w3, #36
+    mov     w4, #10
+    ldr     w5, =0x00F2EEE2
+    bl      fill_squircle_rect
+    bl      wifi_pass_display
+    add     w0, w19, #30
+    add     w1, w20, #393
+    ldr     x2, =wifi_pass_disp
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    add     w0, w19, #278
+    add     w1, w20, #380
+    mov     w2, #100
+    ldr     x9, =wifi_pass_show
+    ldr     w9, [x9]
+    cbz     w9, 1f
+    ldr     x3, =str_wifi_hide
+    b       2f
+1:  ldr     x3, =str_wifi_show
+2:  mov     w4, #511
+    mov     w5, #0
+    bl      set_btn
+    add     w0, w19, #388
+    add     w1, w20, #380
+    sub     w2, w21, #406
+    ldr     x3, =str_wifi_connect
+    mov     w4, #512
+    mov     w5, #1
+    bl      set_btn
+set_draw_wifi_adv_btn:
+    ldr     x0, =win_content_y
+    ldr     w20, [x0]
+    add     w0, w19, #18
+    add     w1, w20, #424
+    mov     w2, #190
+    ldr     x3, =str_wifi_advanced
+    mov     w4, #513
+    mov     w5, #0
+    bl      set_btn
+    ldr     x0, =cfg_wifi_ssid
+    ldrb    w0, [x0]
+    cbz     w0, 1f
+    add     w0, w19, #218
+    add     w1, w20, #424
+    mov     w2, #170
+    ldr     x3, =str_wifi_forget
+    mov     w4, #514
+    mov     w5, #0
+    bl      set_btn
+1:  add     w0, w19, #18
+    add     w1, w20, #468
+    ldr     x2, =str_wifi_note
+    ldr     w3, =COL_MUTED
+    bl      draw_text_small
+    b       set_draw_wifi_done
+set_draw_wifi_adv:
     ldr     x0, =cfg_wifi_dhcp
     ldr     w4, [x0]
-    mov     w0, w24
+    mov     w0, w19
     add     w1, w20, #112
-    mov     w2, w25
+    mov     w2, w21
     ldr     x3, =str_set_dhcp
     mov     w5, #33
     bl      set_row_switch
-    add     w0, w24, #18
-    add     w1, w20, #156
-    sub     w2, w25, #36
-    bl      set_sep
-    add     w0, w24, #18
-    add     w1, w20, #164
-    ldr     x2, =str_set_wifi_note1
-    ldr     w3, =COL_MUTED
-    bl      draw_text_small
+    mov     w0, #150
+    ldr     x1, =set_net_fields_y
+    str     w0, [x1]
+    mov     w24, w19
+    mov     w25, w21
     mov     w0, #1
     bl      set_draw_net_fields
-    add     w0, w24, #18
-    add     w1, w20, #424
+    mov     w0, #196
+    ldr     x1, =set_net_fields_y
+    str     w0, [x1]
+    ldr     x0, =win_content_y
+    ldr     w20, [x0]
+    add     w0, w19, #18
+    add     w1, w20, #386
     mov     w2, #170
     ldr     x3, =str_set_apply
     mov     w4, #421
     mov     w5, #1
     bl      set_btn
-    add     w0, w24, #198
-    add     w1, w20, #424
+    add     w0, w19, #198
+    add     w1, w20, #386
     mov     w2, #190
-    ldr     x3, =str_set_wifi_probe
-    mov     w4, #3
+    ldr     x3, =str_wifi_back
+    mov     w4, #513
     mov     w5, #0
     bl      set_btn
-    add     w0, w24, #18
-    add     w1, w20, #468
-    ldr     x2, =str_set_wifi_warn
-    ldr     w3, =COL_RED
+    add     w0, w19, #18
+    add     w1, w20, #434
+    ldr     x2, =str_wifi_adv_note
+    ldr     w3, =COL_MUTED
     bl      draw_text_small
+set_draw_wifi_done:
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
     b       set_draw_done
+
+// set_streq: x0=a x1=b -> w0=1/0
+set_streq:
+1:  ldrb    w2, [x0], #1
+    ldrb    w3, [x1], #1
+    cmp     w2, w3
+    b.ne    9f
+    cbnz    w2, 1b
+    mov     w0, #1
+    ret
+9:  mov     w0, #0
+    ret
+
+// wifi_pass_display: mascara ou texto em wifi_pass_disp
+wifi_pass_display:
+    ldr     x0, =wifi_pass_show
+    ldr     w0, [x0]
+    cbnz    w0, 2f
+    ldr     x0, =wifi_pass_buf
+    mov     w1, #0
+1:  ldrb    w2, [x0, x1]
+    cbz     w2, 3f
+    ldr     x3, =wifi_pass_disp
+    mov     w2, #'*'
+    strb    w2, [x3, x1]
+    add     w1, w1, #1
+    cmp     w1, #63
+    b.lt    1b
+3:  ldr     x3, =wifi_pass_disp
+    strb    wzr, [x3, x1]
+    ret
+2:  ldr     x0, =wifi_pass_buf
+    ldr     x1, =wifi_pass_disp
+    mov     w2, #0
+1:  ldrb    w3, [x0, x2]
+    strb    w3, [x1, x2]
+    cbz     w3, 9f
+    add     w2, w2, #1
+    cmp     w2, #63
+    b.lt    1b
+    strb    wzr, [x1, x2]
+9:  ret
+
+// set_strlen: x0=str -> w0
+set_strlen:
+    mov     w1, #0
+1:  ldrb    w2, [x0, x1]
+    cbz     w2, 2f
+    add     w1, w1, #1
+    b       1b
+2:  mov     w0, w1
+    ret
+
+// wifi_key_derive: x0=ssid -> w0=0/-1; chave em wifi_key
+// HKDF-SHA256(salt=ssid, ikm=sal16+hash32 da conta da
+// sessao, info="PiOS-ASM Wi-Fi senha v1"). A chave nunca
+// vai para o arquivo: settings.cfg so tem o cifrado.
+wifi_key_derive:
+    stp     x19, x20, [sp, #-64]!
+    str     x30, [sp, #16]
+    mov     x19, x0
+    ldr     x0, =session_name
+    bl      users_find
+    cmp     w0, #0
+    b.lt    9f
+    bl      us_rec                 // registo da conta
+    mov     x20, x0
+    add     x0, x20, #76           // sal16+hash32 (48 B)
+    ldr     x1, =wifi_ikm
+    mov     w2, #0
+1:  cmp     w2, #48
+    b.ge    2f
+    ldrb    w3, [x0, x2]
+    strb    w3, [x1, x2]
+    add     w2, w2, #1
+    b       1b
+2:  mov     x0, x19
+    bl      set_strlen
+    mov     x1, x0                 // salt_len
+    mov     x0, x19                // salt=ssid
+    ldr     x2, =wifi_ikm
+    mov     w3, #48
+    ldr     x4, =str_wifi_info
+    mov     w5, #23
+    ldr     x6, =wifi_key
+    mov     w7, #32
+    bl      crypto_hkdf_sha256
+    b       8f
+9:  mov     w0, #-1
+8:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// wifi_save_known: x0=ssid x1=senha -> w0=0/-1
+// Cifra com ChaCha20-Poly1305 (nonce aleatorio, AAD=ssid)
+// e guarda hex nonce|cifrado|tag em cfg_wifi_enc.
+wifi_save_known:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+    mov     x0, x20
+    bl      set_strlen
+    mov     w21, w0                // len senha
+    cmp     w21, #63
+    b.hi    9f
+    mov     x0, x19
+    bl      wifi_key_derive
+    cbnz    w0, 9f
+    ldr     x0, =wifi_nonce
+    mov     w1, #12
+    bl      entropy_fill
+    mov     x0, x19
+    bl      set_strlen
+    mov     w22, w0                // aad_len
+    ldr     x0, =wifi_key
+    ldr     x1, =wifi_nonce
+    mov     x2, x19
+    mov     w3, w22
+    mov     x4, x20
+    mov     w5, w21
+    ldr     x6, =wifi_cipher
+    ldr     x7, =wifi_tag
+    bl      crypto_chacha20poly1305_seal
+    // hex: nonce(12)+cifrado(len)+tag(16) -> cfg_wifi_enc
+    ldr     x0, =wifi_nonce
+    mov     w1, #12
+    ldr     x2, =cfg_wifi_enc
+    bl      wifi_hex_encode
+    mov     w0, #24
+    ldr     x1, =cfg_wifi_enc
+    add     x2, x1, w0, uxtw
+    ldr     x0, =wifi_cipher
+    mov     w1, w21
+    bl      wifi_hex_encode
+    lsl     w0, w21, #1
+    add     w0, w0, #24
+    ldr     x1, =cfg_wifi_enc
+    add     x2, x1, w0, uxtw
+    ldr     x0, =wifi_tag
+    mov     w1, #16
+    bl      wifi_hex_encode
+    lsl     w0, w21, #1
+    add     w0, w0, #56
+    ldr     x1, =cfg_wifi_enc
+    strb    wzr, [x1, x0]
+    // ssid conhecido
+    ldr     x0, =cfg_wifi_ssid
+    mov     w1, #0
+1:  ldrb    w2, [x19, x1]
+    strb    w2, [x0, x1]
+    cbz     w2, 2f
+    add     w1, w1, #1
+    cmp     w1, #32
+    b.lt    1b
+    strb    wzr, [x0, x1]
+2:  mov     w0, #0
+    b       8f
+9:  mov     w0, #-1
+8:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// wifi_hex_encode: x0=src w1=len x2=dst (sem NUL)
+wifi_hex_encode:
+    mov     w3, #0
+1:  cmp     w3, w1
+    b.ge    9f
+    ldrb    w4, [x0, x3]
+    lsr     w5, w4, #4
+    cmp     w5, #10
+    b.lt    2f
+    add     w5, w5, #('a'-10)
+    b       3f
+2:  add     w5, w5, #'0'
+3:  lsl     w6, w3, #1
+    strb    w5, [x2, x6]
+    and     w5, w4, #15
+    cmp     w5, #10
+    b.lt    4f
+    add     w5, w5, #('a'-10)
+    b       5f
+4:  add     w5, w5, #'0'
+5:  add     w6, w6, #1
+    strb    w5, [x2, x6]
+    add     w3, w3, #1
+    b       1b
+9:  ret
+
+// wifi_hex_decode: x0=hex w1=bytes x2=dst -> w0=0/-1
+wifi_hex_decode:
+    stp     x19, x30, [sp, #-16]!
+    mov     w3, #0
+1:  cmp     w3, w1
+    b.ge    8f
+    lsl     w4, w3, #1
+    ldrb    w5, [x0, x4]
+    bl      wifi_hex_val
+    cmp     w5, #0
+    b.lt    9f
+    lsl     w6, w5, #4
+    add     w4, w4, #1
+    ldrb    w5, [x0, x4]
+    bl      wifi_hex_val
+    cmp     w5, #0
+    b.lt    9f
+    orr     w6, w6, w5
+    strb    w6, [x2, x3]
+    add     w3, w3, #1
+    b       1b
+8:  mov     w0, #0
+    ldp     x19, x30, [sp], #16
+    ret
+9:  mov     w0, #-1
+    ldp     x19, x30, [sp], #16
+    ret
+wifi_hex_val:                      // w5=char -> w5=valor/-1
+    cmp     w5, #'0'
+    b.lt    1f
+    cmp     w5, #'9'
+    b.gt    1f
+    sub     w5, w5, #'0'
+    ret
+1:  cmp     w5, #'a'
+    b.lt    2f
+    cmp     w5, #'f'
+    b.gt    2f
+    sub     w5, w5, #('a'-10)
+    ret
+2:  mov     w5, #-1
+    ret
+
+// wifi_load_known_pass: -> w0=0 senha em wifi_pass_buf
+// (decifra cfg_wifi_enc; -1 se nao houver/for de outra
+// conta/senha da conta mudou)
+wifi_load_known_pass:
+    stp     x19, x20, [sp, #-64]!
+    str     x30, [sp, #16]
+    ldr     x0, =cfg_wifi_ssid
+    ldrb    w0, [x0]
+    cbz     w0, 9f
+    ldr     x0, =cfg_wifi_enc
+    bl      set_strlen
+    cmp     w0, #56
+    b.lt    9f
+    sub     w0, w0, #56
+    tst     w0, #1
+    b.ne    9f
+    lsr     w19, w0, #1            // len senha
+    cmp     w19, #63
+    b.hi    9f
+    ldr     x0, =cfg_wifi_enc
+    mov     w1, #12
+    ldr     x2, =wifi_nonce
+    bl      wifi_hex_decode
+    cbnz    w0, 9f
+    ldr     x0, =cfg_wifi_enc
+    add     x0, x0, #24
+    mov     w1, w19
+    ldr     x2, =wifi_cipher
+    bl      wifi_hex_decode
+    cbnz    w0, 9f
+    lsl     w0, w19, #1
+    add     w0, w0, #24
+    ldr     x1, =cfg_wifi_enc
+    add     x0, x1, w0, uxtw
+    mov     w1, #16
+    ldr     x2, =wifi_tag
+    bl      wifi_hex_decode
+    cbnz    w0, 9f
+    ldr     x0, =cfg_wifi_ssid
+    bl      wifi_key_derive
+    cbnz    w0, 9f
+    ldr     x0, =cfg_wifi_ssid
+    bl      set_strlen
+    mov     w20, w0
+    ldr     x0, =wifi_key
+    ldr     x1, =wifi_nonce
+    ldr     x2, =cfg_wifi_ssid
+    mov     w3, w20
+    ldr     x4, =wifi_cipher
+    mov     w5, w19
+    ldr     x6, =wifi_pass_buf
+    ldr     x7, =wifi_tag
+    bl      crypto_chacha20poly1305_open
+    cbnz    w0, 9f
+    ldr     x0, =wifi_pass_buf
+    strb    wzr, [x0, x19]
+    mov     w0, #0
+    b       8f
+9:  mov     w0, #-1
+8:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// wifi_scan_refresh: sem driver, lista vazia honesta.
+// O driver futuro (SDIO/WPA) preenche wifi_scan_* aqui.
+wifi_scan_refresh:
+    ldr     x0, =wifi_scan_n
+    str     wzr, [x0]
+    ldr     x0, =wifi_sel
+    mov     w1, #-1
+    str     w1, [x0]
+    ldr     x0, =str_wifi_empty_status
+    b       set_set_status
+
+// set_wifi_key: w0=tecla no campo da senha
+set_wifi_key:
+    stp     x19, x30, [sp, #-16]!
+    mov     w19, w0
+    cmp     w19, #27               // Esc: sai do campo
+    b.eq    8f
+    cmp     w19, #10
+    b.eq    7f
+    cmp     w19, #13
+    b.eq    7f
+    cmp     w19, #8
+    b.eq    6f
+    cmp     w19, #127
+    b.eq    6f
+    cmp     w19, #32
+    b.lt    9f
+    cmp     w19, #126
+    b.gt    9f
+    ldr     x0, =wifi_pass_buf
+    bl      set_strlen
+    cmp     w0, #63
+    b.ge    9f
+    ldr     x1, =wifi_pass_buf
+    strb    w19, [x1, x0]
+    add     w0, w0, #1
+    strb    wzr, [x1, x0]
+    b       9f
+6:  ldr     x0, =wifi_pass_buf
+    bl      set_strlen
+    cbz     w0, 9f
+    sub     w0, w0, #1
+    ldr     x1, =wifi_pass_buf
+    strb    wzr, [x1, x0]
+    b       9f
+7:  mov     w0, #512               // Enter: Ligar
+    mov     w1, #0
+    bl      settings_action
+8:  ldr     x0, =wifi_focus
+    str     wzr, [x0]
+9:  ldp     x19, x30, [sp], #16
+    ret
 
 // ---- Bluetooth (pareamento) ----
 set_draw_bt:
@@ -2305,7 +2985,7 @@ set_draw_look:
     mov     w0, w24
     add     w1, w20, #76
     mov     w2, w25
-    mov     w3, #340
+    mov     w3, #392
     bl      set_card
     add     w0, w24, #18
     add     w1, w20, #90
@@ -2643,9 +3323,9 @@ set_draw_time:
 set_draw_store:
     // usado/livre vem de files_refresh (fs_space_info)
     mov     w0, w24
-    add     w1, w20, #76
+    add     w1, w20, #70
     mov     w2, w25
-    mov     w3, #300
+    mov     w3, #368
     bl      set_card
     ldr     x0, =fm_ok
     ldr     w0, [x0]
@@ -2654,49 +3334,49 @@ set_draw_store:
     b       2f
 1:  ldr     x4, =str_set_store_none
 2:  mov     w0, w24
-    add     w1, w20, #84
+    add     w1, w20, #76
     mov     w2, w25
     ldr     x3, =str_set_piosfs
     bl      set_row_val
     ldr     x0, =fm_used_kb
-    ldr     w0, [x0]
+    ldr     x0, [x0]                // u64 (area em GB)
     ldr     x1, =set_val_buf
     bl      fmt_size_kb
     mov     w0, w24
-    add     w1, w20, #120
+    add     w1, w20, #102
     mov     w2, w25
     ldr     x3, =str_set_used
     ldr     x4, =set_val_buf
     bl      set_row_val
     ldr     x0, =fm_free_kb
-    ldr     w0, [x0]
+    ldr     x0, [x0]
     ldr     x1, =set_val_buf
     bl      fmt_size_kb
     mov     w0, w24
-    add     w1, w20, #156
+    add     w1, w20, #128
     mov     w2, w25
     ldr     x3, =str_set_free
     ldr     x4, =set_val_buf
     bl      set_row_val
     add     w0, w24, #18
-    add     w1, w20, #198
+    add     w1, w20, #156
     sub     w2, w25, #36
     mov     w3, #14
     mov     w4, #7
     ldr     w5, =0x00E3DCC8
     bl      fill_rounded_rect
     ldr     x0, =fm_used_kb
-    ldr     w0, [x0]
+    ldr     x0, [x0]
     ldr     x1, =fm_free_kb
-    ldr     w1, [x1]
-    add     w2, w0, w1
-    cbz     w2, 3f
+    ldr     x1, [x1]
+    add     x2, x0, x1
+    cbz     x2, 3f
     sub     w3, w25, #36
-    mul     w3, w3, w0
-    udiv    w2, w3, w2
+    mul     x3, x3, x0
+    udiv    x2, x3, x2
     cbz     w2, 3f
     add     w0, w24, #18
-    add     w1, w20, #198
+    add     w1, w20, #156
     mov     w3, #14
     mov     w4, #7
     ldr     w5, =COL_AMBER_L
@@ -2709,7 +3389,7 @@ set_draw_store:
     ldr     x1, =set_val_buf
     bl      fmt_dec
     mov     w0, w24
-    add     w1, w20, #228
+    add     w1, w20, #178
     mov     w2, w25
     ldr     x3, =str_set_files_n
     ldr     x4, =set_val_buf
@@ -2718,7 +3398,7 @@ set_draw_store:
     ldr     x1, =set_val_buf
     bl      fmt_dec
     mov     w0, w24
-    add     w1, w20, #264
+    add     w1, w20, #204
     mov     w2, w25
     ldr     x3, =str_set_trash_n
     ldr     x4, =set_val_buf
@@ -2728,17 +3408,17 @@ set_draw_store:
 1:  cmp     w26, #5
     b.ge    2f
     ldr     x0, =set_fs_stats
-    mov     w1, #12
-    add     w1, w1, w26, lsl #2
-    ldr     w0, [x0, x1]
-    lsr     w0, w0, #10
+    mov     w1, #16                 // categorias u64 @16..
+    add     w1, w1, w26, lsl #3
+    ldr     x0, [x0, x1]
+    lsr     x0, x0, #10
     ldr     x1, =set_val_buf
     bl      fmt_size_kb
     mov     w0, w24
-    mov     w1, #36
+    mov     w1, #26
     mul     w1, w26, w1
     add     w1, w1, w20
-    add     w1, w1, #300
+    add     w1, w1, #230
     mov     w2, w25
     ldr     x3, =set_cat_names
     ldr     x3, [x3, w26, uxtw #3]
@@ -2747,14 +3427,14 @@ set_draw_store:
     add     w26, w26, #1
     b       1b
 2:  add     w0, w24, #18
-    add     w1, w20, #492
+    add     w1, w20, #372
     mov     w2, #190
     ldr     x3, =str_set_open_files
     mov     w4, #30
     mov     w5, #1
     bl      set_btn
     add     w0, w24, #224
-    add     w1, w20, #492
+    add     w1, w20, #372
     mov     w2, #190
     ldr     x3, =str_set_open_trash
     mov     w4, #31
@@ -2892,11 +3572,11 @@ set_apps_row_loop:
     mov     w7, #0
     mov     w8, #0
     bl      draw_app_icon_ex
-    add     w0, w19, #62
-    ldr     w1, [sp, #64]
     mov     w0, w26
     bl      app_title_ptr
     mov     x2, x0
+    add     w0, w19, #62
+    ldr     w1, [sp, #64]
     ldr     w3, =COL_INK
     bl      draw_text_t
     mov     w0, w26
@@ -2908,7 +3588,7 @@ set_apps_row_loop:
     str     x0, [sp, #72]           // entrada ou 0
     add     w0, w19, #62
     ldr     w1, [sp, #64]
-    add     w1, w1, #20
+    add     w1, w1, #19
     ldr     x0, [sp, #72]
     cbz     x0, 1f
     ldr     w2, [sp, #68]
@@ -3013,7 +3693,7 @@ set_apps_row_user:
     bl      draw_text_t
     add     w0, w19, #62
     ldr     w1, [sp, #64]
-    add     w1, w1, #20
+    add     w1, w1, #19
     ldr     x2, =str_apps_utilizador
     ldr     w3, =COL_MUTED
     bl      draw_text_small
@@ -3037,36 +3717,33 @@ set_apps_row_next:
     add     w25, w25, #1
     b       set_apps_row_loop
 set_apps_footer:
-    // Anterior | Pagina x/y | Proxima | Restaurar padrao
+    // < | Pagina x/y | > | Restaurar padrao
+    // setas iguais e menores (44 px), indicador entre elas
     add     w0, w19, #18
     add     w1, w21, #404
-    mov     w2, #104
+    mov     w2, #44
     ldr     x3, =str_btn_anterior
     mov     w4, #300
     mov     w5, #0
     bl      set_btn
-    add     w0, w19, #132
+    add     w0, w19, #126
     add     w1, w21, #404
-    mov     w2, #92
+    mov     w2, #44
     ldr     x3, =str_btn_proxima
     mov     w4, #301
     mov     w5, #0
     bl      set_btn
     add     w0, w19, w20
-    sub     w0, w0, #262
+    sub     w0, w0, #238
     add     w1, w21, #404
-    mov     w2, #244
+    mov     w2, #220
     ldr     x3, =str_btn_restaurar
     mov     w4, #302
     mov     w5, #1
     bl      set_btn
-    // "Pagina x/y" centrado entre Proxima e Restaurar
+    // "Pagina x/y" centrado entre as setas (zona 70..118)
     sub     sp, sp, #32
-    ldr     x0, =str_pagina
-    mov     x1, sp
-    bl      fm_strcpy
-    mov     x0, sp
-    bl      fm_strlen
+    mov     w0, #0
     add     w24, w24, #1
     add     w24, w24, #'0'
     strb    w24, [sp, w0, uxtw]
@@ -3080,9 +3757,8 @@ set_apps_footer:
     strb    wzr, [sp, w0, uxtw]
     mov     x0, sp
     bl      text_width
-    add     w1, w19, #234           // inicio da zona livre
-    add     w2, w19, w20
-    sub     w2, w2, #272            // fim da zona livre
+    add     w1, w19, #70            // inicio da zona livre
+    add     w2, w19, #118           // fim da zona livre
     sub     w2, w2, w1
     sub     w2, w2, w0
     asr     w2, w2, #1
@@ -3351,9 +4027,13 @@ set_draw_about:
     b       set_draw_done
 
 // ---------- acoes ----------
-set_set_status: // x0=str
+set_set_status: // x0=str (status so na seccao atual)
     ldr     x1, =set_status
     str     x0, [x1]
+    ldr     x1, =set_section
+    ldr     w1, [x1]
+    ldr     x2, =set_status_section
+    str     w1, [x2]
     ret
 
 // alternar variavel word em x0 -> w0 novo valor
@@ -3413,6 +4093,102 @@ set_action_new:
     b.eq    san_ssh_field
     cmp     w20, #492
     b.eq    san_ssh_apply
+    cmp     w20, #500
+    b.eq    san_wifi_refresh
+    cmp     w20, #501
+    b.lt    san_done
+    cmp     w20, #505
+    b.le    san_wifi_select
+    cmp     w20, #510
+    b.eq    san_wifi_field
+    cmp     w20, #511
+    b.eq    san_wifi_show
+    cmp     w20, #512
+    b.eq    san_wifi_connect
+    cmp     w20, #513
+    b.eq    san_wifi_advanced
+    cmp     w20, #514
+    b.eq    san_wifi_forget
+    b       san_done
+san_wifi_refresh:
+    bl      wifi_scan_refresh
+    b       san_done
+san_wifi_select:
+    sub     w0, w20, #501
+    ldr     x1, =wifi_list_first
+    ldr     w1, [x1]
+    add     w0, w0, w1
+    ldr     x1, =wifi_scan_n
+    ldr     w1, [x1]
+    cmp     w0, w1
+    b.ge    san_done
+    ldr     x1, =wifi_sel
+    str     w0, [x1]
+    ldr     x1, =wifi_focus
+    mov     w2, #1
+    str     w2, [x1]
+    // rede conhecida? preenche a senha decifrada
+    mov     w0, #33
+    sub     w1, w20, #501
+    ldr     x2, =wifi_list_first
+    ldr     w2, [x2]
+    add     w1, w1, w2
+    mul     w0, w1, w0
+    ldr     x1, =wifi_scan_names
+    add     x0, x1, w0, uxtw
+    ldr     x1, =cfg_wifi_ssid
+    bl      set_streq
+    cbz     w0, 1f
+    bl      wifi_load_known_pass
+    b       san_done
+1:  ldr     x0, =wifi_pass_buf
+    strb    wzr, [x0]
+    b       san_done
+san_wifi_field:
+    ldr     x0, =wifi_focus
+    mov     w1, #1
+    str     w1, [x0]
+    b       san_done
+san_wifi_show:
+    ldr     x0, =wifi_pass_show
+    bl      set_toggle_var
+    b       san_done
+san_wifi_connect:
+    ldr     x0, =wifi_sel
+    ldr     w0, [x0]
+    cmp     w0, #0
+    b.lt    san_done
+    mov     w1, #33
+    mul     w0, w0, w1
+    ldr     x1, =wifi_scan_names
+    add     x0, x1, w0, uxtw
+    ldr     x1, =wifi_pass_buf
+    bl      wifi_save_known
+    cbnz    w0, 1f
+    bl      settings_save
+    ldr     x0, =wifi_focus
+    str     wzr, [x0]
+    // sem driver: guardada, nao ligada (honesto)
+    ldr     x0, =str_wifi_saved_no_driver
+    bl      set_set_status
+    b       san_done
+1:  ldr     x0, =str_wifi_save_fail
+    bl      set_set_status
+    b       san_done
+san_wifi_advanced:
+    ldr     x0, =wifi_advanced
+    bl      set_toggle_var
+    b       san_done
+san_wifi_forget:
+    ldr     x0, =cfg_wifi_ssid
+    strb    wzr, [x0]
+    ldr     x0, =cfg_wifi_enc
+    strb    wzr, [x0]
+    ldr     x0, =wifi_pass_buf
+    strb    wzr, [x0]
+    bl      settings_save
+    ldr     x0, =str_wifi_forgotten
+    bl      set_set_status
     b       san_done
 // SSH: so preferencia guardada; o servidor entra apos a
 // fase TLS (ssh.S). Nada escuta em porta nenhuma ainda.
@@ -3935,9 +4711,7 @@ act_dhcp:
     bl      set_set_status
     b       9f
 act_wifi:
-    bl      wifi_probe
-    ldr     x0, =str_set_wifi_probed
-    bl      set_set_status
+    bl      wifi_scan_refresh
     b       9f
 act_bt:
     ldr     x0, =cfg_bt_on
@@ -4345,6 +5119,17 @@ settings_key:       // w0=tecla
     str     wzr, [x0]
     b       9f
 1:
+    ldr     x0, =set_section
+    ldr     w0, [x0]
+    cmp     w0, #SET_SEC_WIFI
+    b.ne    1f
+    ldr     x0, =wifi_focus
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    mov     w0, w19
+    bl      set_wifi_key
+    b       9f
+1:
     ldr     x0, =set_net_focus
     ldr     w0, [x0]
     cmp     w0, #0
@@ -4619,6 +5404,12 @@ set_save_new_prefs:
     ldr     x1, =cfg_wifi_dhcp
     ldr     w1, [x1]
     bl      set_app_kv
+    ldr     x0, =str_k_wifi_ssid
+    ldr     x1, =cfg_wifi_ssid
+    bl      set_app_str_kv
+    ldr     x0, =str_k_wifi_enc
+    ldr     x1, =cfg_wifi_enc
+    bl      set_app_str_kv
     mov     w19, #0
 1:  cmp     w19, #10
     b.ge    2f
@@ -4695,6 +5486,14 @@ set_load_new_prefs:
     mov     w2, #0
     mov     w3, #1
     bl      set_load_key
+    ldr     x0, =str_k_wifi_ssid
+    ldr     x1, =cfg_wifi_ssid
+    mov     w2, #32
+    bl      set_parse_str_key
+    ldr     x0, =str_k_wifi_enc
+    ldr     x1, =cfg_wifi_enc
+    mov     w2, #191
+    bl      set_parse_str_key
     mov     w19, #0
 1:  cmp     w19, #10
     b.ge    2f
@@ -5304,8 +6103,8 @@ str_apps_prefix: .asciz "/Sistema/Aplicativos/"
 str_btn_uninstall: .asciz "Desinstalar"
 str_btn_install: .asciz "Instalar"
 str_btn_protegido: .asciz "Protegido"
-str_btn_anterior: .asciz "Anterior"
-str_btn_proxima: .asciz "Pr\363xima"
+str_btn_anterior: .asciz "<"
+str_btn_proxima: .asciz ">"
 str_btn_restaurar: .asciz "Restaurar aplicativos padr\343o"
 str_pagina: .asciz "P\341gina "
 str_apps_fabrica_pia: .asciz "F\341brica \267 .pia em assembly"
@@ -5341,17 +6140,29 @@ str_set_dhcp_renewing: .asciz "Renovando DHCP..."
 str_set_net_starting: .asciz "Inicializando Ethernet..."
 str_set_net_off: .asciz "Ethernet desligada (sem polling na interface)"
 str_set_net_note: .asciz "No QEMU n\343o h\341 LAN9514: status \351 do emulador."
-str_set_wifi_none: .asciz "N\343o implementado (sem driver)"
-str_set_wifi_chip: .asciz "Chip SDIO"
-str_set_wifi_det: .asciz "Detectado por SDIO"
-str_set_wifi_nodet: .asciz "N\343o detectado (ou n\343o verificado)"
-str_set_wifi_vendor: .asciz "Fabricante (CIS)"
-str_set_wifi_id: .asciz "Chip ID"
-str_set_wifi_note1: .asciz "O Wi-Fi saiu do escopo: n\343o h\341 redes nem conex\343o."
-str_set_wifi_note2: .asciz "Falta firmware brcmfmac + SDPCM/BCDC."
-str_set_wifi_probe: .asciz "Detectar chip (SDIO)"
-str_set_wifi_warn: .asciz "Aviso: a detec\347\343o SDIO desliga o microSD at\351 reiniciar."
-str_set_wifi_probed: .asciz "Detec\347\343o SDIO conclu\355da (ver status)."
+str_set_wifi_none: .asciz "Sem driver Wi-Fi"
+str_wifi_no_driver: .asciz "Sem driver Wi-Fi (lista vazia)"
+str_wifi_networks: .asciz "Redes dispon\355veis"
+str_wifi_refresh: .asciz "Atualizar"
+str_wifi_secure: .asciz "Protegida"
+str_wifi_open: .asciz "Aberta"
+str_wifi_empty1: .asciz "Nenhuma rede encontrada."
+str_wifi_empty2: .asciz "Sem driver Wi-Fi nesta vers\343o: o driver SDIO/WPA entra depois do TLS."
+str_wifi_empty_status: .asciz "Nenhuma rede: sem driver Wi-Fi ainda."
+str_wifi_known: .asciz "Rede conhecida guardada:"
+str_wifi_pass: .asciz "Senha"
+str_wifi_show: .asciz "Mostrar"
+str_wifi_hide: .asciz "Ocultar"
+str_wifi_connect: .asciz "Ligar"
+str_wifi_advanced: .asciz "Avan\347ado (IP manual)"
+str_wifi_back: .asciz "Voltar \340s redes"
+str_wifi_forget: .asciz "Esquecer rede"
+str_wifi_note: .asciz "Senha guardada cifrada (ChaCha20-Poly1305), nunca em texto simples."
+str_wifi_adv_note: .asciz "IP manual do Wi-Fi: guardado; aplica quando o driver existir."
+str_wifi_saved_no_driver: .asciz "Rede guardada (senha cifrada). Sem driver: ainda n\343o ligou."
+str_wifi_save_fail: .asciz "N\343o foi poss\355vel guardar a rede."
+str_wifi_forgotten: .asciz "Rede conhecida esquecida."
+str_wifi_info: .asciz "PiOS-ASM Wi-Fi senha v1"
 str_set_bt_on: .asciz "Bluetooth"
 str_set_bt_ok: .asciz "HCI responde"
 str_set_bt_none: .asciz "Sem resposta HCI"
@@ -5390,7 +6201,7 @@ str_set_min: .asciz "Minuto"
 str_set_minus: .asciz "-"
 str_set_plus: .asciz "+"
 str_set_time_note: .asciz "Base do Calend\341rio/Rel\363gio; sem RTC, perde-se sem salvar."
-str_set_piosfs: .asciz "PiOSFS"
+str_set_piosfs: .asciz "PiOSFS v4"
 str_set_store_ok: .asciz "Montado (parti\347\343o 2)"
 str_set_store_none: .asciz "Sem PiOSFS (SD/parti\347\343o 2?)"
 str_set_used: .asciz "Usado"
@@ -5409,7 +6220,7 @@ str_set_trash_n: .asciz "Na lixeira"
 str_set_open_files: .asciz "Abrir Arquivos"
 str_set_open_trash: .asciz "Abrir Lixeira"
 str_set_about_name: .asciz "PiOS-ASM"
-str_set_about_ver: .asciz "Vers\343o 0.7 - 21 aplicativos"
+str_set_about_ver: .asciz "Vers\343o 0.8 - 18 aplicativos"
 str_set_cpu: .asciz "Processador"
 str_set_cpu_v: .asciz "BCM2837 Cortex-A53 (Pi 3)"
 str_set_arch: .asciz "Arquitetura"
@@ -5473,6 +6284,8 @@ str_set_font_size_saved: .asciz "Tamanho da fonte guardado."
 str_bt_bonds_path: .asciz "/Sistema/Configura\303\247\303\265es/bluetooth.bonds"
 str_k_lan_dhcp: .asciz "lan_dhcp="
 str_k_wifi_dhcp: .asciz "wifi_dhcp="
+str_k_wifi_ssid: .asciz "wifi_rede="
+str_k_wifi_enc: .asciz "wifi_senha_enc="
 str_k_font_name: .asciz "fonte_ui="
 str_k_font_size: .asciz "fonte_tamanho="
 str_k_lan_ip: .asciz "lan_ip="
@@ -5531,6 +6344,7 @@ cfg_wifi_dns2:  .byte 8,8,8,8
 cfg_bt_paired_n: .word 0
 cfg_font_size:  .word 15
 set_net_focus:  .word -1
+set_net_fields_y: .word 196
 set_ssh_focus:  .word 0
 set_font_sel:   .word -1
 set_font_first: .word 0
@@ -5541,8 +6355,16 @@ cfg_dock_mag:   .word 1
 cfg_dock_labels: .word 1
 cfg_theme:      .word 0
 set_section:    .word 0
+wifi_sel:       .word -1
+wifi_focus:     .word 0
+wifi_pass_show: .word 0
+wifi_advanced:  .word 0
+wifi_connected: .word 0
+wifi_scan_n:    .word 0
+wifi_list_first: .word 0
 set_apps_page:  .word 0
 set_status:     .quad 0
+set_status_section: .word -1
 
 .section .bss,"aw",@nobits
 .align 3
@@ -5551,6 +6373,20 @@ set_fields_init: .word 0
 set_lan_fields: .space 80
 set_wifi_fields: .space 80
 cfg_bt_paired:  .space 24
+cfg_wifi_ssid:  .space 33
+cfg_wifi_enc:   .space 192
+wifi_scan_names: .space 1056
+wifi_scan_signal: .space 32
+wifi_scan_secure: .space 32
+wifi_conn_str:  .space 96
+wifi_pass_buf:  .space 64
+wifi_pass_disp: .space 64
+wifi_tmp_str:   .space 32
+wifi_key:       .space 32
+wifi_ikm:       .space 48
+wifi_nonce:     .space 12
+wifi_cipher:    .space 64
+wifi_tag:       .space 16
 set_bt_addr_tmp: .space 8
 cfg_font_name:  .space 48
 set_font_pending: .space 192
@@ -5567,7 +6403,7 @@ set_bt_bonds_buf: .space 1024
 set_num_buf:    .space 32
 set_cfg_buf:    .space 2048
 set_space_buf:  .space 32
-set_apps_dirents: .space 16*48
+set_apps_dirents: .space 16*288
 set_apps_count: .word 0
 set_apps_path:  .space 256
 set_apps_name:  .space 64
@@ -5577,7 +6413,7 @@ set_sw_anim:    .space 48*24
 .section .text,"ax",@progbits
 
 .section .bss,"aw",@nobits
-set_fs_stats: .space 32
+set_fs_stats: .space 56
 .section .text,"ax",@progbits
 
 // set_apps_confirm_gate: w0=linha; desinstalar pede

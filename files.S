@@ -1,28 +1,28 @@
 .section .text,"ax",@progbits
 // ============================================================
-// Ficheiros (app 18) + Lixeira (app 19) - v0.6.2
-// Lista o PiOSFS (particao 2), abre com a app adequada,
-// duplica e apaga para a lixeira. Lixeira: entradas renomeadas
-// com prefixo ".lixo/" no PiOSFS v2 (nome original guardado
-// no resto do nome; max. 25 carateres de nome original).
+// Ficheiros (app 18) + Lixeira (app 19)
+// Lista o PiOSFS v4 (particao 2 inteira, GB conforme o
+// cartao), abre com a app adequada, duplica e apaga para
+// Sistema/Lixeira (colisao ganha -2..-9).
 // Modo escolher plano de fundo (v0.7): fm_pick_wallpaper=1
 // (Configuracoes>Aparencia); abrir imagem bmp/png/jpg/gif
 // aplica wp_set_file e volta as Configuracoes; q cancela;
 // acoes destrutivas ficam bloqueadas durante a escolha.
 // Restaurar = renomear de volta; esvaziar = apagar de vez
-// (com confirmacao). Sem pastas: o PiOSFS e plano.
+// (com confirmacao).
 // ============================================================
 
 .equ FM_MAX, 64
-.equ FM_ENT, 48                  // dirent: nome[32] tam id tipo pai
+.equ FM_ENT, 288                 // dirent v4: nome[256] u64 tam@256 id@264 tipo@268 pai@272
 
 // fm_refresh/trash_refresh: reler tabela e encher as caches
 // (ficheiros normais e .lixo/*), usado/livre. Sem SD: listas
 // vazias e fm_ok=0 (a app mostra o erro, nao bloqueia).
-// files_refresh/trash_refresh: PiOSFS v3 via fs_list_dir
-// (pastas reais; raiz id=0; .lixo escondida na lista e na
-// arvore). Em v1/v2 fs_list_dir sintetiza a raiz plana.
-// Entrada cache 48B: nome[32] tamanho@32 id@36 tipo@40 pai@44.
+// files_refresh/trash_refresh: PiOSFS v4 via fs_list_dir
+// (pastas reais; raiz id=0; .lixo legada escondida).
+// Entrada cache = dirent 288B (nome[256], tamanho u64@256,
+// id@264, tipo@268, pai@272). Espaco real via fs_space_info
+// (u64; rodape mostra MB/GB com fmt_size_kb).
 files_refresh:
 trash_refresh:
     stp     x19, x20, [sp, #-80]!
@@ -68,15 +68,15 @@ trash_refresh:
     bl      fs_space_info
     cbnz    w0, 1f
     ldr     x0, =fm_space_buf
-    ldr     w1, [x0, #4]
-    lsr     w1, w1, #10
+    ldr     x1, [x0, #8]            // usado_bytes u64
+    lsr     x1, x1, #10
     ldr     x0, =fm_used_kb
-    str     w1, [x0]
+    str     x1, [x0]
     ldr     x0, =fm_space_buf
-    ldr     w1, [x0, #8]
-    lsr     w1, w1, #10
+    ldr     x1, [x0, #16]           // livre_bytes u64
+    lsr     x1, x1, #10
     ldr     x0, =fm_free_kb
-    str     w1, [x0]
+    str     x1, [x0]
 1:  // lista da pasta atual
     ldr     x0, =fm_cur_id
     ldr     w0, [x0]
@@ -100,7 +100,7 @@ trash_refresh:
 3:  cmp     w20, w19
     b.ge    6f
     ldr     x22, =fm_dirents
-    mov     w0, #48
+    mov     w0, #FM_ENT
     mul     w0, w20, w0
     add     x22, x22, w0, uxtw
     // esconder .lixo na raiz
@@ -116,7 +116,7 @@ trash_refresh:
     mul     w0, w21, w0
     add     x23, x23, w0, uxtw
     mov     w0, #0
-7:  cmp     w0, #48
+7:  cmp     w0, #FM_ENT
     b.ge    8f
     ldrb    w1, [x22, x0]
     strb    w1, [x23, x0]
@@ -143,7 +143,7 @@ trash_refresh:
 3:  cmp     w20, w19
     b.ge    4f
     ldr     x22, =tr_dirents
-    mov     w0, #48
+    mov     w0, #FM_ENT
     mul     w0, w20, w0
     add     x22, x22, w0, uxtw
     ldr     x23, =tr_entries
@@ -153,7 +153,7 @@ trash_refresh:
     mul     w0, w20, w0
     add     x23, x23, w0, uxtw
     mov     w0, #0
-7:  cmp     w0, #48
+7:  cmp     w0, #FM_ENT
     b.ge    8f
     ldrb    w1, [x22, x0]
     strb    w1, [x23, x0]
@@ -166,7 +166,7 @@ trash_refresh:
 6:  ldr     x0, =fm_cur_id
     ldr     w0, [x0]
     ldr     x1, =fm_cur_path
-    mov     w2, #255
+    mov     w2, #1023
     bl      fs_path_of
     cmp     w0, #0
     b.ge    6f
@@ -225,8 +225,8 @@ fm_sort_entries:
     mul     w0, w21, w0
     add     x22, x22, w0, uxtw      // a
     add     x1, x22, #FM_ENT        // b
-    ldr     w2, [x22, #40]
-    ldr     w3, [x1, #40]
+    ldr     w2, [x22, #268]
+    ldr     w3, [x1, #268]
     cmp     w2, w3
     b.gt    4f                      // pasta antes de arquivo
     b.lt    5f
@@ -237,7 +237,7 @@ fm_sort_entries:
 5:  // trocar a<->b via temporario
     ldr     x0, =fm_tmp_entry
     mov     w2, #0
-6:  cmp     w2, #48
+6:  cmp     w2, #FM_ENT
     b.ge    7f
     ldrb    w3, [x22, x2]
     strb    w3, [x0, x2]
@@ -245,7 +245,7 @@ fm_sort_entries:
     b       6b
 7:  add     x1, x22, #FM_ENT
     mov     w2, #0
-6:  cmp     w2, #48
+6:  cmp     w2, #FM_ENT
     b.ge    7f
     ldrb    w3, [x1, x2]
     strb    w3, [x22, x2]
@@ -254,7 +254,7 @@ fm_sort_entries:
 7:  ldr     x0, =fm_tmp_entry
     add     x1, x22, #FM_ENT
     mov     w2, #0
-6:  cmp     w2, #48
+6:  cmp     w2, #FM_ENT
     b.ge    4f
     ldrb    w3, [x0, x2]
     strb    w3, [x1, x2]
@@ -329,7 +329,7 @@ fm_build_tree:
     // raiz
     ldr     x19, =fm_tree
     mov     w0, #0
-1:  cmp     w0, #48
+1:  cmp     w0, #FM_ENT
     b.ge    2f
     strb    wzr, [x19, x0]
     add     w0, w0, #1
@@ -362,32 +362,27 @@ fm_tree_walk:
     mov     w20, w1
     cmp     w20, #8
     b.gt    9f
-    ldr     x1, =fm_tree_dirents
+    // buffer estatico por profundidade (dirent 288B x64 nao
+    // cabe na pilha em recursao)
+    sub     w0, w20, #1
+    mov     w1, #(FM_MAX*FM_ENT)
+    mul     w0, w0, w1
+    ldr     x22, =fm_tree_bufs
+    add     x22, x22, w0, uxtw
+    mov     w0, w19
+    mov     x1, x22
     mov     w2, #FM_MAX
     bl      fs_list_dir
     cmp     w0, #0
     b.le    9f
     mov     w21, w0                 // n
-    // copiar dirents p/ pilha local (recursao reutiliza buf)
-    sub     sp, sp, #3072
-    mov     x22, sp
-    ldr     x0, =fm_tree_dirents
-    mov     w1, #0
-    mov     w2, #48
-    mul     w2, w21, w2
-1:  cmp     w1, w2
-    b.ge    2f
-    ldrb    w3, [x0, x1]
-    strb    w3, [x22, x1]
-    add     w1, w1, #1
-    b       1b
-2:  mov     w23, #0                 // i
+    mov     w23, #0                 // i
 3:  cmp     w23, w21
     b.ge    8f
-    mov     w0, #48
+    mov     w0, #FM_ENT
     mul     w0, w23, w0
     add     x24, x22, w0, uxtw
-    ldr     w0, [x24, #40]
+    ldr     w0, [x24, #268]
     cbz     w0, 7f                  // so pastas
     cbz     w19, 4f
     b       5f
@@ -403,23 +398,24 @@ fm_tree_walk:
     mov     w2, #48
     mul     w2, w0, w2
     add     x1, x1, w2, uxtw
-    str     x1, [sp, #3128]         // entrada arvore
+    str     x1, [sp, #56]           // entrada arvore
     mov     w2, #0
-6:  cmp     w2, #32
+6:  cmp     w2, #31
     b.ge    6f
     ldrb    w3, [x24, x2]
     strb    w3, [x1, x2]
     add     w2, w2, #1
     b       6b
-6:  str     w20, [x1, #32]
-    ldr     w0, [x24, #36]
+6:  strb    wzr, [x1, #31]
+    str     w20, [x1, #32]
+    ldr     w0, [x24, #264]
     str     w0, [x1, #36]
     // tem filhos-pasta? fs_list_dir max=0 conta; verificar
     // com listagem pequena no buffer partilhado
     str     wzr, [x1, #40]
-    ldr     w0, [x24, #36]
+    ldr     w0, [x24, #264]
     bl      fm_expanded
-    ldr     x1, [sp, #3128]
+    ldr     x1, [sp, #56]
     str     w0, [x1, #44]
     mov     w2, #1
     str     w2, [x1, #40]           // assume filhos (setinha)
@@ -427,15 +423,15 @@ fm_tree_walk:
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
-    ldr     x1, [sp, #3128]
+    ldr     x1, [sp, #56]
     ldr     w0, [x1, #44]
     cbz     w0, 7f
-    ldr     w0, [x24, #36]
+    ldr     w0, [x24, #264]
     add     w1, w20, #1
     bl      fm_tree_walk
 7:  add     w23, w23, #1
     b       3b
-8:  add     sp, sp, #3072
+8:
 9:  ldr     x30, [sp, #48]
     ldp     x23, x24, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -945,9 +941,9 @@ fm_pia_open_dialog:
     mov     x0, x19
     ldr     x1, =fm_pia_path
     bl      fm_entry_path
-    ldr     w0, [x19, #32]
+    ldr     x0, [x19, #256]
     ldr     x1, =fm_pia_size
-    str     w0, [x1]
+    str     x0, [x1]
     ldr     x0, =fm_pia_name
     mov     x1, x19
     bl      fm_strcpy
@@ -1061,7 +1057,7 @@ fm_draw_pia_dialog:
     ldr     w3, =COL_MUTED
     bl      draw_text_t
     ldr     x0, =fm_pia_size
-    ldr     w0, [x0]
+    ldr     x0, [x0]
     ldr     x1, =fm_num_buf
     bl      fmt_size_bytes
     ldr     w0, [sp, #40]
@@ -1503,7 +1499,7 @@ fm_row_loop:
     str     x0, [sp, #56]
     mov     x2, x0
     str     x2, [sp, #64]
-    ldr     w0, [x0, #40]
+    ldr     w0, [x0, #268]
     cbnz    w0, 1f
     mov     x0, x2
     bl      fm_kind
@@ -1526,7 +1522,7 @@ fm_row_loop:
     ldr     w3, =COL_INK
     bl      draw_text_t
     ldr     x0, [sp, #56]
-    ldr     w0, [x0, #40]
+    ldr     w0, [x0, #268]
     cbz     w0, 1f
     ldr     x2, =str_type_folder
     b       2f
@@ -1542,10 +1538,10 @@ fm_row_loop:
     ldr     w3, =COL_MUTED
     bl      draw_text_t
     ldr     x0, [sp, #56]
-    ldr     w0, [x0, #40]
+    ldr     w0, [x0, #268]
     cbnz    w0, 1f
     ldr     x0, [sp, #56]
-    ldr     w0, [x0, #32]
+    ldr     x0, [x0, #256]
     ldr     x1, =fm_num_buf
     bl      fmt_size_bytes
     ldr     x0, =fm_num_buf
@@ -1584,7 +1580,7 @@ fm_footer_body:
     ldr     w3, =COL_MUTED
     bl      draw_text_small
     ldr     x0, =fm_used_kb
-    ldr     w0, [x0]
+    ldr     x0, [x0]
     ldr     x1, =fm_num_buf
     bl      fmt_size_kb
     add     w0, w20, #58
@@ -1600,7 +1596,7 @@ fm_footer_body:
     ldr     w3, =COL_MUTED
     bl      draw_text_small
     ldr     x0, =fm_free_kb
-    ldr     w0, [x0]
+    ldr     x0, [x0]
     ldr     x1, =fm_num_buf
     bl      fmt_size_kb
     add     w0, w20, #220
@@ -1619,14 +1615,14 @@ fm_footer_body:
     ldr     w5, =0x00E3DCC8
     bl      fill_rounded_rect
     ldr     x0, =fm_used_kb
-    ldr     w0, [x0]
+    ldr     x0, [x0]
     ldr     x1, =fm_free_kb
-    ldr     w1, [x1]
-    add     w2, w0, w1
-    cbz     w2, 1f
+    ldr     x1, [x1]
+    add     x2, x0, x1
+    cbz     x2, 1f
     sub     w3, w22, #338
-    mul     w3, w3, w0
-    udiv    w2, w3, w2
+    mul     x3, x3, x0
+    udiv    x2, x3, x2
     cbz     w2, 1f
     add     w0, w20, #330
     add     w1, w21, w23
@@ -1706,9 +1702,9 @@ fm_sel_entry:
 fm_entry_path:
     stp     x19, x30, [sp, #-16]!
     mov     x19, x1
-    ldr     w0, [x0, #36]
+    ldr     w0, [x0, #264]
     mov     x1, x19
-    mov     w2, #255
+    mov     w2, #1023
     bl      fs_path_of
     ldp     x19, x30, [sp], #16
     ret
@@ -1838,10 +1834,10 @@ files_open_selected:
     bl      fm_selected_name
     cbz     x0, 9f
     mov     x19, x0                 // entrada
-    ldr     w0, [x19, #40]
+    ldr     w0, [x19, #268]
     cbz     w0, 1f
     // pasta: entrar
-    ldr     w0, [x19, #36]
+    ldr     w0, [x19, #264]
     ldr     x1, =fm_cur_id
     str     w0, [x1]
     ldr     x0, =fm_sel
@@ -2028,7 +2024,7 @@ fm_is_protected_entry:
     ldr     x0, =fm_path_buf2       // app Configuracoes e
     bl      fs_immutable_path       // dados de configuracao:
     cbnz    w0, 7f                  // imutaveis p/ todos
-    ldr     w0, [x19, #40]
+    ldr     w0, [x19, #268]
     cbz     w0, 8f
     ldr     x19, =fm_prot_paths
 1:  ldr     x1, [x19], #8
@@ -2056,7 +2052,7 @@ files_delete_selected:
     bl      fm_set_status
     b       9f
 1:
-    ldr     w0, [x19, #40]
+    ldr     w0, [x19, #268]
     cbz     w0, 1f
     // pasta: confirmacao (conteudo vai p/ Lixeira)
     ldr     x0, =fm_confirm_del
@@ -2094,7 +2090,7 @@ files_duplicate_selected:
     bl      fm_selected_name
     cbz     x0, 9f
     mov     x19, x0
-    ldr     w0, [x19, #40]
+    ldr     w0, [x19, #268]
     cbz     w0, 1f
     ldr     x0, =str_fm_dup_folder
     bl      fm_set_status
@@ -2691,7 +2687,7 @@ fm_click_rows:
     mov     w1, #0
     bl      fm_entry
     cbz     x0, 9f
-    ldr     w22, [x0, #36]
+    ldr     w22, [x0, #264]
     mrs     x0, cntpct_el0
     mrs     x1, cntfrq_el0
     mov     x2, #1000
@@ -2967,46 +2963,46 @@ fm_count:   .word 0
 fm_sel:     .word 0
 fm_scroll:  .word 0
 fm_ok:      .word 0
-fm_used_kb: .word 0
-fm_free_kb: .word 0
+fm_used_kb: .quad 0
+fm_free_kb: .quad 0
 tr_count:   .word 0
 tr_sel:     .word 0
 tr_scroll:  .word 0
 tr_confirm: .word 0
 fm_entries: .space FM_MAX*FM_ENT
 tr_entries: .space FM_MAX*FM_ENT
-fm_name_buf: .space 64
+fm_name_buf: .space 320
 fm_prefix:   .space 32
 fm_prefix_len: .word 0
-fm_tmp_entry: .space 48
-fm_tmp_entry2: .space 48
+fm_tmp_entry: .space FM_ENT
+fm_tmp_entry2: .space FM_ENT
 fm_entries2: .space FM_MAX*FM_ENT
-fm_dirents:  .space FM_MAX*48
-tr_dirents:  .space FM_MAX*48
-fm_tree_dirents: .space FM_MAX*48
+fm_dirents:  .space FM_MAX*FM_ENT
+tr_dirents:  .space FM_MAX*FM_ENT
+fm_tree_bufs: .space 8*FM_MAX*FM_ENT
 fm_tree:     .space FM_MAX*48
 fm_tree_count: .word 0
 fm_cur_id:   .word 0
 fm_home_done: .word 0
 fm_home_buf: .space 128
 fm_exp_ids:  .space 32*4
-fm_space_buf: .space 32
-fm_path_buf: .space 256
-fm_cur_path: .space 256
-fm_path_buf2: .space 256
-fm_input_buf: .space 64
+fm_space_buf: .space 64
+fm_path_buf: .space 1024
+fm_cur_path: .space 1024
+fm_path_buf2: .space 1024
+fm_input_buf: .space 288
 fm_input_mode: .word 0
 fm_confirm_del: .word 0
-fm_cut_path: .space 256
+fm_cut_path: .space 1024
 fm_cut_active: .word 0
 fm_last_click_id: .word 0
 fm_last_click_ms: .quad 0
 fm_pia_dialog: .word 0
 fm_pick_wallpaper: .word 0
 fm_pick_font: .word 0
-fm_pia_size:   .word 0
-fm_pia_path:   .space 256
-fm_pia_name:   .space 64
+fm_pia_size:   .quad 0
+fm_pia_path:   .space 1024
+fm_pia_name:   .space 288
 fm_pia_version: .space 64
 fm_num_buf:  .space 32
 fm_copy_buf: .space 524288
@@ -3138,11 +3134,11 @@ fm_properties:
     bl      fm_prop_cat
     mov     x0, x19                 // nome na entrada @0
     bl      fm_prop_cat
-    ldr     w0, [x19, #32]          // tamanho (ver fm_entry)
-    cbz     w0, 1f
+    ldr     x0, [x19, #256]         // tamanho u64
+    cbz     x0, 1f
     ldr     x0, =fm_str_prop_size
     bl      fm_prop_cat
-    ldr     w0, [x19, #32]
+    ldr     x0, [x19, #256]
     bl      fm_prop_num
     ldr     x0, =fm_str_prop_bytes
     bl      fm_prop_cat
@@ -3154,31 +3150,31 @@ fm_properties:
     ldp     x19, x20, [sp], #48
     ret
 
-fm_prop_num:                        // w0=numero; anexa em x21
+fm_prop_num:                        // x0=numero; anexa em x21
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    sub     sp, sp, #16
+    sub     sp, sp, #32
     mov     x19, sp
     mov     w20, #0
-    cbnz    w0, 1f
+    cbnz    x0, 1f
     mov     w1, #'0'
     strb    w1, [x21], #1
     b       3f
-1:  cbz     w0, 2f
-    mov     w1, #10
-    udiv    w2, w0, w1
-    msub    w3, w2, w1, w0
+1:  cbz     x0, 2f
+    mov     x1, #10
+    udiv    x2, x0, x1
+    msub    x3, x2, x1, x0
     add     w3, w3, #'0'
     strb    w3, [x19, x20]
     add     w20, w20, #1
-    mov     w0, w2
+    mov     x0, x2
     b       1b
 2:  cbz     w20, 3f
     sub     w20, w20, #1
     ldrb    w1, [x19, x20]
     strb    w1, [x21], #1
     b       2b
-3:  add     sp, sp, #16
+3:  add     sp, sp, #32
     ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
     ret
@@ -3232,7 +3228,7 @@ fm_menu_trash_items:
     .word 13, 0
 .section .bss,"aw",@nobits
 fm_click_direito: .word 0
-fm_prop_buf: .space 160
+fm_prop_buf: .space 384
 .section .text,"ax",@progbits
 .section .rodata,"a",@progbits
 fm_m_arquivo: .asciz "Arquivo"

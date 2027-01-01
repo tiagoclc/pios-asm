@@ -2,7 +2,7 @@
 """Verifica a integracao .pia no gestor de janelas (apps.S).
 
 Kernel inteiro no Unicorn (como tools/test_wallpaper.py), SD
-substituido por disco PiOSFS v3 em memoria, framebuffer em
+substituido por disco PiOSFS v4 em memoria, framebuffer em
 memoria 1024x768. Instala 4 apps .pia de teste (callbacks
 registam eventos), abre um pela gaveta (clique real em
 gui_click), e prova: janela criada (titulo/icone/tamanho/
@@ -364,16 +364,16 @@ class Kernel:
         if fn:
             fn(uc)
 
-    def call(self, name, x0=0, x1=0, x2=0, x3=0, x4=0):
+    def call(self, name, x0=0, x1=0, x2=0, x3=0, x4=0, x5=0):
         from unicorn.arm64_const import (UC_ARM64_REG_X0,
                                          UC_ARM64_REG_X1,
                                          UC_ARM64_REG_X2,
                                          UC_ARM64_REG_X3,
-                                         UC_ARM64_REG_X4,
+                                         UC_ARM64_REG_X4, UC_ARM64_REG_X5,
                                          UC_ARM64_REG_X30)
         for reg, val in ((UC_ARM64_REG_X0, x0), (UC_ARM64_REG_X1, x1),
                          (UC_ARM64_REG_X2, x2), (UC_ARM64_REG_X3, x3),
-                         (UC_ARM64_REG_X4, x4)):
+                         (UC_ARM64_REG_X4, x4), (UC_ARM64_REG_X5, x5)):
             self.uc.reg_write(reg, val & 0xFFFFFFFFFFFFFFFF)
         self.uc.reg_write(UC_ARM64_REG_X30, SENTINEL)
         self.uc.emu_start(self.syms[name], SENTINEL,
@@ -557,7 +557,7 @@ def main():
         k.call("app_toggle_max", 18)
         geom = struct.unpack("<4i", k.uc.mem_read(
             syms["win_cur"] + 18 * 16, 16))
-        check(geom == (12, 10, 1000, 662)
+        check(geom == (12, 40, 1000, 632)
               and ev("ev_resize_w") == 984,
               f"maximizar + resize despachado ({geom})")
         k.call("app_toggle_max", 18)

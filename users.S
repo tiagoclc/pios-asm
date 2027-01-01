@@ -875,9 +875,12 @@ str_users_delete:   .asciz "Excluir usu\341rio"
 // Ninguem apaga/renomeia/move/escreve direto (guard, admin
 // ou comum); so o sistema, com users_internal=1, ao guardar
 // preferencias/instalar de fabrica. Ver fs_immutable_path.
-str_imm_cfg_pia: .asciz "Sistema/Aplicativos/configuracoes.pia"
-str_imm_cfg_reg: .asciz "Sistema/Aplicativos/configuracoes.reg"
-str_imm_cfg_rec: .asciz "Sistema/Recupera\303\247\303\243o/configuracoes.pia"
+str_imm_cfg_pia: .asciz "Sistema/Aplicativos/Configura\303\247\303\265es.pia"
+str_imm_cfg_reg: .asciz "Sistema/Aplicativos/Configura\303\247\303\265es.reg"
+str_imm_cfg_rec: .asciz "Sistema/Recupera\303\247\303\243o/Configura\303\247\303\265es.pia"
+str_imm_cfg_pia_slug: .asciz "Sistema/Aplicativos/configuracoes.pia"
+str_imm_cfg_reg_slug: .asciz "Sistema/Aplicativos/configuracoes.reg"
+str_imm_cfg_rec_slug: .asciz "Sistema/Recupera\303\247\303\243o/configuracoes.pia"
 str_imm_settings: .asciz "Sistema/Configura\303\247\303\265es/settings.cfg"
 str_imm_usuarios: .asciz "Sistema/Configura\303\247\303\265es/usuarios.db"
 str_imm_dock:    .asciz "Sistema/Configura\303\247\303\265es/dock.cfg"
@@ -885,6 +888,8 @@ str_imm_prefs_suf: .asciz "/Configura\303\247\303\265es/preferencias.cfg"
 .align 3
 fs_imm_paths:
     .quad str_imm_cfg_pia, str_imm_cfg_reg, str_imm_cfg_rec
+    .quad str_imm_cfg_pia_slug, str_imm_cfg_reg_slug
+    .quad str_imm_cfg_rec_slug
     .quad str_imm_settings, str_imm_usuarios, str_imm_dock, 0
 .section .text,"ax",@progbits
 // fs_immutable_path: x0=caminho -> w0=1 se imutavel p/ o

@@ -116,7 +116,10 @@ def test_asm():
     check(ok, "asm administrador permitido em tudo (= guard)")
     # imutaveis: app Configuracoes + dados de configuracao
     # nao apaga/renomeia/move/escreve direto, por ninguem
-    imm = ["Sistema/Aplicativos/configuracoes.pia",
+    imm = ["Sistema/Aplicativos/Configurações.pia",
+           "Sistema/Aplicativos/Configurações.reg",
+           "Sistema/Recuperação/Configurações.pia",
+           "Sistema/Aplicativos/configuracoes.pia",
            "Sistema/Aplicativos/configuracoes.reg",
            "Sistema/Configurações/settings.cfg",
            "Sistema/Configurações/usuarios.db",

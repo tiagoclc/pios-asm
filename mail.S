@@ -6253,11 +6253,11 @@ mail_import_dir:
     mov     w22, #0
 1:  cmp     w21, w20
     b.ge    9f
-    mov     w0, #48
+    mov     w0, #288
     mul     w0, w21, w0
     ldr     x23, =mail_dir_entries
     add     x23, x23, w0, uxtw
-    ldr     w0, [x23, #40]
+    ldr     w0, [x23, #268]
     cbnz    w0, 8f                  // pasta: saltar
     mov     x0, x23
     bl      mail_strlen
@@ -7794,10 +7794,23 @@ mail_cmp_editor:
     sub     w3, w3, #8
     ldr     x4, =mail_cmp_scroll
     ldr     w4, [x4]
+    mov     w5, #0x10000
+    cmp     w4, w5                 // scroll saneado
+    b.le    1f
+    mov     w4, #0
+    ldr     x4, =mail_cmp_scroll
+    str     w4, [x4]
+1:  ldr     x4, =mail_cmp_scroll
+    ldr     w4, [x4]
     bl      hdoc_draw
     ldr     x1, =mail_cmp_h
     str     w0, [x1]
-    // seguir cursor
+    // seguir cursor (so com y saneado)
+    mov     w2, #0x10000
+    cmp     w1, w2
+    b.gt    2f
+    cmp     w1, #0
+    b.lt    2f
     ldr     x0, =mail_cmp_scroll
     ldr     w0, [x0]
     cmp     w1, w0
@@ -7884,12 +7897,12 @@ mail_draw_picker:
     sub     w0, w0, #50
     cmp     w20, w0
     b.ge    9f
-    mov     w0, #48
+    mov     w0, #288
     mul     w0, w22, w0
     ldr     x1, =mail_dir_entries
     add     x1, x1, w0, uxtw
     str     x1, [sp, #40]
-    ldr     w0, [x1, #40]
+    ldr     w0, [x1, #268]
     cbz     w0, 2f
     mov     w0, w19
     mov     w1, w20
@@ -7903,9 +7916,9 @@ mail_draw_picker:
     mov     w4, #60
     bl      mail_text_trunc
     ldr     x1, [sp, #40]
-    ldr     w0, [x1, #40]
+    ldr     w0, [x1, #268]
     cbnz    w0, 3f
-    ldr     w0, [x1, #32]
+    ldr     x0, [x1, #256]
     bl      mail_format_size
     ldr     x0, =mail_cx
     ldr     w0, [x0]
@@ -8213,7 +8226,7 @@ mail_click_picker:
     ldr     w0, [x0]
     cmp     w21, w0
     b.ge    mail_click_rich_ret
-    mov     w0, #48
+    mov     w0, #288
     mul     w0, w21, w0
     ldr     x1, =mail_dir_entries
     add     x21, x1, w0, uxtw
@@ -8242,7 +8255,7 @@ mail_click_picker:
     mov     x1, x21
     mov     w2, #96
     bl      mail_strcpy
-    ldr     w0, [x21, #40]
+    ldr     w0, [x21, #268]
     cbnz    w0, 2f
     ldr     x0, =mail_path_scratch
     bl      mail_compose_add_attachment
@@ -8783,8 +8796,8 @@ mail_boundary_seed: .quad 0
 mail_search_buf:    .space 64
 mail_last_link:     .space 256
 mail_att_path:      .space 256
-mail_picker_path:   .space 256
-mail_path_scratch:  .space 256
+mail_picker_path:   .space 1024
+mail_path_scratch:  .space 1024
 mail_size_buf:      .space 32
 mail_num_buf:       .space 32
 mail_hdr_subject:   .space 256
@@ -8807,7 +8820,7 @@ mail_dw_scratch:    .space 1024
 mail_crc_scratch:   .space 64
 mail_idx_scratch:   .space MAIL_DB_IDX_STRIDE
 mail_list_view:     .space MAIL_DB_MAX_MSGS*2
-mail_dir_entries:   .space 64*48
+mail_dir_entries:   .space 64*288
 mail_search_scratch:.space 8192
 mail_ser_text:      .space 16384
 mail_ser_html:      .space 24576

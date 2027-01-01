@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verifica a persistencia das Configuracoes (v0.7) no Unicorn.
 
-Kernel inteiro com SD em memoria (PiOSFS v3 do mkfs.py, harness
+Kernel inteiro com SD em memoria (PiOSFS v4 do mkfs.py, harness
 de test_wallpaper.py): muda volume, tema, ampliacao/rotulos do
 dock, som de inicializacao/cliques, rede/Bluetooth e data/hora
 base, chama settings_save, zera as variaveis (simula reiniciar)

@@ -3,11 +3,12 @@
 // PiOSFS v4 + seguranca -- nucleo em assembly (modulo novo).
 // Formato completo em docs/PIOSFS-V4-E-USUARIOS.md e no modelo
 // executavel tools/piosfs4.py (ferramenta de PC, como mkfs.py).
-// Este modulo NAO esta incluido no boot.S ainda: a integracao
-// v0.8 esta a mexer em fs.S/settings.S/files.S/pia.S ao mesmo
-// tempo; os ganchos exactos estao no documento. Nada aqui foi
-// testado num Pi real -- provas em tools/test_piosfs_v4.py e
-// tools/test_users.py (Unicorn, contra o modelo Python).
+// Ligado ao kernel: fs.S usa fs4_crc32/fs4_name_validate/
+// fs4_super_validate/fs4_journal_valid no caminho principal
+// PiOSFS v4 (montagem, recuperacao do diario, escrita
+// transacional). Nada aqui foi testado num Pi real -- provas
+// em tools/test_piosfs_v4.py, tools/test_users.py e
+// tools/test_fs.py (Unicorn, contra o modelo Python).
 //
 // API:
 //   fs4_crc32          x0=buf x1=len -> w0=crc32 IEEE
@@ -248,7 +249,7 @@ fs4_journal_valid:
     mov     w22, w3                 // n
     mov     x23, x4                 // confirmacao
     cbz     w22, 9f
-    cmp     w22, #256
+    cmp     w22, #64                // alvos u64 num bloco
     b.hi    9f
     ldr     x0, [x19]
     ldr     x1, =0x3430524A534F4950   // "PIOSJR04"

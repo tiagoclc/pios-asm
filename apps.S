@@ -49,7 +49,12 @@
 //   inferior direito ou bordas direita/inferior redimensiona
 //   (minimos por app em app_mins). Clique no dock: abre/
 //   restaura; se ja focada, minimiza. Maximizada ocupa
-//   12,10 1000x662 (area util acima do dock).
+//   12,TOPBAR_H+10 1000x(672-TOPBAR_H-10): abaixo da barra
+//   superior fixa (TOPBAR_H px, topbar_draw.S), base em 672
+//   (area util acima do dock). Nenhuma janela passa acima
+//   da barra: app_set_geom impoe y>=TOPBAR_H em todo caminho
+//   (arrasto, teclado, maximizar/restaurar, abertura .pia e
+//   geometria inicial de apps_init_state).
 //  Serie: m = modo mover (setas/wasd movem a janela focada,
 //   maiusculas=rapido, Enter/Esc termina), r = modo
 //   redimensionar (setas/wasd), z = minimizar, x = max/
@@ -196,22 +201,22 @@ fmt_dec:
     b       5b
 6:  ret
 
-// fmt_size_kb: w0=tamanho em KB, x1=buffer (>=24)
+// fmt_size_kb: x0=tamanho em KB (u64, area em GB), x1=buffer (>=24)
 // Totais sempre em MB/GB com uma casa decimal (virgula
 // pt-BR): abaixo de 1 GB -> "512,0 MB"; a partir de
 // 1 GB -> "1,5 GB". Devolve x0=comprimento.
 fmt_size_kb:
     stp     x19, x20, [sp, #-48]!
     str     x30, [sp, #32]
-    mov     w19, w0                 // KB
+    mov     x19, x0                 // KB u64
     mov     x20, x1                 // buffer
-    ldr     w0, =1048576
-    cmp     w19, w0
+    ldr     x0, =1048576
+    cmp     x19, x0
     b.ge    1f
     // MB: decimos = KB*10/1024
-    mov     w0, #10
-    mul     w0, w19, w0
-    lsr     w0, w0, #10
+    mov     x0, #10
+    mul     x0, x19, x0
+    lsr     x0, x0, #10
     mov     w2, #'M'
     b       2f
 1:  // GB: decimos = KB*10/1048576
@@ -220,11 +225,11 @@ fmt_size_kb:
     lsr     x0, x0, #20
     mov     w2, #'G'
 2:  str     w2, [sp, #16]           // letra da unidade
-    mov     w1, #10
-    udiv    w3, w0, w1              // inteiro
-    msub    w4, w3, w1, w0          // decimo
+    mov     x1, #10
+    udiv    x3, x0, x1              // inteiro
+    msub    x4, x3, x1, x0          // decimo
     str     w4, [sp, #20]
-    mov     w0, w3
+    mov     x0, x3
     mov     x1, x20
     bl      fmt_dec                 // x0=len
     add     x1, x20, x0
@@ -245,17 +250,17 @@ fmt_size_kb:
     ldp     x19, x20, [sp], #48
     ret
 
-// fmt_size_bytes: w0=bytes, x1=buffer (>=24) -> x0=len
+// fmt_size_bytes: x0=bytes (u64), x1=buffer (>=24) -> x0=len
 // Arquivo pequeno: "512 B" / "24 KB"; grande: MB/GB com
 // uma casa decimal (fmt_size_kb).
 fmt_size_bytes:
     stp     x19, x20, [sp, #-48]!
     str     x30, [sp, #32]
-    mov     w19, w0
+    mov     x19, x0
     mov     x20, x1
-    cmp     w19, #1024
+    cmp     x19, #1024
     b.ge    1f
-    mov     w0, w19
+    mov     x0, x19
     mov     x1, x20
     bl      fmt_dec
     add     x1, x20, x0
@@ -266,8 +271,8 @@ fmt_size_bytes:
     strb    wzr, [x1]
     sub     x0, x1, x20
     b       9f
-1:  lsr     w0, w19, #10            // KB
-    cmp     w0, #1024
+1:  lsr     x0, x19, #10            // KB
+    cmp     x0, #1024
     b.ge    2f
     mov     x1, x20
     bl      fmt_dec
@@ -281,7 +286,7 @@ fmt_size_bytes:
     strb    wzr, [x1]
     sub     x0, x1, x20
     b       9f
-2:  lsr     w0, w19, #10
+2:  lsr     x0, x19, #10
     mov     x1, x20
     bl      fmt_size_kb
 9:  ldr     x30, [sp, #32]
@@ -387,6 +392,14 @@ app_geom:                           // w0=id -> x y w h (atual)
     ldp     w2, w3, [x4, #8]
     ret
 // app_set_geom: w0=id w1=x w2=y w3=w w4=h (limites/minimos)
+// Barra superior fixa: y>=TOPBAR_H sempre (a barra e o topo
+// da tela para as janelas) e h<=672-TOPBAR_H (base em 672
+// quando encostada a barra, como a antiga base 10+662). Os
+// tetos vem DEPOIS dos minimos: se min_h passar do espaco
+// util abaixo da barra, ganha o limite da barra. y maximo
+// fica 640 (672-32: titulo visivel acima do dock): a barra
+// so encolhe a area por cima, o dock/base nao mudam, e
+// arrastar para baixo nao encolhe a janela (como antes).
 app_set_geom:
     stp     x19, x30, [sp, #-48]!
     stp     x20, x21, [sp, #16]
@@ -418,9 +431,9 @@ app_set_geom:
 1:  cmp     w22, #1000
     b.le    1f
     mov     w22, #1000
-1:  cmp     w23, #662
+1:  cmp     w23, #672-TOPBAR_H
     b.le    1f
-    mov     w23, #662
+    mov     w23, #672-TOPBAR_H
 1:  mov     w6, #140
     sub     w6, w6, w22
     cmp     w20, w6
@@ -429,9 +442,9 @@ app_set_geom:
 1:  cmp     w20, #884
     b.le    1f
     mov     w20, #884
-1:  cmp     w21, #0
+1:  cmp     w21, #TOPBAR_H
     b.ge    1f
-    mov     w21, #0
+    mov     w21, #TOPBAR_H
 1:  cmp     w21, #640
     b.le    1f
     mov     w21, #640
@@ -640,9 +653,9 @@ app_toggle_max:
     strb    w2, [x1, x19]
     mov     w0, w19
     mov     w1, #12
-    mov     w2, #10
+    mov     w2, #TOPBAR_H+10       // margem de 10 sob a barra
     mov     w3, #1000
-    mov     w4, #662
+    mov     w4, #672-TOPBAR_H-10   // base continua em 672
     bl      app_set_geom
     b       9f
 1:  // restaurar guardada
@@ -708,16 +721,28 @@ apps_init_state:
     strb    wzr, [x0, x19]
     ldr     x0, =win_max
     strb    wzr, [x0, x19]
+    // geometria inicial tambem clampada (barra superior
+    // incluida): app_geoms futuras nao nascem sob a barra
     mov     w0, w19
-    bl      app_def_geom
-    ldr     x5, =win_cur
-    add     x5, x5, w19, uxtw #4
-    stp     w0, w1, [x5]
-    stp     w2, w3, [x5, #8]
+    bl      app_def_geom            // w0=x w1=y w2=w w3=h
+    mov     w4, w3
+    mov     w3, w2
+    mov     w2, w1
+    mov     w1, w0
+    mov     w0, w19
+    bl      app_set_geom            // escreve win_cur clampado
+    mov     w0, w19
+    bl      app_geom                // reler ja clampado
     ldr     x5, =win_saved
     add     x5, x5, w19, uxtw #4
     stp     w0, w1, [x5]
     stp     w2, w3, [x5, #8]
+    // app_set_geom marca resize pendente nas genericas .pia;
+    // no arranque nenhuma esta aberta, limpar o aviso
+    ldr     x5, =pia_wm_resize_pending_arr
+    str     wzr, [x5, x19, lsl #2]
+    ldr     x5, =pia_wm_resize_pending
+    str     wzr, [x5]
     add     w19, w19, #1
     b       1b
 2:  // v0.8: provisionar apps de fabrica (1a vez) e ler a
@@ -1388,9 +1413,9 @@ pia_wm_open_by_name:
     b.ge    62f
     mov     w0, #160
 62: add     w0, w0, #44
-    cmp     w0, #662
+    cmp     w0, #672-TOPBAR_H      // min_h cabe sob a barra
     b.le    62f
-    mov     w0, #662
+    mov     w0, #672-TOPBAR_H
 62: ldr     x1, =pia_wm_min_h_arr
     str     w0, [x1, x23, lsl #2]
     ldr     x1, =pia_wm_min_h
@@ -1412,15 +1437,16 @@ pia_wm_open_by_name:
     mul     w0, w22, w0
     add     w1, w1, w0
     ldr     w21, [sp, #60]
-    mov     w0, #672
+    mov     w0, #672-TOPBAR_H      // centrar entre barra e dock
     sub     w0, w0, w21
-    lsr     w2, w0, #1
+    asr     w2, w0, #1             // com sinal: alta demais -> topo
+    add     w2, w2, #TOPBAR_H
     mov     w0, #22
     mul     w0, w22, w0
     add     w2, w2, w0
-    cmp     w2, #8
+    cmp     w2, #TOPBAR_H
     b.ge    64f
-    mov     w2, #8
+    mov     w2, #TOPBAR_H
 64: ldr     x0, =win_max
     strb    wzr, [x0, x23]
     ldr     x0, =win_min
@@ -1981,6 +2007,9 @@ apps_draw_all:
     bl      gui_draw_desktop
     b       9f
 8:  bl      pia_wm_draw_toast
+    bl      clip_set_full           // barra/menu sem clip de janela
+    bl      topbar_draw             // barra superior translucida
+    bl      topbar_menu_draw        // menu sobre qualquer janela
 9:  ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
     ret
@@ -4006,6 +4035,8 @@ wheel_settings:
 1:  // conteudo: Aplicativos pagina, Fontes lista; resto: setas
     ldr     x0, =set_section
     ldr     w0, [x0]
+    cmp     w0, #1                  // Wi-Fi: rola a lista
+    b.eq    8f
     cmp     w0, #7                  // Aplicativos
     b.eq    4f
     cmp     w0, #8                  // Fontes
@@ -4040,6 +4071,28 @@ wheel_settings:
     b.ge    7f
     mov     w1, #0
 7:  str     w1, [x0]
+8:  ldr     x0, =wifi_list_first
+    ldr     w1, [x0]
+    cmp     w19, #0
+    b.gt    6f
+    add     w1, w1, #3
+    b       7f
+6:  sub     w1, w1, #3
+7:  cmp     w1, #0
+    b.ge    6f
+    mov     w1, #0
+6:  ldr     x0, =wifi_scan_n
+    ldr     w2, [x0]
+    sub     w2, w2, #5
+    cmp     w2, #0
+    b.ge    6f
+    mov     w2, #0
+6:  cmp     w1, w2
+    b.le    6f
+    mov     w1, w2
+6:  ldr     x0, =wifi_list_first
+    str     w1, [x0]
+    b       wheel_redraw
 wheel_redraw:
     mov     w0, w23
     bl      app_redraw
@@ -4136,6 +4189,23 @@ gui_click_common:                   // w0=1 se botao direito
     str     wzr, [x0]
     b       click_redraw_all
 click_no_alttab:
+    // barra superior: icone abre/troca/fecha o menu;
+    // menu aberto consome cliques (fora fecha)
+    mov     w0, w19
+    mov     w1, w20
+    bl      topbar_hit
+    cmp     w0, #0
+    b.lt    1f
+    bl      topbar_menu_open        // toggle/troca
+    b       click_redraw_all
+1:  bl      topbar_menu_is_open
+    cbz     w0, 2f
+    mov     w0, w19
+    mov     w1, w20
+    bl      topbar_menu_click       // dentro age; fora fecha
+    b       click_redraw_all
+2:  cmp     w20, #TOPBAR_H
+    b.lt    click_done2             // barra sem icone: consome
     bl      menu_ctx_is_open
     cbz     w0, click_no_menu
     mov     w0, w19
@@ -4525,7 +4595,12 @@ key_alttab_cancel:
     bl      gui_redraw_all
     b       key_done
 key_no_alttab:
-    cmp     w19, #27                // Esc fecha menu contextual
+    mov     w0, w19
+    bl      topbar_menu_key         // Esc fecha menu da barra
+    cbz     w0, 1f
+    bl      gui_redraw_all
+    b       key_done
+1:  cmp     w19, #27                // Esc fecha menu contextual
     b.ne    1f
     bl      menu_ctx_is_open
     cbz     w0, 1f
@@ -4974,7 +5049,8 @@ apps_tick:
     bl      monitor_sample          // CPU% + historico (1x/s)
     bl      clock_service_tick
     bl      cursor_restore
-    bl      gui_draw_clock
+    bl      gui_draw_desktop        // inclui barra/menu (relogio 1s)
+    bl      menu_ctx_draw
     bl      app_topmost
     mov     w19, w0
     cmp     w19, #APP_CLOCK
@@ -5894,12 +5970,15 @@ cal_key:                            // w0=tecla -> w0=1 consumiu
 
 // ============================================================
 // RELOGIO
-// Janela 120,90 420x480. Hora base 20:36:00 + uptime, ajustavel
-// com botoes +1h/+1m (offset em segundos). Analogico + digital.
+// Janela 90,30 560x640 (centro x=370). Grade unica de 4
+// colunas de 108 px com passo 116 a partir de CLK_X=142:
+// 142/258/374/490, bloco 142..598 centrado na janela.
+// Abas, estilo e +1 hora/+1 min partilham colunas/larguras;
+// mostrador e pilula digital centrados em CLK_CX=370.
 // ============================================================
-.equ CLK_X, 120
+.equ CLK_X, 142
 .equ CLK_Y, 90
-.equ CLK_CX, 330                    // CLK_X+210
+.equ CLK_CX, 370                    // CLK_X+228 = centro janela
 .equ CLK_CY, 290                    // CLK_Y+200
 .equ CLK_R, 150
 
@@ -6199,39 +6278,45 @@ clockapp_draw:
     add     x1, x22, #6
     bl      fmt_2digit
     strb    wzr, [x22, #8]
-    mov     w0, #(CLK_X+142)
+    mov     w0, #(CLK_X+150)
     mov     w1, #(CLK_Y+361)
-    mov     w2, #140
+    mov     w2, #160
     mov     w3, #32
     mov     w4, #16
     ldr     w5, =COL_BTN_SHADOW
     bl      fill_rounded_rect
-    mov     w0, #(CLK_X+140)
+    mov     w0, #(CLK_CX-80)
     mov     w1, #(CLK_Y+358)
-    mov     w2, #140
+    mov     w2, #160
     mov     w3, #32
     mov     w4, #16
     ldr     w5, =COL_PANEL
     bl      fill_rounded_rect
-    mov     w0, #(CLK_X+146)
-    mov     w1, #(CLK_Y+358)
+    // digital centrado ao pixel na pilula (medido na fonte)
+    mov     x0, x22
+    mov     w1, #2
+    bl      text_width_p
+    lsr     w0, w0, #1
+    mov     w1, #CLK_CX
+    sub     w0, w1, w0
+    mov     w1, #(CLK_Y+363)
     mov     x2, x22
     ldr     w3, =GUI_WHITE
     mov     w4, #2
     bl      draw_text_s
     // botoes +1h +1m
-    mov     w0, #(CLK_X+90)
+    mov     w0, #(CLK_X+116)
     mov     w1, #(CLK_Y+398)
-    mov     w2, #100
+    mov     w2, #108
     mov     w3, #34
     ldr     x4, =str_clk_h
     mov     w5, #BTN_PRIMARY
     mov     w6, #BTN_AUTO
     mov     w7, #11
     bl      draw_button2
-    mov     w0, #(CLK_X+230)
+    mov     w0, #(CLK_X+232)
     mov     w1, #(CLK_Y+398)
-    mov     w2, #100
+    mov     w2, #108
     mov     w3, #34
     ldr     x4, =str_clk_m
     mov     w5, #BTN_ACCENT
@@ -6272,13 +6357,13 @@ clock_click_old:
     b.lt    9f
     cmp     w1, #492
     b.ge    9f
-    cmp     w0, #120
+    cmp     w0, #168
     b.lt    9f
-    cmp     w0, #220
+    cmp     w0, #276
     b.lt    1f
-    cmp     w0, #260
+    cmp     w0, #284
     b.lt    9f
-    cmp     w0, #360
+    cmp     w0, #392
     b.ge    9f
     mov     x0, #60
     b       2f
@@ -6724,6 +6809,9 @@ wm_animate:
     mov     w20, w1
     bl      app_geom
     mov     w21, w1                 // y original
+    mov     w5, #TOPBAR_H           // nunca animar sob a barra:
+    cmp     w21, w5                 // escreve win_cur direto,
+    csel    w21, w21, w5, ge        // fora de app_set_geom
     str     w0, [sp, #48]           // x
     str     w2, [sp, #52]           // w
     str     w3, [sp, #56]           // h
@@ -6972,11 +7060,12 @@ wm_mode_key:
     ldp     x19, x20, [sp], #80
     ret
 
-// draw_wm_banner: faixa no topo com o modo ativo
+// draw_wm_banner: faixa com o modo ativo, abaixo da barra
+// superior (margem de 12 como antes, agora sob a barra)
 draw_wm_banner:
     stp     x19, x30, [sp, #-16]!
     mov     w0, #332
-    mov     w1, #14
+    mov     w1, #TOPBAR_H+14
     mov     w2, #360
     mov     w3, #30
     mov     w4, #15
@@ -6984,7 +7073,7 @@ draw_wm_banner:
     mov     w6, #110
     bl      blend_rounded_rect
     mov     w0, #332
-    mov     w1, #12
+    mov     w1, #TOPBAR_H+12
     mov     w2, #360
     mov     w3, #30
     mov     w4, #15
@@ -6992,7 +7081,7 @@ draw_wm_banner:
     ldr     w6, =0x000A2E3A
     bl      gradient_rounded_rect
     mov     w0, #333
-    mov     w1, #13
+    mov     w1, #TOPBAR_H+13
     mov     w2, #358
     mov     w3, #28
     mov     w4, #14
@@ -7007,7 +7096,7 @@ draw_wm_banner:
     b       2f
 1:  ldr     x2, =str_wm_resize
 2:  mov     w0, #356
-    mov     w1, #19
+    mov     w1, #TOPBAR_H+19
     ldr     w3, =GUI_WHITE
     bl      draw_text_t
     ldp     x19, x30, [sp], #16
@@ -7106,9 +7195,9 @@ gui_alttab_usb_release:
 alttab_panel_geom:
     ldr     x0, =alttab_n
     ldr     w0, [x0]
-    cmp     w0, #9
+    cmp     w0, #7
     b.le    1f
-    mov     w2, #9
+    mov     w2, #7
     b       2f
 1:  mov     w2, w0
     cmp     w2, #4
@@ -7116,9 +7205,8 @@ alttab_panel_geom:
     mov     w2, #4                  // largura minima p/ ajuda
 2:  add     w3, w0, w2
     sub     w3, w3, #1
-    mov     w4, #9
-    udiv    w3, w3, w4
-    mov     w4, #96
+    udiv    w3, w3, w2             // linhas = ceil(n/cols)
+    mov     w4, #120
     mul     w0, w2, w4
     add     w0, w0, #24
     mov     w1, #1024
@@ -7126,7 +7214,7 @@ alttab_panel_geom:
     lsr     w0, w0, #1              // px
     mov     w4, #112
     mul     w1, w3, w4
-    add     w1, w1, #88
+    add     w1, w1, #104
     mov     w4, #768
     sub     w1, w4, w1
     lsr     w1, w1, #1
@@ -7143,12 +7231,12 @@ draw_alttab:
     mov     w20, w1                 // py
     mov     w21, w2                 // cols
     mov     w22, w3                 // rows
-    mov     w0, #96
+    mov     w0, #120
     mul     w23, w21, w0
     add     w23, w23, #24           // pw
     mov     w0, #112
     mul     w24, w22, w0
-    add     w24, w24, #88           // ph: icones+rotulos+ajuda
+    add     w24, w24, #104           // ph: icones+rotulos+ajuda
     add     w0, w19, #2
     add     w1, w20, #6
     mov     w2, w23
@@ -7180,14 +7268,14 @@ draw_alttab:
     b.ge    9f
     udiv    w0, w26, w21            // linha
     msub    w1, w0, w21, w26        // coluna
-    mov     w2, #96
+    mov     w2, #120
     mul     w1, w1, w2
     add     w1, w1, w19
     add     w1, w1, #16             // tx
     cmp     w25, w21
     b.ge    3f
     sub     w2, w21, w25
-    mov     w3, #48
+    mov     w3, #60
     mul     w2, w2, w3
     add     w1, w1, w2
 3:  str     w1, [sp, #72]
@@ -7201,7 +7289,7 @@ draw_alttab:
     cmp     w0, w26
     b.ne    2f
     ldr     w0, [sp, #72]
-    sub     w0, w0, #4
+    add     w0, w0, #8
     ldr     w1, [sp, #76]
     sub     w1, w1, #4
     mov     w2, #96
@@ -7216,6 +7304,7 @@ draw_alttab:
     // icone SSAA 88 squircle raio 19 (22,4%), glifo 70
     ldr     w0, [sp, #80]
     ldr     w1, [sp, #72]
+    add     w1, w1, #12
     ldr     w2, [sp, #76]
     mov     w3, #88
     mov     w4, #70
@@ -7232,13 +7321,13 @@ draw_alttab:
     bl      pia_wm_title_ptr_win
     b       5f
 4:  mov     w0, w1
-    bl      app_title_ptr
+    bl      app_short_ptr
 5:  str     x0, [sp, #56]
     mov     w1, #0
     bl      text_width_p
     lsr     w1, w0, #1
     ldr     w0, [sp, #72]
-    add     w0, w0, #44
+    add     w0, w0, #56
     sub     w0, w0, w1
     ldr     w1, [sp, #76]
     add     w1, w1, #92
@@ -7257,7 +7346,7 @@ draw_alttab:
     lsr     w2, w2, #1
     sub     w0, w0, w2
     add     w1, w20, w24
-    sub     w1, w1, #30
+    sub     w1, w1, #34
     ldr     x2, =str_alttab_hint
     ldr     w3, =GUI_MUTED
     bl      draw_text_t
@@ -7290,14 +7379,14 @@ alttab_click:
     b.ge    9f
     udiv    w1, w0, w21
     msub    w2, w1, w21, w0
-    mov     w3, #96
+    mov     w3, #120
     mul     w2, w2, w3
     add     w2, w2, w19
     add     w2, w2, #16             // tx
     cmp     w24, w21
     b.ge    3f
     sub     w3, w21, w24
-    mov     w4, #48
+    mov     w4, #60
     mul     w3, w3, w4
     add     w2, w2, w3
 3:  mul     w1, w1, w3
@@ -8110,12 +8199,12 @@ clock_tabs_draw:
     mov     w19, #0
 1:  cmp     w19, #4
     b.ge    2f
-    mov     w0, #104
+    mov     w0, #116
     mul     w0, w19, w0
     add     w0, w0, #CLK_X
     mov     w1, #CLK_Y
-    sub     w1, w1, #28
-    mov     w2, #96
+    sub     w1, w1, #20
+    mov     w2, #108
     mov     w3, #34
     ldr     x4, =clock_tab_names
     ldr     x4, [x4, w19, uxtw #3]
@@ -8125,15 +8214,15 @@ clock_tabs_draw:
     mov     w5, #BTN_SECONDARY
     b.ne    3f
     mov     w5, #BTN_PRIMARY
-3:  mov     w0, #104
+3:  mov     w0, #116
     mul     w0, w19, w0
     add     w0, w0, #CLK_X
     mov     w1, #CLK_Y
-    sub     w1, w1, #28
-    mov     w2, #96
+    sub     w1, w1, #20
+    mov     w2, #108
     mov     w3, #34
     mov     w6, #BTN_AUTO
-    add     w7, w19, #60
+    mov     w7, #-1               // sem icone: texto centrado
     bl      draw_button2
     add     w19, w19, #1
     b       1b
@@ -8158,11 +8247,11 @@ clock_tab_relogio:
     mov     w19, #0
 1:  cmp     w19, #3
     b.ge    2f
-    mov     w0, #104
+    mov     w0, #116
     mul     w0, w19, w0
-    add     w0, w0, #(CLK_X+110)
+    add     w0, w0, #(CLK_X+116)
     mov     w1, #(CLK_Y+446)
-    mov     w2, #96
+    mov     w2, #108
     mov     w3, #32
     ldr     x4, =clock_style_names
     ldr     x4, [x4, w19, uxtw #3]
@@ -8172,14 +8261,14 @@ clock_tab_relogio:
     mov     w5, #BTN_SECONDARY
     b.ne    3f
     mov     w5, #BTN_PRIMARY
-3:  mov     w0, #104
+3:  mov     w0, #116
     mul     w0, w19, w0
-    add     w0, w0, #(CLK_X+110)
+    add     w0, w0, #(CLK_X+116)
     mov     w1, #(CLK_Y+446)
-    mov     w2, #96
+    mov     w2, #108
     mov     w3, #32
     mov     w6, #BTN_AUTO
-    add     w7, w19, #70
+    mov     w7, #-1               // sem icone: texto centrado
     bl      draw_button2
     add     w19, w19, #1
     b       1b
@@ -8188,7 +8277,7 @@ clock_tab_relogio:
     ldr     w0, [x0]
     cmp     w0, #2
     b.ne    3f
-    mov     w0, #(CLK_X+40)
+    mov     w0, #(CLK_CX-170)
     mov     w1, #(CLK_Y+120)
     mov     w2, #340
     mov     w3, #180
@@ -8199,7 +8288,12 @@ clock_tab_relogio:
     sub     sp, sp, #32
     mov     x22, sp
     bl      fmt_hora_buf            // w0 h w1 m w2 s x22 buf
-    mov     w0, #(CLK_X+90)
+    mov     x0, x22
+    mov     w1, #2
+    bl      text_width_p
+    lsr     w0, w0, #1
+    mov     w1, #CLK_CX
+    sub     w0, w1, w0
     mov     w1, #(CLK_Y+185)
     mov     x2, x22
     ldr     w3, =GUI_WHITE
@@ -8208,35 +8302,36 @@ clock_tab_relogio:
     add     sp, sp, #32
 3:  // NTP: toggle + atualizar agora + estado
     mov     w0, #CLK_X
-    mov     w1, #(CLK_Y+492)
+    mov     w1, #(CLK_Y+488)
     ldr     x2, =str_clk_ntp
     ldr     w3, =COL_INK
     bl      draw_text_t
-    mov     w0, #(CLK_X+150)
-    mov     w1, #(CLK_Y+488)
-    mov     w2, #110
+    mov     w0, #CLK_X
+    mov     w1, #(CLK_Y+514)
+    mov     w2, #108
     mov     w3, #32
     ldr     x0, =clock_ntp_on
     ldr     w0, [x0]
     ldr     x4, =str_off
     cbz     w0, 4f
     ldr     x4, =str_on
-4:  mov     w0, #(CLK_X+150)
+4:  mov     w0, #CLK_X
+    mov     w1, #(CLK_Y+514)
     mov     w5, #BTN_SECONDARY
     mov     w6, #BTN_AUTO
-    mov     w7, #73
+    mov     w7, #-1               // sem icone: texto centrado
     bl      draw_button2
-    mov     w0, #(CLK_X+272)
-    mov     w1, #(CLK_Y+488)
-    mov     w2, #150
+    mov     w0, #(CLK_X+116)
+    mov     w1, #(CLK_Y+514)
+    mov     w2, #224
     mov     w3, #32
     ldr     x4, =str_clk_ntp_now
     mov     w5, #BTN_PRIMARY
     mov     w6, #BTN_AUTO
-    mov     w7, #74
+    mov     w7, #-1               // sem icone: texto centrado
     bl      draw_button2
     mov     w0, #CLK_X
-    mov     w1, #(CLK_Y+532)
+    mov     w1, #(CLK_Y+558)
     ldr     x2, =clock_ntp_status
     ldr     w3, =COL_MUTED
     bl      draw_text_small
@@ -8245,9 +8340,9 @@ clock_tab_relogio:
 clock_tab_alarme:
     // cobre o mostrador com painel da lista
     mov     w0, #(CLK_X-10)
-    mov     w1, #(CLK_Y-4)
+    mov     w1, #(CLK_Y+24)
     mov     w2, #440
-    mov     w3, #560
+    mov     w3, #532
     mov     w4, #18
     ldr     w5, =COL_PAPER
     bl      fill_rounded_rect
@@ -8258,7 +8353,7 @@ clock_tab_alarme:
     mul     w20, w19, w0            // offset alarme
     mov     w0, #150
     mul     w21, w19, w0
-    add     w21, w21, #(CLK_Y+16)   // y linha
+    add     w21, w21, #(CLK_Y+44)   // y linha
     mov     w0, #(CLK_X+8)
     mov     w1, w21
     ldr     x2, =str_clk_alarme
@@ -8369,9 +8464,9 @@ clock_tab_alarme:
 
 clock_tab_crono:
     mov     w0, #(CLK_X-10)
-    mov     w1, #(CLK_Y-4)
+    mov     w1, #(CLK_Y+24)
     mov     w2, #440
-    mov     w3, #560
+    mov     w3, #532
     mov     w4, #18
     ldr     w5, =COL_PAPER
     bl      fill_rounded_rect
@@ -8380,7 +8475,7 @@ clock_tab_crono:
     mov     x1, sp
     bl      fmt_ms_buf
     mov     w0, #(CLK_X+70)
-    mov     w1, #(CLK_Y+80)
+    mov     w1, #(CLK_Y+108)
     mov     x2, sp
     ldr     w3, =COL_INK
     mov     w4, #2
@@ -8391,8 +8486,8 @@ clock_tab_crono:
     b.ge    2f
     mov     w0, #140
     mul     w0, w19, w0
-    add     w0, w0, #CLK_X
-    mov     w1, #(CLK_Y+150)
+    add     w0, w0, #(CLK_X+8)
+    mov     w1, #(CLK_Y+178)
     mov     w2, #128
     mov     w3, #36
     ldr     x4, =clock_crono_names
@@ -8402,12 +8497,12 @@ clock_tab_crono:
     add     w7, w19, #140
     mov     w0, #140
     mul     w0, w19, w0
-    add     w0, w0, #CLK_X
+    add     w0, w0, #(CLK_X+8)
     bl      draw_button2
     add     w19, w19, #1
     b       1b
 2:  mov     w0, #CLK_X
-    mov     w1, #(CLK_Y+210)
+    mov     w1, #(CLK_Y+238)
     ldr     x2, =str_clk_voltas
     ldr     w3, =COL_INK
     bl      draw_text_t
@@ -8426,7 +8521,7 @@ clock_tab_crono:
     mov     w0, #CLK_X
     mov     w1, #30
     mul     w1, w19, w1
-    add     w1, w1, #(CLK_Y+244)
+    add     w1, w1, #(CLK_Y+272)
     mov     x2, sp
     ldr     w3, =COL_MUTED
     bl      draw_text_t
@@ -8436,9 +8531,9 @@ clock_tab_crono:
 
 clock_tab_timer:
     mov     w0, #(CLK_X-10)
-    mov     w1, #(CLK_Y-4)
+    mov     w1, #(CLK_Y+24)
     mov     w2, #440
-    mov     w3, #560
+    mov     w3, #532
     mov     w4, #18
     ldr     w5, =COL_PAPER
     bl      fill_rounded_rect
@@ -8448,7 +8543,7 @@ clock_tab_timer:
     mov     x1, sp
     bl      fmt_ms_buf
     mov     w0, #(CLK_X+70)
-    mov     w1, #(CLK_Y+80)
+    mov     w1, #(CLK_Y+108)
     mov     x2, sp
     ldr     w3, =COL_INK
     mov     w4, #2
@@ -8457,25 +8552,25 @@ clock_tab_timer:
     mov     w19, #0
 1:  cmp     w19, #4
     b.ge    2f
-    mov     w0, #104
+    mov     w0, #116
     mul     w0, w19, w0
     add     w0, w0, #CLK_X
-    mov     w1, #(CLK_Y+150)
-    mov     w2, #96
+    mov     w1, #(CLK_Y+178)
+    mov     w2, #108
     mov     w3, #36
     ldr     x4, =clock_timer_names
     ldr     x4, [x4, w19, uxtw #3]
     mov     w5, #BTN_PRIMARY
     mov     w6, #BTN_AUTO
     add     w7, w19, #150
-    mov     w0, #104
+    mov     w0, #116
     mul     w0, w19, w0
     add     w0, w0, #CLK_X
     bl      draw_button2
     add     w19, w19, #1
     b       1b
 2:  mov     w0, #CLK_X
-    mov     w1, #(CLK_Y+220)
+    mov     w1, #(CLK_Y+248)
     ldr     x2, =str_clk_timer_nota
     ldr     w3, =COL_MUTED
     bl      draw_text_small
@@ -8924,15 +9019,16 @@ clock_click_new:
     str     x30, [sp, #32]
     mov     w19, w0
     mov     w20, w1
-    // abas: y 62..96 desenho (CLK_Y-28), clique relativo
-    cmp     w20, #28
+    // abas: desenho x142/258/374/490 y70..104; rel. janela
+    // x52 passo116, y40..74 (grade unica do relogio)
+    cmp     w20, #40
     b.lt    9f
-    cmp     w20, #70
+    cmp     w20, #74
     b.ge    1f
-    cmp     w19, #30
+    cmp     w19, #52
     b.lt    9f
-    sub     w0, w19, #30
-    mov     w1, #104
+    sub     w0, w19, #52
+    mov     w1, #116
     udiv    w0, w0, w1
     cmp     w0, #4
     b.ge    9f
@@ -8951,10 +9047,10 @@ clock_click_new:
     b.lt    9f
     cmp     w20, #250
     b.ge    9f
-    sub     w0, w19, #30
+    sub     w0, w19, #52
     cmp     w0, #0
     b.lt    9f
-    mov     w1, #104
+    mov     w1, #116
     udiv    w0, w0, w1
     cmp     w0, #0
     b.eq    2f
@@ -8995,7 +9091,7 @@ clock_click_crono:
     b.lt    9f
     cmp     w20, #250
     b.ge    9f
-    sub     w0, w19, #30
+    sub     w0, w19, #60
     cmp     w0, #0
     b.lt    9f
     mov     w1, #140
@@ -9046,10 +9142,10 @@ clock_click_relogio:
     b.lt    9f
     cmp     w20, #542
     b.ge    1f
-    sub     w0, w19, #140
+    sub     w0, w19, #168
     cmp     w0, #0
     b.lt    9f
-    mov     w1, #104
+    mov     w1, #116
     udiv    w0, w0, w1
     cmp     w0, #3
     b.ge    9f
@@ -9057,11 +9153,15 @@ clock_click_relogio:
     str     w0, [x1]
     bl      clock_save
     b       8f
-1:  cmp     w20, #548
+1:  cmp     w20, #570
     b.lt    9f
-    cmp     w20, #584
+    cmp     w20, #612
     b.ge    9f
-    cmp     w19, #302
+    cmp     w19, #52
+    b.lt    9f
+    cmp     w19, #392
+    b.ge    9f
+    cmp     w19, #168
     b.ge    2f
     ldr     x0, =clock_ntp_on
     ldr     w1, [x0]
@@ -9090,7 +9190,7 @@ clock_click_alarme:
     str     x1, [sp, #40]
     cmp     w22, #44
     b.ge    1f
-    sub     w0, w19, #240
+    sub     w0, w19, #262
     cmp     w0, #0
     b.lt    9f
     mov     w1, #52
@@ -9132,7 +9232,7 @@ clock_click_alarme:
     b       5b
 1:  cmp     w22, #88
     b.ge    1f
-    sub     w0, w19, #38
+    sub     w0, w19, #60
     cmp     w0, #0
     b.lt    9f
     mov     w1, #44
@@ -9212,7 +9312,7 @@ monitor_extra_draw:
     add     x0, sp, #48
     bl      fs_stats
     ldr     w21, [sp, #48]          // arquivos
-    ldr     x22, [sp, #64]          // bytes total
+    ldr     x22, [sp, #56]          // bytes total (@8)
     add     w0, w19, #150
     mov     w1, w20
     mov     w2, w21

@@ -15,7 +15,7 @@
 CLANG ?= clang
 LLD   ?= ld.lld
 
-SRC = boot.S hal.S gui.S apps.S files.S sd.S fs.S fs4.S users.S \
+SRC = boot.S hal.S gui.S topbar_draw.S apps.S topbar_state.S topbar_menu.S files.S sd.S fs.S fs4.S users.S \
       fonts.S fonts_data.inc usb.S usbgadget.S net.S mail.S html.S sound.S \
       media.S mp3.S mp3_tables.inc aac.S aac_tables.inc \
       settings.S crypto.S ssh.S session.S pia.S \

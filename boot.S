@@ -32,6 +32,13 @@
 // NOTA: os .include do assembler NAO passam pelo pre-processador,
 // por isso a placa e o EMMC vao como equates daqui (hal.S/sd.S).
 .equ PIOS_BOARD_ASM, PIOS_BOARD
+// Zona .pia: Pi3 128 MiB; Pi4/Pi5 256 MiB (buffers 4K + cache
+// PiOSFS v4 empurram o BSS para ~175 MiB nessas placas).
+#if PIOS_BOARD == 3
+.equ PIA_BASE_ASM, 0x08000000
+#else
+.equ PIA_BASE_ASM, 0x10000000
+#endif
 #if PIOS_BOARD == 4
 .equ EMMC_BASE, 0xFE340000
 #elif PIOS_BOARD == 5
@@ -2544,12 +2551,15 @@ exec_done:
 
 .include "hal.S"   // deteccao Pi3/Pi4/Pi5, GIC, layout 4K
 .include "gui.S"
+.include "topbar_draw.S" // barra superior: TOPBAR_H p/ apps.S
 .include "apps.S"
+.include "topbar_state.S"
+.include "topbar_menu.S"
 .include "files.S"
 .include "sd.S"
 .include "fs.S"
-.include "fs4.S"   // PiOSFS v4: modulo provado, ainda nao ligado
-.include "users.S" // utilizadores/guard: idem (ver docs)
+.include "fs4.S"   // PiOSFS v4: nucleo ligado ao fs.S
+.include "users.S" // utilizadores/guard ligados (ver docs)
 .include "fonts.S"
 .include "usb.S"
 .include "usbgadget.S" // depuracao USB CDC-ACM + registo (docs/DEPURACAO-USB.md)
@@ -2578,7 +2588,7 @@ msg_prompt:
 msg_unknown:
     .asciz "Comando desconhecido: "
 msg_help:
-    .asciz "Comandos:\n  help    esta ajuda\n  info    placa, CPU, nivel de excecao, framebuffer\n  placa   placa detetada (Pi 3/4/5) e fonte\n  uptime  segundos desde a inicializacao\n  echo X  imprime X\n  clear   limpa a tela HDMI\n  gui     ambiente grafico (q sai)\n  sdinfo  inicializa/mostra o cartao SD\n  mbr     particoes do cartao\n  ls      arquivos PiOSFS (particao 2)\n  cat X   mostra o arquivo X\n  usb     inicializa USB/HID (experimental)\n  usbgadget [ligar|desligar|otg]  consola depuracao USB CDC-ACM (Pi4/Pi5 USB-C)\n  log [salvar|auto]  registo depuracao (depuracao.log no cartao)\n  write N T  salva texto T no arquivo N (PiOSFS v3)\n  rm N    exclui o arquivo N\n  sdtest  testa escrita SD em bloco reservado\n  net     Ethernet LAN9514: DHCP/ARP/ping\n  bt      Bluetooth: bt scan/list/pair N [PIN]/unpair N/off\n  nucleo  IRQ/ticks/tarefas/heap/nucleos SMP\n  heap    auto-teste do alocador\n  tarefas demo do escalonador preemptivo (A/B/C)\n  ntp [servidor]  acertar relogio/calendario pela rede (sem RTC)\n  eco [porta]  servidor TCP de eco (listen; q sai)\n  tcp IP/NOME PORTA [texto]  cliente TCP (execute net antes)\n  beep [Hz]  tom no jack de fones\n  som     estado do audio PWM (som teste/off)\n  reboot  reinicia o Pi\n  halt    para o CPU\n"
+    .asciz "Comandos:\n  help    esta ajuda\n  info    placa, CPU, nivel de excecao, framebuffer\n  placa   placa detetada (Pi 3/4/5) e fonte\n  uptime  segundos desde a inicializacao\n  echo X  imprime X\n  clear   limpa a tela HDMI\n  gui     ambiente grafico (q sai)\n  sdinfo  inicializa/mostra o cartao SD\n  mbr     particoes do cartao\n  ls      arquivos PiOSFS (particao 2)\n  cat X   mostra o arquivo X\n  usb     inicializa USB/HID (experimental)\n  usbgadget [ligar|desligar|otg]  consola depuracao USB CDC-ACM (Pi4/Pi5 USB-C)\n  log [salvar|auto]  registo depuracao (depuracao.log no cartao)\n  write N T  salva texto T no arquivo N (PiOSFS v4)\n  rm N    exclui o arquivo N\n  sdtest  testa escrita SD em bloco reservado\n  net     Ethernet LAN9514: DHCP/ARP/ping\n  bt      Bluetooth: bt scan/list/pair N [PIN]/unpair N/off\n  nucleo  IRQ/ticks/tarefas/heap/nucleos SMP\n  heap    auto-teste do alocador\n  tarefas demo do escalonador preemptivo (A/B/C)\n  ntp [servidor]  acertar relogio/calendario pela rede (sem RTC)\n  eco [porta]  servidor TCP de eco (listen; q sai)\n  tcp IP/NOME PORTA [texto]  cliente TCP (execute net antes)\n  beep [Hz]  tom no jack de fones\n  som     estado do audio PWM (som teste/off)\n  reboot  reinicia o Pi\n  halt    para o CPU\n"
 msg_info1:
     .asciz "MIDR_EL1: 0x"
 msg_info2:

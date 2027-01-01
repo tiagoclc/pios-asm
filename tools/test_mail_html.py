@@ -7,7 +7,7 @@
 import os, struct, subprocess, sys, tempfile, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EX = "/tmp/pios-mail-exemplos"
+EX = os.path.join(ROOT, "files-exemplo")
 
 STUBS = r"""
 .section .text,"ax",@progbits
@@ -224,7 +224,7 @@ def main():
         if nome.endswith(".eml"):
             fs["/" + nome] = open(os.path.join(EX, nome), "rb").read()
     fs["/Usuário/relatorio.txt"] = b"Vendas do dia: 29,40 EUR\n"
-    fs["/Usuário/logo.png"] = open(os.path.join(EX, "logo.png"), "rb").read()
+    fs["/Usuário/logo.png"] = open(os.path.join(EX, "teste.png"), "rb").read()
     dirs = {"/", "/Usuário", "/Documentos"}
     raised = []
 
@@ -301,12 +301,14 @@ def main():
                     entries.append((d.rsplit("/", 1)[-1], 0, 1))
             entries = entries[:(x2 & 0xFFFFFFFF)]
             for i, (nome, tam, tipo) in enumerate(entries):
-                ent = bytearray(48)
-                nb = nome.encode()[:31]
+                # dirent v4 alargado: 288B, nome[256],
+                # tamanho u64@256, pai@264, tipo u8@268
+                ent = bytearray(288)
+                nb = nome.encode()[:255]
                 ent[:len(nb)] = nb
-                struct.pack_into("<I", ent, 32, tam)
-                struct.pack_into("<I", ent, 40, tipo)
-                uc_.mem_write(x1 + i * 48, bytes(ent))
+                struct.pack_into("<Q", ent, 256, tam)
+                ent[268] = tipo
+                uc_.mem_write(x1 + i * 288, bytes(ent))
             ret = len(entries)
         elif name == "md_decode_image":
             ret = decode_png_stub()

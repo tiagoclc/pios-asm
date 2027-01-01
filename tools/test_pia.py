@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verifica o formato/carregador .pia (pia.S) no Unicorn.
 
-Compila fs.S + pia.S com stubs (disco em memoria como em
+Compila fs4.S + fs.S + pia.S com stubs (disco em memoria como em
 tools/test_fs.py; desenho/widgets/som/rede/Bluetooth
 registados em memoria), instala o exemplo.pia num PiOSFS
 v3 real, abre-o como o gestor de janelas faria (launch ->
@@ -36,7 +36,8 @@ spec.loader.exec_module(make_pia)
 
 STUBS = r"""
 .section .text,"ax",@progbits
-.globl sd_read_blocks, sd_write_blocks, print_string, print_dec
+.globl sd_read_blocks, sd_write_blocks, sd_flush
+.globl print_string, print_dec
 .globl putc, strcmp, disk_buf, sector_buf, part2_lba
 .globl part2_sectors, line_buffer, arg1, arg2, data_buf, out_buf
 sd_read_blocks:
@@ -62,6 +63,9 @@ sd_write_blocks:
     sub w1, w1, #1
     b 1b
 2:  mov w0, #0
+    ret
+sd_flush:
+    mov w0, #0
     ret
 print_string:
 print_dec:
@@ -473,7 +477,7 @@ def build(tmp):
     src = os.path.join(tmp, "test.S")
     with open(src, "w") as f:
         f.write(STUBS)
-        for nome in ("fs.S", "pia.S"):
+        for nome in ("fs4.S", "fs.S", "pia.S"):
             with open(os.path.join(ROOT, nome)) as g:
                 f.write(g.read())
     ld = os.path.join(tmp, "link.ld")
@@ -584,7 +588,7 @@ def check(cond, msg):
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         code, syms = build(tmp)
-        # disco PiOSFS v3 com exemplo.pia + quebrado.pia
+        # disco PiOSFS v4 com exemplo.pia + quebrado.pia
         with open(os.path.join(ROOT, "files-exemplo/exemplo.pia"),
                   "rb") as f:
             exemplo = f.read()

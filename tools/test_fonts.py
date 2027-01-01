@@ -410,7 +410,8 @@ def main():
         k.call("font_ui_set", 0)
 
         # --- instalacao TTF de exemplo ---
-        example = "/tmp/Caladea-Regular.ttf"
+        example = os.path.join(ROOT, "files-exemplo",
+                               "Caladea-Regular.ttf")
         if not os.path.exists(example):
             check(False, f"TTF de exemplo em falta: {example}")
             data = b""

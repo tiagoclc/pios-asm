@@ -185,8 +185,8 @@ arquivo em UTF-8. Caminhos PiOSFS: `"/Documentos/nota.txt"`.
 | 136 | `arquivo_gravar` | `(caminho, buf, tamanho) -> 0 ok` (cria/substitui) |
 | 144 | `arquivo_apagar` | `(caminho) -> 0 ok` (arquivo ou pasta recursivo) |
 | 152 | `pasta_criar` | `(caminho) -> id ou -1` |
-| 160 | `listar_pasta` | `(caminho, out dirents 48B, max) -> n ou -1` |
-| 168 | `arquivo_info` | `(caminho, out dirent 48B) -> 0 ou -1` |
+| 160 | `listar_pasta` | `(caminho, out dirents 288B, max) -> n ou -1` |
+| 168 | `arquivo_info` | `(caminho, out dirent 288B) -> 0 ou -1` |
 | 176 | `som_tom` | `(freq Hz, duração ms) -> 0 ok` (bloqueante, máx. ~2 s) |
 | 184 | `som_clique` | `()` clique curto da GUI |
 | 192 | `som_volume_definir` | `(0…100)` |
@@ -222,9 +222,10 @@ arquivo em UTF-8. Caminhos PiOSFS: `"/Documentos/nota.txt"`.
 | 432 | `hora12` | `() -> 0` 24h, `1` 12h (Configurações > Data e hora) |
 | 440 | `ler_roda` | `() -> delta` acumulado da roda do mouse desde a última leitura (positivo = para cima); alternativa ao callback `roda`@80 do descritor |
 
-Dirent de 48 bytes (`listar_pasta`/`arquivo_info`):
-`nome[32]` UTF-8, `tamanho` u32@32, `id` u32@36, `tipo` u32@40
-(0 arquivo, 1 pasta), `pai` i32@44.
+Dirent de 288 bytes (`listar_pasta`/`arquivo_info`, PiOSFS v4):
+`nome[256]` UTF-8 (até 255 bytes), `tamanho` u64@256, `id` u32@264,
+`tipo` u32@268 (0 arquivo, 1 pasta), `pai` i32@272, `dono` u16@276,
+`modo` u16@278, `flags` u32@280 (bit0 = sistema), reservado@284.
 
 Notas de honestidade: rede é Ethernet por cabo (DHCP/ARP/TCP/DNS);
 Wi-Fi é só deteção/esqueleto e não é exposto como ligação. Bluetooth

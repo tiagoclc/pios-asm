@@ -1181,7 +1181,7 @@ set_draw_users:
     mov     w0, w23
     add     w1, w25, #78
     mov     w2, w24
-    mov     w3, #218
+    mov     w3, #150
     bl      set_card
     // linhas
     bl      users_count
@@ -1203,7 +1203,7 @@ set_draw_users:
     mov     w19, w0                 // i = base
     mov     w20, #0                 // linha visivel
 sdu_loop:
-    cmp     w20, #6
+    cmp     w20, #5
     b.ge    sdu_form
     cmp     w19, w21
     b.ge    sdu_form
@@ -1218,7 +1218,7 @@ sdu_loop:
 3:  mov     w0, #34
     mul     w0, w20, w0
     add     w0, w0, w25
-    add     w0, w0, #86             // y da linha
+    add     w0, w0, #94             // y da linha
     str     w0, [sp, #72]
     cmp     w19, w22
     b.ne    4f
@@ -1276,7 +1276,7 @@ sdu_next:
     b       sdu_loop
 sdu_form:
     // formulario abaixo da lista
-    add     w19, w25, #308          // y formulario
+    add     w19, w25, #240          // y formulario
     cbz     w26, sdu_common_form
     mov     w0, w23
     mov     w1, w19
@@ -1303,7 +1303,7 @@ sdu_form:
     ldr     x0, =up_new_role
     ldr     w0, [x0]
     mov     w1, w19
-    mov     w2, #150
+    mov     w2, #180
     cbz     w0, 1f
     ldr     x3, =str_users_admin
     b       2f
@@ -1312,9 +1312,9 @@ sdu_form:
     mov     w4, #603
     mov     w5, #0
     bl      set_btn
-    add     w0, w23, #160
+    add     w0, w23, #190
     mov     w1, w19
-    mov     w2, #140
+    mov     w2, #180
     ldr     x3, =str_users_new
     mov     w4, #600
     mov     w5, #1
@@ -1329,7 +1329,7 @@ sdu_form:
     bl      set_btn
     add     w0, w23, #190
     mov     w1, w19
-    mov     w2, #170
+    mov     w2, #180
     ldr     x3, =str_users_delete
     mov     w4, #601
     mov     w5, #0
@@ -1356,7 +1356,7 @@ sdu_status:
     add     w19, w19, #46
     mov     w0, w23
     mov     w1, w19
-    mov     w2, #190
+    mov     w2, #180
     ldr     x3, =str_up_logout
     mov     w4, #606
     mov     w5, #0

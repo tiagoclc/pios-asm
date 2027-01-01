@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+"""Capturas v0.8 no Unicorn (rotuladas no nome/relatorio).
+
+O QEMU raspi3b nao monta o SD neste controlador; as interfaces
+dependentes de disco sao capturadas com o kernel inteiro no
+Unicorn, disco PiOSFS v4 esparso de 2 GiB (exemplos + fabrica) e
+framebuffer em RAM. Nao e captura de Pi real nem de QEMU.
+Login/troca de senha e raspi4b sao capturas QEMU separadas
+(tools/test_login_qemu.py, tools/test_raspi4b_qemu.py).
+
+Uso: python3 tools/capture_v08_unicorn.py
+Desenvolvido por tiagoclc.
+"""
+import importlib.util
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "screenshots")
+PART2_LBA = 4096
+
+spec = importlib.util.spec_from_file_location(
+    "test_piawm", os.path.join(ROOT, "tools/test_piawm.py"))
+piawm = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(piawm)
+
+
+class SparseDisk:
+    """Disco esparso por blocos de 512 B (2 GiB sem RAM)."""
+
+    def __init__(self, total_bytes):
+        self.total = total_bytes
+        self.blocks = {}
+
+    def __getitem__(self, sl):
+        out = bytearray(sl.stop - sl.start)
+        for off in range(sl.start // 512, (sl.stop + 511) // 512):
+            blk = self.blocks.get(off)
+            if blk is None:
+                continue
+            lo = max(sl.start, off * 512)
+            hi = min(sl.stop, off * 512 + 512)
+            out[lo - sl.start:hi - sl.start] = \
+                blk[lo - off * 512:hi - off * 512]
+        return bytes(out)
+
+    def __setitem__(self, sl, data):
+        assert sl.start % 512 == 0 and len(data) % 512 == 0
+        for i in range(len(data) // 512):
+            blk = bytes(data[i * 512:(i + 1) * 512])
+            lba = sl.start // 512 + i
+            if any(blk):
+                self.blocks[lba] = blk
+            else:
+                self.blocks.pop(lba, None)
+
+
+def make_disk(tmp):
+    img = os.path.join(tmp, "exemplos.img")
+    subprocess.run(
+        [sys.executable, os.path.join(ROOT, "tools/mkfs.py"),
+         os.path.join(ROOT, "files-exemplo"), img,
+         "--size-gb", "2", "--com-fabrica"],
+        check=True, capture_output=True)
+    part2_bytes = os.path.getsize(img)
+    disk = SparseDisk(PART2_LBA * 512 + part2_bytes)
+    mbr = bytearray(512)
+    ent = 446 + 16
+    mbr[ent + 4] = 0x83
+    struct.pack_into("<I", mbr, ent + 8, PART2_LBA)
+    struct.pack_into("<I", mbr, ent + 12, part2_bytes // 512)
+    mbr[510] = 0x55
+    mbr[511] = 0xAA
+    disk[0:512] = bytes(mbr)
+    with open(img, "rb") as f:
+        lba = PART2_LBA
+        while True:
+            chunk = f.read(1024 * 512)
+            if not chunk:
+                break
+            if any(chunk):
+                disk[lba * 512:lba * 512 + len(chunk)] = chunk
+            lba += len(chunk) // 512
+    return disk
+
+
+class Cap:
+    def __init__(self, tmp):
+        code, syms = piawm.build_kernel(tmp)
+        self.k = piawm.Kernel(code, syms, make_disk(tmp))
+        self.syms = syms
+        k = self.k
+        k.call("fs_mount")
+        k.call("users_boot")
+        k.set_word("session_uid", 0)
+        k.set_word("session_role", 2)
+        k.uc.mem_write(syms["session_name"], b"guard\0")
+        k.call("pia_init_hooks")
+        k.call("font_scan_installed")
+        k.call("settings_load")
+        k.call("apps_init_state")
+        k.set_word("gui_ready", 0)
+        k.set_word("mouse_x", 512)
+        k.set_word("mouse_y", 384)
+        self.shots = []
+
+    def word(self, name, val):
+        self.k.set_word(name, val)
+
+    def get(self, name):
+        return self.k.word(name)
+
+    def call(self, name, *args):
+        return self.k.call(name, *args)
+
+    def draw(self):
+        self.k.call("gui_redraw_all")
+        self.k.call("cursor_draw")
+
+    def shot(self, name):
+        self.draw()
+        raw = bytes(self.k.uc.mem_read(piawm.FB, 1024 * 768 * 4))
+        from PIL import Image
+        img = Image.frombytes("RGBA", (1024, 768), raw, "raw", "BGRA")
+        path = os.path.join(OUT, name + ".png")
+        img.convert("RGB").save(path)
+        self.shots.append(path)
+        print("captura (Unicorn)", path)
+        return path
+
+    def close_all(self):
+        for i in range(22):
+            self.k.call("app_close", i)
+        self.word("launchpad_open", 0)
+        self.word("alttab_active", 0)
+        self.k.call("menu_ctx_close")
+        self.word("gui_focus", -1)
+        self.k.call("dock_rebuild")
+
+    def open_app(self, app):
+        self.close_all()
+        self.k.call("app_raise", app)
+        self.k.call("dock_rebuild")
+
+    def key(self, ch):
+        if isinstance(ch, str):
+            for c in ch:
+                self.k.call("gui_key", ord(c))
+        else:
+            self.k.call("gui_key", ch)
+
+    def click(self, x, y, right=False):
+        self.word("mouse_x", x)
+        self.word("mouse_y", y)
+        self.k.call("gui_click_right" if right else "gui_click")
+
+    def geom(self, app):
+        return struct.unpack(
+            "<4i", self.k.uc.mem_read(
+                self.syms["win_cur"] + app * 16, 16))
+
+    def set_str(self, name, text):
+        self.k.uc.mem_write(self.syms[name],
+                            text.encode() + b"\0")
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        c = Cap(tmp)
+        k = c.k
+
+        # ambiente / dock / gaveta
+        c.close_all()
+        c.shot("01-unicorn-ambiente")
+        c.open_app(15)
+        c.call("app_minimize", 15)
+        c.call("dock_rebuild")
+        c.shot("02-unicorn-dock-minimizado")
+        c.close_all()
+        c.word("launchpad_open", 1)
+        c.word("launchpad_page", 0)
+        c.shot("03-unicorn-gaveta-pagina1")
+        c.word("launchpad_page", 1)
+        c.shot("04-unicorn-gaveta-pagina2")
+        c.word("launchpad_page", 2)
+        c.shot("05-unicorn-gaveta-pagina3")
+        # roda na gaveta: baixo volta a pagina anterior a partir
+        # da ultima nao; provar mudanca de pagina com a roda
+        c.word("launchpad_page", 0)
+        c.call("gui_mouse_wheel", -1)
+        assert c.get("launchpad_page") == 1, c.get("launchpad_page")
+        c.shot("06-unicorn-gaveta-roda")
+        c.word("launchpad_open", 0)
+
+        # Alt+Tab com tres janelas
+        c.close_all()
+        for app in (0, 15, 17):
+            k.call("app_raise", app)
+        c.call("alttab_open", 0)
+        c.shot("07-unicorn-alt-tab")
+        c.word("alttab_active", 0)
+
+        # aplicativos internos e de fabrica
+        apps = [
+            (0, "08-unicorn-terminal"),
+            (1, "09-unicorn-editor"),
+            (2, "10-unicorn-calendario"),
+            (14, "19-unicorn-3d"),
+            (16, "21-unicorn-lixeira"),
+        ]
+        for app, name in apps:
+            c.open_app(app)
+            if app == 1:
+                c.key("PiOS-ASM v0.8\nEditor de texto em assembly.\nRoda do mouse rola o texto.")
+            c.shot(name)
+
+        # Calculadora com %: 200+10% =
+        c.open_app(3)
+        c.key("200+10%=")
+        c.shot("11-unicorn-calculadora-porcento")
+
+        # Campo Minado: abrir celulas do centro
+        c.open_app(5)
+        x, y, w, h = c.geom(5)
+        for dx, dy in ((150, 150), (190, 150), (150, 190),
+                       (230, 190), (190, 230)):
+            c.click(x + dx, y + dy)
+        c.shot("12-unicorn-campo-minado")
+
+        # Relogio: abas (clicar nas abas do topo do conteudo)
+        c.open_app(4)
+        c.shot("13-unicorn-relogio-relogio")
+        x, y, w, h = c.geom(4)
+        # abas em fila no topo; clicar 2a/3a/4a posicao provavel
+        for i, nome in enumerate(
+                ("alarme", "cronometro", "timer"), start=1):
+            c.click(x + 78 + i * 104, y + 49)
+            c.shot(f"14-unicorn-relogio-{nome}")
+
+        # Monitor
+        c.open_app(6)
+        c.shot("15-unicorn-monitor")
+
+        # MIDI / Imagens / Musica / Video / Planilha / Slides
+        c.open_app(7)
+        c.shot("16-unicorn-midi")
+        c.open_app(8)
+        c.shot("17-unicorn-imagens-galeria")
+        c.key("\x1b[B\x1b[B\r")
+        c.shot("18-unicorn-imagens-foto")
+        c.open_app(11)
+        c.shot("20-unicorn-video-biblioteca")
+        c.key("\r\x1b[C\x1b[C")
+        c.shot("20b-unicorn-video-player")
+        c.open_app(12)
+        c.shot("22-unicorn-planilha")
+        c.open_app(13)
+        c.shot("23-unicorn-apresentacoes")
+
+        # Musica MP3/AAC/M4A: selecionar na biblioteca ordenada
+        c.open_app(9)
+        for nome, arquivo in (("teste.mp3", "24-unicorn-musica-mp3"),
+                              ("exemplo.aac", "25-unicorn-musica-aac"),
+                              ("exemplo.m4a", "26-unicorn-musica-m4a")):
+            c.call("md_scan", 10)
+            n = c.get("md_list_count")
+            raw = bytes(k.uc.mem_read(c.syms["md_list_names"], 256 * n))
+            nomes = [raw[i * 256:raw.find(b"\0", i * 256)].decode()
+                     for i in range(n)]
+            c.word("md_list_sel", nomes.index(nome))
+            c.call("md_open_current", 10)
+            c.word("md_loaded_app", 10)
+            c.shot(arquivo)
+
+        # E-mail: importar exemplos de Downloads e listar/ler
+        c.open_app(10)
+        buf = k.scratch("/Usuário/Downloads")
+        c.call("mail_import_dir", buf)
+        c.call("mail_db_refresh_list")
+        c.shot("27-unicorn-email-lista")
+        x, y, w, h = c.geom(10)
+        c.click(x + 220, y + 150, right=True)
+        c.shot("29-unicorn-email-menu-contextual")
+        k.call("menu_ctx_close")
+        c.key("\r")
+        c.shot("28-unicorn-email-leitura-html")
+        # compositor com anexo: Voltar, Escrever, campos, anexo
+        c.click(x + 60, y + 49)
+        c.click(x + 180, y + 49)
+        c.set_str("mail_cmp_to", "alguem@exemplo.pt")
+        c.set_str("mail_cmp_subject", "Ola do PiOS-ASM")
+        c.set_str("mail_cmp_body", "Mensagem escrita no compositor.")
+        c.word("mail_cmp_focus", 2)
+        for ch in "Mensagem escrita no compositor.":
+            c.call("mail_key", 10, ord(ch))
+        buf = k.scratch("/Usuário/Documentos/nota.txt")
+        c.call("mail_compose_add_attachment", buf)
+        c.word("mail_cmp_scroll", 0)
+        c.shot("30-unicorn-email-compositor-anexo")
+
+        # Gerenciador: arvore, menu direito, barra de menus, roda
+        c.open_app(15)
+        c.shot("31-unicorn-gerenciador-arvore")
+        x, y, w, h = c.geom(15)
+        c.click(x + 420, y + 180, right=True)
+        c.shot("32-unicorn-gerenciador-menu-direito")
+        k.call("menu_ctx_close")
+        c.click(x + 60, y + 48)
+        c.shot("33-unicorn-gerenciador-barra-menus")
+        k.call("menu_ctx_close")
+        c.word("mouse_x", x + 420)
+        c.word("mouse_y", y + 220)
+        c.call("gui_mouse_wheel", -1)
+        c.shot("34-unicorn-gerenciador-roda")
+
+        # Configuracoes: 13 secoes
+        secoes = [
+            "rede", "wifi", "bluetooth", "som", "aparencia",
+            "data-e-hora", "armazenamento", "aplicativos",
+            "fontes", "sobre", "idioma", "usuarios", "ssh",
+        ]
+        # contas de exemplo p/ a seccao Usuarios
+        for nm, papel in (("admin1", 1), ("maria", 0)):
+            c.set_str("up_name_buf", nm)
+            c.set_str("up_pass_buf", "senha-teste")
+            k.uc.mem_write(c.syms["wifi_pass_buf"], b"s" * 16)
+            c.call("users_create", c.syms["up_name_buf"], papel,
+                   c.syms["up_pass_buf"], 11,
+                   c.syms["wifi_pass_buf"], 200)
+        k.uc.mem_write(c.syms["up_name_buf"], b"\0")
+        k.uc.mem_write(c.syms["up_pass_buf"], b"\0")
+        c.open_app(17)
+        for i, nome in enumerate(secoes):
+            c.word("set_section", i)
+            c.word("set_status", 0)
+            if nome == "wifi":
+                # dados de teste injetados (rotulado): sem
+                # driver a lista real vem vazia
+                nets = [("CasaTeste", 82, 1),
+                        ("CafeAberto", 45, 0),
+                        ("Vizinho5G", 63, 1)]
+                for j, (nm, sig, sec) in enumerate(nets):
+                    k.uc.mem_write(
+                        c.syms["wifi_scan_names"] + j * 33,
+                        nm.encode() + b"\0")
+                    k.uc.mem_write(
+                        c.syms["wifi_scan_signal"] + j, bytes([sig]))
+                    k.uc.mem_write(
+                        c.syms["wifi_scan_secure"] + j, bytes([sec]))
+                c.word("wifi_scan_n", len(nets))
+                c.call("settings_action", 501, 0)
+                k.uc.mem_write(c.syms["wifi_pass_buf"],
+                               b"segredo-teste\0")
+            c.shot(f"{35 + i:02d}-unicorn-configuracoes-{nome}")
+            if nome == "wifi":
+                c.call("wifi_scan_refresh")
+                k.uc.mem_write(c.syms["wifi_pass_buf"], b"\0")
+
+        # fonte mais larga e mais estreita aplicadas
+        for nome, arquivo in (
+                ("DejaVu Sans Mono", "48-unicorn-fonte-dejavu-mono"),
+                ("Liberation Serif", "49-unicorn-fonte-liberation-serif")):
+            c.set_str("cfg_font_name", nome)
+            c.call("font_ui_set_by_name", c.syms["cfg_font_name"])
+            c.call("font_ui_set_size", 15)
+            c.word("set_section", 4)
+            c.shot(arquivo)
+        # voltar a fonte padrao e aplicar ingles
+        c.set_str("cfg_font_name", "")
+        c.call("font_ui_set_by_name", c.syms["cfg_font_name"])
+        c.word("cfg_idioma", 1)
+        c.close_all()
+        c.word("launchpad_open", 1)
+        c.word("launchpad_page", 0)
+        c.shot("50-unicorn-ingles-gaveta")
+        c.word("launchpad_open", 0)
+        k.call("app_raise", 17)
+        c.word("set_section", 9)
+        c.shot("51-unicorn-ingles-configuracoes")
+        c.word("cfg_idioma", 0)
+
+    print(f"{len(c.shots)} capturas Unicorn em {OUT}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

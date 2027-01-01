@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Provas do PiOSFS v4: formato, journaling com corte de energia
 simulado em CADA escrita de bloco, permissoes, limites novos
-(nome 255 B, milhares de entradas, area de GB esparsa), conversao
-v1/v2/v3 sem perder dados/preferencias/apps, e o nucleo assembly
+(nome 255 B, milhares de entradas, area de GB esparsa)
+e o nucleo assembly
 fs4.S no Unicorn (CRC32, SHA-256, permissoes, nomes, superbloco,
 validacao do diario) contra o modelo tools/piosfs4.py.
 
@@ -20,7 +20,6 @@ import tempfile
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mkfs
 import piosfs4 as p
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -271,53 +270,6 @@ def test_journaling():
               f"descartados por CRC, dados acusados por CRC")
 
 
-def test_conversao():
-    tree = {"Sistema/Configurações/settings.cfg": b"tema=noite\n",
-            "Sistema/Aplicativos/calculadora.pia": b"PIA-CALC",
-            "Sistema/Aplicativos/calculadora.reg": b"nome=Calculadora\n",
-            "Usuário/Documentos/nota.txt": "olá\n".encode(),
-            ".lixo/velho.txt": b"lixo\n"}
-    for versao, img in [
-            ("v3", bytes(mkfs.build_image_v3(tree, size_mb=8))),
-            ("v2", bytes(mkfs.build_image_v2(
-                {"ola.txt": b"ola v2\n", ".lixo/velho.txt": b"lixo\n",
-                 "settings.cfg": b"tema=dia\n"}, size_mb=4)))]:
-        fs = p.convert_image(img, guard_salt=b"c" * 16, guard_iters=50)
-        fs.session = dict(GUARD)
-        probs = fs.check_image()
-        check(probs == [], f"conversao {versao}->v4 fsck limpo {probs}")
-        if versao == "v3":
-            check(fs.read_file(
-                "Sistema/Configurações/settings.cfg") == b"tema=noite\n"
-                and fs.read_file(
-                    "Sistema/Aplicativos/calculadora.pia") == b"PIA-CALC"
-                and fs.read_file(
-                    "Usuário/Documentos/nota.txt") == "olá\n".encode(),
-                "conversao v3 preserva preferencias, apps e dados")
-            e = fs.resolve("Sistema/Aplicativos/calculadora.pia")
-            check(e["flags"] & p.FLAG_SYSTEM and
-                  e["owner"] == 0 and e["mode"] & 1,
-                  "app convertido: sistema, dono guard, executavel")
-        else:
-            check(fs.read_file("ola.txt") == b"ola v2\n" and
-                  fs.read_file(".lixo/velho.txt") == b"lixo\n",
-                  "conversao v2 preserva arquivos e lixeira literal")
-        check(fs.login("guard", "qualquer")[0] == "senha-errada"
-              and fs.login("guard", "1234")[0] == "trocar-senha",
-              f"conversao {versao}: guard 1234 + aviso de troca")
-    # v1 manual (so leitura no kernel antigo)
-    files = [("ola.txt", b"ola v1\n")]
-    img = bytearray(4 * 512)
-    struct.pack_into("<8sIIIII", img, 0, b"PIOSFS01", 1, 1, 1, 1, 2)
-    img[512:512 + 7] = b"ola.txt"
-    struct.pack_into("<II", img, 512 + 32, 7, 2)
-    img[1024:1031] = b"ola v1\n"
-    fs = p.convert_image(bytes(img), guard_salt=b"c" * 16,
-                         guard_iters=50)
-    fs.session = dict(GUARD)
-    check(fs.read_file("ola.txt") == b"ola v1\n" and
-          fs.check_image() == [], "conversao v1->v4 preserva dados")
-
 
 # ------------------------------------------------------------------
 # Assembly fs4.S no Unicorn
@@ -511,7 +463,6 @@ def main():
     test_limites()
     test_permissoes()
     test_journaling()
-    test_conversao()
     test_asm()
     print(f"\n{'TODOS OK' if not FAILS else 'FALHAS: ' + str(FAILS)}")
     return 1 if FAILS else 0

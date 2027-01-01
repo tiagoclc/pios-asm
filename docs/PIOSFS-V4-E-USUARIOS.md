@@ -2,8 +2,10 @@
 
 Desenvolvido por tiagoclc
 
-Estado honesto: **usuários estão ligados ao sistema** sobre o
-PiOSFS atual (v3), com o modelo exato pedido: arranque no ecrã
+Estado honesto: **o PiOSFS v4 é o sistema de arquivos
+principal do kernel** (`fs.S` sobre o núcleo `fs4.S`, atrás da
+API pública de sempre, dirent de 288 bytes) e **usuários estão
+ligados ao sistema** sobre ele, com o modelo exato pedido: arranque no ecrã
 de início de sessão (ecrã inteiro, sem sobreposições), conta
 `guard` com senha inicial `1234` (hash+salt, nunca texto
 simples) e aviso para trocar no primeiro início de sessão,
@@ -26,12 +28,17 @@ dois comuns, admin permitido), `tools/test_users.py`,
 `tools/test_piosfs_v4.py` e o fluxo no QEMU com cartão SD
 (`tools/test_login_qemu.py`, capturas em `screens/`).
 
-**O PiOSFS v4 em si continua por ligar ao kernel**: formato,
-journaling e núcleo de segurança estão provados como modelo
-executável de PC (`tools/piosfs4.py`) e em assembly
-(`fs4.S`), mas o caminho de escrita do `fs.S` ainda é o v3
-(256 entradas, nomes de 31 bytes, sem journaling). Nada foi
-testado num Pi real. O que falta para a v4 está no fim.
+O `mkfs.py`/`make_sd_image.py` geram só v4, com a área em GB
+conforme o cartão/imagem (padrão: imagem de 2 GiB, partição 2
+com o resto do cartão). Gerenciador e Configurações >
+Armazenamento mostram espaço real em MB/GB e contagens reais
+(`fs_space_info`/`fs_stats`). Provas desta ligação:
+`tools/test_piosfs_v4.py`, `tools/test_fs.py`,
+`tools/test_files.py`, `tools/test_session.py`,
+`tools/test_factory_pia.py`, imagem SD de 2 GiB gerada e
+relida com fsck limpo e capturas Unicorn do Gerenciador/
+Armazenamento com 1,9 GB livres. Nada foi testado num Pi
+real; os limites honestos estão no fim.
 
 ## A conta suprema: `guard`
 
@@ -63,16 +70,21 @@ Trade-off assumido: 1 entrada = 1 bloco de 512 B (nome de 256 B
 + 16 extents inline + overflow). A tabela de 8192 entradas ocupa
 4 MB numa partição de 2 GB (0,2%) e cada atualização de entrada
 é exatamente 1 bloco — o que torna a transação do diário simples
-e atômica. Bitmap e tabela **não** são carregados inteiros para
-RAM no desenho do kernel (janela/cache de blocos); o modelo de
-PC mantém cache em RAM por simplicidade.
+e atômica. No kernel, a tabela fica em cache de RAM com dirents
+de 288 bytes (capacidade estática de 65536 entradas, ~18,9 MB de
+BSS); os extents leem-se do bloco de entrada sob demanda e o
+bitmap é varrido em janelas de 128 blocos. Trocar fisicamente o
+cartão sem reiniciar por outro com superbloco idêntico em
+seq/layout poderia manter a cache obsoleta (limite dito).
 
 ## Formato v4 (blocos de 512 B, relativos à partição 2)
 
 - Bloco 0: superbloco; bloco 1: cópia de reserva idêntica.
   `magic "PIOSFS04"`, versão, `total_blocos` u64, `table_lba`
   u64, `max_entries`, `bitmap_lba` u64, `journal_lba` u64,
-  `seq` da última transação, `n_entradas`, CRC32 do bloco.
+  `seq` da última transação, `n_entradas`, CRC32 do bloco e
+  `data_min` u64 @92 (primeiro bloco que pode ser dado;
+  0 = `data_start`, imagem nunca expandida — ver Expansão).
   Offsets exatos no cabeçalho de `tools/piosfs4.py`.
 - Tabela: `max_entries` blocos, 1 entrada/bloco, id = slot+1,
   raiz = id 0 sintético. Entrada: `nome[256]`, tamanho u64,
@@ -84,21 +96,16 @@ PC mantém cache em RAM por simplicidade.
 - Diário: 512 blocos por omissão (ver abaixo).
 - Dados: extents copy-on-write.
 
-Leitura/conversão das imagens antigas: o kernel continua a ler
-v1/v2/v3 como hoje; a conversão para v4 faz-se no PC
-(`piosfs4.convert_image`, a ligar no `mkfs.py --convert` da
-integração) ou, na fase seguinte, no próprio sistema.
-Conversão provada v1, v2 e v3 → v4 sem perder arquivos,
-preferências (`settings.cfg` mantém caminho e conteúdo) nem
-apps (`.pia`/`.reg` mantêm caminho; `.pia` ganha executável).
-Tudo o que existia fica do `guard` (dono único anterior);
-`/Sistema/...` ganha a flag de sistema; a lixeira literal
-`.lixo/<nome>` de v1/v2 vira pasta real, como já fazia o v3.
+Sem leitura nem conversão de formatos antigos (v1/v2/v3):
+decisão do usuário — só o formato atual. Imagem antiga não
+monta (`fs_mount` devolve 2, sem magic v4); é preciso imagem
+nova gerada pelo `mkfs.py`/`make_sd_image.py`.
 
 ## Journaling (diário de transações)
 
 Cada operação de escrita é uma transação de metadados
-(≤ 256 blocos: entradas, blocos do bitmap, superbloco):
+(≤ 64 blocos: entradas, blocos do bitmap, superbloco — o
+bloco de alvos guarda 64 LBA u64):
 
 1. Escrever os blocos de dados **novos** (copy-on-write: o
    arquivo antigo fica intacto até ao fim); flush.
@@ -110,9 +117,14 @@ Cada operação de escrita é uma transação de metadados
 
 Recuperação no mount: confirmação válida e CRC certo →
 reaplicar o payload (idempotente) e limpar; caso contrário,
-descartar. Apagar uma árvore maior que o limite da transação
-faz-se em lotes: cada lote é atômico; a árvore inteira não é
-(dito, não escondido), mas nunca corrompe o resto.
+descartar. Superbloco primário inválido com cópia de reserva
+válida é restaurado dela. Operações cujos metadados excedem
+64 blocos (bitmap muito fragmentado, apagar árvore grande)
+fazem-se em fases/lotes: cada transação é atômica; a
+operação inteira pode deixar blocos vazados num corte entre
+fases, nunca dupla alocação nem corrupção estrutural (dito,
+não escondido). Sobrescrever marca os blocos novos, troca a
+entrada e só depois liberta os antigos.
 
 Prova (`test_piosfs_v4.py`): corte de energia simulado **após
 cada escrita de bloco** de sobrescrever (16 pontos), criar
@@ -123,19 +135,78 @@ pontos: metadados rasgados são detetados por CRC e descartados
 ou repostos pelo diário; dados rasgados são acusados pelo CRC
 de conteúdo no fsck.
 
-Limite honesto: isto assume que o flush ordena as escritas no
-cartão. O `sd.S` atual escreve com CMD24/CMD25 e espera o fim
-da transferência, mas **não há flush de cache do cartão**
-ligado; a integração tem de confirmar/adicionar a barreira
-adequada (e testá-la no Pi real) antes de prometer a garantia
-em hardware. Sem isso, o protocolo está certo e provado no
-modelo, mas o cartão pode reordenar por dentro.
+Limite honesto: entre fases chama-se `sd_flush`, que espera
+o cartão ficar pronto (CMD13) após CMD24/CMD25 — é uma
+barreira de "cartão pronto", **não** um flush comprovado da
+cache interna do cartão. Sem barreira de cache confirmada e
+teste em Pi real, o protocolo está certo e provado no
+modelo/Unicorn, mas o cartão pode reordenar por dentro.
+
+## Expansão para o resto do cartão inteiro
+
+A imagem padrão tem 2 GiB, mas o cartão pode ter
+16/32/64/128 GB: **no primeiro arranque o PiOSFS expande
+para o resto do cartão inteiro**, sem reinstalar e sem mover
+arquivos. Também dá para gerar a imagem já no tamanho do
+cartão (`tools/make_sd_image.py --size-gb 64`, confirmado a
+gerar esparsa, com fsck limpo na partição gerada).
+
+Como funciona (`fs_expand_if_needed` em `fs.S`, chamado no
+`fs_mount` depois de recuperar o diário; modelo em
+`expand_blocks` de `tools/piosfs4.py`):
+
+1. O driver SD lê o tamanho real do cartão no CSD (CMD9
+   `SEND_CSD` no `sd.S`, antes do CMD7; CSD v2 SDHC/SDXC e
+   v1 SDSC) para `sd_card_sectors`. Sem CSD legível, não
+   expande e monta como antes. `sdinfo` mostra os setores.
+2. Se o cartão for maior que a partição/FS (sem passar por
+   cima de outra partição a seguir à 2, teto de 2 TiB),
+   alarga primeiro o campo de setores da partição 2 no MBR
+   e faz flush. Corte aqui: MBR maior + FS antigo monta
+   normalmente e o arranque seguinte repete.
+3. Constrói os metadados novos **na área acrescentada**,
+   logo depois do FS antigo: tabela maior (entradas
+   conforme o tamanho, ~1 por 256 KB, teto 65536 — 2 GiB →
+   8192, 16 GiB ou mais → 65536), bitmap do tamanho novo
+   (cópia do antigo, metadados novos marcados, metadados
+   antigos reutilizáveis libertados) e diário zerado. A
+   tabela antiga copia-se entrada a entrada; **arquivos e
+   extents não se movem** — `data_min` no superbloco guarda
+   onde os dados do layout original começam, o alocador
+   varre a partir daí e o bitmap marca os metadados onde
+   quer que estejam. Flush.
+4. Superbloco novo grava-se primeiro na reserva (bloco 1),
+   flush, e só depois no principal (bloco 0), flush — é o
+   ponto de viragem. Corte antes: monta o layout antigo e
+   repete no arranque seguinte (a área nova sobrescreve-se;
+   idempotente). Bloco 0 rasgado na viragem: CRC inválido,
+   a montagem repõe o principal a partir da reserva nova.
+   Erro de IO a meio não impede montar o layout antigo.
+5. Nos arranques seguintes é só uma comparação de tamanhos.
+   Expandir outra vez (cartão ainda maior) repete o mesmo
+   protocolo a partir do layout atual.
+
+Limites honestos: (a) teto do formato de **2 TiB** — MBR,
+LBA do SD e extents são u32; cartões de 64/128 GB estão
+muito abaixo disso, mas acima de 2 TiB seria preciso um
+formato v5 com GPT e extents u64 (plano dito, não feito);
+(b) entradas param em 65536 (cache da tabela em RAM,
+~18,9 MB) mesmo em cartões de 64/128 GB — espaço cresce,
+número máximo de arquivos/pastas não; (c) a expansão em
+cartão real ainda não foi provada em hardware (sem Pi real,
+como o resto; a pedido do utilizador não se fez teste
+dedicado de expansão nesta frente — só compilação e
+verificações normais, incluindo gerar imagem de 64 GiB).
 
 ## Permissões
 
-No sistema ligado (sobre o v3, sem dono/modo por arquivo) a
-regra é por caminho (`users_perm_path` em `users.S`, aplicada
-no `fs.S`/`pia.S`/`media.S`):
+No sistema ligado a regra imposta é por caminho
+(`users_perm_path` em `users.S`, aplicada no
+`fs.S`/`pia.S`/`media.S`). Dono/modo/flags são gravados em
+cada entrada v4 (novo arquivo: dono = sessão, modo conforme o
+tipo; sobrescrita/move preservam), mas ainda **não** são uma
+segunda camada imposta no kernel: quem manda é a regra por
+caminho abaixo.
 
 - Sem sessão: nada (a shell só aceita `gui`/`help`).
 - `guard` e administrador: tudo, veem todas as pastas.
@@ -154,8 +225,8 @@ no `fs.S`/`pia.S`/`media.S`):
 
 **Imutáveis para todos** (nem `guard`, nem administrador,
 nem comum): o aplicativo Configurações
-(`Sistema/Aplicativos/configuracoes.pia` e `.reg`, cópia em
-`Sistema/Recuperação/`) e os arquivos de configuração
+(`Sistema/Aplicativos/Configurações.pia` e `.reg` — e os nomes
+slug `configuracoes.*` —, cópia em `Sistema/Recuperação/`) e os arquivos de configuração
 (`Sistema/Configurações/settings.cfg`, `usuarios.db`,
 `dock.cfg`, `Usuário/<login>/Configurações/preferencias.cfg`
 e a própria pasta `Usuário/<login>`). Não apaga, não
@@ -202,26 +273,32 @@ arquivo do sistema no arranque — limite dito). Terminar
 sessão em Configurações > Usuários fecha as janelas da
 sessão anterior e volta ao ecrã de início de sessão.
 
-## O que ficou ligado e o que falta (fase seguinte)
+## O que ficou ligado e o que falta
 
-Ligado nesta frente: build (`session.S` no `boot.S`/
-`Makefile`), arranque com ecrã de sessão antes do ambiente
-(`gui_main` + gate na shell), `usuarios.db` criado/lido no
-arranque com pastas de cada usuário, secção Usuários nas
-Configurações (12.ª secção, ações 600+), permissões e
-ocultação no `fs.S` (todos os wrappers públicos, listas
-filtradas, busca de mídia filtrada, `ls`/`cat` da shell),
-apps próprias do comum no `pia.S` (instalar/listar/abrir/
-desinstalar na pasta dele; fábrica protegida), Gerenciador a
-abrir na pasta do usuário da sessão.
+Ligado: caminho v4 no `fs.S` atrás da API atual com dirent de
+288 bytes (nomes de 255 bytes UTF-8, profundidade 32,
+extents com overflow, CRC de conteúdo), journaling ativo nas
+escritas com recuperação no mount, `mkfs.py`/`make_sd_image.py`
+v4 com área em GB conforme cartão/imagem, permissões/
+ocultação/imutáveis preservados sobre o v4, Gerenciador e
+Configurações > Armazenamento com espaço real em MB/GB e
+contagens reais, build (`session.S` no `boot.S`/`Makefile`),
+arranque com ecrã de sessão, `usuarios.db` com pastas de cada
+usuário, secção Usuários nas Configurações, apps próprias do
+comum no `pia.S` (fábrica protegida), Gerenciador a abrir na
+pasta do usuário da sessão.
 
-Falta para a fase seguinte, por ordem: (1) caminho v4 no
-`fs.S` atrás da API atual com dirent alargado (nomes de 255
-bytes) e journaling nas escritas; (2) flush/barreira do SD
-entre fases do diário e teste em Pi real; (3) mkfs/make_sd
-v4 (partição pelo tamanho do cartão) e conversão no sistema;
-(4) preferências por sessão ligadas no `settings.S` e
-dock.cfg por usuário; (5) entropia do RNG de hardware;
-(6) lixeira por usuário. Sem isso, os limites do v3 valem:
-256 entradas (cada usuário consome 8 pastas), nomes de 31
-bytes, área gerida de 32 MB, sem journaling.
+Limites honestos que ficam: (1) sem teste em Pi real e sem
+flush de cache do cartão comprovado (ver Journaling);
+(2) dono/modo gravados mas permissão imposta por caminho;
+(3) escrita/cópia/apagar de arquivo ultra-fragmentado têm teto
+de 8192 extents por operação no kernel (leitura é streaming,
+sem esse teto); (4) cache da tabela em RAM pode ficar obsoleta
+se o cartão for trocado sem reiniciar por outro com superbloco
+idêntico em seq/layout; (5) preferências por sessão no
+`settings.S` e dock.cfg por usuário; (6) entropia do RNG de
+hardware; (7) lixeira por usuário; (8) expansão para o cartão
+inteiro implementada (CSD + MBR + metadados novos na área
+acrescentada) mas sem prova em cartão/Pi real nem teste
+dedicado nesta frente, a pedido do utilizador — ver
+Expansão; teto de 2 TiB e de 65536 entradas dito lá.

@@ -2,8 +2,9 @@
 """Servidor SMTP+POP3 minimo de TESTE para a app Email (11).
 
 Sem TLS, sem autenticacao a serio (aceita qualquer
-utilizador/senha), caixa em memoria com 2 mensagens de
-exemplo. Serve para exercitar o Pi na rede local; NAO e um
+utilizador/senha), caixa em memoria com mensagens de
+exemplo (texto, HTML multipart/alternative e anexo
+multipart/mixed). Desenvolvido por tiagoclc. Serve para exercitar o Pi na rede local; NAO e um
 servidor de email para uso real nem deve ficar exposto.
 
 Uso:
@@ -15,15 +16,32 @@ No Pi: app Email -> Config:
   POP3 IP = IP deste PC, POP3 porta = 8110
   Utilizador = eu@teste.local, Senha = qualquer
   De = eu@teste.local
-Guardar -> Receber (ve as 2 mensagens) / Escrever -> Enviar
+Guardar -> Receber (ve as mensagens) / Escrever -> Enviar
 (a mensagem enviada entra na caixa e aparece no Receber).
 
 SMTP: HELO, MAIL FROM, RCPT TO, DATA, QUIT (respostas
 220/250/354). POP3: USER, PASS, STAT, RETR, TOP, DELE, QUIT.
 """
+import base64
 import socket
 import sys
 import threading
+
+
+def _b64(data):
+    if isinstance(data, str):
+        data = data.encode()
+    return base64.encodebytes(data).decode().replace("\n", "\r\n")
+
+
+_HTML = ("<html><body><h1>Boletim HTML</h1>"
+         "<p>Mensagem <b>rica</b> do servidor de teste, "
+         "com <a href=\"https://exemplo.pt/paglev\">link</a>.</p>"
+         "<ul><li>listas</li><li>tabelas</li></ul>"
+         "<table><tr><th>Produto</th><th>Preco</th></tr>"
+         "<tr><td>Cafe</td><td>0,70</td></tr></table>"
+         "</body></html>")
+_TEXTO = "Boletim HTML (versao texto do servidor de teste).\r\n"
 
 MAILBOX = [
     ("From: servidor@teste.local\r\n"
@@ -41,6 +59,45 @@ MAILBOX = [
      "Prime Escrever, envia uma mensagem, e depois\r\n"
      "Receber: ela aparece aqui na lista.\r\n"
      "..linha comecada por ponto (dot-stuffing)\r\n"
+     ".\r\n"),
+    ("From: servidor@teste.local\r\n"
+     "To: eu@teste.local\r\n"
+     "Subject: Boletim HTML de teste\r\n"
+     "Message-ID: <html-teste@pios.local>\r\n"
+     "MIME-Version: 1.0\r\n"
+     "Content-Type: multipart/alternative; "
+     "boundary=\"ALT-TESTE\"\r\n"
+     "\r\n"
+     "--ALT-TESTE\r\n"
+     "Content-Type: text/plain; charset=utf-8\r\n"
+     "Content-Transfer-Encoding: base64\r\n"
+     "\r\n" + _b64(_TEXTO) +
+     "--ALT-TESTE\r\n"
+     "Content-Type: text/html; charset=utf-8\r\n"
+     "Content-Transfer-Encoding: base64\r\n"
+     "\r\n" + _b64(_HTML) +
+     "--ALT-TESTE--\r\n"
+     ".\r\n"),
+    ("From: servidor@teste.local\r\n"
+     "To: eu@teste.local\r\n"
+     "Subject: Mensagem com anexo de teste\r\n"
+     "Message-ID: <anexo-teste@pios.local>\r\n"
+     "MIME-Version: 1.0\r\n"
+     "Content-Type: multipart/mixed; "
+     "boundary=\"MIX-TESTE\"\r\n"
+     "\r\n"
+     "--MIX-TESTE\r\n"
+     "Content-Type: text/plain; charset=utf-8\r\n"
+     "\r\n"
+     "Segue o relatorio em anexo (guardar vai para "
+     "Downloads).\r\n"
+     "--MIX-TESTE\r\n"
+     "Content-Type: text/plain; name=\"relatorio.txt\"\r\n"
+     "Content-Transfer-Encoding: base64\r\n"
+     "Content-Disposition: attachment; "
+     "filename=\"relatorio.txt\"\r\n"
+     "\r\n" + _b64("Relatorio de teste: 42 unidades.\n") +
+     "--MIX-TESTE--\r\n"
      ".\r\n"),
 ]
 lock = threading.Lock()

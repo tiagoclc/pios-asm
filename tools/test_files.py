@@ -3,10 +3,10 @@
 
 Compila fs.S+files.S com stubs minimos e um disco em memoria
 (sd_read_blocks/sd_write_blocks sobre disk_buf), mete um MBR +
-PiOSFS v3 real (tools/mkfs.py, files-exemplo/ organizado em pastas) e chama as
+PiOSFS v4 real (tools/mkfs.py, files-exemplo/ organizado em pastas) e chama as
 funcoes assembly: files_refresh, apagar p/ lixeira, restaurar,
 duplicar, esvaziar com confirmacao. Nao prova SD/QEMU/hardware:
-prova a logica do PiOSFS e da lixeira (pasta .lixo/).
+prova a logica do PiOSFS v4 e da lixeira (Sistema/Lixeira).
 
 Uso: python3 tools/test_files.py
 Requer: clang, ld.lld, unicorn.
@@ -19,7 +19,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = 0x100000
-MEM = 64 * 1024 * 1024
+MEM = 128 * 1024 * 1024
 SENTINEL = BASE + MEM - 0x1000
 PART2_LBA = 4096          # bloco da particao 2 no disco de teste
 DISK_BYTES = 8 * 1024 * 1024
@@ -66,7 +66,7 @@ STUBS = r"""
 .equ COL_PANEL, 0x0010262F
 .equ COL_AMBER, 0x00E88B3A
 .equ COL_TEAL_L, 0x0017708A
-.globl sd_read_blocks, sd_write_blocks, print_string, print_dec
+.globl sd_read_blocks, sd_write_blocks, sd_flush, print_string, print_dec
 .globl putc, strcmp, draw_button, draw_text_t, draw_dec_t
 .globl fill_rounded_rect, app_raise, app_on_open, editor_load
 .globl win_content_x, win_content_y, win_content_w, win_content_h
@@ -97,6 +97,9 @@ sd_write_blocks:
     sub w1, w1, #1
     b 1b
 2:  mov w0, #0
+    ret
+sd_flush:
+    mov w0, #0
     ret
 print_string:
 print_dec:
@@ -240,7 +243,7 @@ def build(tmp):
     src = os.path.join(tmp, "test.S")
     with open(src, "w") as f:
         f.write(STUBS)
-        for name in ("fs.S", "files.S"):
+        for name in ("fs4.S", "fs.S", "files.S"):
             with open(os.path.join(ROOT, name)) as g:
                 f.write(g.read())
     ld = os.path.join(tmp, "link.ld")
@@ -308,7 +311,7 @@ def main():
     def names(entries, count):
         out = []
         for i in range(count):
-            raw = uc.mem_read(syms[entries] + i * 48, 32)
+            raw = uc.mem_read(syms[entries] + i * 288, 256)
             out.append(raw.split(b"\0")[0].decode())
         return out
 

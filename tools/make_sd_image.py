@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Constroi a imagem completa do cartao SD do PiOS-ASM (v0.8).
 
-Layout (128 MiB):
+Layout (omissao: cartao de 2 GiB; --size-gb/--size-mb muda):
   - MBR com 2 particoes
   - Particao 1: FAT32 64 MiB, tipo 0x0C, bootavel, offset 1 MiB
       bootcode.bin, start.elf, fixup.dat (firmware oficial Raspberry Pi)
@@ -11,9 +11,12 @@ Layout (128 MiB):
       esta provado (QEMU raspi3b); Pi 4/Pi 5 por provar.
       BCM43430A1.hcd (patchram Bluetooth)
       LICENCE.broadcom, LICENCE.broadcom_bcm43xx, BCM-LEGAL.txt
-  - Particao 2: PiOSFS v3 (imagem de 32 MiB do tools/mkfs.py) em
-      particao de 63 MiB tipo 0x83. O fs.S localiza-a pela entrada 2
-      do MBR (qualquer tipo); >70001 setores permite o comando sdtest.
+  - Particao 2: PiOSFS v4 (tools/mkfs.py) a ocupar o resto do
+      cartao (tipo 0x83): a area gerida e a particao inteira,
+      em GB conforme o tamanho escolhido; entradas da tabela
+      conforme o tamanho (2 GiB -> ~8192). O fs.S localiza-a
+      pela entrada 2 do MBR (qualquer tipo). A imagem escreve-se
+      esparsa: os zeros nao ocupam disco no PC.
 
 FAT32 e escrito em Python puro (sem root, sem loop devices, sem mtools).
 Os ficheiros oficiais sao descarregados das fontes oficiais para
@@ -22,7 +25,16 @@ em vez de descarregar). Licencas: ver README.
 
 Uso:
   python3 tools/make_sd_image.py [--board pi3|pi4|pi5|all]
+                                 [--size-gb 2 | --size-mb 128]
                                  [--output pios-asm-pi3-v0.8-sd.img]
+
+--size-gb aceita o tamanho do cartao (16/32/64/128 confirmado
+a gerar; teto do MBR/formato: 2 TiB). Tambem se pode gravar
+a imagem pequena (2 GiB) num cartao maior: no primeiro
+arranque o kernel le o CSD (CMD9), alarga a particao 2 e o
+PiOSFS p/ o resto do cartao, com os arquivos intactos
+(fs_expand_if_needed em fs.S; docs/PIOSFS-V4-E-USUARIOS.md).
+Desenvolvido por tiagoclc.
 """
 import argparse
 import os
@@ -77,11 +89,15 @@ BOARD_FIRMWARE = {
 }
 
 SECTOR = 512
-IMG_SIZE = 128 * 1024 * 1024
 P1_OFFSET = 1 * 1024 * 1024
 P1_SIZE = 64 * 1024 * 1024
 P2_OFFSET = P1_OFFSET + P1_SIZE
-P2_SIZE = IMG_SIZE - P2_OFFSET  # 63 MiB
+
+
+def img_size(size_gb, size_mb):
+    if size_mb:
+        return int(size_mb * 1024 * 1024)
+    return int((size_gb or 2) * 1024 * 1024 * 1024)
 
 
 def fetch_firmware(board, no_download=False):
@@ -219,7 +235,10 @@ def build_fat32(files):
     # entradas): reservar os clusters da raiz ANTES de alocar
     # ficheiros, senao as entradas transbordam para o cluster
     # do primeiro ficheiro e corrompem-no (bootcode.bin).
-    n_entries = 1 + sum((len(name) + 12) // 13 + 1 for name, _ in files)
+    # LFN: ceil((len+1)/13) entradas (nome + NUL, 13 chars por
+    # entrada) + 1 entrada curta; nomes de 13 chars pedem 2 LFN
+    # (a formula antiga contava 1 e a raiz transbordava no Pi 4).
+    n_entries = 1 + sum((len(name) + 13) // 13 + 1 for name, _ in files)
     root_clusters = max(1, (n_entries * 32 + SECTOR * spc - 1) // (SECTOR * spc))
     for i in range(root_clusters):
         c = 2 + i
@@ -268,11 +287,12 @@ def build_fat32(files):
     return bytes(img)
 
 
-def build_mbr():
+def build_mbr(total_size):
     mbr = bytearray(SECTOR)
     parts = [
         (0x80, 0x0C, P1_OFFSET // SECTOR, P1_SIZE // SECTOR),
-        (0x00, 0x83, P2_OFFSET // SECTOR, P2_SIZE // SECTOR),
+        (0x00, 0x83, P2_OFFSET // SECTOR,
+         (total_size - P2_OFFSET) // SECTOR),
     ]
     for i, (boot, ptype, lba, count) in enumerate(parts):
         off = 446 + i * 16
@@ -286,6 +306,43 @@ def build_mbr():
     return bytes(mbr)
 
 
+def copy_sparse(src, out, out_offset, size):
+    """Copia src[0:size] p/ out[out_offset:], saltando os
+    buracos (SEEK_DATA/SEEK_HOLE; sem isso, varre a zeros)."""
+    try:
+        pos = 0
+        while pos < size:
+            try:
+                data = os.lseek(src.fileno(), pos, os.SEEK_DATA)
+            except OSError:
+                break               # sem mais dados
+            hole = os.lseek(src.fileno(), data, os.SEEK_HOLE)
+            hole = min(hole, size)
+            src.seek(data)
+            out.seek(out_offset + data)
+            restam = hole - data
+            while restam > 0:
+                chunk = src.read(min(1024 * 1024, restam))
+                if not chunk:
+                    break
+                out.write(chunk)
+                restam -= len(chunk)
+            pos = hole
+        return
+    except (AttributeError, OSError):
+        pass
+    src.seek(0)
+    pos = 0
+    while pos < size:
+        chunk = src.read(min(1024 * 1024, size - pos))
+        if not chunk:
+            break
+        if any(chunk):
+            out.seek(out_offset + pos)
+            out.write(chunk)
+        pos += len(chunk)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--board", choices=["pi3", "pi4", "pi5", "all"],
@@ -295,6 +352,10 @@ def main():
     ap.add_argument("--output", default=None,
                     help="omissao: ../pios-asm-<placa>-v0.8-sd.img")
     ap.add_argument("--no-download", action="store_true")
+    ap.add_argument("--size-gb", type=float, default=0,
+                    help="tamanho do cartao em GiB (omissao 2)")
+    ap.add_argument("--size-mb", type=float, default=0,
+                    help="tamanho do cartao em MiB (testes)")
     args = ap.parse_args()
     if args.output is None:
         args.output = os.path.join(
@@ -325,27 +386,38 @@ def main():
         files.append((name, open(os.path.join(
             ROOT, "licences", name), "rb").read()))
 
-    # PiOSFS v3 via mkfs.py (32 MiB geridos = maximo do bitmap)
+    total_size = img_size(args.size_gb, args.size_mb)
+    total_size -= total_size % SECTOR
+    p2_size = total_size - P2_OFFSET
+    if p2_size < 16 * 1024 * 1024:
+        sys.exit("cartao pequeno demais: particao 2 < 16 MiB")
+    if total_size // SECTOR > 0x100000000:
+        sys.exit("cartao grande demais: teto de 2 TiB "
+                 "(MBR + LBA/extents u32 do PiOSFS v4)")
+    # PiOSFS v4 via mkfs.py a ocupar a particao 2 inteira
     with tempfile.TemporaryDirectory() as td:
         piosfs = os.path.join(td, "piosfs.img")
         subprocess.run([sys.executable, os.path.join(ROOT, "tools", "mkfs.py"),
                         os.path.join(ROOT, "files-exemplo"), piosfs,
-                        "--size-mb", "32", "--com-fabrica"], check=True)
-        with open(piosfs, "rb") as f:
-            piosfs_data = f.read()
-    assert len(piosfs_data) <= P2_SIZE
-
-    img = bytearray(IMG_SIZE)
-    img[0:SECTOR] = build_mbr()
-    fat = build_fat32(files)
-    img[P1_OFFSET:P1_OFFSET + len(fat)] = fat
-    img[P2_OFFSET:P2_OFFSET + len(piosfs_data)] = piosfs_data
-    with open(args.output, "wb") as f:
-        f.write(img)
-    print(f"imagem escrita: {args.output} ({len(img)} bytes)")
+                        "--size-mb", str(p2_size / (1024 * 1024)),
+                        "--com-fabrica"], check=True)
+        assert os.path.getsize(piosfs) == p2_size
+        fat = build_fat32(files)
+        with open(args.output, "wb") as out, \
+                open(piosfs, "rb") as src:
+            out.truncate(total_size)      # esparsa
+            out.seek(0)
+            out.write(build_mbr(total_size))
+            out.seek(P1_OFFSET)
+            out.write(fat)
+            # copiar so os extents com dados da particao 2
+            # (imagem esparsa: 64 GiB nao se leem a zeros)
+            copy_sparse(src, out, P2_OFFSET, p2_size)
+    print(f"imagem escrita: {args.output} ({total_size} bytes)")
     for name, data in files:
         print(f"  part1/{name}: {len(data)} bytes")
-    print(f"  part2 PiOSFS: {len(piosfs_data)} bytes em particao de {P2_SIZE}")
+    print(f"  part2 PiOSFS v4: particao de {p2_size} bytes "
+          f"({p2_size / 1024 ** 3:.2f} GiB geridos)")
 
 
 if __name__ == "__main__":

@@ -6281,7 +6281,7 @@ hd_seg_width:
 // hd_next_seg: w0=pos w1=fim paragrafo
 // -> w0=inicio(-1 fim) w1=fim w2=espaco_antes w3=proxima pos
 hd_next_seg:
-    stp     x19, x20, [sp, #-48]!
+    stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     mov     w19, w0
@@ -6304,7 +6304,7 @@ hd_next_seg:
     ldr     x2, [x0]                // estilo/tam/bloco/alinh+cor
     ldr     w3, [x0, #8]            // link
     str     x2, [sp, #40]
-    str     w3, [sp, #44]
+    str     w3, [sp, #48]
 4:  cmp     w22, w20
     b.ge    7f
     ldr     x0, =hdoc_text
@@ -6323,7 +6323,7 @@ hd_next_seg:
     tst     x2, x3
     b.ne    7f
     ldr     w2, [x0, #8]
-    ldr     w3, [sp, #44]
+    ldr     w3, [sp, #48]
     cmp     w2, w3
     b.ne    7f
     add     w22, w22, #1
@@ -6339,14 +6339,14 @@ hd_next_seg:
     mov     w3, w20
 9:  ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #48
+    ldp     x19, x20, [sp], #64
     ret
 
 // hd_layout: w0=x w1=y w2=largura w3=altura vista w4=scroll
 // w5=modo (0 desenhar, 1 clique em hd_click_x/y relativos
 // a origem) -> w0=altura total w1=y cursor (documento)
 hd_layout:
-    stp     x19, x20, [sp, #-96]!
+    stp     x19, x20, [sp, #-128]!
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     stp     x25, x26, [sp, #48]
@@ -6592,7 +6592,7 @@ hd_layout_done:
     ldp     x25, x26, [sp, #48]
     ldp     x23, x24, [sp, #32]
     ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #96
+    ldp     x19, x20, [sp], #128
     ret
 
 // hd_line_common: paragrafo vazio (marcador/clique/cursor)
@@ -6617,7 +6617,7 @@ hd_line_common:
 
 // hd_draw_line: desenha linha medida; trata cursor/clique
 hd_draw_line:
-    stp     x19, x20, [sp, #-96]!
+    stp     x19, x20, [sp, #-112]!
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     stp     x25, x26, [sp, #48]
@@ -6765,25 +6765,25 @@ hd_draw_seg:
     cmp     w1, w3
     b.le    1f
     mov     w1, w3
-1:  str     w0, [sp, #84]           // seg inicio (reusa)
+1:  str     w0, [sp, #96]           // seg inicio (reusa)
     str     w1, [sp, #88]           // seg fim (x inicio ja usado)
     str     w2, [sp, #92]           // espaco (sobrescreve sel ini - guardado abaixo)
     // espaco antes
     cbz     w2, 2f
     ldr     x0, =hd_line_start
     ldr     w0, [x0]
-    ldr     w1, [sp, #84]
+    ldr     w1, [sp, #96]
     cmp     w1, w0
     b.eq    2f
     add     w25, w25, #5
-2:  ldr     w0, [sp, #84]
+2:  ldr     w0, [sp, #96]
     ldr     w1, [sp, #88]
     bl      hd_seg_width
     mov     w26, w0                 // largura seg
     // cursor dentro/antes deste segmento?
     ldr     x0, =hdoc_cursor
     ldr     w27, [x0]
-    ldr     w0, [sp, #84]
+    ldr     w0, [sp, #96]
     cmp     w27, w0
     b.lt    3f
     ldr     w1, [sp, #88]
@@ -6828,7 +6828,7 @@ hd_draw_seg:
     // posicao proporcional por carateres
     sub     w0, w0, w25
     ldr     w1, [sp, #88]
-    ldr     w2, [sp, #84]
+    ldr     w2, [sp, #96]
     sub     w1, w1, w2              // carateres seg
     mul     w0, w0, w1
     cbz     w26, 7f
@@ -6846,7 +6846,7 @@ hd_draw_seg:
     ldr     w3, [sp, #88]
     cmp     w3, w0
     b.le    11f
-    ldr     w3, [sp, #84]
+    ldr     w3, [sp, #96]
     cmp     w3, w1
     b.ge    11f
     mov     w0, w25
@@ -6856,7 +6856,7 @@ hd_draw_seg:
     ldr     w4, =0x00CFE3F5
     bl      fill_rect
 11: // texto do segmento
-    ldr     w0, [sp, #84]
+    ldr     w0, [sp, #96]
     ldr     w1, [sp, #88]
     sub     w2, w1, w0
     cmp     w2, #71
@@ -6866,7 +6866,7 @@ hd_draw_seg:
     mov     w3, #0
 13: cmp     w3, w2
     b.ge    14f
-    ldr     w4, [sp, #84]
+    ldr     w4, [sp, #96]
     add     w4, w4, w3
     ldr     x5, =hdoc_text
     ldrb    w4, [x5, x4]
@@ -6874,7 +6874,7 @@ hd_draw_seg:
     add     w3, w3, #1
     b       13b
 14: strb    wzr, [x0, x3]
-    ldr     w0, [sp, #84]
+    ldr     w0, [sp, #96]
     bl      hd_attr_ptr
     mov     x27, x0
     ldrb    w0, [x27, #1]
@@ -6887,20 +6887,20 @@ hd_draw_seg:
     ldr     w3, [x27, #4]
     ldrb    w4, [x27, #1]
     ldrb    w5, [x27]
-    str     w1, [sp, #84]           // y texto (seg inicio nao precisa)
+    str     w1, [sp, #96]           // y texto (seg inicio nao precisa)
     bl      html_draw_text
     ldrb    w0, [x27]
     tst     w0, #HTML_ST_UNDER
     b.eq    15f
     mov     w0, w25
-    ldr     w1, [sp, #84]
+    ldr     w1, [sp, #96]
     ldrb    w2, [x27, #1]
-    str     w0, [sp, #84]
+    str     w0, [sp, #96]
     mov     w0, w2
     bl      html_font_height
     sub     w0, w0, #2
     add     w1, w1, w0
-    ldr     w0, [sp, #84]
+    ldr     w0, [sp, #96]
     mov     w2, w26
     mov     w3, #1
     ldr     w4, [x27, #4]
@@ -6909,7 +6909,7 @@ hd_draw_seg:
     tst     w0, #HTML_ST_STRIKE
     b.eq    10f
     mov     w0, w25
-    ldr     w1, [sp, #84]
+    ldr     w1, [sp, #96]
     add     w1, w1, #8
     mov     w2, w26
     mov     w3, #1
@@ -6990,7 +6990,7 @@ hd_draw_line_end:
     ldp     x25, x26, [sp, #48]
     ldp     x23, x24, [sp, #32]
     ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #96
+    ldp     x19, x20, [sp], #112
     ret
 
 hdoc_draw:

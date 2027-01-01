@@ -43,6 +43,7 @@
 .equ GUI_ACCENT_L, 0x00FFB35C
 .equ GUI_MUTED, 0x009FB8BE
 .equ GUI_TEAL_L, 0x0017708A
+.equ TOPBAR_H, 30               // barra superior (topbar_draw.S)
 
 // Resolucao real do framebuffer (fb_width/fb_height, hal.S):
 // as primitivas recortam por ela, nao pela constante do
@@ -74,6 +75,21 @@
 // coordenadas absolutas acompanham a janela ao mover/maximizar,
 // centradas e recortadas sem reescrever cada app.
 clip_set_full:
+    // rectangulo tambem a tela toda: btn_label intersecta
+    // clip_x1 mesmo com clip_on=0 (rotulos cortados fora
+    // de janelas, ex. menu da barra superior)
+    ldr     x0, =clip_x0
+    str     wzr, [x0]
+    ldr     x0, =clip_y0
+    str     wzr, [x0]
+    ldr     x0, =fb_width
+    ldr     w1, [x0]
+    ldr     x0, =clip_x1
+    str     w1, [x0]
+    ldr     x0, =fb_height
+    ldr     w1, [x0]
+    ldr     x0, =clip_y1
+    str     w1, [x0]
     ldr     x0, =clip_on
     str     wzr, [x0]
     ldr     x0, =draw_off_x
@@ -2158,6 +2174,8 @@ ssaa_invalidate_all:
 //           17 chevron-esq 18 chevron-dir 19 pesquisar
 //           20 baixar 21 enviar-ficheiro 22 nota musical
 //           23 imagem 24 email 25 ajustes (sliders)
+//           26 volume- 27 volume+ 28 tela cheia 29 rodar
+//           30 apresentacao 31 cinza 32 frame 33 juntar
 //   Tamanhos consistentes: altura 36 (padrao), 30/26
 //   (compacto), >=48 (grande, fonte titulo); raio squircle
 //   ~30% da altura (max 16), gradiente subtil com dither,
@@ -2352,6 +2370,22 @@ btn_draw_icon:
     b.eq    bi_mail
     cmp     w22, #25
     b.eq    bi_sliders
+    cmp     w22, #26
+    b.eq    bi_vol_down
+    cmp     w22, #27
+    b.eq    bi_vol_up
+    cmp     w22, #28
+    b.eq    bi_fullscreen
+    cmp     w22, #29
+    b.eq    bi_rotate
+    cmp     w22, #30
+    b.eq    bi_slideshow
+    cmp     w22, #31
+    b.eq    bi_grayscale
+    cmp     w22, #32
+    b.eq    bi_frame
+    cmp     w22, #33
+    b.eq    bi_join
     b       bi_done
 bi_folder:
     sub     w0, w19, #8
@@ -2840,6 +2874,218 @@ bi_sliders:
     mov     w2, #4
     mov     w3, w21
     bl      fill_circle
+bi_vol_down:
+    // alto-falante simples + sinal de menos ao lado
+    sub     w0, w19, #9
+    sub     w1, w20, #3
+    mov     w2, #4
+    mov     w3, #6
+    mov     w4, w21
+    bl      fill_rect
+    sub     w0, w19, #6
+    mov     w1, w20
+    mov     w2, #7
+    mov     w3, #6
+    mov     w4, w21
+    bl      fill_tri_left
+    add     w0, w19, #2
+    sub     w1, w20, #1
+    mov     w2, #7
+    mov     w3, #3
+    mov     w4, w21
+    bl      fill_rect
+    b       bi_done
+bi_vol_up:
+    // alto-falante simples + sinal de mais ao lado
+    sub     w0, w19, #9
+    sub     w1, w20, #3
+    mov     w2, #4
+    mov     w3, #6
+    mov     w4, w21
+    bl      fill_rect
+    sub     w0, w19, #6
+    mov     w1, w20
+    mov     w2, #7
+    mov     w3, #6
+    mov     w4, w21
+    bl      fill_tri_left
+    add     w0, w19, #2
+    sub     w1, w20, #1
+    mov     w2, #7
+    mov     w3, #3
+    mov     w4, w21
+    bl      fill_rect
+    add     w0, w19, #4
+    sub     w1, w20, #4
+    mov     w2, #3
+    mov     w3, #9
+    mov     w4, w21
+    bl      fill_rect
+    b       bi_done
+bi_fullscreen:
+    // quatro cantos
+    sub     w0, w19, #8
+    sub     w1, w20, #8
+    add     w2, w19, #8
+    sub     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #8
+    add     w1, w20, #8
+    add     w2, w19, #8
+    add     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #8
+    sub     w1, w20, #8
+    sub     w2, w19, #8
+    add     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #8
+    sub     w1, w20, #8
+    add     w2, w19, #8
+    add     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #3
+    sub     w1, w20, #3
+    mov     w2, #6
+    mov     w3, #6
+    mov     w4, w21
+    bl      fill_tri_right
+    b       bi_done
+bi_rotate:
+    // arco + ponta (como atualizar, seta maior)
+    sub     w0, w19, #7
+    sub     w1, w20, #4
+    sub     w2, w19, #4
+    sub     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #4
+    sub     w1, w20, #8
+    add     w2, w19, #5
+    sub     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #5
+    sub     w1, w20, #8
+    add     w2, w19, #8
+    sub     w3, w20, #4
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #8
+    sub     w1, w20, #4
+    add     w2, w19, #8
+    add     w3, w20, #5
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #8
+    add     w1, w20, #5
+    add     w2, w19, #4
+    add     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #4
+    add     w1, w20, #8
+    sub     w2, w19, #5
+    add     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #5
+    add     w1, w20, #8
+    sub     w2, w19, #8
+    add     w3, w20, #4
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #3
+    sub     w1, w20, #10
+    mov     w2, #6
+    mov     w3, #7
+    mov     w4, w21
+    bl      fill_tri_right
+    b       bi_done
+bi_slideshow:
+    // ecra + play
+    sub     w0, w19, #9
+    sub     w1, w20, #7
+    mov     w2, #18
+    mov     w3, #14
+    mov     w4, #3
+    mov     w5, w21
+    bl      fill_squircle_rect
+    sub     w0, w19, #3
+    mov     w1, w20
+    mov     w2, #7
+    mov     w3, #10
+    ldr     w4, =GUI_WHITE
+    bl      fill_tri_right
+    b       bi_done
+bi_grayscale:
+    // circulo metade cheia
+    mov     w0, w19
+    mov     w1, w20
+    mov     w2, #8
+    mov     w3, w21
+    bl      fill_circle
+    mov     w0, w19
+    sub     w1, w20, #8
+    mov     w2, #8
+    mov     w3, #16
+    ldr     w4, =GUI_WHITE
+    mov     w5, #110
+    bl      blend_rect
+    b       bi_done
+bi_frame:
+    // moldura de frame + ponto central
+    sub     w0, w19, #9
+    sub     w1, w20, #7
+    mov     w2, #18
+    mov     w3, #3
+    mov     w4, w21
+    bl      fill_rect
+    sub     w0, w19, #9
+    add     w1, w20, #4
+    mov     w2, #18
+    mov     w3, #3
+    mov     w4, w21
+    bl      fill_rect
+    sub     w0, w19, #9
+    sub     w1, w20, #7
+    mov     w2, #3
+    mov     w3, #14
+    mov     w4, w21
+    bl      fill_rect
+    add     w0, w19, #6
+    sub     w1, w20, #7
+    mov     w2, #3
+    mov     w3, #14
+    mov     w4, w21
+    bl      fill_rect
+    mov     w0, w19
+    mov     w1, w20
+    mov     w2, #3
+    mov     w3, w21
+    bl      fill_circle
+    b       bi_done
+bi_join:
+    // dois blocos ligados
+    sub     w0, w19, #9
+    sub     w1, w20, #7
+    mov     w2, #10
+    mov     w3, #10
+    mov     w4, #3
+    mov     w5, w21
+    bl      fill_squircle_rect
+    sub     w0, w19, #1
+    sub     w1, w20, #3
+    mov     w2, #10
+    mov     w3, #10
+    mov     w4, #3
+    ldr     w5, =GUI_ACCENT2
+    bl      fill_squircle_rect
+    b       bi_done
 bi_done:
     ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -3151,7 +3397,7 @@ btn_label_fit:
     b       2f
 1:  mov     w0, #0
 2:  mov     w25, w0                 // largura texto
-    ldr     w26, [x19, #36]         // icone
+    ldr     w26, [x19, #36]         // icone (descritor +36)
     mov     w28, w25
     cmp     w26, #0
     b.lt    3f
@@ -5374,38 +5620,7 @@ gui_draw_desktop:
     mov     w5, #26
     bl      blend_rect
 gui_desk_brand:
-    // marca no canto superior direito (com sombra)
-    ldr     x0, =gui_str_brand
-    mov     w1, #2
-    bl      text_width_p
-    mov     w1, #992
-    sub     w0, w1, w0
-    str     w0, [sp, #40]
-    add     w0, w0, #1
-    mov     w1, #31
-    ldr     x2, =gui_str_brand
-    ldr     w3, =0x00041C26
-    bl      draw_text_title
-    ldr     w0, [sp, #40]
-    mov     w1, #30
-    ldr     x2, =gui_str_brand
-    ldr     w3, =GUI_WHITE
-    bl      draw_text_title
-    ldr     x0, =gui_str_brand2
-    bl      text_width
-    mov     w1, #992
-    sub     w0, w1, w0
-    str     w0, [sp, #40]
-    add     w0, w0, #1
-    mov     w1, #63
-    ldr     x2, =gui_str_brand2
-    ldr     w3, =0x00041C26
-    bl      draw_text_t
-    ldr     w0, [sp, #40]
-    mov     w1, #62
-    ldr     x2, =gui_str_brand2
-    ldr     w3, =GUI_MUTED
-    bl      draw_text_t
+    // marca vive na barra superior (topbar_draw.S)
     bl      btn_registry_clear
     bl      apps_draw_all
     ldr     x30, [sp, #32]
@@ -5714,8 +5929,12 @@ gui_move:
     cbnz    w0, 1f
     bl      dock_hover_update       // magnificacao estilo macOS
     bl      btn_hover_update        // hover de botoes
-    cbz     w0, 1f
-    bl      gui_draw_desktop
+    cbnz    w0, 2f
+    ldr     x0, =mouse_y
+    ldr     w0, [x0]
+    cmp     w0, #TOPBAR_H
+    b.ge    1f                      // fora da barra: sem redesenho
+2:  bl      gui_draw_desktop
 1:  bl      cursor_draw
     ldp     x19, x20, [sp], #16
     ldp     x29, x30, [sp], #16

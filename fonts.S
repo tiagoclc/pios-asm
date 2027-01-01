@@ -3573,11 +3573,11 @@ fsi_loop:
     ldr     w0, [x0]
     cmp     w0, #FONT_MAX_INSTALLED
     b.ge    fsi_done
-    mov     w9, #48
+    mov     w9, #288
     mul     w9, w20, w9
     ldr     x21, =fnt_dirents
-    add     x21, x21, w9, uxtw      // dirent: nome[32] tam@32 tipo@40
-    ldr     w9, [x21, #40]
+    add     x21, x21, w9, uxtw      // dirent v4: nome[256] tam@256 tipo@268
+    ldr     w9, [x21, #268]
     cbnz    w9, fsi_next            // pasta: ignorar
     mov     x0, x21
     bl      fnt_has_font_ext
@@ -3614,9 +3614,11 @@ fsi_loop:
     mov     w2, #47
     bl      fnt_strcpy_lim
     // tamanho e espaco no pool
-    ldr     w24, [x21, #32]         // tamanho do arquivo
-    cmp     w24, #FONT_FILE_MAX
+    ldr     x24, [x21, #256]        // tamanho u64
+    ldr     x9, =FONT_FILE_MAX
+    cmp     x24, x9
     b.gt    fsi_too_big
+    mov     w24, w24
     ldr     x0, =fnt_pool_used
     ldr     w9, [x0]
     add     w10, w9, w24
@@ -3749,7 +3751,7 @@ font_pool:      .space FONT_POOL_SIZE
 font_stage:     .space FONT_FILE_MAX
 fnt_info_scratch: .space 128
 fnt_dest_path:  .space 128
-fnt_dirents:    .space 32*48
+fnt_dirents:    .space 32*288
 fnt_data:       .quad 0
 fnt_len:        .word 0
 fnt_upem:       .word 0

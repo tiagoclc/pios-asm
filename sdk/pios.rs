@@ -104,11 +104,15 @@ pub struct Desc {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Dirent {
-    pub nome: [u8; 32],
-    pub tamanho: u32,
+    pub nome: [u8; 256],
+    pub tamanho: u64,
     pub id: u32,
     pub tipo: u32,
     pub pai: i32,
+    pub dono: u16,
+    pub modo: u16,
+    pub flags: u32,
+    pub reservado: u32,
 }
 
 #[repr(C)]
@@ -323,7 +327,7 @@ impl Api {
         (self.listar_pasta_)(caminho.as_ptr(), out.as_mut_ptr(), out.len() as i32)
     }
     pub fn arquivo_info(&self, caminho: &[u8]) -> Option<Dirent> {
-        let mut d = Dirent { nome: [0; 32], tamanho: 0, id: 0, tipo: 0, pai: 0 };
+        let mut d = Dirent { nome: [0; 256], tamanho: 0, id: 0, tipo: 0, pai: 0, dono: 0, modo: 0, flags: 0, reservado: 0 };
         if (self.arquivo_info_)(caminho.as_ptr(), &mut d) == 0 { Some(d) } else { None }
     }
     pub fn som_tom(&self, freq_hz: i32, duracao_ms: i32) -> i32 {

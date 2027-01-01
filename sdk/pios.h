@@ -133,13 +133,17 @@ typedef struct {
     pios_u64 reservado2[5];
 } PiosDesc;                        /* 128 bytes */
 
-/* Entrada de pasta (listar_pasta / arquivo_info), 48B */
+/* Entrada de pasta (listar_pasta / arquivo_info), 288B (PiOSFS v4) */
 typedef struct {
-    char nome[32];                 /* nome base, UTF-8 */
-    pios_u32 tamanho;
-    pios_u32 id;
-    pios_u32 tipo;                 /* 0 arquivo, 1 pasta */
-    pios_i32 pai;
+    char nome[256];                /* nome base, UTF-8 ate 255B */
+    pios_u64 tamanho;              /* @256 */
+    pios_u32 id;                   /* @264 */
+    pios_u32 tipo;                 /* @268 0 arquivo, 1 pasta */
+    pios_i32 pai;                  /* @272 */
+    pios_u16 dono;                 /* @276 uid */
+    pios_u16 modo;                 /* @278 dono rwx<<6 | outros rwx */
+    pios_u32 flags;                /* @280 bit0 = sistema */
+    pios_u32 reservado;            /* @284 */
 } PiosDirent;
 
 typedef struct {

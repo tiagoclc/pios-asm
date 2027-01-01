@@ -46,13 +46,13 @@
 // para o gestor mostrar, se ele a implementar.
 // ============================================================
 
-.equ PIA_BASE,        0x08000000   // 128 MiB: acima do kernel
-                                   // (0x80000) e do BSS (~36 MiB
-                                   // em v0.6.2), abaixo dos
-                                   // perifericos (0x3F000000) e
-                                   // da zona da GPU no topo da RAM
+.ifdef PIA_BASE_ASM
+.equ PIA_BASE,        PIA_BASE_ASM // vem do boot.S por placa
+.else
+.equ PIA_BASE,        0x08000000   // testes isolados: Pi3
+.endif
 .equ PIA_AREA_SIZE,   0x400000     // 4 MiB codigo+dados+pilha
-.equ PIA_STACK_TOP,   0x08400000   // PIA_BASE+PIA_AREA_SIZE
+.equ PIA_STACK_TOP,   PIA_BASE + PIA_AREA_SIZE
 .equ PIA_MAX_CODE,    1048576      // 1 MiB de codigo
 .equ PIA_HDR_SIZE,    256
 .equ PIA_MAX_ICON,    16384        // 64x64x4
@@ -546,11 +546,11 @@ pia_inspect_path:
     bl      fs_stat_path
     cbnz    w0, pia_inspect_nf
     ldr     x0, =pia_stat_buf
-    ldr     w21, [x0, #32]          // tamanho
-    ldr     w0, [x0, #40]           // tipo
+    ldr     x21, [x0, #256]         // tamanho u64
+    ldr     w0, [x0, #268]          // tipo
     cbnz    w0, pia_inspect_e8      // e pasta
-    ldr     w0, =PIA_MAX_TOTAL
-    cmp     w21, w0
+    ldr     x0, =PIA_MAX_TOTAL
+    cmp     x21, x0
     b.gt    pia_inspect_e2
     mov     x0, x19
     ldr     x1, =pia_buf
@@ -742,10 +742,10 @@ pia_list_loop:
     cmp     w21, #PIA_LIST_MAX
     b.ge    pia_list_next_pass
     ldr     x24, =pia_dirents
-    mov     w0, #48
+    mov     w0, #288
     mul     w0, w23, w0
-    add     x24, x24, w0, uxtw      // dirent
-    ldr     w0, [x24, #40]          // tipo
+    add     x24, x24, w0, uxtw      // dirent v4
+    ldr     w0, [x24, #268]         // tipo
     cbnz    w0, pia_list_next       // pasta: ignorar
     mov     x0, x24                 // nome termina .pia?
     bl      pia_strlen
@@ -779,8 +779,8 @@ pia_list_loop:
     cbnz    w0, pia_list_next
     ldr     x0, =pia_info_tmp
     ldr     w0, [x0, #96]           // total do cabecalho
-    ldr     w1, [x24, #32]          // tamanho no PiOSFS
-    cmp     w0, w1
+    ldr     x1, [x24, #256]         // tamanho no PiOSFS u64
+    cmp     x0, x1
     b.ne    pia_list_next
     mov     w0, #PIA_LIST_ENT
     mul     w0, w21, w0
@@ -2836,21 +2836,21 @@ pia_saved_sp:         .quad 0
 pia_current_info:     .space PIA_INFO_SIZE
 pia_current_desc:     .space PIA_DESC_SIZE
 pia_info_tmp:         .space PIA_INFO_SIZE
-pia_stat_buf:         .space 48
+pia_stat_buf:         .space 288
 pia_hdr_buf:          .space PIA_HDR_SIZE
-pia_path_buf:         .space 320
-mig_buf_old:    .space 192
-mig_buf_new:    .space 192
-mig_dirents:    .space 3072
+pia_path_buf:         .space 1024
+mig_buf_old:    .space 1024
+mig_buf_new:    .space 1024
+mig_dirents:    .space 64*288
 pia_path2_buf:        .space 320
-pia_sys_path_buf:     .space 320
+pia_sys_path_buf:     .space 1024
 pia_own_dir_buf:      .space 256
 pia_own_prefix_buf:   .space 256
 pia_scan_prefix:      .quad 0
 pia_scan_pass:        .word 0
 pia_name_buf:         .space 64
 pia_reg_buf:          .space 640
-pia_dirents:          .space 128*48
+pia_dirents:          .space 128*288
 pia_list_buf:         .space PIA_LIST_MAX*PIA_LIST_ENT
 pia_current_slot:     .word 0
 pia_callback_slot:    .word 0
@@ -3262,10 +3262,10 @@ pia_factory_is_installed:
     bl      fs_stat_path
     cbnz    w0, 9f
     ldr     x0, =pia_stat_buf
-    ldr     w0, [x0, #32]
+    ldr     x0, [x0, #256]
     ldr     x1, =pia_info_tmp
     ldr     w1, [x1, #96]
-    cmp     w0, w1
+    cmp     x0, x1
     b.ne    9f
     ldr     x0, =pia_info_tmp
     bl      pia_factory_match_info
@@ -3559,14 +3559,14 @@ mig_move_children:
     ldr     x0, =mig_buf_old
     mov     x1, x19
     ldr     x2, =mig_dirents
-    mov     w3, #48
+    mov     w3, #288
     mul     w3, w22, w3
     add     x2, x2, w3, uxtw
     bl      mig_join
     ldr     x0, =mig_buf_new
     mov     x1, x20
     ldr     x2, =mig_dirents
-    mov     w3, #48
+    mov     w3, #288
     mul     w3, w22, w3
     add     x2, x2, w3, uxtw
     bl      mig_join
@@ -3750,7 +3750,12 @@ pia_factory_ensure:
 1:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x30, [sp, #16]
+    ldr     x0, =users_internal     // migracao interna do
+    mov     w1, #1                  // arranque (settings/
+    str     w1, [x0]                // dock imutaveis ok)
     bl      sistema_migrar_pastas
+    ldr     x0, =users_internal
+    str     wzr, [x0]
     ldr     x0, =pia_str_marcador
     bl      fs_resolve_path
     cmp     w0, #0
@@ -4235,7 +4240,7 @@ pia_api_listar_pasta:               // (caminho,out,max)
     ldp     x19, x20, [sp], #48
     ret
 
-pia_api_arquivo_info:               // (caminho,out48)
+pia_api_arquivo_info:               // (caminho,out288)
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     x19, x0
@@ -4243,7 +4248,7 @@ pia_api_arquivo_info:               // (caminho,out48)
     bl      pia_check_str
     cbnz    w0, 9f
     mov     x0, x20
-    mov     x1, #48
+    mov     x1, #288
     bl      pia_check_buf
     cbnz    w0, 9f
     mov     x0, x19

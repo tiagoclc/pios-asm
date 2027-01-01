@@ -3,7 +3,7 @@
 
 Carrega o kernel inteiro (kernel8.img + simbolos do ELF),
 com o SD substituido por um disco em memoria (hook em
-sd_read_blocks/sd_write_blocks, PiOSFS v3 do mkfs.py) e o
+sd_read_blocks/sd_write_blocks, PiOSFS v4 do mkfs.py) e o
 som neutralizado. Prova, chamando o assembly real:
   - wp_set_file("/Usuário/Imagens/teste.png") descodifica, escala
     para a cache 1024x768 e grava fundo=arquivo:... em
@@ -205,7 +205,7 @@ def main():
         k = Kernel(code, syms, disk)
         scratch = syms["md_scratch"]
 
-        # imagem de arquivo (png) numa pasta do PiOSFS v3
+        # imagem de arquivo (png) numa pasta do PiOSFS v4
         path = k.put_str(scratch, "/Usuário/Imagens/teste.png")
         r = k.call("wp_set_file", path)
         check(r == 0 and k.word("wp_kind") == 2

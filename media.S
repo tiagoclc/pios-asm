@@ -49,8 +49,9 @@
 //   fs_mount        -> w0=0 ok (fs.S)
 //   fs_read_file    x0=nome x1=buf w2=max -> w0=bytes ou -1
 //   fs_write_file   x0=nome x1=buf w2=tamanho -> w0=0 ok
-//   fs_table/fs_slots  tabela PiOSFS (entradas 64B: nome[32],
-//                   u32 tamanho @32) para listar ficheiros
+//   fs_table/fs_slots  cache PiOSFS v4 (dirent 288B:
+//                   nome[256], u64 tamanho @256, id @264,
+//                   tipo @268, pai @272) p/ listar ficheiros
 //   sound_*         motor de audio (sound.S): set/get_volume,
 //                   voice_on/off, pcm_start/stop/active/pos/
 //                   total/pause/paused/seek, audio_tick/stop
@@ -180,7 +181,7 @@ md_strcpy:                          // x0=dst x1=src
     strb    w3, [x0, x2]
     cbz     w3, 2f
     add     w2, w2, #1
-    cmp     w2, #200
+    cmp     w2, #255
     b.lt    1b
     strb    wzr, [x0, x2]
 2:  ret
@@ -590,7 +591,16 @@ md_progress:
 // bw calculado p/ caber: (ww-24-40)/6, min 70.
 // md_btn_geom: w0=slot -> w0=x w1=y w2=w
 md_btn_geom:
-    GV      w3, md_ww
+    GV      w3, md_btn_app
+    cmp     w3, #MD_APP_MUSIC
+    b.eq    2f
+    cmp     w3, #MD_APP_VIDEO
+    b.eq    2f
+    cmp     w3, #MD_APP_IMG
+    b.ne    3f
+2:  mov     w3, #52                 // icone: iguais p/ todos
+    b       1f
+3:  GV      w3, md_ww
     sub     w3, w3, #64
     mov     w4, #6
     udiv    w3, w3, w4              // bw
@@ -634,6 +644,59 @@ md_btn_labels:
 6:  GP      x0, md_btn_sheet
     ret
 
+// md_btn_icons: w0=app -> x0=tabela de 6 icones (gui.S)
+md_btn_icons:
+    cmp     w0, #MD_APP_MUSIC
+    b.eq    1f
+    cmp     w0, #MD_APP_VIDEO
+    b.eq    2f
+    GP      x0, md_icons_img
+    ret
+1:  GP      x0, md_icons_music
+    ret
+2:  GP      x0, md_icons_video
+    ret
+.section .rodata,"a",@progbits
+.align 2
+md_icons_music: .word 10, 26, 27, 3, -1, -1   // parar, volume -, volume +, atualizar
+md_icons_video: .word 6, 8, 9, 16, 32, 33
+md_icons_img:   .word 8, 9, 19, 31, 3, 23
+md_cap_prev: .asciz "Anterior"
+md_cap_play: .asciz "Reproduzir"
+md_cap_pause: .asciz "Pausar"
+md_cap_next: .asciz "Pr\303\263xima"
+.section .text,"ax",@progbits
+
+// md_hover_caption: x0=legenda; texto preto, sem fundo,
+// no canto inferior direito da janela (linha dos botoes).
+md_hover_caption:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0
+    mov     w1, #1
+    bl      text_width_p
+    mov     w20, w0                // largura do texto
+    GV      w0, md_wx
+    GV      w1, md_ww
+    add     w0, w0, w1
+    sub     w0, w0, w20
+    sub     w21, w0, #12           // x (margem direita 12)
+    GV      w0, md_wy
+    GV      w1, md_wh
+    add     w0, w0, w1
+    sub     w22, w0, #36           // y (linha dos botoes)
+    mov     w0, w21
+    mov     w1, w22
+    mov     x2, x19
+    ldr     w3, =0x00000000        // preto, sem pilula
+    mov     w4, #1
+    bl      draw_text_p
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
 // md_draw_buttons: w0=app w1=slot ativo (-1 nenhum)
 md_draw_buttons:
     stp     x19, x20, [sp, #-48]!
@@ -641,6 +704,10 @@ md_draw_buttons:
     str     x30, [sp, #32]
     mov     w19, w0
     mov     w20, w1
+    SV      md_btn_app, w19
+    GP      x0, md_hover_label
+    str     xzr, [x0]
+    mov     w0, w19
     bl      md_btn_labels
     mov     x21, x0
     mov     w22, #0
@@ -654,9 +721,65 @@ md_draw_buttons:
     ldr     x3, [sp, #40]
     cmp     w22, w20
     cset    w4, eq
-    bl      md_button
+    // musica/video/imagens: icone em vez de palavra
+    cmp     w19, #MD_APP_MUSIC
+    b.eq    5f
+    cmp     w19, #MD_APP_VIDEO
+    b.eq    5f
+    cmp     w19, #MD_APP_IMG
+    b.ne    6f
+5:  str     w4, [sp, #40]
+    mov     w0, w19
+    bl      md_btn_icons            // x0=tabela de icones
+    ldr     w7, [x0, w22, uxtw #2]
+    mov     w0, w22
+    bl      md_btn_geom             // x y w (rel janela)
+    GV      w3, md_wx
+    add     w0, w0, w3
+    GV      w3, md_wy
+    add     w1, w1, w3
+    mov     w3, #32
+    mov     x4, #0                  // sem texto
+    ldr     w5, [sp, #40]
+    cmp     w5, #0
+    mov     w5, #BTN_SECONDARY
+    b.eq    7f
+    mov     w5, #BTN_PRIMARY
+7:  mov     w6, #BTN_AUTO
+    // hover? guarda a legenda do slot p/ o canto inferior
+    str     w0, [sp, #40]
+    str     w1, [sp, #44]
+    ldr     x3, =mouse_x
+    ldr     w3, [x3]
+    cmp     w3, w0
+    b.lt    7f
+    add     w4, w0, w2
+    cmp     w3, w4
+    b.ge    7f
+    ldr     x3, =mouse_y
+    ldr     w3, [x3]
+    cmp     w3, w1
+    b.lt    7f
+    add     w4, w1, #32
+    cmp     w3, w4
+    b.ge    7f
+    ldr     x3, [x21, w22, uxtw #3]
+    GP      x4, md_hover_label
+    str     x3, [x4]
+7:  ldr     w0, [sp, #40]
+    ldr     w1, [sp, #44]
+    mov     w2, #52
+    mov     w3, #32
+    mov     x4, #0
+    bl      draw_button2
+    b       8f
+6:  bl      md_button
 8:  add     w22, w22, #1
     b       1b
+9:  GP      x0, md_hover_label
+    ldr     x0, [x0]
+    cbz     x0, 9f
+    bl      md_hover_caption
 9:  ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
     ldp     x19, x20, [sp], #48
@@ -744,7 +867,7 @@ md_scan_loop:
     b.ge    md_scan_done
     ldrb    w0, [x21]
     cbz     w0, md_scan_next
-    ldr     w0, [x21, #44]          // tipo: 1=pasta, nao lista
+    ldr     w0, [x21, #268]         // tipo: 1=pasta, nao lista
     cbnz    w0, md_scan_next
     mov     x0, x21
     bl      md_in_system_or_trash
@@ -765,14 +888,14 @@ md_scan_loop:
     cmp     w23, #48
     b.ge    md_scan_done
     GP      x0, md_list_names
-    lsl     w9, w23, #5
+    lsl     w9, w23, #8
     add     x0, x0, x9
     mov     x1, x21
     bl      md_strcpy
     add     w23, w23, #1
     SV      md_list_count, w23
 md_scan_next:
-    add     x21, x21, #64
+    add     x21, x21, #288
     add     w22, w22, #1
     b       md_scan_loop
 md_scan_done:
@@ -796,7 +919,7 @@ md_scan_emb_loop:
     cmp     w23, #48
     b.ge    md_scan_ret
     GP      x0, md_list_names
-    lsl     w9, w23, #5
+    lsl     w9, w23, #8
     add     x0, x0, x9
     ldr     x1, [x21]
     bl      md_strcpy
@@ -873,7 +996,7 @@ md_load_sel:
     cbz     w0, 9f
     GV      w0, md_list_sel
     GP      x19, md_list_names
-    lsl     w9, w0, #5
+    lsl     w9, w0, #8
     add     x0, x19, x9
     bl      md_load_name
     ldp     x19, x30, [sp], #16
@@ -984,7 +1107,7 @@ md_list_loop:
 1:  mov     w0, #18
     mov     w1, w21
     GP      x2, md_list_names
-    lsl     w9, w20, #5
+    lsl     w9, w20, #8
     add     x2, x2, x9
     ldr     w3, =MD_INK
     bl      md_text
@@ -8739,7 +8862,7 @@ md_music_tile:
     ldr     x0, =icon_sc256
     mov     w1, #384
     str     w1, [x0]
-    mov     w0, #10                 // APP_MUSIC
+    mov     w0, #9                  // APP_MUSIC (10 = e-mail)
     GV      w1, md_wx
     add     w1, w1, w19
     add     w1, w1, #17
@@ -8952,7 +9075,55 @@ md_music_transport:
     cmp     w4, #3
     cset    w4, eq
     bl      md_transport_btn
-    ldr     x30, [sp, #80]
+    // legenda de hover dos circulares (canto inferior dir.)
+    ldr     x0, =mouse_x
+    ldr     w0, [x0]
+    GV      w1, md_wx
+    sub     w0, w0, w1             // mx rel janela
+    ldr     x1, =mouse_y
+    ldr     w1, [x1]
+    GV      w2, md_wy
+    sub     w1, w1, w2             // my rel janela
+    sub     w2, w21, #36
+    cmp     w1, w2
+    b.lt    9f
+    add     w2, w21, #36
+    cmp     w1, w2
+    b.ge    9f
+    sub     w2, w22, #123
+    cmp     w0, w2
+    b.lt    9f
+    sub     w2, w22, #69
+    cmp     w0, w2
+    b.lt    1f
+    sub     w2, w22, #36
+    cmp     w0, w2
+    b.lt    9f
+    add     w2, w22, #36
+    cmp     w0, w2
+    b.lt    2f
+    add     w2, w22, #69
+    cmp     w0, w2
+    b.lt    9f
+    add     w2, w22, #123
+    cmp     w0, w2
+    b.ge    9f
+    GP      x0, md_cap_next
+    bl      md_hover_caption
+    b       9f
+1:  GP      x0, md_cap_prev
+    bl      md_hover_caption
+    b       9f
+2:  bl      sound_pcm_active
+    cbz     w0, 3f
+    bl      sound_pcm_paused
+    cbz     w0, 4f
+3:  GP      x0, md_cap_play
+    bl      md_hover_caption
+    b       9f
+4:  GP      x0, md_cap_pause
+    bl      md_hover_caption
+9:  ldr     x30, [sp, #80]
     ldp     x21, x22, [sp, #16]
     ldp     x19, x20, [sp], #96
     ret
@@ -9924,7 +10095,7 @@ md_video_join:
     b.lt    1f
     mov     w0, #0
 1:  GP      x19, md_list_names
-    lsl     w0, w0, #5
+    lsl     w0, w0, #8
     add     x19, x19, x0
     mov     x0, x19
     GP      x1, md_file2_buf
@@ -10031,6 +10202,7 @@ media_click:
     bl      md_geom
     mov     w0, w19
     bl      md_ensure
+    SV      md_btn_app, w19
     mov     w0, w20
     mov     w1, w21
     bl      md_btn_hit
@@ -10845,7 +11017,7 @@ md_btn_video:
     .quad md_btn_video_l4
     .quad md_btn_video_l5
 md_btn_video_l0: .asciz "Tocar"
-md_btn_video_l1: .asciz "Ini"
+md_btn_video_l1: .asciz "Inicio"
 md_btn_video_l2: .asciz "Fim"
 md_btn_video_l3: .asciz "Salvar"
 md_btn_video_l4: .asciz "Frame"
@@ -11148,6 +11320,8 @@ midi_wave_init_marker: .word 0
 .section .bss,"aw",@nobits
 .align 3
 md_wx: .word 0
+md_hover_label: .quad 0
+md_btn_app: .word 0
 md_wy: .word 0
 md_ww: .word 0
 md_wh: .word 0
@@ -11304,9 +11478,9 @@ vid_last_ms: .quad 0
 piano_off_ms: .quad 0
 md_status_buf: .space 128
 md_time_buf: .space 16
-md_file_name: .space 64
+md_file_name: .space 256
 md_line_buf: .space 128
-md_list_names: .space 48*32
+md_list_names: .space 48*256
 md_search_buf: .space 32
 md_list_hdr: .space 64
 md_title_buf: .space 64
@@ -11368,11 +11542,11 @@ md_img_buf: .space FB_MAX_W*FB_MAX_H*4  // ate 4K no Pi4/Pi5
 md_in_system_or_trash:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x30, [sp, #16]
-    ldr     w19, [x0, #40]          // pai (fs_table)
+    ldr     w19, [x0, #272]         // pai (fs_table v4)
     mov     w20, #0                 // profundidade
 1:  cmp     w19, #0
     b.le    8f                      // raiz/sem pai: fora
-    cmp     w20, #16
+    cmp     w20, #32
     b.ge    8f
     add     w20, w20, #1
     GV      w21, fs_slots
@@ -11383,7 +11557,7 @@ md_in_system_or_trash:
     add     w11, w10, #1            // id = slot+1
     cmp     w11, w19
     b.eq    3f
-    add     x9, x9, #64
+    add     x9, x9, #288
     add     w10, w10, #1
     b       2b
 3:  mov     x0, x9
@@ -11398,7 +11572,7 @@ md_in_system_or_trash:
     GP      x1, md_str_dotlixo
     bl      strcmp
     cbz     w0, 9f
-    ldr     w19, [x9, #40]
+    ldr     w19, [x9, #272]
     b       1b
 8:  mov     w0, #0
     b       10f
@@ -11476,28 +11650,26 @@ md_list_sort:
     cmp     w21, w0
     b.ge    6f
     GP      x0, md_list_names
-    lsl     w9, w21, #5
+    lsl     w9, w21, #8
     add     x0, x0, x9
-    add     x1, x0, #32
+    add     x1, x0, #256
     bl      md_strcmp
     cmp     w0, #0
     b.le    5f
-    // troca 32 bytes via pilha
+    // troca nomes de 256 bytes byte a byte
     GP      x0, md_list_names
-    lsl     w9, w21, #5
+    lsl     w9, w21, #8
     add     x0, x0, x9
-    ldp     x9, x10, [x0]
-    stp     x9, x10, [sp, #40]
-    ldp     x9, x10, [x0, #16]
-    stp     x9, x10, [sp, #56]
-    ldp     x9, x10, [x0, #32]
-    stp     x9, x10, [x0]
-    ldp     x9, x10, [x0, #48]
-    stp     x9, x10, [x0, #16]
-    ldp     x9, x10, [sp, #40]
-    stp     x9, x10, [x0, #32]
-    ldp     x9, x10, [sp, #56]
-    stp     x9, x10, [x0, #48]
+    mov     w9, #0
+7:  cmp     w9, #256
+    b.ge    5f
+    ldrb    w10, [x0, x9]
+    add     x11, x0, #256
+    ldrb    w12, [x11, x9]
+    strb    w12, [x0, x9]
+    strb    w10, [x11, x9]
+    add     w9, w9, #1
+    b       7b
 5:  add     w21, w21, #1
     b       2b
 6:  add     w20, w20, #1

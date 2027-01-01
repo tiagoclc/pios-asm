@@ -2,7 +2,7 @@
 """Prova v0.8: apps de fabrica .pia + pastas + menu + janelas.
 
 Kernel inteiro no Unicorn (harness de tools/test_piawm.py),
-disco PiOSFS v3 em memoria. Prova: provisionamento dos 18
+disco PiOSFS v4 em memoria. Prova: provisionamento dos 18
 apps de fabrica em /Sistema/Aplicativos (+Recuperacao/registro),
 lista ordenada, abrir standalone/interno, desinstalar (some da
 gaveta/dock, nao abre), protegido recusado, reinstalar e

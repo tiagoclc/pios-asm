@@ -8,7 +8,7 @@ e examples/ola_rust.rs (rustc no_std, alvo
 aarch64-unknown-none), empacota com tools/make_pia.py e
 instala/abre/desenha/clica/fecha/desinstala cada pacote no
 Unicorn, reutilizando o mecanismo de tools/test_pia.py
-(fs.S + pia.S com stubs e disco PiOSFS v3 em memoria).
+(fs.S + pia.S com stubs e disco PiOSFS v4 em memoria).
 Tambem prova os pacotes prontos a instalar que vao no
 repositorio (examples/teste-c.pia e examples/teste-rust.pia)
 e um aplicativo sonda que exercita todas as funcoes de
@@ -355,7 +355,7 @@ def main():
                   f"examples/teste-rust.pia "
                   f"({len(novo_rust)} bytes)")
 
-        # Disco PiOSFS v3 com os pacotes (prontos + novos).
+        # Disco PiOSFS v4 com os pacotes (prontos + novos).
         code, syms = tp.build(tmp)
         arvore = os.path.join(tmp, "arvore")
         os.makedirs(arvore)
