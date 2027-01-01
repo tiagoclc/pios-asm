@@ -487,7 +487,7 @@ reporte a saída do primeiro passo que parar:
 - Nada testado em hardware real; Pi 5 por provar por
   inteiro (sem QEMU, sem driver de vídeo/SD/USB/Ethernet).
 - PiOSFS v4 ligado: área da partição em GB, journaling com
-  recuperação; sem compatibilidade com formatos antigos.
+  recuperação.
   Trocar o cartão por outro com superbloco idêntico sem
   reiniciar não é detectado; garantia do journaling em
   hardware por provar (flush interno do cartão).
@@ -544,21 +544,6 @@ Ordem combinada, uma frente de cada vez:
 7. **Office** — melhoria grande do Editor de texto, da
    Planilha e das Apresentações: grade maior, fórmulas e
    formatação antes de formatos binários `.xlsx`/`.pptx`.
-
-## Processo de lançamento
-
-Cada versão é preparada com vários agentes em paralelo,
-cada um numa frente diferente, comunicando-se para integrar
-e andar mais rápido. Quem coordena distribui as frentes sem
-conflitos de arquivos, faz a integração e os testes no fim
-e trata das capturas e da publicação. A publicação sai em
-**lotes incrementais estáveis** — código que compila e
-capturas da versão já revistas entram sem esperar pelo
-fecho — e cada lote repete a **limpeza de obsoletos**:
-capturas antigas, código morto, exemplos substituídos e
-documentos sem uso são listados e apagados, para o
-repositório guardar só o que a versão atual usa. Notas de
-cada versão ficam em `RELEASE-vX.Y.md`, prontas para colar.
 
 ## Licenças
 

@@ -199,20 +199,7 @@ jack não ouvido.
   cartão, alarga a partição 2 e expande o PiOSFS para o
   resto do cartão, sem mover dados e sem corromper se a
   energia cair a meio (a inicialização seguinte repete).
-- Usuários e permissões ligados sobre a v4. **Sem
-  compatibilidade com formatos antigos**: só o formato
-  atual é lido/escrito, sem conversão.
-
-### Processo de lançamento
-
-- Versão preparada com **vários agentes em paralelo**, cada
-  um numa frente, com o coordenador a distribuir as frentes
-  sem conflitos de arquivos e a integrar e testar no fim.
-- Publicação em **lotes incrementais estáveis** e **limpeza
-  de obsoletos** em cada lote: capturas antigas, código
-  morto, exemplos substituídos e documentos sem uso são
-  apagados; o repositório guarda só o que a versão atual
-  usa.
+- Usuários e permissões ligados sobre a v4.
 
 ## Pacotes e hashes
 
