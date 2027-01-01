@@ -475,7 +475,7 @@ Criar/verificar no PC e gravar na partição 2:
 
 (Confirma bem o dispositivo `/dev/sdX2` antes do `dd`.)
 
-## Imagens das interfaces (`screens/`)
+## Imagens das interfaces (`screenshots/`)
 
 Regra do projeto: cada versão nova mostra a cara de todas
 as interfaces. Nesta versão **todas são capturas reais do
@@ -486,49 +486,92 @@ hardware. `tools/render_screens.py` é a ferramenta de
 renderização da v0.5 e **não** foi usada para estas
 imagens; está desatualizada face à GUI atual.
 
-- `01-qemu-ambiente.png — ambiente, dock por omissão (gaveta+Calendário+Calculadora+Terminal | relógio | Lixeira sozinha na ponta direita), tipografia DejaVu Sans` — **captura QEMU**
-- `02-qemu-dock-lixeira-hover.png — hover/magnificação e etiqueta da Lixeira na ponta direita` — **captura QEMU**
-- `03-qemu-gaveta-pagina1.png — gaveta página 1 (apps 0–7, ícones novos, distintivos de fixado)` — **captura QEMU**
-- `04-qemu-gaveta-pagina2.png — gaveta página 2 (apps 8–15)` — **captura QEMU**
-- `05-qemu-gaveta-pagina3.png — gaveta página 3 (apps 16–20, Ficheiros/Lixeira/Configurações; Lixeira sem distintivo)` — **captura QEMU**
-- `06-qemu-dock-personalizado.png — Editor fixado pelo utilizador (`f` na gaveta)` — **captura QEMU**
-- `07-qemu-dock-desafixado.png — Editor desafixado no dock (`f` sobre o ícone)` — **captura QEMU**
-- `08-qemu-janela-maximizada.png — janela maximizada (`x`)` — **captura QEMU**
-- `09-qemu-mover-janela.png — modo mover (Ctrl-G/setas)` — **captura QEMU**
-- `10-qemu-redimensionar-janela.png — modo redimensionar (Ctrl-B/setas)` — **captura QEMU**
-- `11-qemu-alt-tab.png — overlay Alt+Tab série (Ctrl-T) com ícones grandes` — **captura QEMU**
-- `12-qemu-janela-minimizada.png — janela minimizada (`z`)` — **captura QEMU**
-- `13-qemu-app00-terminal.png — app 0 Terminal (mono, por desenho)` — **captura QEMU**
-- `14-qemu-app01-sobre.png — app 1 Sobre (v0.6.2)` — **captura QEMU**
-- `15-qemu-app02-editor.png — app 2 Editor de Texto` — **captura QEMU**
-- `16-qemu-app03-calendario.png — app 3 Calendário` — **captura QEMU**
-- `17-qemu-app04-calculadora.png — app 4 Calculadora` — **captura QEMU**
-- `18-qemu-app05-relogio.png — app 5 Relógio` — **captura QEMU**
-- `19-qemu-app06-minesweeper.png — app 6 Minesweeper` — **captura QEMU**
-- `20-qemu-app07-monitor.png — app 7 Monitor de Recursos` — **captura QEMU**
-- `21-qemu-app08-midi.png — app 8 MIDI` — **captura QEMU**
-- `22-qemu-app09-imagens.png — app 9 Imagens` — **captura QEMU**
-- `23-qemu-app10-musica.png — app 10 Música redesenhada (capa, transporte circular, progresso)` — **captura QEMU**
-- `23b-qemu-musica-a-tocar.png — Música a tocar (play/pause)` — **captura QEMU**
-- `23c-qemu-musica-proxima.png — Música após próxima faixa` — **captura QEMU**
-- `24-qemu-app11-email.png — app 11 Email` — **captura QEMU**
-- `25-qemu-app12-mensagens.png — app 12 Mensagens` — **captura QEMU**
-- `26-qemu-app13-video.png — app 13 Vídeo` — **captura QEMU**
-- `27-qemu-app14-audio.png — app 14 Áudio` — **captura QEMU**
-- `28-qemu-app15-folha-calculo.png — app 15 Folha de Cálculo` — **captura QEMU**
-- `29-qemu-app16-apresentacoes.png — app 16 Apresentações` — **captura QEMU**
-- `30-qemu-app19-lixeira.png — app 19 Lixeira aberta pelo ícone da ponta direita (sem PiOSFS no QEMU)` — **captura QEMU**
-- `31-qemu-app17-3d.png — app 17 3D` — **captura QEMU**
-- `32-qemu-app18-ficheiros.png — app 18 Ficheiros redesenhado (estado «Sem PiOSFS» no QEMU)` — **captura QEMU**
-- `33-qemu-app20-configuracoes-rede.png — app 20 Configurações — Rede (estado do emulador: sem LAN9514)` — **captura QEMU**
-- `34-qemu-config-wifi.png — Configurações — Wi-Fi (não implementado/sem driver, honesto)` — **captura QEMU**
-- `35-qemu-config-bluetooth.png — Configurações — Bluetooth (estado do emulador)` — **captura QEMU**
-- `36-qemu-config-som.png — Configurações — Som (slider de volume, interruptores)` — **captura QEMU**
-- `37-qemu-config-aspeto.png — Configurações — Aspeto (temas, magnificação, etiquetas)` — **captura QEMU**
-- `37b-qemu-config-tema-noite.png — Configurações — tema Noite aplicado` — **captura QEMU**
-- `38-qemu-config-data-hora.png — Configurações — Data e hora` — **captura QEMU**
-- `39-qemu-config-armazenamento.png — Configurações — Armazenamento (sem PiOSFS no QEMU)` — **captura QEMU**
-- `40-qemu-config-sobre.png — Configurações — Sobre (versão, criadores, licença MIT)` — **captura QEMU**
+- ![ambiente, dock por omissão (gaveta+Calendário+Calculadora+Terminal | relógio | Lixeira sozinha na ponta direita), tipografia DejaVu Sans](screenshots/01-qemu-ambiente.png)
+  ambiente, dock por omissão (gaveta+Calendário+Calculadora+Terminal | relógio | Lixeira sozinha na ponta direita), tipografia DejaVu Sans — **captura QEMU**
+- ![hover/magnificação e etiqueta da Lixeira na ponta direita](screenshots/02-qemu-dock-lixeira-hover.png)
+  hover/magnificação e etiqueta da Lixeira na ponta direita — **captura QEMU**
+- ![gaveta página 1 (apps 0–7, ícones novos, distintivos de fixado)](screenshots/03-qemu-gaveta-pagina1.png)
+  gaveta página 1 (apps 0–7, ícones novos, distintivos de fixado) — **captura QEMU**
+- ![gaveta página 2 (apps 8–15)](screenshots/04-qemu-gaveta-pagina2.png)
+  gaveta página 2 (apps 8–15) — **captura QEMU**
+- ![gaveta página 3 (apps 16–20, Ficheiros/Lixeira/Configurações; Lixeira sem distintivo)](screenshots/05-qemu-gaveta-pagina3.png)
+  gaveta página 3 (apps 16–20, Ficheiros/Lixeira/Configurações; Lixeira sem distintivo) — **captura QEMU**
+- ![Editor fixado pelo utilizador (f na gaveta)](screenshots/06-qemu-dock-personalizado.png)
+  Editor fixado pelo utilizador (f na gaveta) — **captura QEMU**
+- ![Editor desafixado no dock (f sobre o ícone)](screenshots/07-qemu-dock-desafixado.png)
+  Editor desafixado no dock (f sobre o ícone) — **captura QEMU**
+- ![janela maximizada (x)](screenshots/08-qemu-janela-maximizada.png)
+  janela maximizada (x) — **captura QEMU**
+- ![modo mover (Ctrl-G/setas)](screenshots/09-qemu-mover-janela.png)
+  modo mover (Ctrl-G/setas) — **captura QEMU**
+- ![modo redimensionar (Ctrl-B/setas)](screenshots/10-qemu-redimensionar-janela.png)
+  modo redimensionar (Ctrl-B/setas) — **captura QEMU**
+- ![overlay Alt+Tab série (Ctrl-T) com ícones grandes](screenshots/11-qemu-alt-tab.png)
+  overlay Alt+Tab série (Ctrl-T) com ícones grandes — **captura QEMU**
+- ![janela minimizada (z)](screenshots/12-qemu-janela-minimizada.png)
+  janela minimizada (z) — **captura QEMU**
+- ![app 0 Terminal (mono, por desenho)](screenshots/13-qemu-app00-terminal.png)
+  app 0 Terminal (mono, por desenho) — **captura QEMU**
+- ![app 1 Sobre (v0.6.2)](screenshots/14-qemu-app01-sobre.png)
+  app 1 Sobre (v0.6.2) — **captura QEMU**
+- ![app 2 Editor de Texto](screenshots/15-qemu-app02-editor.png)
+  app 2 Editor de Texto — **captura QEMU**
+- ![app 3 Calendário](screenshots/16-qemu-app03-calendario.png)
+  app 3 Calendário — **captura QEMU**
+- ![app 4 Calculadora](screenshots/17-qemu-app04-calculadora.png)
+  app 4 Calculadora — **captura QEMU**
+- ![app 5 Relógio](screenshots/18-qemu-app05-relogio.png)
+  app 5 Relógio — **captura QEMU**
+- ![app 6 Minesweeper](screenshots/19-qemu-app06-minesweeper.png)
+  app 6 Minesweeper — **captura QEMU**
+- ![app 7 Monitor de Recursos](screenshots/20-qemu-app07-monitor.png)
+  app 7 Monitor de Recursos — **captura QEMU**
+- ![app 8 MIDI](screenshots/21-qemu-app08-midi.png)
+  app 8 MIDI — **captura QEMU**
+- ![app 9 Imagens](screenshots/22-qemu-app09-imagens.png)
+  app 9 Imagens — **captura QEMU**
+- ![app 10 Música redesenhada (capa, transporte circular, progresso)](screenshots/23-qemu-app10-musica.png)
+  app 10 Música redesenhada (capa, transporte circular, progresso) — **captura QEMU**
+- ![Música a tocar (play/pause)](screenshots/23b-qemu-musica-a-tocar.png)
+  Música a tocar (play/pause) — **captura QEMU**
+- ![Música após próxima faixa](screenshots/23c-qemu-musica-proxima.png)
+  Música após próxima faixa — **captura QEMU**
+- ![app 11 Email](screenshots/24-qemu-app11-email.png)
+  app 11 Email — **captura QEMU**
+- ![app 12 Mensagens](screenshots/25-qemu-app12-mensagens.png)
+  app 12 Mensagens — **captura QEMU**
+- ![app 13 Vídeo](screenshots/26-qemu-app13-video.png)
+  app 13 Vídeo — **captura QEMU**
+- ![app 14 Áudio](screenshots/27-qemu-app14-audio.png)
+  app 14 Áudio — **captura QEMU**
+- ![app 15 Folha de Cálculo](screenshots/28-qemu-app15-folha-calculo.png)
+  app 15 Folha de Cálculo — **captura QEMU**
+- ![app 16 Apresentações](screenshots/29-qemu-app16-apresentacoes.png)
+  app 16 Apresentações — **captura QEMU**
+- ![app 19 Lixeira aberta pelo ícone da ponta direita (sem PiOSFS no QEMU)](screenshots/30-qemu-app19-lixeira.png)
+  app 19 Lixeira aberta pelo ícone da ponta direita (sem PiOSFS no QEMU) — **captura QEMU**
+- ![app 17 3D](screenshots/31-qemu-app17-3d.png)
+  app 17 3D — **captura QEMU**
+- ![app 18 Ficheiros redesenhado (estado «Sem PiOSFS» no QEMU)](screenshots/32-qemu-app18-ficheiros.png)
+  app 18 Ficheiros redesenhado (estado «Sem PiOSFS» no QEMU) — **captura QEMU**
+- ![app 20 Configurações — Rede (estado do emulador: sem LAN9514)](screenshots/33-qemu-app20-configuracoes-rede.png)
+  app 20 Configurações — Rede (estado do emulador: sem LAN9514) — **captura QEMU**
+- ![Configurações — Wi-Fi (não implementado/sem driver, honesto)](screenshots/34-qemu-config-wifi.png)
+  Configurações — Wi-Fi (não implementado/sem driver, honesto) — **captura QEMU**
+- ![Configurações — Bluetooth (estado do emulador)](screenshots/35-qemu-config-bluetooth.png)
+  Configurações — Bluetooth (estado do emulador) — **captura QEMU**
+- ![Configurações — Som (slider de volume, interruptores)](screenshots/36-qemu-config-som.png)
+  Configurações — Som (slider de volume, interruptores) — **captura QEMU**
+- ![Configurações — Aspeto (temas, magnificação, etiquetas)](screenshots/37-qemu-config-aspeto.png)
+  Configurações — Aspeto (temas, magnificação, etiquetas) — **captura QEMU**
+- ![Configurações — tema Noite aplicado](screenshots/37b-qemu-config-tema-noite.png)
+  Configurações — tema Noite aplicado — **captura QEMU**
+- ![Configurações — Data e hora](screenshots/38-qemu-config-data-hora.png)
+  Configurações — Data e hora — **captura QEMU**
+- ![Configurações — Armazenamento (sem PiOSFS no QEMU)](screenshots/39-qemu-config-armazenamento.png)
+  Configurações — Armazenamento (sem PiOSFS no QEMU) — **captura QEMU**
+- ![Configurações — Sobre (versão, criadores, licença MIT)](screenshots/40-qemu-config-sobre.png)
+  Configurações — Sobre (versão, criadores, licença MIT) — **captura QEMU**
 
 ## Instalar num cartão SD
 
