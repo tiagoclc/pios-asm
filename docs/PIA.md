@@ -1,4 +1,4 @@
-# Aplicativos .pia — formato, API e SDK (v0.7)
+# Aplicativos .pia — formato, API e SDK (v0.8)
 
 Um aplicativo `.pia` instala-se a partir do gerenciador de arquivos
 (diálogo "Instalar aplicativo? Sim/Não"), aparece na gaveta e em
@@ -76,9 +76,9 @@ ser posição-independente (`adr`/`adrp` relativos) ou ligado para
 
 ### Instalação e registo
 
-Instalar copia o pacote para **`/Aplicativos/<nome>.pia`** (pasta
+Instalar copia o pacote para **`/Sistema/Aplicativos/<nome>.pia`** (pasta
 criada se preciso; exige PiOSFS v3 com pastas) e grava o registo
-**`/Aplicativos/<nome>.reg`**, texto `chave=valor` UTF-8:
+**`/Sistema/Aplicativos/<nome>.reg`**, texto `chave=valor` UTF-8:
 
 ```
 nome=Olá
@@ -110,7 +110,8 @@ Retornos negativos; `pia_error_text(codigo)` dá o texto em português
 | -7 | ícone inválido |
 | -8 | erro de arquivo (SD/PiOSFS) |
 | -9 | não encontrado |
-| -11 | já há um app .pia aberto |
+| -11 | app já aberto ou limite de 4 instâncias .pia |
+| -13 | aplicativo protegido do sistema (não desinstala) |
 | -12 | o app recusou abrir |
 | -20 | ainda não suportado (esqueleto) |
 | -21 | HTTPS/TLS ainda não disponível |
@@ -141,7 +142,8 @@ Retornos negativos; `pia_error_text(codigo)` dá o texto em português
 | 56 | `redimensionar(api, largura, altura)` |
 | 64 | `fechar(api)` — devolver 1 pode fechar, 0 veta |
 | 72 | `tick(api, ms_desde_ultimo)` — só se flags bit 0 |
-| 80 | reservado (48 bytes) |
+| 80 | `roda(api, x, y, delta)` — roda do mouse sobre a janela; delta>0 = para cima. Sem este callback, a roda é entregue como setas cima/baixo (3 por clique) ao callback `tecla` |
+| 88 | reservado (40 bytes) |
 
 Retornos dos callbacks: `0` ignorou, `1` consumiu/pede redesenho,
 `2` pede para fechar a janela. `api.sair(código)` faz o mesmo sem
@@ -149,13 +151,15 @@ retornar ao app. Coordenadas de desenho são relativas ao conteúdo:
 o sistema põe offset+clip antes de `desenhar`, por isso desenhar em
 (0,0) é o canto superior esquerdo do conteúdo e nada sai da janela.
 
-Um app .pia aberto de cada vez (v1): abrir outro devolve -11; o
-gestor deve focar a janela já aberta. O estado do app vive na área
-reservada enquanto a janela estiver aberta.
+Até 4 apps .pia abertos ao mesmo tempo (v0.8), cada um na sua
+janela e área de 4 MiB (bases 0x08000000 + slot*0x400000). Reabrir
+o mesmo app foca a janela existente (-11); a 5.ª instância também
+devolve -11. Slots >0 exigem código PIC (assembly com `adr`);
+pacotes C/Rust ligados absolutamente só são garantidos no slot 0.
 
-## 4. Tabela API v1 (360 bytes)
+## 4. Tabela API v1 (448 bytes na v0.8)
 
-Cabeçalho: `api_versao`@0 (=1), `tamanho_tabela`@4 (=360),
+Cabeçalho: `api_versao`@0 (=1), `tamanho_tabela`@4 (=448),
 `tela_largura`@8 (=1024), `tela_altura`@12 (=768). Ponteiros de
 função de 8 bytes a partir de 16. Cores `0x00RRGGBB`. Textos
 desenhados em **Latin-1** (a fonte do sistema não é UTF-8); nomes de
@@ -206,6 +210,17 @@ arquivo em UTF-8. Caminhos PiOSFS: `"/Documentos/nota.txt"`.
 | 336 | `bluetooth_sondar` | `() -> 0 ok, 1 sem resposta HCI` (reset/versão/endereço) |
 | 344 | `bluetooth_procurar` | `(out, max) -> -20` esqueleto HCI: sem patchram, sem pareamento nem dados — estado honesto, sem fingir |
 | 352 | `notificacao` | `(texto Latin-1) -> 0` fila de 1 mensagem; o gestor mostra e limpa (sobrescreve a pendente) |
+| 360 | `janela_origem` | `(out[2])` origem absoluta do conteúdo |
+| 368 | `relogio_ajustar` | `(segundos ±86400)` ajusta o relógio do sistema |
+| 376 | `data_obter` | `(out[6])` ano, mês, dia, hora, minuto, segundo |
+| 384 | `data_definir_base` | `(ano, mês, dia)` base da data (sem RTC) |
+| 392 | `menu_contextual` | `(itens[16B]{rótulo,id,flags}, n)` abre no rato; escolha chega ao clique com `lx=id, ly=-2` |
+| 400 | `copiar_texto` | `(str)` área de transferência do sistema |
+| 408 | `colar_texto` | `(buf, max) -> len` |
+| 416 | `barra_menus` | `(x, y, menus[24B]{rótulo,itens,n_itens}, n)` desenha a barra de menus do sistema; abrir dropdown via `menu_contextual` |
+| 424 | `idioma` | `() -> 0` pt-BR, `1` English (Configurações > Idioma) |
+| 432 | `hora12` | `() -> 0` 24h, `1` 12h (Configurações > Data e hora) |
+| 440 | `ler_roda` | `() -> delta` acumulado da roda do mouse desde a última leitura (positivo = para cima); alternativa ao callback `roda`@80 do descritor |
 
 Dirent de 48 bytes (`listar_pasta`/`arquivo_info`):
 `nome[32]` UTF-8, `tamanho` u32@32, `id` u32@36, `tipo` u32@40
@@ -323,9 +338,12 @@ são compilados, empacotados e executados na prova.
 
 ## 10. Limites honestos
 
-- Um app .pia aberto de cada vez (v1).
-- Sem proteção de memória (sem MMU): app com bug pode corromper o
-  sistema. A validação é do pacote, não do comportamento.
+- Até 4 apps .pia abertos; slots >0 exigem PIC.
+- Sem MMU: a API valida ponteiros/buffers/strings dentro da área
+  de 4 MiB do app durante callbacks e recusa escrita em /Sistema,
+  mas código privilegiado pode escrever fora por instruções
+  diretas. Plano: tabelas por app + troca TTBR/TLB no callback,
+  com prova em QEMU antes de hardware.
 - Callback que nunca retorna bloqueia o ambiente (sem preempção);
   `sair` só funciona dentro de callbacks.
 - Bluetooth esqueleto HCI; HTTPS/TLS ainda não existe (-21);
@@ -347,3 +365,45 @@ widgets, cliques (som, alternador, deslizante, rede HTTP com mock
 TCP/DNS), teclas, fechar limpo com registos/pilha preservados,
 HTTPS/Bluetooth/notificação/relógio/estado de rede, exemplo em C
 compilado+empacotado+aberto, desinstalar e fsck do PiOSFS.
+
+
+## 12. Aplicativos de fábrica v0.8
+
+18 apps de fábrica, todos com pacote `.pia` real em
+`factory-apps/pacotes/`, pré-instalados em
+`/Sistema/Aplicativos/` (+`.reg`) e com cópia em
+`/Sistema/Recuperação/`. Mensagens foi removido (sem WhatsApp),
+Sobre virou Configurações > Sobre e Áudio fundiu-se em Música.
+
+Standalone em assembly pela API pública: Editor de Texto,
+Calculadora (com `%`: 200+10%=220), Campo Minado e 3D.
+Os restantes 14 são pacotes reais geridos pelo sistema
+(módulo interno), porque dependem de motores sem API
+equivalente (Terminal, Calendário, Relógio, Monitor, MIDI,
+Imagens, Música, E-mail, Vídeo, Planilha, Apresentações) ou
+são protegidos (Gerenciador, Lixeira, Configurações).
+
+Configurações > Aplicativos lista fábrica + usuário, com
+Abrir, Desinstalar com confirmação (some da gaveta e do
+dock), Instalar e «Restaurar aplicativos padrão» com
+seleção (restaurar só os marcados ou todos). Protegidos
+recusam desinstalar (-13) e são reparados se faltarem.
+
+Estrutura: `/Sistema/{Configurações,Fontes,Aplicativos,
+Dados,Recuperação,Lixeira,Sons}` só com instalados em
+Aplicativos; pacotes por instalar (incl. testes
+assembly/C/Rust) ficam em `/Usuário/Downloads`, ao lado de
+Documentos/Imagens/Músicas/Vídeos. Migração da v0.7 move
+settings/dock/apps/.lixo/pastas sem perder preferências;
+IDs antigos do dock são convertidos (Sobre/Mensagens/Áudio
+saem). Som padrão de alarme/timer:
+`/Sistema/Sons/alarme.mp3` (fonte `sons/alarme.mp3`).
+
+Relógio: abas Relógio/Alarme/Cronômetro/Timer, estilos
+analógico/digital/ambos, NTP (toggle/atualizar agora),
+alarmes com dias da semana e timer a disparar com o app
+fechado via serviço do sistema; preferências em
+`/Sistema/Dados/relogio.cfg`. Formato 12h/24h e idioma
+(pt-BR/English) ficam em Configurações, não no Relógio.
+
+Nada foi testado num Raspberry Pi real.

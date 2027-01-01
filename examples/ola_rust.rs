@@ -1,9 +1,11 @@
 //! ola_rust.rs - exemplo .pia em Rust no_std (sdk/pios.rs).
 //! Janela e widgets do sistema; zero codigo de janela.
-//! Receita de compilacao em docs/PIA.md (seccao Rust).
-//! NOTA: nao compilado no ambiente de desenvolvimento
-//! (sem rustc); receita documentada, sem fingir teste.
+//! Receita de compilacao em sdk/COMPILAR.md (seccao Rust);
+//! compilado, empacotado e aberto na prova
+//! tools/test_sdk.py (v0.8).
+//! Desenvolvido por tiagoclc
 #![no_std]
+#![no_main]
 
 #[path = "../sdk/pios.rs"]
 mod pios;

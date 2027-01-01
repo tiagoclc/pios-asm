@@ -1,4 +1,30 @@
+# PiOS-ASM - config.txt multi-placa (docs/PLACAS.md)
+# As tres imagens podem coexistir na particao de arranque;
+# o firmware escolhe pela seccao da placa. Sem a seccao
+# [pi4], o Pi 4 procuraria kernel8.img (nome do Pi 3).
 arm_64bit=1
-kernel=kernel8.img
-init_uart_clock=48000000
 enable_uart=1
+init_uart_clock=48000000
+
+[pi3]
+kernel=kernel8.img
+
+[pi4]
+kernel=kernel8-2711.img
+# Depuracao USB gadget (CDC-ACM) usa o DWC2 do USB-C: NAO por
+# otg_mode=1 (troca o USB-C para xHCI host e mata o gadget).
+# dtoverlay=dwc2 e coisa do Linux; o PiOS-ASM nao precisa.
+
+[pi5]
+kernel=kernel_2712.img
+# Manter o RP1 inicializado pelo firmware (GPIO/USB/Ethernet
+# do Pi 5 vivem atras de PCIe); sem isto o elo e reiniciado
+# antes de o kernel arrancar.
+pciex4_reset=0
+# Depuracao USB gadget (CDC-ACM) usa o DWC2 do BCM2712 no USB-C;
+# as portas USB-A (RP1) sao outra coisa. Ver docs/DEPURACAO-USB.md.
+
+[all]
+# Video: o pedido inicial e 1024x768 (mailbox). Para 4K no
+# Pi 4/Pi 5 e preciso o caminho KMS/framebuffer maior -
+# ainda nao ligado; nao prometer 4K fluido no Pi 3.

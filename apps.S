@@ -4,16 +4,14 @@
 // v0.6.2: Lixeira sozinha na ponta direita do dock, a
 //  direita do relogio (posicao fixa, fora do fixar/desafixar)
 // IDs (fixos, combinados entre frentes):
-//  0 Terminal 1 Sobre 2 Editor 3 Calendario 4 Calculadora
-//  5 Relogio 6 Minesweeper 7 Monitor (esta frente)
-//  8 MIDI 9 Imagens 10 Musica 13 Video 14 Audio 15 Folha
-//  16 Slides (media.S)  11 Email 12 Mensagens (mail.S)
-//  17 3D  18 Ficheiros  19 Lixeira (files.S)  APP_COUNT=21
-//  21 = janela generica do app .pia aberto (um de cada vez,
-//  v1; pia.S). Nao e uma app do sistema: na gaveta aparecem
-//  as instaladas (pia_list) depois das 21 do sistema, e o
-//  slot 21 e a janela/dock/Alt+Tab da que estiver aberta.
-//  Fixar no dock fixa esse slot generico (dock.cfg ID 21,
+//  0 Terminal 1 Editor 2 Calendario 3 Calculadora
+//  4 Relogio 5 Campo Minado 6 Monitor 7 MIDI 8 Imagens
+//  9 Musica 10 Email 11 Video 12 Planilha 13 Apresentacoes
+//  14 3D 15 Gerenciador 16 Lixeira 17 Configuracoes
+//  APP_COUNT=18. 18-21 = janelas genericas .pia (ate 4
+//  instancias; pia.S). Na gaveta aparecem so as instaladas
+//  (pia_list): fabrica por ID, depois as do utilizador.
+//  Fixar no dock fixa esse slot generico (dock.cfg ID 20,
 //  ignorado por versoes antigas), nao um app especifico:
 //  o tile mostra o app .pia aberto ou o icone generico.
 //
@@ -78,31 +76,28 @@
 //   quando a janela cresce, recortadas quando encolhe.
 // ============================================================
 
-.equ APP_COUNT, 21
+.equ APP_COUNT, 18
 .equ APP_TERM, 0
-.equ APP_ABOUT, 1
-.equ APP_EDITOR, 2
-.equ APP_CAL, 3
-.equ APP_CALC, 4
-.equ APP_CLOCK, 5
-.equ APP_MINES, 6
-.equ APP_MONITOR, 7
-.equ APP_MIDI, 8
-.equ APP_IMAGES, 9
-.equ APP_MUSIC, 10
-.equ APP_EMAIL, 11
-.equ APP_MSGS, 12
-.equ APP_VIDEO, 13
-.equ APP_AUDIO, 14
-.equ APP_SHEET, 15
-.equ APP_SLIDES, 16
-.equ APP_3D, 17
-.equ APP_FILES, 18
-.equ APP_TRASH, 19
-.equ APP_SETTINGS, 20
-.equ APP_PIA, 21
-.equ WIN_COUNT, 22   // slots de janela (21 sistema + .pia)
-.equ PIA_WM_MAX, 16  // instaladas listadas na gaveta
+.equ APP_EDITOR, 1
+.equ APP_CAL, 2
+.equ APP_CALC, 3
+.equ APP_CLOCK, 4
+.equ APP_MINES, 5
+.equ APP_MONITOR, 6
+.equ APP_MIDI, 7
+.equ APP_IMAGES, 8
+.equ APP_MUSIC, 9
+.equ APP_EMAIL, 10
+.equ APP_VIDEO, 11
+.equ APP_SHEET, 12
+.equ APP_SLIDES, 13
+.equ APP_3D, 14
+.equ APP_FILES, 15
+.equ APP_TRASH, 16
+.equ APP_SETTINGS, 17
+.equ APP_PIA, 18
+.equ WIN_COUNT, 22   // slots: 18 fabrica + 4 genericos .pia
+.equ PIA_WM_MAX, 40  // instaladas listadas na gaveta
 .equ KEY_UP, 256
 .equ KEY_DOWN, 257
 .equ KEY_LEFT, 258
@@ -391,64 +386,89 @@ app_geom:                           // w0=id -> x y w h (atual)
     ldp     w0, w1, [x4]
     ldp     w2, w3, [x4, #8]
     ret
-// app_set_geom: w0=id w1=x w2=y w3=w w4=h (com limites/minimos)
+// app_set_geom: w0=id w1=x w2=y w3=w w4=h (limites/minimos)
 app_set_geom:
+    stp     x19, x30, [sp, #-48]!
+    stp     x20, x21, [sp, #16]
+    stp     x22, x23, [sp, #32]
+    mov     w19, w0
+    mov     w20, w1
+    mov     w21, w2
+    mov     w22, w3
+    mov     w23, w4
     cmp     w0, #APP_PIA
-    b.ne    1f
-    ldr     x5, =pia_wm_min_w       // minimos do desc do app
-    ldr     w6, [x5]
-    ldr     x5, =pia_wm_min_h
-    ldr     w7, [x5]
-    b       2f
-1:  ldr     x5, =app_mins
-    add     x5, x5, w0, uxtw #3
+    b.ge    1f
+    bl      pia_slot_for_window
+    cmp     w0, #0
+    b.lt    2f
+1:  ldr     x5, =pia_wm_min_w_arr
+    ldr     w6, [x5, x19, lsl #2]
+    ldr     x5, =pia_wm_min_h_arr
+    ldr     w7, [x5, x19, lsl #2]
+    cbnz    w6, 3f
+2:  ldr     x5, =app_mins
+    add     x5, x5, w19, uxtw #3
     ldp     w6, w7, [x5]
-2:
-    cmp     w3, w6
+3:  cmp     w22, w6
     b.ge    1f
-    mov     w3, w6
-1:  cmp     w4, w7
+    mov     w22, w6
+1:  cmp     w23, w7
     b.ge    1f
-    mov     w4, w7
-1:  cmp     w3, #1000
+    mov     w23, w7
+1:  cmp     w22, #1000
     b.le    1f
-    mov     w3, #1000
-1:  cmp     w4, #662
+    mov     w22, #1000
+1:  cmp     w23, #662
     b.le    1f
-    mov     w4, #662
-1:  // manter parte visivel: x em [-w+140, 884], y em [0,640]
-    mov     w6, #140
-    sub     w6, w6, w3
-    cmp     w1, w6
+    mov     w23, #662
+1:  mov     w6, #140
+    sub     w6, w6, w22
+    cmp     w20, w6
     b.ge    1f
-    mov     w1, w6
-1:  cmp     w1, #884
+    mov     w20, w6
+1:  cmp     w20, #884
     b.le    1f
-    mov     w1, #884
-1:  cmp     w2, #0
+    mov     w20, #884
+1:  cmp     w21, #0
     b.ge    1f
-    mov     w2, #0
-1:  cmp     w2, #640
+    mov     w21, #0
+1:  cmp     w21, #640
     b.le    1f
-    mov     w2, #640
+    mov     w21, #640
 1:  ldr     x5, =win_cur
-    add     x5, x5, w0, uxtw #4
-    stp     w1, w2, [x5]
-    stp     w3, w4, [x5, #8]
-    cmp     w0, #APP_PIA
-    b.ne    1f
-    // redimensionar do .pia: registar e despachar em ponto
-    // seguro (tick/mouse_up/maximizar), nao dentro do arrasto
+    add     x5, x5, w19, uxtw #4
+    stp     w20, w21, [x5]
+    stp     w22, w23, [x5, #8]
+    // janela .pia: registar resize p/ despachar em ponto
+    // seguro (tick/mouse_up/maximizar), nao no arrasto
+    cmp     w19, #APP_PIA
+    b.ge    4f
+    mov     w0, w19
+    bl      pia_slot_for_window
+    cmp     w0, #0
+    b.lt    9f
+4:  ldr     x5, =pia_wm_resize_w_arr
+    sub     w6, w22, #16
+    str     w6, [x5, x19, lsl #2]
+    ldr     x5, =pia_wm_resize_h_arr
+    sub     w6, w23, #44
+    str     w6, [x5, x19, lsl #2]
+    ldr     x5, =pia_wm_resize_pending_arr
+    mov     w6, #1
+    str     w6, [x5, x19, lsl #2]
     ldr     x5, =pia_wm_resize_w
-    sub     w6, w3, #16
+    sub     w6, w22, #16
     str     w6, [x5]
     ldr     x5, =pia_wm_resize_h
-    sub     w6, w4, #44
+    sub     w6, w23, #44
     str     w6, [x5]
     ldr     x5, =pia_wm_resize_pending
     mov     w6, #1
     str     w6, [x5]
-1:  ret
+9:  ldp     x22, x23, [sp, #32]
+    ldp     x20, x21, [sp, #16]
+    ldp     x19, x30, [sp], #48
+    ret
 app_is_open:                        // w0=id -> w0=0/1
     ldr     x1, =app_open
     ldrb    w0, [x1, x0]
@@ -473,8 +493,49 @@ app_topmost:                        // -> id visivel do topo ou -1
     ret
 2:  mov     w0, #-1
     ret
-// app_raise: w0=id (abre/restaura, topo, foco; anima se nova)
+// app_raise: w0=id. Fabrica nao instalada nao abre
+// (protegidos abrem sempre: sao o caminho de reparacao);
+// fabrica .pia standalone carrega o pacote na sua janela.
 app_raise:
+    stp     x19, x30, [sp, #-16]!
+    mov     w19, w0
+    cmp     w19, #0
+    b.lt    9f
+    cmp     w19, #WIN_COUNT
+    b.ge    9f
+    cmp     w19, #APP_COUNT
+    b.ge    8f                      // generica: ja lancada
+    cmp     w19, #APP_FILES
+    b.eq    8f                      // protegidos
+    cmp     w19, #APP_TRASH
+    b.eq    8f
+    cmp     w19, #APP_SETTINGS
+    b.eq    8f
+    mov     w0, w19
+    bl      pia_wm_factory_installed
+    cbnz    w0, 1f
+    ldr     x0, =str_pia_nao_instalado
+    bl      pia_wm_toast
+    b       9f
+1:  mov     w0, w19
+    bl      pia_wm_factory_entry
+    cbz     x0, 8f                  // pre-arranque: direto
+    ldr     w1, [x0, #84]           // tipo
+    cbnz    w1, 8f                  // interno: direto
+    mov     w0, w19
+    bl      pia_slot_for_window
+    cmp     w0, #0
+    b.ge    8f                      // ja aberto: focar
+    mov     w0, w19
+    bl      pia_wm_factory_entry
+    bl      pia_wm_open_by_name      // nome na entrada
+    b       9f
+8:  mov     w0, w19
+    bl      app_raise_raw
+9:  ldp     x19, x30, [sp], #16
+    ret
+// app_raise_raw: abre/restaura, topo, foco; anima se nova
+app_raise_raw:
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
     ldr     x1, =app_open
@@ -593,13 +654,47 @@ app_toggle_max:
     ldp     w3, w4, [x5, #8]
     mov     w0, w19
     bl      app_set_geom
-9:  cmp     w19, #APP_PIA
-    b.ne    8f
-    bl      pia_wm_flush_resize
+9:  mov     w0, w19
+    bl      pia_wm_is_pia_window
+    cbz     w0, 8f
+    mov     w0, w19
+    bl      pia_wm_flush_resize_window
 8:  ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
     ldp     x19, x20, [sp], #48
     ret
+// app_restore_default: w0=id; volta a posicao/tamanho
+// padrao da janela (sai de maximizada/minimizada)
+app_restore_default:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, w0
+    ldr     x1, =win_max
+    strb    wzr, [x1, x19]
+    ldr     x1, =win_min
+    strb    wzr, [x1, x19]
+    mov     w0, w19
+    bl      app_def_geom            // w0=x w1=y w2=w w3=h
+    mov     w20, w0
+    mov     w21, w1
+    mov     w22, w2
+    mov     w4, w3
+    mov     w3, w22
+    mov     w2, w21
+    mov     w1, w20
+    mov     w0, w19
+    bl      app_set_geom
+    mov     w0, w19
+    bl      pia_wm_is_pia_window
+    cbz     w0, 8f
+    mov     w0, w19
+    bl      pia_wm_flush_resize_window
+8:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
 apps_init_state:
     stp     x19, x30, [sp, #-16]!
     mov     w19, #0
@@ -625,27 +720,19 @@ apps_init_state:
     stp     w2, w3, [x5, #8]
     add     w19, w19, #1
     b       1b
-2:  // v0.6.2: nenhuma app abre sozinha; o dock comeca so com
-    // gaveta + relogio (mais os fixados de dock.cfg).
+2:  // v0.8: provisionar apps de fabrica (1a vez) e ler a
+    // lista instalada antes do dock/gaveta.
+    bl      pia_factory_ensure
+    bl      pia_wm_refresh
+    ldr     x0, =pia_wm_ready
+    mov     w1, #1
+    str     w1, [x0]
     ldr     x0, =gui_focus
     mov     w1, #-1
     str     w1, [x0]
     bl      dock_load_config
     bl      trash_refresh        // contagem p/ icone da lixeira
-    ldr     x0, =ed_filename
-    ldrb    w1, [x0]
-    cbnz    w1, 3f
-    ldr     x1, =str_ed_default
-3:  cbz     x1, 4f
-    mov     w2, #0
-5:  ldrb    w3, [x1, x2]
-    strb    w3, [x0, x2]
-    cbz     w3, 4f
-    add     w2, w2, #1
-    cmp     w2, #31
-    b.lt    5b
-    strb    wzr, [x0, x2]
-4:  ldr     x0, =launchpad_open
+    ldr     x0, =launchpad_open
     str     wzr, [x0]
     ldr     x0, =launchpad_page
     str     wzr, [x0]
@@ -663,8 +750,10 @@ apps_init_state:
     ret
 
 // ============================================================
-// v0.7: janela do sistema para apps .pia (pia.S, docs/PIA.md)
-// Um app .pia aberto de cada vez (limite v1): slot APP_PIA.
+// v0.8: janelas do sistema para apps .pia (pia.S,
+// docs/PIA.md). Ate 4 instancias abertas; fabrica .pia
+// usa a janela do seu id, utilizador janelas genericas
+// 21..24. A gaveta lista so o instalado (pia_wm_list).
 // Titulo/icone de pia_current_info/pia_read_icon, tamanho e
 // minimos de pia_current_desc; conteudo via pia_dispatch_draw
 // (offset+clip do conteudo sao do pia.S), clique/tecla/
@@ -676,13 +765,14 @@ apps_init_state:
 // ============================================================
 
 // pia_wm_refresh: reler instaladas (pia_list, max PIA_WM_MAX)
-// + icones para cache. Chamado ao abrir a gaveta, apos
-// instalar/desinstalar. Sem SD/pasta: 0 instaladas.
+// + icones para cache. A lista e a gaveta: apps de fabrica
+// instalados (por id) e depois os do utilizador. Chamado
+// no arranque (apos pia_factory_ensure), ao abrir a gaveta
+// e apos instalar/desinstalar/restaurar.
 pia_wm_refresh:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    // limpar a lista: entradas velhas nao sobrevivem
     ldr     x0, =pia_wm_list
     mov     w1, #(PIA_WM_MAX*96/8)
 1:  str     xzr, [x0], #8
@@ -697,32 +787,30 @@ pia_wm_refresh:
 1:  cmp     w0, #PIA_WM_MAX
     b.le    1f
     mov     w0, #PIA_WM_MAX
-1:  mov     w19, w0                 // n (a validar abaixo)
-    // Defesa: sd_send_cmd/sd_read_blocks (sd.S) destroem
-    // x20/x21 sem guardar, e pia_list guarda max/contagem
-    // nesses registos: sem SD devolve 2 com a lista vazia
-    // (visto no QEMU). So contam entradas iniciais com
-    // nome nao vazio; o resto e fantasma e fica de fora.
+1:  mov     w19, w0
+    // Defesa (v0.7): sem SD, sd.S pode devolver contagem
+    // fantasma com a lista vazia; so contam entradas
+    // iniciais com nome nao vazio.
     mov     w20, #0
 1:  cmp     w20, w19
     b.ge    2f
     mov     w0, #96
     mul     w0, w20, w0
     ldr     x1, =pia_wm_list
-    ldrb    w0, [x1, w0, uxtw]      // nome[0]
+    ldrb    w0, [x1, w0, uxtw]
     cbz     w0, 2f
     add     w20, w20, #1
     b       1b
 2:  mov     w19, w20
     ldr     x0, =pia_wm_count
     str     w19, [x0]
-    mov     w20, #0                 // i
+    mov     w20, #0
 1:  cmp     w20, w19
     b.ge    9f
     mov     w0, #96
     mul     w0, w20, w0
     ldr     x21, =pia_wm_list
-    add     x21, x21, w0, uxtw      // entrada (nome em +0)
+    add     x21, x21, w0, uxtw
     ldr     w0, [x21, #56]          // icone_w
     cbz     w0, 2f
     mov     x0, x21
@@ -731,7 +819,7 @@ pia_wm_refresh:
     ldr     x22, =pia_wm_icons
     add     x1, x22, w1, uxtw
     mov     w2, #16384
-    bl      pia_read_icon           // (w<<16)|h, 0 sem, <0 erro
+    bl      pia_read_icon
     cmp     w0, #0
     b.gt    3f
 2:  mov     w0, #0
@@ -744,13 +832,12 @@ pia_wm_refresh:
     ldp     x19, x20, [sp], #48
     ret
 
-// pia_wm_total: -> entradas da gaveta (sistema + instaladas)
+// pia_wm_total: entradas da gaveta (instaladas)
 pia_wm_total:
     ldr     x0, =pia_wm_count
     ldr     w0, [x0]
-    add     w0, w0, #APP_COUNT
     ret
-// pia_wm_pages: -> paginas da gaveta (4x2 por pagina)
+// pia_wm_pages: paginas da gaveta (4x2 por pagina)
 pia_wm_pages:
     stp     x29, x30, [sp, #-16]!
     bl      pia_wm_total
@@ -762,42 +849,154 @@ pia_wm_pages:
 1:  ldp     x29, x30, [sp], #16
     ret
 
-// pia_wm_label: w0=indice instalada -> x0=nome Latin-1
-// (buffer partilhado: usar ja, nao guardar)
-pia_wm_label:
+// pia_wm_entry: w0=indice -> x0=entrada da lista ou 0
+pia_wm_entry:
+    cmp     w0, #0
+    b.lt    9f
+    ldr     x1, =pia_wm_count
+    ldr     w1, [x1]
+    cmp     w0, w1
+    b.ge    9f
     mov     w1, #96
     mul     w0, w0, w1
     ldr     x1, =pia_wm_list
     add     x0, x1, w0, uxtw
-    ldr     x1, =pia_wm_label_buf
-    mov     w2, #64
-    stp     x29, x30, [sp, #-16]!
-    bl      pia_utf8_para_latin1
-    ldp     x29, x30, [sp], #16
-    ldr     x0, =pia_wm_label_buf
+    ret
+9:  mov     x0, #0
     ret
 
-// pia_wm_is_running_idx: w0=indice -> 1 se e o app aberto
+// pia_wm_factory_entry: w0=id do sistema -> x0=entrada/0
+pia_wm_factory_entry:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     w19, w0
+    mov     w20, #0
+1:  ldr     x0, =pia_wm_count
+    ldr     w0, [x0]
+    cmp     w20, w0
+    b.ge    9f
+    mov     w0, w20
+    bl      pia_wm_entry
+    ldr     w1, [x0, #72]           // origem
+    cmp     w1, #1
+    b.ne    2f
+    ldr     w1, [x0, #76]           // id_sistema
+    cmp     w1, w19
+    b.eq    8f
+2:  add     w20, w20, #1
+    b       1b
+9:  mov     x0, #0
+8:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// pia_wm_factory_installed: w0=id -> w0=1 instalado.
+// Antes do arranque da GUI (pia_wm_ready=0) nao bloqueia.
+pia_wm_factory_installed:
+    stp     x29, x30, [sp, #-16]!
+    ldr     x1, =pia_wm_ready
+    ldr     w1, [x1]
+    cbz     w1, 8f
+    bl      pia_wm_factory_entry
+    cmp     x0, #0
+    cset    w0, ne
+    b       9f
+8:  mov     w0, #1
+9:  ldp     x29, x30, [sp], #16
+    ret
+
+// pia_wm_entry_pin_id: w0=indice -> id p/ fixar no dock
+// (fabrica: o id do sistema; utilizador: slot generico)
+pia_wm_entry_pin_id:
+    stp     x29, x30, [sp, #-16]!
+    bl      pia_wm_entry
+    cbz     x0, 9f
+    ldr     w1, [x0, #72]
+    cmp     w1, #1
+    b.ne    9f
+    ldr     w0, [x0, #76]
+    b       8f
+9:  mov     w0, #APP_PIA
+8:  ldp     x29, x30, [sp], #16
+    ret
+
+// pia_wm_is_pia_window: w0=janela -> 1 se conteudo .pia
+// (generica 21..24 ou de fabrica standalone aberta)
+pia_wm_is_pia_window:
+    cmp     w0, #APP_PIA
+    b.ge    8f
+    stp     x29, x30, [sp, #-16]!
+    bl      pia_slot_for_window
+    cmp     w0, #0
+    cset    w0, ge
+    ldp     x29, x30, [sp], #16
+    ret
+8:  mov     w0, #1
+    ret
+
+// pia_wm_select_window: w0=janela -> w0=slot ou -1
+// (seleciona a instancia: espelho pia_current_*)
+pia_wm_select_window:
+    stp     x29, x30, [sp, #-32]!
+    bl      pia_slot_for_window
+    cmp     w0, #0
+    b.lt    9f
+    str     w0, [sp, #16]
+    bl      pia_select_slot
+    ldr     w0, [sp, #16]
+9:  ldp     x29, x30, [sp], #32
+    ret
+
+// pia_wm_label: w0=indice -> x0=nome Latin-1 (buffer unico)
+pia_wm_label:
+    stp     x29, x30, [sp, #-16]!
+    bl      pia_wm_entry
+    cbz     x0, 9f
+    ldr     x1, =pia_wm_label_buf
+    mov     w2, #64
+    bl      pia_utf8_para_latin1
+    ldr     x0, =pia_wm_label_buf
+    b       8f
+9:  ldr     x0, =str_app_pia
+8:  ldp     x29, x30, [sp], #16
+    ret
+
+// pia_wm_is_running_idx: w0=indice -> 1 se aberto
 pia_wm_is_running_idx:
     stp     x19, x30, [sp, #-16]!
-    mov     w19, w0
-    ldr     x0, =pia_running
-    ldr     w0, [x0]
-    cbz     w0, 9f
-    mov     w0, #96
-    mul     w0, w19, w0
-    ldr     x1, =pia_wm_list
-    add     x0, x1, w0, uxtw
-    ldr     x1, =pia_current_info
-    bl      strcmp
+    bl      pia_wm_entry
+    cbz     x0, 9f
+    mov     x19, x0
+    ldr     w0, [x19, #72]
+    cmp     w0, #1
+    b.ne    1f
+    ldr     w0, [x19, #76]
+    bl      app_is_open
+    cbnz    w0, 8f
+1:  mov     x0, x19
+    bl      pia_find_running
     cmp     w0, #0
-    cset    w0, eq
+    cset    w0, ge
     b       8f
 9:  mov     w0, #0
 8:  ldp     x19, x30, [sp], #16
     ret
 
-// pia_wm_title_ptr: -> titulo da janela/tile (app ou generico)
+// pia_wm_title_ptr_win: w0=janela -> titulo Latin-1
+pia_wm_title_ptr_win:
+    cmp     w0, #0
+    b.lt    9f
+    cmp     w0, #WIN_COUNT
+    b.ge    9f
+    ldr     x1, =pia_wm_titles
+    mov     w2, #64
+    mul     w0, w0, w2
+    add     x0, x1, w0, uxtw
+    ldrb    w1, [x0]
+    cbnz    w1, 8f
+9:  ldr     x0, =str_app_pia
+8:  ret
+// pia_wm_title_ptr: titulo do app .pia selecionado
 pia_wm_title_ptr:
     ldr     x0, =pia_wm_title
     ldrb    w1, [x0]
@@ -806,7 +1005,6 @@ pia_wm_title_ptr:
 1:  ret
 
 // ---- toast simples (notificacoes e erros) ----
-// pia_wm_toast: x0=texto Latin-1 (copiado, 4 s no topo)
 pia_wm_toast:
     stp     x19, x30, [sp, #-16]!
     mov     x19, x0
@@ -828,14 +1026,12 @@ pia_wm_toast:
     str     wzr, [x1]
     ldp     x19, x30, [sp], #16
     ret
-// pia_wm_toast_error: w0=codigo pia (texto de pia_error_text)
 pia_wm_toast_error:
     stp     x29, x30, [sp, #-16]!
     bl      pia_error_text
     bl      pia_wm_toast
     ldp     x29, x30, [sp], #16
     ret
-// pia_wm_check_notification: -> 1 se recolheu notificacao
 pia_wm_check_notification:
     stp     x29, x30, [sp, #-16]!
     ldr     x0, =pia_notification_pending
@@ -856,7 +1052,6 @@ pia_wm_check_notification:
 9:  mov     w0, #0
 8:  ldp     x29, x30, [sp], #16
     ret
-// pia_wm_draw_toast: pilula centrada no topo se ativo
 pia_wm_draw_toast:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
@@ -875,14 +1070,14 @@ pia_wm_draw_toast:
     bl      clip_set_full
     ldr     x0, =pia_wm_toast_buf
     bl      text_width
-    mov     w19, w0                 // largura texto
-    add     w20, w19, #40           // pilula
+    mov     w19, w0
+    add     w20, w19, #40
     cmp     w20, #920
     b.le    1f
     mov     w20, #920
 1:  mov     w0, #1024
     sub     w0, w0, w20
-    lsr     w21, w0, #1             // x
+    lsr     w21, w0, #1
     add     w0, w21, #2
     mov     w1, #18
     mov     w2, w20
@@ -907,7 +1102,6 @@ pia_wm_draw_toast:
     ldr     w5, =0x00113644
     ldr     w6, =0x00072631
     bl      gradient_rounded_rect
-    // texto centrado, recortado a pilula
     add     w0, w21, #12
     mov     w1, #14
     add     w2, w21, w20
@@ -927,8 +1121,7 @@ pia_wm_draw_toast:
     ldp     x19, x20, [sp], #48
     ret
 
-// ---- icone bitmap ARGB8888 escalado (vizinho mais proximo) ----
-// pia_wm_draw_bitmap: x0=buf w1=iw w2=ih w3=x w4=y w5=tamanho
+// ---- icone bitmap ARGB8888 escalado ----
 pia_wm_draw_bitmap:
     stp     x19, x20, [sp, #-80]!
     stp     x21, x22, [sp, #16]
@@ -936,30 +1129,30 @@ pia_wm_draw_bitmap:
     stp     x25, x26, [sp, #48]
     str     x30, [sp, #64]
     mov     x19, x0
-    mov     w20, w1                 // iw
-    mov     w21, w2                 // ih
-    mov     w22, w3                 // x
-    mov     w23, w4                 // y
-    mov     w24, w5                 // tamanho
+    mov     w20, w1
+    mov     w21, w2
+    mov     w22, w3
+    mov     w23, w4
+    mov     w24, w5
     cbz     w20, 9f
     cbz     w21, 9f
     cbz     w24, 9f
-    mov     w25, #0                 // dy
+    mov     w25, #0
 1:  cmp     w25, w24
     b.ge    9f
     mul     w0, w25, w21
-    udiv    w0, w0, w24             // sy
-    mul     w26, w0, w20            // sy*iw
+    udiv    w0, w0, w24
+    mul     w26, w0, w20
     str     w26, [sp, #72]
-    mov     w26, #0                 // dx
+    mov     w26, #0
 2:  cmp     w26, w24
     b.ge    3f
     mul     w0, w26, w20
-    udiv    w0, w0, w24             // sx
+    udiv    w0, w0, w24
     ldr     w1, [sp, #72]
     add     w0, w0, w1
-    ldr     w0, [x19, w0, uxtw #2]  // ARGB
-    lsr     w3, w0, #24             // alfa
+    ldr     w0, [x19, w0, uxtw #2]
+    lsr     w3, w0, #24
     cbz     w3, 4f
     and     w2, w0, #0x00FFFFFF
     add     w0, w22, w26
@@ -975,7 +1168,38 @@ pia_wm_draw_bitmap:
     ldp     x21, x22, [sp, #16]
     ldp     x19, x20, [sp], #80
     ret
-// pia_wm_draw_cur_icon: w0=x w1=y w2=tamanho (app aberto)
+// pia_wm_draw_win_icon: w0=janela w1=x w2=y w3=tamanho
+pia_wm_draw_win_icon:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, w0
+    mov     w20, w1
+    mov     w21, w2
+    mov     w22, w3
+    cmp     w19, #APP_PIA
+    b.lt    9f
+    cmp     w19, #WIN_COUNT
+    b.ge    9f
+    ldr     x0, =pia_wm_win_icon_dims
+    ldr     w0, [x0, x19, lsl #2]
+    cbz     w0, 9f
+    lsr     w1, w0, #16
+    and     w2, w0, #0xFFFF
+    sub     w0, w19, #APP_PIA
+    mov     w3, #16384
+    mul     w0, w0, w3
+    ldr     x3, =pia_wm_win_icons
+    add     x0, x3, w0, uxtw
+    mov     w3, w20
+    mov     w4, w21
+    mov     w5, w22
+    bl      pia_wm_draw_bitmap
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+// pia_wm_draw_cur_icon: w0=x w1=y w2=tamanho (selecionado)
 pia_wm_draw_cur_icon:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
@@ -1024,39 +1248,99 @@ pia_wm_draw_list_icon:
 
 // ---- abrir / fechar ----
 // pia_wm_open_by_name: x0=nome (UTF-8) -> w0=0 aberto, erro.
-// Ja aberto: foca a janela (-11 se for outro app, com aviso).
+// Fabrica interno: abre o modulo interno. Fabrica .pia:
+// janela do seu id. Utilizador: janela generica livre.
+// Ja aberto: foca. Ate 4 instancias .pia ao mesmo tempo.
 pia_wm_open_by_name:
-    stp     x19, x20, [sp, #-64]!
+    stp     x19, x20, [sp, #-96]!
     stp     x21, x22, [sp, #16]
-    str     x30, [sp, #32]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
     mov     x19, x0                 // nome
-    ldr     x0, =pia_running
-    ldr     w0, [x0]
-    cbz     w0, 1f
-    mov     x0, x19
-    ldr     x1, =pia_current_info
-    bl      strcmp
-    cbnz    w0, 2f
-    mov     w0, #APP_PIA            // mesmo app: focar
-    bl      app_raise
+    bl      pia_find_running
+    cmp     w0, #0
+    b.lt    1f
+    bl      pia_slot_window_id
+    cmp     w0, #0
+    b.lt    1f
+    bl      app_raise_raw
     bl      dock_rebuild
     mov     w0, #0
     b       9f
-2:  ldr     x0, =str_pia_busy
-    bl      pia_wm_toast
-    mov     w0, #APP_PIA
-    bl      app_raise
-    mov     w0, #-11
+1:  // entrada na lista (fabrica/utilizador, tipo, id)
+    mov     x20, #0                 // entrada
+    mov     w21, #0                 // i
+2:  ldr     x0, =pia_wm_count
+    ldr     w0, [x0]
+    cmp     w21, w0
+    b.ge    3f
+    mov     w0, w21
+    bl      pia_wm_entry
+    mov     x20, x0
+    mov     x1, x19
+    bl      strcmp
+    cbz     w0, 3f
+    mov     x20, #0
+    add     w21, w21, #1
+    b       2b
+3:  cbz     x20, 4f
+    ldr     w0, [x20, #72]
+    cmp     w0, #1
+    b.ne    4f
+    ldr     w0, [x20, #84]          // tipo interno?
+    cmp     w0, #1
+    b.ne    4f
+    ldr     w21, [x20, #76]         // id do sistema
+    mov     w0, w21
+    bl      app_raise_raw
+    mov     w0, w21
+    bl      app_on_open
+    bl      dock_rebuild
+    mov     w0, #0
     b       9f
-1:  mov     x0, x19
+4:  mov     x0, x19
     bl      pia_launch
-    cbnz    w0, 3f
-    // titulo Latin-1 de pia_current_info
+    cbnz    w0, 8f
+    bl      pia_current_slot_get
+    mov     w22, w0                 // slot
+    // janela: fabrica .pia usa o id; resto generica livre
+    mov     w23, #-1                // janela
+    cbz     x20, 5f
+    ldr     w0, [x20, #72]
+    cmp     w0, #1
+    b.ne    5f
+    ldr     w23, [x20, #76]
+    b       6f
+5:  mov     w23, #APP_PIA
+51: cmp     w23, #WIN_COUNT
+    b.ge    52f
+    mov     w0, w23
+    bl      pia_slot_for_window
+    cmp     w0, #0
+    b.lt    6f
+    add     w23, w23, #1
+    b       51b
+52: bl      pia_unload
+    mov     w0, #-11
+    b       8f
+6:  mov     w0, w22
+    mov     w1, w23
+    bl      pia_set_window_id
+    // titulo Latin-1 (janela + espelho)
+    ldr     x0, =pia_current_info
+    ldr     x1, =pia_wm_titles
+    mov     w2, #64
+    mul     w2, w23, w2
+    add     x1, x1, w2, uxtw
+    mov     w2, #64
+    bl      pia_utf8_para_latin1
     ldr     x0, =pia_current_info
     ldr     x1, =pia_wm_title
     mov     w2, #64
     bl      pia_utf8_para_latin1
-    // icone do app aberto (se houver)
+    // icone (generica: cache por janela; espelho sempre)
+    ldr     x0, =pia_wm_win_icon_dims
+    str     wzr, [x0, x23, lsl #2]
     ldr     x0, =pia_wm_cur_icon_dims
     str     wzr, [x0]
     mov     x0, x19
@@ -1064,105 +1348,132 @@ pia_wm_open_by_name:
     mov     w2, #16384
     bl      pia_read_icon
     cmp     w0, #0
-    b.le    4f
+    b.le    61f
     ldr     x1, =pia_wm_cur_icon_dims
     str     w0, [x1]
-4:  // tamanho/minimos do desc (conteudo -> janela +16/+44)
-    ldr     x20, =pia_current_desc
-    ldr     w21, [x20, #4]          // largura inicial
-    add     w21, w21, #16
-    ldr     w22, [x20, #8]          // altura inicial
-    add     w22, w22, #44
-    ldr     w0, [x20, #12]          // largura minima
+    cmp     w23, #APP_PIA
+    b.lt    61f
+    ldr     x1, =pia_wm_win_icon_dims
+    str     w0, [x1, x23, lsl #2]
+    sub     w0, w23, #APP_PIA
+    mov     w1, #16384
+    mul     w0, w0, w1
+    ldr     x1, =pia_wm_win_icons
+    add     x0, x1, w0, uxtw
+    ldr     x1, =pia_wm_cur_icon
+    mov     x2, #16384
+    bl      pia_memcpy
+61: // tamanho/minimos do desc (conteudo -> janela +16/+44)
+    ldr     x24, =pia_current_desc
+    ldr     w21, [x24, #4]
+    add     w21, w21, #16           // largura janela
+    str     w21, [sp, #56]
+    ldr     w21, [x24, #8]
+    add     w21, w21, #44           // altura janela
+    str     w21, [sp, #60]
+    ldr     w0, [x24, #12]
     cmp     w0, #120
-    b.ge    5f
+    b.ge    62f
     mov     w0, #240
-5:  add     w0, w0, #16
+62: add     w0, w0, #16
     cmp     w0, #1000
-    b.le    5f
+    b.le    62f
     mov     w0, #1000
-5:  ldr     x1, =pia_wm_min_w
+62: ldr     x1, =pia_wm_min_w_arr
+    str     w0, [x1, x23, lsl #2]
+    ldr     x1, =pia_wm_min_w
     str     w0, [x1]
-    ldr     w0, [x20, #16]          // altura minima
+    ldr     w0, [x24, #16]
     cmp     w0, #80
-    b.ge    5f
+    b.ge    62f
     mov     w0, #160
-5:  add     w0, w0, #44
+62: add     w0, w0, #44
     cmp     w0, #662
-    b.le    5f
+    b.le    62f
     mov     w0, #662
-5:  ldr     x1, =pia_wm_min_h
+62: ldr     x1, =pia_wm_min_h_arr
+    str     w0, [x1, x23, lsl #2]
+    ldr     x1, =pia_wm_min_h
     str     w0, [x1]
-    // janela centrada na area util (acima do dock)
+    // posicao: fabrica na geometria inicial do id;
+    // generica centrada com cascata por slot
+    cmp     w23, #APP_PIA
+    b.ge    63f
+    mov     w0, w23
+    bl      app_def_geom            // x y w h (so x,y)
+    mov     w2, w1                  // y
+    mov     w1, w0                  // x
+    b       64f
+63: ldr     w21, [sp, #56]
     mov     w0, #1024
     sub     w0, w0, w21
-    lsr     w1, w0, #1              // x
-    cmp     w1, #0
-    b.ge    6f
-    mov     w1, #0
-6:  mov     w0, #672
-    sub     w0, w0, w22
-    lsr     w2, w0, #1              // y
+    lsr     w1, w0, #1
+    mov     w0, #28
+    mul     w0, w22, w0
+    add     w1, w1, w0
+    ldr     w21, [sp, #60]
+    mov     w0, #672
+    sub     w0, w0, w21
+    lsr     w2, w0, #1
+    mov     w0, #22
+    mul     w0, w22, w0
+    add     w2, w2, w0
     cmp     w2, #8
-    b.ge    6f
+    b.ge    64f
     mov     w2, #8
-6:  ldr     x0, =win_max
-    strb    wzr, [x0, #APP_PIA]
+64: ldr     x0, =win_max
+    strb    wzr, [x0, x23]
     ldr     x0, =win_min
-    strb    wzr, [x0, #APP_PIA]
-    mov     w0, #APP_PIA
-    mov     w3, w21
-    mov     w4, w22
+    strb    wzr, [x0, x23]
+    mov     w0, w23
+    ldr     w3, [sp, #56]
+    ldr     w4, [sp, #60]
     bl      app_set_geom
+    ldr     x0, =pia_wm_resize_pending_arr
+    str     wzr, [x0, x23, lsl #2]
     ldr     x0, =pia_wm_resize_pending
-    str     wzr, [x0]               // tamanho inicial nao e resize
+    str     wzr, [x0]
+    ldr     x0, =pia_wm_last_tick_arr
+    str     xzr, [x0, x22, lsl #3]
     ldr     x0, =pia_wm_last_tick
     str     xzr, [x0]
-    mov     w0, #APP_PIA
-    bl      app_raise               // abre/foco/anima/desenha
+    mov     w0, w23
+    bl      app_raise_raw
     bl      dock_rebuild
     bl      pia_wm_check_notification
     mov     w0, #0
     b       9f
-3:  str     w0, [sp, #40]
+8:  str     w0, [sp, #64]
     bl      pia_wm_toast_error
-    ldr     w0, [sp, #40]
-9:  ldr     x30, [sp, #32]
+    ldr     w0, [sp, #64]
+9:  ldr     x30, [sp, #48]
+    ldp     x23, x24, [sp, #32]
     ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #64
+    ldp     x19, x20, [sp], #96
     ret
 
-// pia_wm_open_index: w0=indice na lista da gaveta -> w0=0/erro
+// pia_wm_open_index: w0=indice da gaveta -> w0=0/erro
 pia_wm_open_index:
     stp     x19, x30, [sp, #-16]!
-    mov     w19, w0
-    cmp     w19, #0
-    b.lt    9f
-    ldr     x0, =pia_wm_count
-    ldr     w0, [x0]
-    cmp     w19, w0
-    b.ge    9f
-    mov     w0, #96
-    mul     w0, w19, w0
-    ldr     x1, =pia_wm_list
-    add     x0, x1, w0, uxtw
+    bl      pia_wm_entry
+    cbz     x0, 9f
     bl      pia_wm_open_by_name
     b       8f
 9:  mov     w0, #-9
 8:  ldp     x19, x30, [sp], #16
     ret
 
-// pia_wm_close: w0=1 forcado (app pediu sair: fechar e
-// descarregar mesmo se o callback vetar); w0=0 pela janela
-// (veto respeitado, com aviso). -> w0=1 fechou
-pia_wm_close:
-    stp     x19, x30, [sp, #-16]!
-    mov     w19, w0
-    ldr     x0, =pia_running
-    ldr     w0, [x0]
-    cbz     w0, 2f
+// pia_wm_close_window: w0=janela w1=1 forcado -> w0=1 fechou
+pia_wm_close_window:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     w19, w0                 // janela
+    mov     w20, w1                 // forcado
+    bl      pia_wm_select_window
+    cmp     w0, #0
+    b.lt    2f                      // sem instancia: so janela
     bl      pia_dispatch_fechar
-    cbnz    w19, 1f                 // forcado: ignora veto
+    cbnz    w20, 1f
     cbnz    w0, 1f
     ldr     x0, =pia_close_requested
     ldr     w0, [x0]
@@ -1172,66 +1483,129 @@ pia_wm_close:
     mov     w0, #0
     b       9f
 1:  bl      pia_unload
-2:  mov     w0, #APP_PIA
+2:  mov     w0, w19
     bl      app_close
-    ldr     x0, =pia_wm_title
-    strb    wzr, [x0]
-    ldr     x0, =pia_wm_cur_icon_dims
-    str     wzr, [x0]
-    ldr     x0, =pia_wm_resize_pending
-    str     wzr, [x0]
+    ldr     x0, =pia_wm_titles
+    mov     w1, #64
+    mul     w1, w19, w1
+    strb    wzr, [x0, w1, uxtw]
+    ldr     x0, =pia_wm_win_icon_dims
+    str     wzr, [x0, x19, lsl #2]
+    ldr     x0, =pia_wm_resize_pending_arr
+    str     wzr, [x0, x19, lsl #2]
     bl      dock_rebuild
     bl      pia_wm_check_notification
     mov     w0, #1
-9:  ldp     x19, x30, [sp], #16
+9:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
     ret
 
-// pia_wm_after_event: w0=retorno do callback -> w0=1 se
-// fechou (retorno 2 ou pia_close_requested)
-pia_wm_after_event:
+// pia_wm_close: w0=1 forcado; fecha a instancia selecionada
+pia_wm_close:
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
+    bl      pia_current_slot_get
+    bl      pia_slot_window_id
+    cmp     w0, #0
+    b.ge    1f
+    mov     w0, #APP_PIA
+1:  mov     w1, w19
+    bl      pia_wm_close_window
+    ldp     x19, x30, [sp], #16
+    ret
+
+// pia_wm_after_event_window: w0=janela w1=retorno -> 1 fechou
+pia_wm_after_event_window:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     w19, w0
+    mov     w20, w1
     bl      pia_wm_check_notification
-    cmp     w19, #2
+    cmp     w20, #2
     b.eq    1f
+    mov     w0, w19
+    bl      pia_wm_select_window
+    cmp     w0, #0
+    b.lt    9f
     ldr     x0, =pia_close_requested
     ldr     w0, [x0]
     cbz     w0, 9f
-1:  mov     w0, #1
-    bl      pia_wm_close
+1:  mov     w0, w19
+    mov     w1, #1
+    bl      pia_wm_close_window
     b       8f
 9:  mov     w0, #0
-8:  ldp     x19, x30, [sp], #16
+8:  ldr     x30, [sp, #16]
+  ldp     x19, x20, [sp], #32
+    ret
+// pia_wm_after_event: w0=retorno (janela selecionada)
+pia_wm_after_event:
+    stp     x19, x30, [sp, #-16]!
+    mov     w19, w0
+    bl      pia_current_slot_get
+    bl      pia_slot_window_id
+    cmp     w0, #0
+    b.ge    1f
+    mov     w0, #APP_PIA
+1:  mov     w1, w19
+    bl      pia_wm_after_event_window
+    ldp     x19, x30, [sp], #16
     ret
 
-// pia_wm_flush_resize: despachar redimensionar pendente
-// -> w0=retorno do callback (0 se nada), w1=1 se fechou
-pia_wm_flush_resize:
-    stp     x19, x30, [sp, #-16]!
-    ldr     x0, =pia_wm_resize_pending
-    ldr     w0, [x0]
-    cbz     w0, 9f
-    ldr     x0, =pia_wm_resize_pending
-    str     wzr, [x0]
-    ldr     x0, =pia_running
-    ldr     w0, [x0]
-    cbz     w0, 9f
-    ldr     x0, =pia_wm_resize_w
-    ldr     w0, [x0]
-    ldr     x1, =pia_wm_resize_h
-    ldr     w1, [x1]
-    bl      pia_dispatch_redimensionar
+// pia_wm_flush_resize_window: w0=janela -> w0=ret w1=fechou
+pia_wm_flush_resize_window:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
     mov     w19, w0
-    bl      pia_wm_after_event
-    mov     w1, w0
+    ldr     x0, =pia_wm_resize_pending_arr
+    ldr     w0, [x0, x19, lsl #2]
+    cbz     w0, 9f
+    ldr     x0, =pia_wm_resize_pending_arr
+    str     wzr, [x0, x19, lsl #2]
     mov     w0, w19
+    bl      pia_wm_select_window
+    cmp     w0, #0
+    b.lt    9f
+    ldr     x0, =pia_wm_resize_w_arr
+    ldr     w0, [x0, x19, lsl #2]
+    ldr     x1, =pia_wm_resize_h_arr
+    ldr     w1, [x1, x19, lsl #2]
+    bl      pia_dispatch_redimensionar
+    mov     w20, w0
+    mov     w0, w19
+    mov     w1, w20
+    bl      pia_wm_after_event_window
+    mov     w1, w0
+    mov     w0, w20
     b       8f
 9:  mov     w0, #0
     mov     w1, #0
-8:  ldp     x19, x30, [sp], #16
+8:  ldr     x30, [sp, #16]
+     ldp     x19, x20, [sp], #32
+    ret
+// pia_wm_flush_resize: todas as janelas .pia
+pia_wm_flush_resize:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x30, [sp, #16]
+    mov     w19, #0                 // janela
+    mov     w20, #0                 // retorno
+    mov     w21, #0                 // fechou
+1:  cmp     w19, #WIN_COUNT
+    b.ge    9f
+    mov     w0, w19
+    bl      pia_wm_flush_resize_window
+    cbz     w0, 2f
+    mov     w20, w0
+2:  cbz     w1, 3f
+    mov     w21, #1
+3:  add     w19, w19, #1
+    b       1b
+9:  mov     w0, w20
+    mov     w1, w21
+    ldp     x21, x30, [sp, #16]
+    ldp     x19, x20, [sp], #48
     ret
 
-// pia_wm_sync_mouse: w0=botoes (posicao absoluta p/ ler_rato)
 pia_wm_sync_mouse:
     mov     w2, w0
     ldr     x0, =mouse_x
@@ -1240,121 +1614,192 @@ pia_wm_sync_mouse:
     ldr     w1, [x1]
     b       pia_mouse_set
 
-// pia_wm_click_content: w0=lx w1=ly (rel. janela) w2=direito
-pia_wm_click_content:
-    stp     x19, x20, [sp, #-48]!
-    stp     x21, x30, [sp, #16]
-    sub     w19, w0, #8             // rel. conteudo
-    sub     w20, w1, #36
-    mov     w21, w2
-    cmp     w19, #0
-    b.lt    9f
+// pia_wm_click_content_window: w0=janela w1=lx w2=ly w3=dir
+pia_wm_click_content_window:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, w0
+    sub     w20, w1, #8
+    sub     w21, w2, #36
+    mov     w22, w3
     cmp     w20, #0
+    b.lt    9f
+    cmp     w21, #0
+    b.lt    9f
+    mov     w0, w19
+    bl      pia_wm_select_window
+    cmp     w0, #0
     b.lt    9f
     mov     w0, #1
     bl      pia_wm_sync_mouse
-    mov     w0, w19
-    mov     w1, w20
-    mov     w2, w21
-    mov     w3, #1                  // pressionado
+    mov     w0, w20
+    mov     w1, w21
+    mov     w2, w22
+    mov     w3, #1
     bl      pia_dispatch_clique
-    bl      pia_wm_after_event
-9:  ldp     x21, x30, [sp, #16]
+    mov     w1, w0
+    mov     w0, w19
+    bl      pia_wm_after_event_window
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+// pia_wm_click_content: w0=lx w1=ly w2=direito (foco)
+pia_wm_click_content:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x30, [sp, #16]
+    mov     w19, w0
+    mov     w20, w1
+    mov     w21, w2
+    ldr     x0, =gui_focus
+    ldr     w0, [x0]
+    mov     w1, w19
+    mov     w2, w20
+    mov     w3, w21
+    bl      pia_wm_click_content_window
+    ldp     x21, x30, [sp, #16]
     ldp     x19, x20, [sp], #48
     ret
 
-// pia_wm_mouse_release: largar o botao sobre o conteudo
-// despacha clique pressionado=0 (se a janela esta no topo)
-pia_wm_mouse_release:
-    stp     x19, x20, [sp, #-48]!
+// pia_wm_wheel_window: w0=janela w1=lx w2=ly (conteudo)
+// w3=delta da roda. Callback roda do app ou setas.
+pia_wm_wheel_window:
+    stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =pia_running
-    ldr     w0, [x0]
-    cbz     w0, 9f
-    mov     w0, #APP_PIA
-    bl      app_is_open
-    cbz     w0, 9f
-    mov     w0, #APP_PIA
-    bl      app_is_min
-    cbnz    w0, 9f
-    bl      app_topmost
-    cmp     w0, #APP_PIA
-    b.ne    9f
-    mov     w0, #APP_PIA
-    bl      app_geom
-    mov     w19, w0                 // x
-    mov     w20, w1                 // y
-    mov     w21, w2                 // w
-    mov     w22, w3                 // h
-    ldr     x0, =mouse_x
-    ldr     w0, [x0]
-    sub     w0, w0, w19
-    sub     w0, w0, #8               // rel. conteudo
+    mov     w19, w0
+    mov     w20, w1
+    mov     w21, w2
+    mov     w22, w3
+    bl      pia_wm_select_window
     cmp     w0, #0
     b.lt    9f
-    sub     w1, w21, #16
-    cmp     w0, w1
-    b.ge    9f
-    str     w0, [sp, #40]
-    ldr     x0, =mouse_y
+    mov     w0, #0
+    bl      pia_wm_sync_mouse
+    mov     w0, w20
+    mov     w1, w21
+    mov     w2, w22
+    bl      pia_dispatch_roda
+    mov     w1, w0
+    mov     w0, w19
+    bl      pia_wm_after_event_window
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// pia_wm_mouse_release: largar sobre a janela .pia do topo
+pia_wm_mouse_release:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    bl      app_topmost
+    cmp     w0, #0
+    b.lt    9f
+    mov     w19, w0                 // janela do topo
+    bl      pia_wm_is_pia_window
+    cbz     w0, 9f
+    mov     w0, w19
+    bl      pia_wm_select_window
+    cmp     w0, #0
+    b.lt    9f
+    mov     w0, w19
+    bl      app_geom
+    mov     w20, w0                 // x
+    mov     w21, w1                 // y
+    str     w2, [sp, #40]           // w
+    str     w3, [sp, #44]           // h
+    ldr     x0, =mouse_x
     ldr     w0, [x0]
     sub     w0, w0, w20
+    sub     w0, w0, #8
+    cmp     w0, #0
+    b.lt    9f
+    ldr     w1, [sp, #40]
+    sub     w1, w1, #16
+    cmp     w0, w1
+    b.ge    9f
+    str     w0, [sp, #48]
+    ldr     x0, =mouse_y
+    ldr     w0, [x0]
+    sub     w0, w0, w21
     sub     w0, w0, #36
     cmp     w0, #0
     b.lt    9f
-    sub     w1, w22, #44
+    ldr     w1, [sp, #44]
+    sub     w1, w1, #44
     cmp     w0, w1
     b.ge    9f
     mov     w1, w0
-    ldr     w0, [sp, #40]
+    ldr     w0, [sp, #48]
     mov     w2, #0
-    mov     w3, #0                  // largado
+    mov     w3, #0
     bl      pia_dispatch_clique
-    bl      pia_wm_after_event
+    mov     w1, w0
+    mov     w0, w19
+    bl      pia_wm_after_event_window
     mov     w0, #0
     bl      pia_wm_sync_mouse
 9:  ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #48
+    ldp     x19, x20, [sp], #64
     ret
 
-// pia_wm_dispatch_key: w0=tecla -> w0=retorno, w1=1 fechou.
-// Com callback tecla despacha; sem callback, fila ler_tecla.
-pia_wm_dispatch_key:
-    stp     x19, x30, [sp, #-16]!
+// pia_wm_dispatch_key_window: w0=janela w1=tecla
+// -> w0=retorno w1=1 fechou
+pia_wm_dispatch_key_window:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
     mov     w19, w0
+    mov     w20, w1
+    bl      pia_wm_select_window
+    cmp     w0, #0
+    b.lt    9f
     ldr     x0, =pia_current_desc
     ldr     x0, [x0, #48]
     cbnz    x0, 1f
-    mov     w0, w19
+    mov     w0, w20
     bl      pia_key_inject
     mov     w0, #0
     mov     w1, #0
-    b       9f
-1:  mov     w0, w19
+    b       8f
+1:  mov     w0, w20
     bl      pia_dispatch_tecla
-    mov     w19, w0
-    bl      pia_wm_after_event
-    mov     w1, w0
+    mov     w20, w0
     mov     w0, w19
-9:  ldp     x19, x30, [sp], #16
+    mov     w1, w20
+    bl      pia_wm_after_event_window
+    mov     w1, w0
+    mov     w0, w20
+    b       8f
+9:  mov     w0, #0
+    mov     w1, #0
+8:  ldr     x30, [sp, #16]
+     ldp     x19, x20, [sp], #32
+    ret
+// pia_wm_dispatch_key: w0=tecla (janela com foco)
+pia_wm_dispatch_key:
+    stp     x19, x30, [sp, #-16]!
+    mov     w19, w0
+    ldr     x0, =gui_focus
+    ldr     w0, [x0]
+    mov     w1, w19
+    bl      pia_wm_dispatch_key_window
+    ldp     x19, x30, [sp], #16
     ret
 
-// pia_wm_periodic: ~50 ms (wm_periodic_tick) -> w0=acao:
-// 0 nada, 1 redesenhar conteudo, 2 redesenho total (toast/
-// fechou). Resize pendente, notificacao, tick (flags bit0),
-// redesenho pedido. Tick corre mesmo minimizado/sem foco;
-// redesenho so se a janela estiver visivel.
+// pia_wm_periodic: ~50 ms -> 0 nada, 1 conteudo, 2 total.
+// Tick/resize/redesenho de cada instancia aberta.
 pia_wm_periodic:
-    stp     x19, x20, [sp, #-48]!
-    str     x30, [sp, #16]
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
     mov     w19, #0                 // acao
     bl      pia_wm_check_notification
     cbz     w0, 1f
     mov     w19, #2
-1:  // toast expirou e estava visivel: limpar do ecra
-    ldr     x0, =pia_wm_toast_buf
+1:  ldr     x0, =pia_wm_toast_buf
     ldrb    w0, [x0]
     cbz     w0, 2f
     bl      uptime_seconds
@@ -1370,65 +1815,84 @@ pia_wm_periodic:
     ldr     x0, =pia_wm_toast_shown
     str     wzr, [x0]
     mov     w19, #2
-2:  ldr     x0, =pia_running
-    ldr     w0, [x0]
-    cbz     w0, 9f
-    bl      pia_wm_flush_resize
-    cbnz    w1, 8f                  // fechou no resize
+2:  mov     w20, #0                 // slot
+pia_wm_per_loop:
+    cmp     w20, #4
+    b.ge    pia_wm_per_done
+    mov     w0, w20
+    bl      pia_slot_window_id
+    cmp     w0, #0
+    b.lt    pia_wm_per_next
+    mov     w21, w0                 // janela
+    mov     w0, w21
+    bl      pia_wm_flush_resize_window
+    cbnz    w1, pia_wm_per_closed
     cmp     w0, #1
     b.ne    3f
     mov     w19, #1
-3:  ldr     x0, =pia_current_desc
-    ldr     w0, [x0, #20]           // flags
-    tst     w0, #1
-    b.eq    5f
-    // ms desde o ultimo tick (contador do sistema)
+3:  mov     w0, w20
+    bl      pia_slot_wants_tick
+    cbz     w0, 5f
+    mov     w0, w21
+    bl      pia_wm_select_window
+    cmp     w0, #0
+    b.lt    pia_wm_per_next
     mrs     x0, cntpct_el0
-    ldr     x1, =pia_wm_last_tick
-    ldr     x2, [x1]
-    str     x0, [x1]
+    ldr     x1, =pia_wm_last_tick_arr
+    ldr     x2, [x1, x20, lsl #3]
+    str     x0, [x1, x20, lsl #3]
     cbz     x2, 4f
     sub     x0, x0, x2
     mrs     x1, cntfrq_el0
     mov     x2, #1000
     mul     x0, x0, x2
-    udiv    x0, x0, x1             // ms
+    udiv    x0, x0, x1
     cmp     x0, #1000
     b.le    6f
     mov     x0, #1000
     b       6f
 4:  mov     x0, #50
 6:  bl      pia_dispatch_tick
-    mov     w20, w0
-    bl      pia_wm_after_event
-    cbnz    w0, 8f
-    cmp     w20, #1
+    mov     w22, w0
+    mov     w0, w21
+    mov     w1, w22
+    bl      pia_wm_after_event_window
+    cbnz    w0, pia_wm_per_closed
+    cmp     w22, #1
     b.ne    5f
     mov     w19, #1
-5:  ldr     x0, =pia_redraw_requested
+5:  mov     w0, w21
+    bl      pia_wm_select_window
+    cmp     w0, #0
+    b.lt    pia_wm_per_next
+    ldr     x0, =pia_redraw_requested
     ldr     w0, [x0]
-    cbz     w0, 7f
+    cbz     w0, pia_wm_per_next
     cmp     w19, #0
-    b.ne    7f
-    mov     w19, #1
-7:  cmp     w19, #1
-    b.ne    9f
-    mov     w0, #APP_PIA            // visivel?
+    b.ne    pia_wm_per_next
+    mov     w0, w21
     bl      app_is_open
-    cbz     w0, 10f
-    mov     w0, #APP_PIA
+    cbz     w0, pia_wm_per_next
+    mov     w0, w21
     bl      app_is_min
-    cbz     w0, 9f
-10: mov     w19, #0                 // minimizada: nao redesenha
-    b       9f
-8:  mov     w19, #2
-9:  mov     w0, w19
-    ldr     x30, [sp, #16]
-    ldp     x19, x20, [sp], #48
+    cbnz    w0, pia_wm_per_next
+    mov     w19, #1
+    b       pia_wm_per_next
+pia_wm_per_closed:
+    mov     w19, #2
+pia_wm_per_next:
+    add     w20, w20, #1
+    b       pia_wm_per_loop
+pia_wm_per_done:
+    mov     w0, w19
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
     ret
 
 .section .rodata,"a",@progbits
-str_pia_busy:   .asciz "J\341 h\341 um aplicativo .pia aberto (um de cada vez)."
+str_pia_busy:   .asciz "Limite de aplicativos .pia abertos (4)."
+str_pia_nao_instalado: .asciz "Aplicativo n\343o instalado. Restaure em Configura\347\365es > Aplicativos."
 str_pia_veto:   .asciz "O aplicativo recusou fechar."
 str_pia_none:   .asciz "Nenhum aplicativo .pia aberto."
 .section .data,"aw",@progbits
@@ -1438,21 +1902,32 @@ pia_wm_min_h:   .word 204
 .section .bss,"aw",@nobits
 .align 3
 pia_wm_count:       .word 0
+pia_wm_ready:       .word 0
 pia_wm_cur_icon_dims: .word 0
 pia_wm_resize_pending: .word 0
 pia_wm_resize_w:    .word 0
 pia_wm_resize_h:    .word 0
 pia_wm_close_pending: .word 0
+pia_wm_close_pending_win: .word 0
 pia_wm_toast_shown: .word 0
 pia_wm_suppress_cur_icon: .word 0
 pia_wm_last_tick:   .quad 0
 pia_wm_toast_until: .quad 0
 pia_wm_icon_dims:   .space PIA_WM_MAX*4
+pia_wm_win_icon_dims: .space WIN_COUNT*4
+pia_wm_min_w_arr:   .space WIN_COUNT*4
+pia_wm_min_h_arr:   .space WIN_COUNT*4
+pia_wm_resize_pending_arr: .space WIN_COUNT*4
+pia_wm_resize_w_arr: .space WIN_COUNT*4
+pia_wm_resize_h_arr: .space WIN_COUNT*4
+pia_wm_last_tick_arr: .space 4*8
 pia_wm_title:       .space 64
+pia_wm_titles:      .space WIN_COUNT*64
 pia_wm_label_buf:   .space 64
 pia_wm_toast_buf:   .space 128
 pia_wm_list:        .space PIA_WM_MAX*96
 pia_wm_cur_icon:    .space 16384
+pia_wm_win_icons:   .space 4*16384
 pia_wm_icons:       .space PIA_WM_MAX*16384
 .section .text,"ax",@progbits
 
@@ -1495,13 +1970,14 @@ apps_draw_all:
     bl      draw_wm_banner
 7:  // app .pia pediu fechar dentro de desenhar: fechar ja
     // com a cena desenhada e redesenhar uma vez sem ele
-    ldr     x0, =pia_wm_close_pending
+    ldr     x0, =pia_wm_close_pending_win
     ldr     w0, [x0]
     cbz     w0, 8f
-    ldr     x0, =pia_wm_close_pending
-    str     wzr, [x0]
-    mov     w0, #1
-    bl      pia_wm_close
+    sub     w0, w0, #1
+    ldr     x1, =pia_wm_close_pending_win
+    str     wzr, [x1]
+    mov     w1, #1
+    bl      pia_wm_close_window
     bl      gui_draw_desktop
     b       9f
 8:  bl      pia_wm_draw_toast
@@ -1530,7 +2006,15 @@ dock_rebuild:
     ldrb    w0, [x21, x23]
     cmp     w0, #APP_TRASH
     b.eq    8f                      // lixeira: nunca no meio
-    strb    w0, [x19, x20]
+    cmp     w0, #APP_PIA
+    b.gt    8f                      // genericas 22+ nao fixam
+    cmp     w0, #APP_COUNT
+    b.ge    7f                      // generico: fica
+    str     w0, [sp, #56]
+    bl      pia_wm_factory_installed
+    cbz     w0, 8f                   // desinstalada: some
+    ldr     w0, [sp, #56]
+7:  strb    w0, [x19, x20]
     add     w20, w20, #1
 8:  add     w23, w23, #1
     b       1b
@@ -1715,7 +2199,14 @@ dock_load_config:
     mov     w2, #255
     bl      fs_read_file            // w0=bytes ou -1
     cmp     w0, #0
+    b.ge    1f
+    ldr     x0, =str_dock_legado     // compat: raiz antiga
+    ldr     x1, =dock_cfg_buf
+    mov     w2, #255
+    bl      fs_read_file
+    cmp     w0, #0
     b.lt    9f                      // sem config: fica o padrao
+1:
     // config existe (mesmo vazia): substitui o padrao
     ldr     x1, =dock_fav_count
     str     wzr, [x1]
@@ -1820,10 +2311,15 @@ dock_save_config:
 4:  mov     w0, #10
     strb    w0, [x19, x20]
     add     w20, w20, #1
+    ldr     x0, =users_internal     // sistema guarda o dock
+    mov     w1, #1
+    str     w1, [x0]
     ldr     x0, =str_dock_cfg
     mov     x1, x19
     mov     w2, w20
     bl      fs_write_file           // resultado ignorado
+    ldr     x0, =users_internal
+    str     wzr, [x0]
     ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
     ldp     x19, x20, [sp], #48
@@ -2211,8 +2707,6 @@ draw_app_icon_glyph:
     ldr     w28, [x0]               // escala
     cmp     w19, #APP_TERM
     b.eq    glyph_term
-    cmp     w19, #APP_ABOUT
-    b.eq    glyph_about
     cmp     w19, #APP_EDITOR
     b.eq    glyph_editor
     cmp     w19, #APP_CAL
@@ -2231,12 +2725,8 @@ draw_app_icon_glyph:
     b.eq    glyph_music
     cmp     w19, #APP_EMAIL
     b.eq    glyph_email
-    cmp     w19, #APP_MSGS
-    b.eq    glyph_msgs
     cmp     w19, #APP_VIDEO
     b.eq    glyph_video
-    cmp     w19, #APP_AUDIO
-    b.eq    glyph_audio
     cmp     w19, #APP_SHEET
     b.eq    glyph_sheet
     cmp     w19, #APP_SLIDES
@@ -2250,7 +2740,7 @@ draw_app_icon_glyph:
     cmp     w19, #APP_SETTINGS
     b.eq    glyph_settings
     cmp     w19, #APP_PIA
-    b.eq    glyph_pia
+    b.ge    glyph_pia
 glyph_mines:    // bomba com espigoes, brilho e rastilho
     GLINE   10, 31, 46, 31, GUI_BLACK
     GLINE   26, 15, 26, 47, GUI_BLACK
@@ -2274,13 +2764,6 @@ glyph_term:
     GTEXT 12, 24, str_glyph_term, COL_PANEL_TX
     GRRECT 30, 36, 10, 4, 2, COL_AMBER
     GBLEND 9, 12, 38, 10, 5, GUI_WHITE, 26
-    b       glyph_done
-glyph_about:
-    GCIRC 28, 28, 19, GUI_WHITE
-    GCIRC 28, 28, 16, 0x008E7AA3
-    GBLEND 17, 13, 22, 11, 5, GUI_WHITE, 60
-    GCIRC 28, 20, 3, GUI_WHITE
-    GRRECT 25, 26, 6, 13, 3, GUI_WHITE
     b       glyph_done
 glyph_editor:
     GGRAD 14, 6, 28, 44, 4, GUI_WHITE, COL_LIGHT
@@ -2386,14 +2869,6 @@ glyph_email:
     GCIRC 45, 14, 3, GUI_WHITE
     GBLEND 9, 17, 38, 9, 4, GUI_WHITE, 50
     b       glyph_done
-glyph_msgs:
-    GGRAD 7, 11, 42, 28, 13, 0x0035A468, COL_GREEN
-    GTRI_D 20, 37, 8, 11, COL_GREEN
-    GCIRC 18, 25, 4, GUI_WHITE
-    GCIRC 28, 25, 4, COL_AMBER_L
-    GCIRC 38, 25, 4, GUI_WHITE
-    GBLEND 12, 13, 32, 10, 5, GUI_WHITE, 55
-    b       glyph_done
 glyph_video:
     GGRAD 6, 12, 44, 32, 6, 0x00334A52, COL_PANEL
     GTRI_R 23, 28, 9, 15, COL_AMBER_L
@@ -2401,15 +2876,6 @@ glyph_video:
     GRECT 11, 38, 20, 3, COL_AMBER
     GCIRC 31, 39, 3, GUI_WHITE
     GBLEND 9, 14, 38, 9, 4, GUI_WHITE, 28
-    b       glyph_done
-glyph_audio:
-    GGRAD 9, 22, 4, 12, 2, GUI_WHITE, 0x00C9D4D8
-    GGRAD 15, 17, 4, 22, 2, GUI_WHITE, 0x00C9D4D8
-    GGRAD 21, 12, 4, 32, 2, GUI_WHITE, 0x00C9D4D8
-    GGRAD 27, 8, 4, 40, 2, COL_AMBER_L, COL_AMBER
-    GGRAD 33, 13, 4, 30, 2, GUI_WHITE, 0x00C9D4D8
-    GGRAD 39, 18, 4, 20, 2, GUI_WHITE, 0x00C9D4D8
-    GGRAD 45, 21, 4, 14, 2, GUI_WHITE, 0x00C9D4D8
     b       glyph_done
 glyph_sheet:
     GGRAD 10, 7, 36, 42, 4, GUI_WHITE, COL_LIGHT
@@ -2655,12 +3121,12 @@ draw_app_icon_ex:
     mov     w4, #2
 1:  bl      draw_text_p
 9:  cmp     w19, #APP_PIA
-    b.ne    8f
+    b.lt    8f
     ldr     x0, =pia_wm_suppress_cur_icon
     ldr     w0, [x0]
     cbnz    w0, 8f
-    ldr     x0, =pia_wm_cur_icon_dims
-    ldr     w0, [x0]
+    ldr     x0, =pia_wm_win_icon_dims
+    ldr     w0, [x0, x19, lsl #2]
     cbz     w0, 8f
     // icone real centrado a 76% do azulejo (dock/gaveta/alt+tab)
     mov     w0, w22
@@ -2682,8 +3148,11 @@ draw_app_icon_ex:
     add     w1, w1, w21
     b       2f
 1:  mov     w1, w21
-2:  mov     w2, w24
-    bl      pia_wm_draw_cur_icon
+2:  mov     w3, w24
+    mov     w2, w1
+    mov     w1, w0
+    mov     w0, w19
+    bl      pia_wm_draw_win_icon
 8:  ldr     x30, [sp, #80]
     ldp     x25, x26, [sp, #48]
     ldp     x23, x24, [sp, #32]
@@ -2907,12 +3376,12 @@ draw_dock:
     mov     w0, w21
     bl      dock_item_id
     cmp     w0, #APP_PIA
-    b.ne    3f
-    bl      pia_wm_title_ptr
+    b.lt    3f
+    bl      pia_wm_title_ptr_win
     mov     x22, x0
     b       2f
-3:  ldr     x22, =app_short
-    ldr     x22, [x22, w0, uxtw #3]
+3:  bl      app_short_ptr
+    mov     x22, x0
     b       2f
 1:  ldr     x22, =str_launchpad
 2:  ldr     x0, =cfg_dock_labels
@@ -2973,8 +3442,8 @@ draw_launchpad:
     str     x30, [sp, #64]
     mov     w0, #0
     mov     w1, #0
-    mov     w2, #FB_WIDTH
-    mov     w3, #FB_HEIGHT
+    SCR_W     w2
+    SCR_H     w3
     ldr     w4, =0x000A3542
     ldr     w5, =0x00041C26
     bl      gradient_rect
@@ -3006,7 +3475,10 @@ draw_launchpad:
     bl      draw_text_s
     mov     w0, #292
     mov     w1, #96
-    ldr     x2, =str_launchpad_hint
+    ldr     x0, =str_launchpad_hint
+    ldr     x1, =str_launchpad_hint_en
+    bl      tr_pick
+    mov     x2, x0
     ldr     w3, =GUI_MUTED
     bl      draw_text_t
     bl      pia_wm_pages
@@ -3031,7 +3503,7 @@ lp_entry_loop:
     cmp     w19, #8
     b.ge    9f
     lsl     w26, w25, #3
-    add     w26, w26, w19           // entrada (>=21: instalada)
+    add     w26, w26, w19           // entrada instalada
     bl      pia_wm_total
     cmp     w26, w0
     b.ge    9f
@@ -3044,16 +3516,22 @@ lp_entry_loop:
     mul     w23, w20, w0
     add     w23, w23, #250          // cy
     // icone SSAA: azulejo 104 squircle raio 23 (22,4%),
-    // glifo 84 centrado. Instalada: tile generico .pia +
-    // icone proprio (pia_read_icon, cache do refresh) se houver
-    cmp     w26, #APP_COUNT
-    b.lt    1f
+    // glifo 84 centrado. Fabrica: icone do sistema pelo
+    // id. Utilizador: tile generico + icone do pacote.
+    mov     w0, w26
+    bl      pia_wm_entry
+    ldr     w1, [x0, #72]           // origem
+    cmp     w1, #1
+    b.ne    1f
+    ldr     w0, [x0, #76]           // id do sistema
+    str     w0, [sp, #72]
+    b       2f
+1:  mov     w0, #-1
+    str     w0, [sp, #72]
     ldr     x0, =pia_wm_suppress_cur_icon
     mov     w1, #1
     str     w1, [x0]
     mov     w0, #APP_PIA
-    b       2f
-1:  mov     w0, w26
 2:  sub     w1, w22, #52
     sub     w2, w23, #62
     mov     w3, #104
@@ -3065,27 +3543,30 @@ lp_entry_loop:
     bl      draw_app_icon_ex
     ldr     x0, =pia_wm_suppress_cur_icon
     str     wzr, [x0]
-    cmp     w26, #APP_COUNT
-    b.lt    1f
-    sub     w0, w26, #APP_COUNT
+    ldr     w0, [sp, #72]
+    cmp     w0, #0
+    b.ge    1f
+    mov     w0, w26
     sub     w1, w22, #39
     sub     w2, w23, #50
     mov     w3, #79
     bl      pia_wm_draw_list_icon
-    sub     w0, w26, #APP_COUNT
+    mov     w0, w26
     bl      pia_wm_label
     mov     x24, x0
     mov     x0, x24
     bl      text_width
     b       lp_label_ok
-1:  ldr     x24, =app_titles
-    ldr     x24, [x24, w26, uxtw #3]
+1:  ldr     w0, [sp, #72]
+    bl      app_title_ptr
+    mov     x24, x0
     mov     x0, x24
     bl      text_width
     cmp     w0, #184
     b.le    lp_label_ok
-    ldr     x24, =app_short
-    ldr     x24, [x24, w26, uxtw #3]
+    ldr     w0, [sp, #72]
+    bl      app_short_ptr
+    mov     x24, x0
     mov     x0, x24
     bl      text_width
 lp_label_ok:
@@ -3103,30 +3584,20 @@ lp_label_ok:
     mov     x2, x24
     ldr     w3, =GUI_WHITE
     bl      draw_text_t
-    cmp     w26, #APP_COUNT
-    b.lt    1f
-    sub     w0, w26, #APP_COUNT
+    mov     w0, w26
     bl      pia_wm_is_running_idx
-    b       2f
-1:  mov     w0, w26
-    bl      app_is_open
-2:  cbz     w0, 4f
+    cbz     w0, 4f
     mov     w0, w22
     add     w1, w23, #80
     mov     w2, #3
     ldr     w3, =GUI_ACCENT_L
     bl      fill_circle
-4:  cmp     w26, #APP_TRASH
-    b.eq    7f                      // lixeira: sem distintivo,
-                                    // posicao fixa no dock
-    // distintivo de fixar: ambar cheio = fixada no dock,
-    // contorno com + = nao fixada (clique nele alterna)
-    cmp     w26, #APP_COUNT
-    b.lt    1f
-    mov     w0, #APP_PIA            // fixar = slot generico .pia
-    b       2f
-1:  mov     w0, w26
-2:  bl      dock_is_pinned
+4:  ldr     w0, [sp, #72]
+    cmp     w0, #APP_TRASH
+    b.eq    7f                      // lixeira: sem distintivo
+    mov     w0, w26
+    bl      pia_wm_entry_pin_id
+    bl      dock_is_pinned
     mov     w24, w0
     add     w0, w22, #26
     sub     w1, w23, #64
@@ -3279,16 +3750,18 @@ app_draw_window:
     ldrb    w0, [x0, x19]
     ldr     x1, =win_draw_max
     str     w0, [x1]
-    ldr     x4, =app_titles
-    ldr     x4, [x4, w19, uxtw #3]
+    mov     w0, w19
+    bl      app_title_ptr
+    mov     x4, x0
     ldr     x0, =win_title_dx
     str     wzr, [x0]
     cmp     w19, #APP_PIA
-    b.ne    3f
-    bl      pia_wm_title_ptr
+    b.lt    3f
+    mov     w0, w19
+    bl      pia_wm_title_ptr_win
     mov     x4, x0
-    ldr     x0, =pia_wm_cur_icon_dims
-    ldr     w0, [x0]
+    ldr     x0, =pia_wm_win_icon_dims
+    ldr     w0, [x0, x19, lsl #2]
     cbz     w0, 3f
     ldr     x0, =win_title_dx       // titulo depois do icone
     mov     w1, #28
@@ -3307,11 +3780,12 @@ app_draw_window:
     mov     w3, w23
     bl      draw_window
     cmp     w19, #APP_PIA
-    b.ne    1f
-    add     w0, w20, #10            // icone na barra de titulo
-    add     w1, w21, #7
-    mov     w2, #20
-    bl      pia_wm_draw_cur_icon
+    b.lt    1f
+    mov     w0, w19
+    add     w1, w20, #10            // icone na barra de titulo
+    add     w2, w21, #7
+    mov     w3, #20
+    bl      pia_wm_draw_win_icon
 1:  mov     w0, w19
     bl      app_draw_content
     bl      clip_set_full
@@ -3337,8 +3811,243 @@ app_redraw:
 gui_redraw_all:
     stp     x29, x30, [sp, #-16]!
     bl      gui_draw_desktop
+    bl      menu_ctx_draw
     bl      cursor_draw
     ldp     x29, x30, [sp], #16
+    ret
+
+// gui_mouse_wheel: w0=delta da roda (positivo = para cima).
+// Entrega a janela SOB O CURSOR (sem roubar o foco): gaveta
+// muda de pagina, Alt+Tab avanca, apps .pia recebem o
+// callback roda (desc+80) ou setas sintetizadas, apps
+// internas rolam listas/textos (3 linhas por clique da roda,
+// como nos sistemas de secretária). Redesenha so a janela.
+gui_mouse_wheel:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    mov     w19, w0                 // delta
+    cbz     w19, wheel_done
+    // ratos de alta resolucao reportam ~120 por clique
+    cmp     w19, #60
+    b.lt    1f
+    mov     w0, #120
+    sdiv    w19, w19, w0
+    cbnz    w19, 2f
+    mov     w19, #1
+    b       2f
+1:  cmp     w19, #-60
+    b.gt    2f
+    mov     w0, #120
+    sdiv    w19, w19, w0
+    cbnz    w19, 2f
+    mov     w19, #-1
+2:  cmp     w19, #5
+    b.le    3f
+    mov     w19, #5
+3:  cmp     w19, #-5
+    b.ge    4f
+    mov     w19, #-5
+4:  bl      menu_ctx_is_open
+    cbnz    w0, wheel_done          // menu aberto: nao rola atras
+    ldr     x0, =alttab_active
+    ldr     w0, [x0]
+    cbz     w0, wheel_no_alttab
+    cmp     w19, #0
+    b.gt    1f
+    mov     w0, #1                  // roda p/ baixo: seguinte
+    b       2f
+1:  mov     w0, #-1
+2:  bl      alttab_step
+    bl      gui_redraw_all
+    b       wheel_done
+wheel_no_alttab:
+    ldr     x0, =launchpad_open
+    ldr     w0, [x0]
+    cbz     w0, wheel_windows
+    bl      pia_wm_pages
+    mov     w20, w0                 // paginas
+    ldr     x0, =launchpad_page
+    ldr     w1, [x0]
+    cmp     w19, #0
+    b.gt    1f
+    add     w1, w1, #1              // baixo: pagina seguinte
+    b       2f
+1:  sub     w1, w1, #1
+2:  cmp     w1, #0
+    b.lt    wheel_done
+    cmp     w1, w20
+    b.ge    wheel_done
+    ldr     x0, =launchpad_page
+    str     w1, [x0]
+    bl      gui_redraw_all
+    b       wheel_done
+wheel_windows:
+    ldr     x0, =mouse_x
+    ldr     w21, [x0]               // px
+    ldr     x0, =mouse_y
+    ldr     w22, [x0]               // py
+    mov     w20, #WIN_COUNT
+wheel_win_loop:
+    cbz     w20, wheel_done
+    sub     w20, w20, #1
+    ldr     x0, =app_order
+    ldrb    w23, [x0, x20]          // id (topo primeiro)
+    mov     w0, w23
+    bl      app_is_open
+    cbz     w0, wheel_win_loop
+    mov     w0, w23
+    bl      app_is_min
+    cbnz    w0, wheel_win_loop
+    mov     w0, w23
+    bl      app_geom                // x y w h
+    sub     w24, w21, w0            // lx
+    cmp     w24, #0
+    b.lt    wheel_win_loop
+    cmp     w24, w2
+    b.ge    wheel_win_loop
+    sub     w0, w22, w1             // ly
+    cmp     w0, #0
+    b.lt    wheel_win_loop
+    cmp     w0, w3
+    b.ge    wheel_win_loop
+    str     w0, [sp, #56]           // ly
+    // janela w23 sob o cursor
+    mov     w0, w23
+    bl      pia_wm_is_pia_window
+    cbz     w0, wheel_internal
+    mov     w0, w23
+    sub     w1, w24, #8             // rel. conteudo
+    ldr     w2, [sp, #56]
+    sub     w2, w2, #36
+    mov     w3, w19                 // delta
+    bl      pia_wm_wheel_window
+    mov     w0, w23
+    bl      app_redraw
+    b       wheel_done
+wheel_internal:
+    // tecla de seta: baixo se delta<0, cima se delta>0;
+    // repetir 3*|delta| vezes (linhas por clique)
+    cmp     w19, #0
+    b.gt    1f
+    mov     w21, #KEY_DOWN
+    neg     w22, w19
+    b       2f
+1:  mov     w21, #KEY_UP
+    mov     w22, w19
+2:  mov     w0, #3
+    mul     w22, w22, w0            // repeticoes
+    cmp     w23, #APP_SETTINGS
+    b.eq    wheel_settings
+    cmp     w23, #APP_CAL
+    b.eq    wheel_cal
+wheel_repeat:
+    cbz     w22, wheel_redraw
+    sub     w22, w22, #1
+    cmp     w23, #APP_FILES
+    b.eq    1f
+    cmp     w23, #APP_TRASH
+    b.eq    2f
+    cmp     w23, #APP_EMAIL
+    b.eq    3f
+    cmp     w23, #APP_CLOCK
+    b.eq    4f
+    cmp     w23, #APP_MIDI
+    b.lt    wheel_redraw            // terminal/monitor: sem rolagem
+    cmp     w23, #APP_SLIDES
+    b.gt    wheel_redraw
+    mov     w0, w23                 // media: lista/selecao
+    bl      media_id_traduz
+    mov     w1, w21
+    bl      media_key
+    b       wheel_repeat
+1:  mov     w0, w21
+    bl      files_key
+    b       wheel_repeat
+2:  mov     w0, w21
+    bl      trash_key
+    b       wheel_repeat
+3:  mov     w0, #11
+    mov     w1, w21
+    bl      mail_key
+    b       wheel_repeat
+4:  mov     w0, w21
+    bl      clock_key
+    b       wheel_repeat
+wheel_cal:
+    // calendario: roda muda o mes (baixo=seguinte)
+    cmp     w19, #0
+    b.gt    1f
+    mov     w0, #KEY_RIGHT
+    b       2f
+1:  mov     w0, #KEY_LEFT
+2:  bl      cal_key
+    b       wheel_done
+wheel_settings:
+    cmp     w24, #238               // barra lateral (conteudo+8)
+    b.ge    1f
+    // lateral: seccao seguinte/anterior (11 seccoes, com volta)
+    ldr     x0, =set_section
+    ldr     w1, [x0]
+    cmp     w19, #0
+    b.gt    2f
+    add     w1, w1, #1
+    cmp     w1, #11
+    b.lt    3f
+    mov     w1, #0
+    b       3f
+2:  sub     w1, w1, #1
+    cmp     w1, #0
+    b.ge    3f
+    mov     w1, #10
+3:  str     w1, [x0]
+    b       wheel_redraw
+1:  // conteudo: Aplicativos pagina, Fontes lista; resto: setas
+    ldr     x0, =set_section
+    ldr     w0, [x0]
+    cmp     w0, #7                  // Aplicativos
+    b.eq    4f
+    cmp     w0, #8                  // Fontes
+    b.eq    5f
+    b       wheel_repeat
+4:  ldr     x0, =set_apps_page
+    ldr     w1, [x0]
+    cmp     w19, #0
+    b.gt    6f
+    add     w1, w1, #1
+    cmp     w1, #2
+    b.le    7f
+    mov     w1, #2
+    b       7f
+6:  sub     w1, w1, #1
+    cmp     w1, #0
+    b.ge    7f
+    mov     w1, #0
+7:  str     w1, [x0]
+    b       wheel_redraw
+5:  ldr     x0, =set_font_first
+    ldr     w1, [x0]
+    cmp     w19, #0
+    b.gt    6f
+    add     w1, w1, #3
+    cmp     w1, #11
+    b.le    7f
+    mov     w1, #11
+    b       7f
+6:  sub     w1, w1, #3
+    cmp     w1, #0
+    b.ge    7f
+    mov     w1, #0
+7:  str     w1, [x0]
+wheel_redraw:
+    mov     w0, w23
+    bl      app_redraw
+wheel_done:
+    ldr     x30, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
     ret
 
 // ---------- clique / rato ----------
@@ -3408,6 +4117,15 @@ gui_click_common:                   // w0=1 se botao direito
     ldr     w19, [x0]               // px
     ldr     x0, =mouse_y
     ldr     w20, [x0]               // py
+    ldr     x0, =login_active
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    mov     w0, w19
+    mov     w1, w20
+    bl      login_click
+    bl      cursor_draw
+    b       click_done2
+1:
     // alt+tab aberto: clique escolhe pelo icone
     ldr     x0, =alttab_active
     ldr     w0, [x0]
@@ -3418,6 +4136,16 @@ gui_click_common:                   // w0=1 se botao direito
     str     wzr, [x0]
     b       click_redraw_all
 click_no_alttab:
+    bl      menu_ctx_is_open
+    cbz     w0, click_no_menu
+    mov     w0, w19
+    mov     w1, w20
+    bl      menu_ctx_click
+    cmp     w0, #0
+    b.lt    click_redraw_all
+    bl      menu_ctx_dispatch        // w0=id escolhido
+    b       click_redraw_all
+click_no_menu:
     ldr     x0, =launchpad_open
     ldr     w0, [x0]
     cbz     w0, click_dock
@@ -3484,7 +4212,8 @@ click_launchpad_icons:
     cmp     w0, #0
     b.lt    8f
     mov     w22, w0
-    cmp     w22, #APP_TRASH
+    bl      pia_wm_entry_pin_id
+    cmp     w0, #APP_TRASH
     b.eq    8f                      // lixeira: clique abre
     cbnz    w23, 7f                 // botao direito: fixa/desafixa
     // clique no distintivo (canto sup. direito do icone)?
@@ -3508,12 +4237,12 @@ click_launchpad_icons:
     sub     w0, w20, w1
     cmp     w0, #-36
     b.gt    8f
-7:  cmp     w22, #APP_COUNT
-    b.lt    1f
-    mov     w0, #APP_PIA            // instalada: slot generico
-    b       2f
-1:  mov     w0, w22
-2:  bl      dock_toggle_pin
+7:  mov     w0, w22
+    bl      pia_wm_entry_pin_id
+    mov     w2, w0
+    mov     w0, w19
+    mov     w1, w20
+    bl      menu_open_app
     b       click_redraw_all
 8:  bl      launchpad_icon_at       // entrada sob o cursor
     mov     w22, w0
@@ -3521,15 +4250,8 @@ click_launchpad_icons:
     str     wzr, [x0]
     cmp     w22, #0
     b.lt    click_redraw_all
-    cmp     w22, #APP_COUNT
-    b.lt    1f
-    sub     w0, w22, #APP_COUNT     // instalada .pia: janela
-    bl      pia_wm_open_index
-    b       click_redraw_all
-1:  mov     w0, w22
-    bl      app_raise
     mov     w0, w22
-    bl      app_on_open
+    bl      pia_wm_open_index
     b       click_redraw_all
 click_dock:
     cmp     w20, #DOCK_Y
@@ -3541,14 +4263,17 @@ click_dock:
     bl      dock_item_id
     mov     w21, w0                 // id
     cbz     w23, 3f
-    mov     w0, w21                 // direito: fixa/desafixa
-    bl      dock_toggle_pin         // (nao fecha a app)
+    mov     w2, w21                 // direito: menu contextual
+    mov     w0, w19
+    mov     w1, w20
+    bl      menu_open_app
     b       click_redraw_all
 3:  cmp     w21, #APP_PIA
-    b.ne    4f
-    ldr     x0, =pia_running
-    ldr     w0, [x0]
-    cbnz    w0, 4f
+    b.lt    4f
+    mov     w0, w21
+    bl      pia_slot_for_window
+    cmp     w0, #0
+    b.ge    4f
     bl      launchpad_open_animate  // generico sem app: gaveta
     b       click_done2
 4:  // minimizada -> restaura; focada -> minimiza; senao levanta
@@ -3605,33 +4330,41 @@ click_win_loop:
     // dentro da janela w22; lx em w0, ly em w1 (recalcular)
     sub     w24, w19, w24           // lx (w24 era x)
     sub     w25, w20, w25           // ly
-    // botoes da barra de titulo (ly<28): fechar/max/min
+    // botoes da barra de titulo (ly<28): fechar a direita,
+    // minimizar/padrao/maximizar a esquerda
     cmp     w25, #28
     b.ge    click_not_title_btn
-    sub     w0, w26, #28
+    sub     w0, w26, #32
     cmp     w24, w0
     b.lt    1f
-    cmp     w22, #APP_PIA
-    b.ne    2f
-    mov     w0, #0                  // fechar: callback pode vetar
-    bl      pia_wm_close
+    mov     w0, w22
+    bl      pia_wm_is_pia_window
+    cbz     w0, 2f
+    mov     w0, w22
+    mov     w1, #0
+    bl      pia_wm_close_window
     b       click_redraw_all
 2:  mov     w0, w22
     bl      app_close
     b       click_redraw_all
-1:  sub     w0, w26, #56
-    cmp     w24, w0
-    b.lt    1f
+1:  cmp     w24, #32
+    b.ge    1f
+    mov     w0, w22
+    bl      app_minimize
+    b       click_redraw_all
+1:  cmp     w24, #60
+    b.ge    1f
+    mov     w0, w22
+    bl      app_raise
+    mov     w0, w22
+    bl      app_restore_default
+    b       click_redraw_all
+1:  cmp     w24, #88
+    b.ge    click_title_drag
     mov     w0, w22
     bl      app_raise
     mov     w0, w22
     bl      app_toggle_max
-    b       click_redraw_all
-1:  sub     w0, w26, #84
-    cmp     w24, w0
-    b.lt    click_title_drag
-    mov     w0, w22
-    bl      app_minimize
     b       click_redraw_all
 click_title_drag:
     mov     w0, w22
@@ -3695,7 +4428,16 @@ click_content:
     bl      app_content_click
     b       click_redraw_all
 click_desktop:
-    ldr     x0, =gui_focus
+    cbz     w23, 1f
+    mov     w0, w19
+    mov     w1, w20
+    ldr     x2, =menu_desktop_items
+    mov     w3, #3
+    mov     w4, #2
+    mov     w5, #0
+    bl      menu_ctx_open
+    b       click_redraw_all
+1:  ldr     x0, =gui_focus
     mov     w1, #-1
     str     w1, [x0]
 click_redraw_all:
@@ -3723,12 +4465,6 @@ app_on_open:
     b.ne    3f
     bl      settings_on_open
     b       1f
-3:  cmp     w0, #APP_MINES
-    b.ne    1f
-    ldr     x1, =mines_started
-    ldr     w1, [x1]
-    cbnz    w1, 1f
-    bl      mines_new_game
 1:  ldp     x29, x30, [sp], #16
     ret
 
@@ -3743,6 +4479,13 @@ gui_key:
     mov     w19, w0
     cmp     w19, #17                // Ctrl-Q sai sempre
     b.eq    key_exit
+    ldr     x0, =login_active
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    mov     w0, w19
+    bl      login_key
+    b       key_done
+1:
     ldr     x0, =alttab_active
     ldr     w0, [x0]
     cbz     w0, key_no_alttab
@@ -3782,7 +4525,14 @@ key_alttab_cancel:
     bl      gui_redraw_all
     b       key_done
 key_no_alttab:
-    cmp     w19, #20                // Ctrl-T: alt+tab serie
+    cmp     w19, #27                // Esc fecha menu contextual
+    b.ne    1f
+    bl      menu_ctx_is_open
+    cbz     w0, 1f
+    bl      menu_ctx_close
+    bl      gui_redraw_all
+    b       key_done
+1:  cmp     w19, #20                // Ctrl-T: alt+tab serie
     b.eq    key_alttab_open
     cmp     w19, #'`'
     b.eq    key_alttab_open
@@ -3819,7 +4569,7 @@ key_no_mode:
     // combos do gestor validos tambem em apps de texto:
     // Ctrl-G mover, Ctrl-B redimensionar, Ctrl-N minimizar,
     // Ctrl-P maximizar/restaurar (m/r/z/x sao isentos em
-    // Editor/Email/Mensagens/Folha/Slides - ver abaixo)
+    // Editor/Email/Folha/Slides - ver abaixo)
     cmp     w19, #7
     b.eq    key_ctrl_move
     cmp     w19, #2
@@ -3860,10 +4610,8 @@ key_launchpad_pin:
     bl      launchpad_icon_at
     cmp     w0, #0
     b.lt    key_done
-    cmp     w0, #APP_COUNT
-    b.lt    1f
-    mov     w0, #APP_PIA            // instalada: slot generico
-1:  bl      dock_toggle_pin
+    bl      pia_wm_entry_pin_id
+    bl      dock_toggle_pin
     bl      gui_redraw_all
     b       key_done
 key_page_prev:
@@ -3894,6 +4642,12 @@ key_launchpad_close:
 key_no_launchpad:
     ldr     x0, =gui_focus
     ldr     w20, [x0]               // foco
+    cmp     w20, #0
+    b.lt    1f
+    mov     w0, w20
+    bl      pia_wm_is_pia_window
+    cbnz    w0, key_pia
+1:
     cmp     w19, #'f'
     b.eq    key_maybe_dock_pin
     cmp     w19, #'F'
@@ -3903,8 +4657,6 @@ key_maybe_dock_pin:
     b.eq    key_not_dock_pin
     cmp     w20, #APP_EMAIL
     b.eq    key_not_dock_pin
-    cmp     w20, #APP_MSGS
-    b.eq    key_not_dock_pin
     cmp     w20, #APP_SHEET
     b.eq    key_not_dock_pin
     cmp     w20, #APP_SLIDES
@@ -3912,7 +4664,7 @@ key_maybe_dock_pin:
     cmp     w20, #APP_MINES
     b.eq    key_not_dock_pin
     cmp     w20, #APP_PIA
-    b.eq    key_not_dock_pin
+    b.ge    key_not_dock_pin
     bl      dock_hover_at
     cmp     w0, #0
     b.le    key_not_dock_pin
@@ -3921,31 +4673,19 @@ key_maybe_dock_pin:
     bl      gui_redraw_all
     b       key_done
 key_not_dock_pin:
-    cmp     w20, #APP_EDITOR
-    b.ne    key_not_editor
-    cmp     w19, #27
-    b.eq    key_unfocus
-    mov     w0, w19
-    bl      editor_key
-    b       key_done
-key_not_editor:
     cmp     w20, #APP_FILES
     b.eq    key_files
     cmp     w20, #APP_TRASH
     b.eq    key_trash
     cmp     w20, #APP_SETTINGS
     b.eq    key_settings
-    cmp     w20, #APP_PIA
-    b.eq    key_pia
     cmp     w19, #27
     b.eq    key_unfocus
     // gestor de janelas (precisa de foco valido); apps de
     // texto isentas de m/r/z/x (letras sao texto): Email,
-    // Mensagens, Folha, Slides (Editor captura acima).
+    // Folha, Slides (Editor captura acima).
     // Nelas usa Ctrl-G/B/N/P ou o rato.
     cmp     w20, #APP_EMAIL
-    b.eq    key_not_wm
-    cmp     w20, #APP_MSGS
     b.eq    key_not_wm
     cmp     w20, #APP_SHEET
     b.eq    key_not_wm
@@ -3971,26 +4711,16 @@ key_not_wm:
     b.eq    key_media
     cmp     w20, #APP_VIDEO
     b.eq    key_media
-    cmp     w20, #APP_AUDIO
-    b.eq    key_media
     cmp     w20, #APP_SHEET
     b.eq    key_media
     cmp     w20, #APP_SLIDES
     b.eq    key_media
     cmp     w20, #APP_EMAIL
     b.eq    key_mail
-    cmp     w20, #APP_MSGS
-    b.eq    key_mail
     cmp     w19, #'l'
     b.eq    key_launchpad_open
     cmp     w19, #'L'
     b.eq    key_launchpad_open
-    cmp     w20, #APP_CALC
-    b.ne    key_not_calc
-    mov     w0, w19
-    bl      calc_key
-    cbnz    w0, key_done
-key_not_calc:
     cmp     w20, #APP_CAL
     b.ne    key_not_cal
     mov     w0, w19
@@ -4003,22 +4733,7 @@ key_not_cal:
     bl      clock_key
     cbnz    w0, key_done
 key_not_clock:
-    cmp     w20, #APP_3D
-    b.ne    key_not_3d
-    mov     w0, w19
-    bl      cube_key
-    cbnz    w0, key_done
-key_not_3d:
-    cmp     w20, #APP_MINES
-    b.ne    key_desktop
-    cmp     w19, #'f'
-    b.eq    key_mines_flag
-    cmp     w19, #'F'
-    b.eq    key_mines_flag
-    cmp     w19, #'n'
-    b.eq    key_mines_new
-    cmp     w19, #'N'
-    b.eq    key_mines_new
+    b       key_desktop
 key_desktop:
     cmp     w19, #'q'
     b.eq    key_exit
@@ -4134,23 +4849,28 @@ key_pia:
     cbz     w0, key_unfocus
 2:  cmp     w0, #1
     b.eq    3f
+    ldr     x0, =gui_focus
+    ldr     w0, [x0]
+    bl      pia_wm_select_window
     ldr     x0, =pia_redraw_requested
     ldr     w0, [x0]
     cbz     w0, key_done
-3:  mov     w0, #APP_PIA
+3:  ldr     x0, =gui_focus
+    ldr     w0, [x0]
     bl      app_redraw
     b       key_done
 1:  bl      gui_redraw_all
     b       key_done
 key_media:
     mov     w0, w20
+    bl      media_id_traduz
     mov     w1, w19
     bl      media_key
     mov     w0, w20
     bl      app_redraw
     b       key_done
 key_mail:
-    mov     w0, w20
+    mov     w0, #11
     mov     w1, w19
     bl      mail_key
     mov     w0, w20
@@ -4189,14 +4909,6 @@ key_unfocus:
     b       key_done
 key_click:
     bl      gui_click
-    b       key_done
-key_mines_flag:
-    bl      mines_flag_at_cursor
-    b       key_done
-key_mines_new:
-    bl      mines_new_game
-    mov     w0, #APP_MINES
-    bl      app_redraw
     b       key_done
 key_up:
     mov     w0, #0
@@ -4260,6 +4972,7 @@ apps_tick:
     ldr     w0, [x0]
     cbnz    w0, 2f
     bl      monitor_sample          // CPU% + historico (1x/s)
+    bl      clock_service_tick
     bl      cursor_restore
     bl      gui_draw_clock
     bl      app_topmost
@@ -4332,9 +5045,11 @@ app_draw_content:                   // w0=id
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
     mov     w19, w0
+    bl      pia_wm_is_pia_window
+    cbnz    w0, content_new
     cmp     w19, #7
     b.ge    content_new
-    // apps 0-6: offset = atual - inicial + centragem, clip
+    // apps internas 0-6: offset centrado, clip
     mov     w0, w19
     bl      app_geom
     mov     w20, w0
@@ -4369,32 +5084,24 @@ app_draw_content:                   // w0=id
     bl      clip_set
     cmp     w19, #APP_TERM
     b.eq    draw_term
-    cmp     w19, #APP_ABOUT
-    b.eq    draw_about
-    cmp     w19, #APP_EDITOR
-    b.eq    draw_editor
     cmp     w19, #APP_CAL
     b.eq    draw_cal
-    cmp     w19, #APP_CALC
-    b.eq    draw_calc
     cmp     w19, #APP_CLOCK
     b.eq    draw_clockapp
-    bl      mines_draw
+    cmp     w19, #APP_MONITOR
+    b.eq    draw_monitor_legacy
+    b       content_done
+draw_monitor_legacy:
+    mov     w0, #0
+    mov     w1, #0
+    bl      draw_offset_set
+    bl      monitor_draw
     b       content_done
 draw_term:
     bl      term_draw
     b       content_done
-draw_about:
-    bl      about_draw
-    b       content_done
-draw_editor:
-    bl      editor_draw
-    b       content_done
 draw_cal:
     bl      cal_draw
-    b       content_done
-draw_calc:
-    bl      calc_draw
     b       content_done
 draw_clockapp:
     bl      clockapp_draw
@@ -4423,8 +5130,9 @@ content_new:
     add     w3, w3, w4
     sub     w3, w3, #2
     bl      clip_set
-    cmp     w19, #APP_PIA
-    b.eq    draw_pia
+    mov     w0, w19
+    bl      pia_wm_is_pia_window
+    cbnz    w0, draw_pia
     cmp     w19, #APP_FILES
     b.eq    draw_files
     cmp     w19, #APP_TRASH
@@ -4433,19 +5141,17 @@ content_new:
     b.eq    draw_settings
     cmp     w19, #APP_MONITOR
     b.eq    draw_monitor
-    cmp     w19, #APP_3D
-    b.eq    draw_cube
     cmp     w19, #APP_EMAIL
     b.eq    draw_mail
-    cmp     w19, #APP_MSGS
-    b.eq    draw_mail
     mov     w0, w19
+    bl      media_id_traduz
     bl      media_draw_app
     b       content_done
 draw_pia:
-    ldr     x0, =pia_running
-    ldr     w0, [x0]
-    cbz     w0, 1f
+    mov     w0, w19
+    bl      pia_wm_select_window
+    cmp     w0, #0
+    b.lt    1f
     ldr     x0, =win_content_x
     ldr     w0, [x0]
     ldr     x1, =win_content_y
@@ -4460,8 +5166,8 @@ draw_pia:
     ldr     x0, =pia_close_requested
     ldr     w0, [x0]
     cbz     w0, content_done
-2:  ldr     x0, =pia_wm_close_pending
-    mov     w1, #1
+2:  ldr     x0, =pia_wm_close_pending_win
+    add     w1, w19, #1
     str     w1, [x0]                // apps_draw_all fecha a seguir
     b       content_done
 1:  ldr     x0, =win_content_x
@@ -4486,11 +5192,8 @@ draw_settings:
 draw_monitor:
     bl      monitor_draw
     b       content_done
-draw_cube:
-    bl      cube_draw
-    b       content_done
 draw_mail:
-    mov     w0, w19
+    mov     w0, #11
     bl      mail_draw_app
 content_done:
     bl      clip_set_full
@@ -4509,6 +5212,9 @@ app_content_click:                  // w0=id w1=lx w2=ly w3=direito
     mov     w20, w1
     mov     w21, w2
     mov     w22, w3
+    mov     w0, w19
+    bl      pia_wm_is_pia_window
+    cbnz    w0, click_new
     cmp     w19, #7
     b.ge    click_new
     // descontar centragem do conteudo (ver app_draw_content)
@@ -4530,46 +5236,25 @@ app_content_click:                  // w0=id w1=lx w2=ly w3=direito
     mov     w0, #0
 1:  lsr     w0, w0, #1
     sub     w21, w21, w0
-    cmp     w19, #APP_EDITOR
-    b.eq    click_editor
     cmp     w19, #APP_CAL
     b.eq    click_cal
-    cmp     w19, #APP_CALC
-    b.eq    click_calc
     cmp     w19, #APP_CLOCK
     b.eq    click_clock
-    cmp     w19, #APP_MINES
-    b.eq    click_mines
-    b       content_click_done
-click_editor:
-    mov     w0, w20
-    mov     w1, w21
-    bl      editor_click
     b       content_click_done
 click_cal:
     mov     w0, w20
     mov     w1, w21
     bl      cal_click
     b       content_click_done
-click_calc:
-    mov     w0, w20
-    mov     w1, w21
-    bl      calc_click
-    b       content_click_done
 click_clock:
     mov     w0, w20
     mov     w1, w21
     bl      clock_click
     b       content_click_done
-click_mines:
-    mov     w0, w20
-    mov     w1, w21
-    mov     w2, w22
-    bl      mines_click
-    b       content_click_done
 click_new:
-    cmp     w19, #APP_PIA
-    b.eq    click_pia
+    mov     w0, w19
+    bl      pia_wm_is_pia_window
+    cbnz    w0, click_pia
     cmp     w19, #APP_FILES
     b.eq    click_files
     cmp     w19, #APP_TRASH
@@ -4578,22 +5263,20 @@ click_new:
     b.eq    click_settings
     cmp     w19, #APP_MONITOR
     b.eq    content_click_done
-    cmp     w19, #APP_3D
-    b.eq    click_cube
     cmp     w19, #APP_EMAIL
     b.eq    click_mail
-    cmp     w19, #APP_MSGS
-    b.eq    click_mail
     mov     w0, w19
+    bl      media_id_traduz
     mov     w1, w20
     mov     w2, w21
     bl      media_click
     b       content_click_done
 click_pia:
-    mov     w0, w20
-    mov     w1, w21
-    mov     w2, w22
-    bl      pia_wm_click_content
+    mov     w0, w19
+    mov     w1, w20
+    mov     w2, w21
+    mov     w3, w22
+    bl      pia_wm_click_content_window
     b       content_click_done
 click_files:
     mov     w0, w20
@@ -4614,13 +5297,12 @@ click_settings:
     bl      settings_click
     b       content_click_done
 click_mail:
-    mov     w0, w19
+    mov     w0, #11
     mov     w1, w20
     mov     w2, w21
+    mov     w3, w22                 // direito: menu contextual
     bl      mail_click
     b       content_click_done
-click_cube:
-    bl      cube_click
 content_click_done:
     ldr     x30, [sp, #48]
     ldp     x23, x24, [sp, #32]
@@ -4688,690 +5370,6 @@ term_draw:
     ldr     x2, =str_term_prompt
     ldr     w3, =COL_AMBER_L
     bl      draw_text_t
-    ldp     x29, x30, [sp], #16
-    ret
-
-about_draw:
-    stp     x29, x30, [sp, #-16]!
-    // logotipo: circulo ambar com "Pi" (janela 560,140 380x260)
-    mov     w0, #603
-    mov     w1, #203
-    mov     w2, #27
-    ldr     w3, =COL_BTN_SHADOW
-    bl      fill_circle
-    mov     w0, #600
-    mov     w1, #200
-    mov     w2, #27
-    ldr     w3, =COL_AMBER
-    bl      fill_circle
-    mov     w0, #600
-    mov     w1, #192
-    mov     w2, #20
-    ldr     w3, =COL_AMBER_L
-    bl      fill_circle
-    mov     w0, #584
-    mov     w1, #184
-    ldr     x2, =str_about_pi
-    ldr     w3, =COL_INK
-    mov     w4, #2
-    bl      draw_text_s
-    mov     w0, #644
-    mov     w1, #182
-    ldr     x2, =str_about_name
-    ldr     w3, =COL_INK
-    mov     w4, #2
-    bl      draw_text_s
-    mov     w0, #644
-    mov     w1, #216
-    ldr     x2, =str_about_ver
-    ldr     w3, =COL_MUTED
-    bl      draw_text_t
-    mov     w0, #580
-    mov     w1, #242
-    mov     w2, #340
-    mov     w3, #2
-    ldr     w4, =COL_BTN_EDGE
-    bl      fill_rect
-    ldr     x0, =about_lines
-    mov     w1, #580
-    mov     w2, #256
-    ldr     w3, =COL_INK
-    bl      draw_lines
-    ldp     x29, x30, [sp], #16
-    ret
-
-// ============================================================
-// EDITOR DE TEXTO
-// Janela 90,50 700x520. Papel com calha de numeros de linha;
-// texto em x+50, 76 colunas de 8px, linhas de 18px.
-// Buffer 8192 bytes em memoria.
-// Botoes: Abrir / Guardar (ficheiro "nota.txt" no PiOSFS).
-// ============================================================
-.equ ED_X, 90
-.equ ED_Y, 50
-.equ ED_TX, 140                     // ED_X+50 (apos a calha)
-.equ ED_TY, 118                     // ED_Y+68
-.equ ED_COLS, 76
-.equ ED_ROWS, 22
-.equ ED_LINE_H, 18
-.equ ED_BUF_SIZE, 8192
-
-editor_draw:
-    stp     x19, x20, [sp, #-80]!
-    stp     x21, x22, [sp, #16]
-    stp     x23, x24, [sp, #32]
-    stp     x25, x26, [sp, #48]
-    str     x30, [sp, #64]
-    // barra de botoes
-    mov     w0, #(ED_X+16)
-    mov     w1, #(ED_Y+34)
-    mov     w2, #110
-    mov     w3, #30
-    ldr     x4, =str_abrir
-    mov     w5, #BTN_PRIMARY
-    mov     w6, #BTN_AUTO
-    mov     w7, #0
-    bl      draw_button2
-    mov     w0, #(ED_X+136)
-    mov     w1, #(ED_Y+34)
-    mov     w2, #110
-    mov     w3, #30
-    ldr     x4, =str_guardar
-    mov     w5, #BTN_ACCENT
-    mov     w6, #BTN_AUTO
-    mov     w7, #16
-    bl      draw_button2
-    mov     w0, #(ED_X+260)
-    mov     w1, #(ED_Y+41)
-    ldr     x2, =ed_status_ptr
-    ldr     x2, [x2]
-    ldr     w3, =COL_MUTED
-    bl      draw_text_t
-    // folha: sombra, moldura, papel e calha de numeros
-    mov     w0, #(ED_X+14)
-    mov     w1, #(ED_Y+67)
-    mov     w2, #656
-    mov     w3, #(ED_ROWS*ED_LINE_H+8)
-    mov     w4, #10
-    ldr     w5, =COL_BTN_SHADOW
-    bl      fill_rounded_rect
-    mov     w0, #(ED_X+12)
-    mov     w1, #(ED_Y+64)
-    mov     w2, #656
-    mov     w3, #(ED_ROWS*ED_LINE_H+8)
-    mov     w4, #10
-    ldr     w5, =COL_BTN_EDGE
-    bl      fill_rounded_rect
-    mov     w0, #(ED_X+14)
-    mov     w1, #(ED_Y+66)
-    mov     w2, #652
-    mov     w3, #(ED_ROWS*ED_LINE_H+4)
-    mov     w4, #9
-    ldr     w5, =COL_PAPER
-    bl      fill_rounded_rect
-    mov     w0, #(ED_X+14)
-    mov     w1, #(ED_Y+66)
-    mov     w2, #30
-    mov     w3, #(ED_ROWS*ED_LINE_H+4)
-    mov     w4, #9
-    ldr     w5, =COL_LIGHT
-    bl      fill_rounded_rect
-    mov     w0, #(ED_X+30)
-    mov     w1, #(ED_Y+66)
-    mov     w2, #14
-    mov     w3, #(ED_ROWS*ED_LINE_H+4)
-    ldr     w4, =COL_LIGHT
-    bl      fill_rect
-    mov     w0, #(ED_X+44)
-    mov     w1, #(ED_Y+66)
-    mov     w2, #1
-    mov     w3, #(ED_ROWS*ED_LINE_H+4)
-    ldr     w4, =COL_BTN_EDGE
-    bl      fill_rect
-    // numeros de linha visiveis (total = quebras + 1)
-    ldr     x19, =ed_buffer
-    ldr     x0, =ed_len
-    ldr     w20, [x0]
-    mov     w24, #0                 // i
-    mov     w25, #1                 // total de linhas
-1:  cmp     w24, w20
-    b.ge    2f
-    ldrb    w0, [x19, x24]
-    cmp     w0, #10
-    b.ne    3f
-    add     w25, w25, #1
-3:  add     w24, w24, #1
-    b       1b
-2:  ldr     x0, =ed_scroll
-    ldr     w22, [x0]
-    mov     w26, #0                 // linha visivel
-ed_num_loop:
-    cmp     w26, #ED_ROWS
-    b.ge    ed_num_done
-    add     w0, w22, w26
-    add     w0, w0, #1              // numero da linha
-    cmp     w0, w25
-    b.gt    ed_num_done
-    mov     w23, w0
-    mov     w0, #(ED_X+36)          // fim direito dos numeros
-    cmp     w23, #10
-    b.lt    4f
-    sub     w0, w0, #8
-    cmp     w23, #100
-    b.lt    4f
-    sub     w0, w0, #8
-4:  sub     w0, w0, #8
-    mov     w1, #ED_LINE_H
-    mul     w1, w26, w1
-    add     w1, w1, #ED_TY
-    mov     w2, w23
-    ldr     w3, =COL_MUTED
-    bl      draw_dec_t
-    add     w26, w26, #1
-    b       ed_num_loop
-ed_num_done:
-    // percorrer buffer, desenhar a partir de ed_scroll (linha)
-    ldr     x19, =ed_buffer         // ptr
-    ldr     x0, =ed_len
-    ldr     w20, [x0]               // len
-    ldr     x0, =ed_cursor
-    ldr     w21, [x0]               // cursor pos
-    ldr     x0, =ed_scroll
-    ldr     w22, [x0]               // primeira linha visivel
-    mov     w23, #0                 // linha atual (absoluta)
-    mov     w24, #0                 // coluna
-    mov     w25, #0                 // indice
-ed_draw_loop:
-    cmp     w25, w20
-    b.gt    ed_draw_cursor         // inclui posicao == len (cursor no fim)
-1:  cmp     w25, w20
-    b.ge    ed_draw_done
-    ldrb    w26, [x19, x25]
-    cmp     w26, #10
-    b.eq    ed_draw_nl
-    cmp     w26, #0xC2
-    b.lt    ed_draw_char
-    cmp     w26, #0xE0
-    b.ge    ed_draw_char
-    add     w0, w25, #1
-    cmp     w0, w20
-    b.ge    ed_draw_char
-    ldrb    w0, [x19, x0]
-    and     w1, w0, #0xC0
-    cmp     w1, #0x80
-    b.ne    ed_draw_char
-    and     w26, w26, #0x1F
-    lsl     w26, w26, #6
-    and     w0, w0, #0x3F
-    orr     w26, w26, w0           // codepoint Latin-1
-    add     w25, w25, #1           // byte extra consumido
-ed_draw_char:
-    // desenhar se visivel
-    sub     w0, w23, w22
-    cmp     w0, #0
-    b.lt    ed_draw_adv
-    cmp     w0, #ED_ROWS
-    b.ge    ed_draw_adv
-    cmp     w24, #ED_COLS
-    b.ge    ed_draw_adv
-    mov     w1, #8
-    mul     w1, w24, w1
-    add     w0, w1, #ED_TX
-    sub     w1, w23, w22
-    mov     w2, #ED_LINE_H
-    mul     w1, w1, w2
-    add     w1, w1, #ED_TY
-    mov     w2, w26
-    ldr     w3, =COL_INK
-    bl      draw_char_t
-ed_draw_adv:
-    add     w24, w24, #1
-    add     w25, w25, #1
-    b       ed_draw_loop
-ed_draw_nl:
-    add     w23, w23, #1
-    mov     w24, #0
-    add     w25, w25, #1
-    b       ed_draw_loop
-ed_draw_cursor:
-ed_draw_done:
-    // cursor por cima do texto
-    bl      ed_line_col
-    mov     w23, w0
-    mov     w24, w1
-    ldr     x0, =ed_scroll
-    ldr     w22, [x0]
-    bl      ed_draw_cursor_block
-    // rodape: separador, bytes e ajuda
-    mov     w0, #(ED_X+16)
-    mov     w1, #(ED_Y+478)
-    mov     w2, #668
-    mov     w3, #2
-    ldr     w4, =COL_BTN_EDGE
-    bl      fill_rect
-    mov     w0, #(ED_X+16)
-    mov     w1, #(ED_Y+486)
-    ldr     x2, =str_bytes
-    ldr     w3, =COL_MUTED
-    bl      draw_text_t
-    ldr     x0, =ed_len
-    ldr     w2, [x0]
-    mov     w0, #(ED_X+72)
-    mov     w1, #(ED_Y+486)
-    ldr     w3, =COL_MUTED
-    bl      draw_dec_t
-    mov     w0, #(ED_X+536)
-    mov     w1, #(ED_Y+486)
-    ldr     x2, =str_ed_hint
-    ldr     w3, =COL_MUTED
-    bl      draw_text_t
-    ldr     x30, [sp, #64]
-    ldp     x25, x26, [sp, #48]
-    ldp     x23, x24, [sp, #32]
-    ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #80
-    ret
-
-// bloco do cursor na posicao atual (w23=linha w24=coluna w22=scroll)
-ed_draw_cursor_block:
-    stp     x29, x30, [sp, #-16]!
-    sub     w0, w23, w22
-    cmp     w0, #0
-    b.lt    9f
-    cmp     w0, #ED_ROWS
-    b.ge    9f
-    cmp     w24, #ED_COLS
-    b.ge    9f
-    mov     w1, #8
-    mul     w0, w24, w1
-    add     w0, w0, #ED_TX
-    sub     w1, w23, w22
-    mov     w2, #ED_LINE_H
-    mul     w1, w1, w2
-    add     w1, w1, #ED_TY
-    mov     w2, #8
-    mov     w3, #16
-    mov     w4, #3
-    ldr     w5, =COL_AMBER_L
-    bl      fill_rounded_rect
-    // redesenhar o carater sob o cursor, se houver
-    ldr     x0, =ed_cursor
-    ldr     w0, [x0]
-    ldr     x1, =ed_len
-    ldr     w1, [x1]
-    cmp     w0, w1
-    b.ge    9f
-    ldr     x1, =ed_buffer
-    ldrb    w2, [x1, x0]
-    cmp     w2, #32
-    b.lt    9f
-    mov     w1, #8
-    mul     w0, w24, w1
-    add     w0, w0, #ED_TX
-    sub     w1, w23, w22
-    mov     w3, #ED_LINE_H
-    mul     w1, w1, w3
-    add     w1, w1, #ED_TY
-    ldr     w3, =COL_INK
-    bl      draw_char_t
-9:  ldp     x29, x30, [sp], #16
-    ret
-
-// ed_line_col: -> w0=linha do cursor, w1=coluna
-ed_line_col:
-    ldr     x0, =ed_buffer
-    ldr     x1, =ed_cursor
-    ldr     w1, [x1]
-    mov     w2, #0                  // linha
-    mov     w3, #0                  // coluna
-    mov     w4, #0                  // i
-1:  cmp     w4, w1
-    b.ge    9f
-    ldrb    w5, [x0, x4]
-    cmp     w5, #10
-    b.ne    2f
-    add     w2, w2, #1
-    mov     w3, #0
-    b       3f
-2:  and     w6, w5, #0xC0
-    cmp     w6, #0x80
-    b.eq    3f                     // continuacao UTF-8
-    add     w3, w3, #1
-3:  add     w4, w4, #1
-    b       1b
-9:  mov     w0, w2
-    mov     w1, w3
-    ret
-
-ed_fix_scroll:
-    stp     x19, x20, [sp, #-32]!
-    str     x30, [sp, #16]
-    bl      ed_line_col             // w0=linha
-    mov     w19, w0
-    ldr     x0, =ed_scroll
-    ldr     w20, [x0]
-    cmp     w19, w20
-    b.ge    1f
-    mov     w20, w19
-    b       2f
-1:  add     w1, w20, #ED_ROWS
-    cmp     w19, w1
-    b.lt    2f
-    sub     w20, w19, #(ED_ROWS-1)
-2:  ldr     x0, =ed_scroll
-    str     w20, [x0]
-    ldr     x30, [sp, #16]
-    ldp     x19, x20, [sp], #32
-    ret
-
-editor_key:                         // w0=tecla
-    stp     x19, x20, [sp, #-48]!
-    str     x21, [sp, #16]
-    str     x30, [sp, #32]
-    mov     w19, w0
-    cmp     w19, #KEY_LEFT
-    b.eq    ed_left
-    cmp     w19, #KEY_RIGHT
-    b.eq    ed_right
-    cmp     w19, #KEY_UP
-    b.eq    ed_up
-    cmp     w19, #KEY_DOWN
-    b.eq    ed_down
-    cmp     w19, #8
-    b.eq    ed_bksp
-    cmp     w19, #127
-    b.eq    ed_bksp
-    cmp     w19, #13
-    b.eq    ed_enter
-    cmp     w19, #10
-    b.eq    ed_enter
-    cmp     w19, #9                 // tab -> 4 espacos
-    b.eq    ed_tab
-    cmp     w19, #32
-    b.lt    ed_key_done
-    cmp     w19, #126
-    b.gt    ed_key_done
-    mov     w0, w19
-    bl      ed_insert
-    b       ed_key_redraw
-ed_tab:
-    mov     w21, #4
-1:  mov     w0, #32
-    bl      ed_insert
-    subs    w21, w21, #1
-    b.ne    1b
-    b       ed_key_redraw
-ed_enter:
-    mov     w0, #10
-    bl      ed_insert
-    b       ed_key_redraw
-ed_left:
-    ldr     x0, =ed_cursor
-    ldr     w1, [x0]
-    cbz     w1, ed_key_done
-    sub     w1, w1, #1
-    str     w1, [x0]
-    b       ed_key_redraw
-ed_right:
-    ldr     x0, =ed_cursor
-    ldr     w1, [x0]
-    ldr     x2, =ed_len
-    ldr     w2, [x2]
-    cmp     w1, w2
-    b.ge    ed_key_done
-    add     w1, w1, #1
-    str     w1, [x0]
-    b       ed_key_redraw
-ed_up:
-    mov     w0, #-1
-    bl      ed_move_line
-    b       ed_key_redraw
-ed_down:
-    mov     w0, #1
-    bl      ed_move_line
-    b       ed_key_redraw
-ed_bksp:
-    ldr     x0, =ed_cursor
-    ldr     w1, [x0]
-    cbz     w1, ed_key_done
-    // apagar carater em cursor-1 (sequencia UTF-8 inteira)
-    ldr     x2, =ed_buffer
-    sub     w3, w1, #1
-    ldrb    w6, [x2, x3]
-    and     w6, w6, #0xC0
-    cmp     w6, #0x80
-    b.ne    3f
-    cbz     w3, 3f
-    sub     w3, w3, #1             // inicio da sequencia
-3:  // destino em w3, origem em w1
-    mov     w4, w1                  // origem
-    ldr     x5, =ed_len
-    ldr     w5, [x5]
-1:  cmp     w4, w5
-    b.ge    2f
-    ldrb    w6, [x2, x4]
-    strb    w6, [x2, x3]
-    add     w3, w3, #1
-    add     w4, w4, #1
-    b       1b
-2:  sub     w6, w1, w3             // bytes apagados
-    ldr     x5, =ed_len
-    ldr     w4, [x5]
-    sub     w4, w4, w6
-    str     w4, [x5]
-    mov     w1, w3
-    ldr     x0, =ed_cursor
-    str     w1, [x0]
-ed_key_redraw:
-    bl      ed_fix_scroll
-    mov     w0, #APP_EDITOR
-    bl      app_redraw
-ed_key_done:
-    ldr     x30, [sp, #32]
-    ldr     x21, [sp, #16]
-    ldp     x19, x20, [sp], #48
-    ret
-
-ed_insert:                          // w0=byte
-    ldr     x1, =ed_len
-    ldr     w1, [x1]
-    ldr     w2, =(ED_BUF_SIZE-1)
-    cmp     w1, w2
-    b.ge    9f
-    ldr     x2, =ed_cursor
-    ldr     w2, [x2]
-    ldr     x3, =ed_buffer
-    // deslocar direita de len-1 ate cursor
-    mov     w4, w1
-1:  cmp     w4, w2
-    b.le    2f
-    sub     w5, w4, #1
-    ldrb    w6, [x3, x5]
-    strb    w6, [x3, x4]
-    sub     w4, w4, #1
-    b       1b
-2:  strb    w0, [x3, x2]
-    add     w1, w1, #1
-    ldr     x4, =ed_len
-    str     w1, [x4]
-    add     w2, w2, #1
-    ldr     x4, =ed_cursor
-    str     w2, [x4]
-9:  ret
-
-// ed_move_line: w0 = -1/+1
-ed_move_line:
-    stp     x19, x20, [sp, #-64]!
-    stp     x21, x22, [sp, #16]
-    stp     x23, x24, [sp, #32]
-    str     x30, [sp, #48]
-    mov     w19, w0
-    bl      ed_line_col             // w0=linha w1=coluna
-    mov     w20, w1                 // coluna alvo
-    add     w21, w0, w19            // linha alvo
-    cmp     w21, #0
-    b.lt    ed_ml_done
-    // encontrar inicio da linha alvo
-    ldr     x22, =ed_buffer
-    ldr     x0, =ed_len
-    ldr     w23, [x0]
-    mov     w24, #0                 // linha
-    mov     w0, #0                  // i
-1:  cmp     w24, w21
-    b.ge    3f
-    cmp     w0, w23
-    b.ge    ed_ml_done              // nao ha essa linha
-    ldrb    w1, [x22, x0]
-    add     w0, w0, #1
-    cmp     w1, #10
-    b.ne    1b
-    add     w24, w24, #1
-    b       1b
-3:  // w0 = inicio da linha alvo; avancar ate coluna ou fim de linha
-    mov     w1, #0
-4:  cmp     w1, w20
-    b.ge    5f
-    add     w2, w0, w1
-    cmp     w2, w23
-    b.ge    5f
-    ldrb    w3, [x22, x2]
-    cmp     w3, #10
-    b.eq    5f
-    add     w1, w1, #1
-    b       4b
-5:  add     w0, w0, w1
-    ldr     x1, =ed_cursor
-    str     w0, [x1]
-ed_ml_done:
-    ldr     x30, [sp, #48]
-    ldp     x23, x24, [sp, #32]
-    ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #64
-    ret
-
-editor_click:                       // w0=lx w1=ly (relativos a janela)
-    stp     x19, x20, [sp, #-32]!
-    str     x30, [sp, #16]
-    mov     w19, w0
-    mov     w20, w1
-    // botoes y 36..62
-    cmp     w20, #36
-    b.lt    ed_click_text
-    cmp     w20, #62
-    b.ge    ed_click_text
-    cmp     w19, #16
-    b.lt    ed_click_done
-    cmp     w19, #126
-    b.lt    ed_click_open
-    cmp     w19, #136
-    b.lt    ed_click_done
-    cmp     w19, #246
-    b.ge    ed_click_done
-    bl      editor_save
-    b       ed_click_done
-ed_click_open:
-    bl      editor_load
-    b       ed_click_done
-ed_click_text:
-    // clique na area de texto: posicionar cursor aprox
-    cmp     w20, #68
-    b.lt    ed_click_done
-    sub     w0, w20, #68
-    mov     w1, #ED_LINE_H
-    udiv    w0, w0, w1              // linha visivel
-    ldr     x1, =ed_scroll
-    ldr     w1, [x1]
-    add     w0, w0, w1              // linha absoluta
-    sub     w1, w19, #50
-    cmp     w1, #0
-    b.lt    1f
-    lsr     w1, w1, #3              // coluna
-    b       2f
-1:  mov     w1, #0
-2:  // reutilizar ed_move_line logica: guardar alvo e saltar
-    ldr     x2, =ed_click_line
-    str     w0, [x2]
-    ldr     x2, =ed_click_col
-    str     w1, [x2]
-    bl      ed_goto_line_col
-ed_click_done:
-    ldr     x30, [sp, #16]
-    ldp     x19, x20, [sp], #32
-    ret
-
-ed_goto_line_col:
-    ldr     x0, =ed_click_line
-    ldr     w0, [x0]
-    ldr     x1, =ed_click_col
-    ldr     w1, [x1]
-    mov     w2, w1                  // coluna alvo
-    mov     w3, w0                  // linha alvo
-    ldr     x4, =ed_buffer
-    ldr     x5, =ed_len
-    ldr     w5, [x5]
-    mov     w6, #0                  // linha
-    mov     w7, #0                  // i
-1:  cmp     w6, w3
-    b.ge    3f
-    cmp     w7, w5
-    b.ge    3f
-    ldrb    w8, [x4, x7]
-    add     w7, w7, #1
-    cmp     w8, #10
-    b.ne    1b
-    add     w6, w6, #1
-    b       1b
-3:  mov     w8, #0
-4:  cmp     w8, w2
-    b.ge    5f
-    add     w9, w7, w8
-    cmp     w9, w5
-    b.ge    5f
-    ldrb    w10, [x4, x9]
-    cmp     w10, #10
-    b.eq    5f
-    add     w8, w8, #1
-    b       4b
-5:  add     w7, w7, w8
-    ldr     x0, =ed_cursor
-    str     w7, [x0]
-    ret
-
-editor_save:
-    stp     x29, x30, [sp, #-16]!
-    ldr     x0, =ed_filename
-    ldr     x1, =ed_buffer
-    ldr     x2, =ed_len
-    ldr     w2, [x2]
-    bl      fs_write_file           // w0=0 ok
-    cbz     w0, 1f
-    ldr     x0, =str_ed_save_err
-    b       2f
-1:  ldr     x0, =str_ed_saved
-2:  ldr     x1, =ed_status_ptr
-    str     x0, [x1]
-    ldp     x29, x30, [sp], #16
-    ret
-
-editor_load:
-    stp     x29, x30, [sp, #-16]!
-    ldr     x0, =ed_filename
-    ldr     x1, =ed_buffer
-    mov     w2, #(ED_BUF_SIZE-1)
-    bl      fs_read_file            // w0=len ou -1
-    cmp     w0, #0
-    b.lt    1f
-    ldr     x1, =ed_len
-    str     w0, [x1]
-    ldr     x1, =ed_cursor
-    str     wzr, [x1]
-    ldr     x1, =ed_scroll
-    str     wzr, [x1]
-    ldr     x0, =str_ed_loaded
-    b       2f
-1:  ldr     x0, =str_ed_load_err
-2:  ldr     x1, =ed_status_ptr
-    str     x0, [x1]
     ldp     x29, x30, [sp], #16
     ret
 
@@ -5895,417 +5893,6 @@ cal_key:                            // w0=tecla -> w0=1 consumiu
     ret
 
 // ============================================================
-// CALCULADORA
-// Janela 620,80 320x460. Inteiros 64-bit, divisao com resto.
-// ============================================================
-.equ CALC_X, 620
-.equ CALC_Y, 80
-
-calc_draw:
-    stp     x19, x20, [sp, #-64]!
-    stp     x21, x22, [sp, #16]
-    stp     x23, x24, [sp, #32]
-    str     x30, [sp, #48]
-    sub     sp, sp, #32             // buffer de formatacao
-    // visor escuro arredondado com sombra
-    mov     w0, #(CALC_X+18)
-    mov     w1, #(CALC_Y+47)
-    mov     w2, #288
-    mov     w3, #56
-    mov     w4, #10
-    ldr     w5, =COL_BTN_SHADOW
-    bl      fill_rounded_rect
-    mov     w0, #(CALC_X+16)
-    mov     w1, #(CALC_Y+44)
-    mov     w2, #288
-    mov     w3, #56
-    mov     w4, #12
-    ldr     w5, =0x001B3A44
-    ldr     w6, =COL_PANEL
-    bl      gradient_squircle_rect
-    mov     w0, #(CALC_X+16)
-    mov     w1, #(CALC_Y+44)
-    mov     w2, #288
-    mov     w3, #6
-    mov     w4, #3
-    ldr     w5, =COL_TEAL_L
-    bl      fill_rounded_rect
-    ldr     x0, =calc_error
-    ldr     w0, [x0]
-    cbz     w0, 1f
-    mov     w0, #(CALC_X+28)
-    mov     w1, #(CALC_Y+64)
-    ldr     x2, =calc_err_ptr
-    ldr     x2, [x2]
-    ldr     w3, =0x00FF8A75
-    bl      draw_text_t
-    b       calc_keys_draw
-1:  // expressao pendente pequena: "acc op" enquanto se introduz
-    ldr     x0, =calc_op
-    ldr     w19, [x0]
-    cbz     w19, 2f
-    ldr     x0, =calc_entering
-    ldr     w0, [x0]
-    cbz     w0, 2f
-    ldr     x0, =calc_acc
-    ldr     x0, [x0]
-    mov     x1, sp
-    bl      fmt_dec                 // x0 = comprimento
-    mov     w20, w0
-    mov     w0, #(CALC_X+28)
-    mov     w1, #(CALC_Y+52)
-    mov     x2, sp
-    ldr     w3, =COL_GREY
-    bl      draw_text_t
-    lsl     w0, w20, #3
-    add     w0, w0, #(CALC_X+36)
-    mov     w1, #(CALC_Y+52)
-    mov     w2, w19
-    ldr     w3, =COL_AMBER_L
-    bl      draw_char_t
-2:  // valor atual grande, alinhado a direita
-    bl      calc_display_value      // x0
-    mov     x1, sp
-    bl      fmt_dec
-    mov     w20, w0                 // comprimento
-    cmp     w20, #16
-    b.gt    3f
-    mov     w24, #2                 // escala
-    lsl     w0, w20, #4
-    mov     w1, #(CALC_Y+62)
-    b       4f
-3:  mov     w24, #1
-    lsl     w0, w20, #3
-    mov     w1, #(CALC_Y+70)
-4:  mov     w21, #(CALC_X+292)
-    sub     w0, w21, w0
-    mov     x2, sp
-    ldr     w3, =GUI_WHITE
-    mov     w4, w24
-    bl      draw_text_s
-    // resto da divisao, se houver
-    ldr     x0, =calc_has_rem
-    ldr     w0, [x0]
-    cbz     w0, calc_keys_draw
-    mov     w0, #(CALC_X+28)
-    mov     w1, #(CALC_Y+82)
-    ldr     x2, =str_calc_resto
-    ldr     w3, =COL_AMBER_L
-    bl      draw_text_t
-    ldr     x0, =calc_rem
-    ldr     x2, [x0]
-    mov     w0, #(CALC_X+76)
-    mov     w1, #(CALC_Y+82)
-    ldr     w3, =COL_AMBER_L
-    bl      draw_dec_t
-calc_keys_draw:
-    // botoes 4 col x 4 linhas, celula 72x72 a partir de y+116
-    mov     w19, #0                 // indice
-calc_btn_loop:
-    cmp     w19, #16
-    b.ge    calc_draw_done
-    and     w20, w19, #3            // coluna
-    lsr     w21, w19, #2            // linha
-    mov     w0, #72
-    mul     w0, w20, w0
-    add     w0, w0, #(CALC_X+16)
-    mov     w1, #72
-    mul     w1, w21, w1
-    add     w1, w1, #(CALC_Y+116)
-    mov     w2, #64
-    mov     w3, #64
-    ldr     x4, =calc_labels
-    ldr     x4, [x4, w19, uxtw #3]
-    // estilo por funcao: operadores primario, C destrutivo,
-    // = destaque, digitos secundario (hover/pressionado auto)
-    cmp     w20, #3
-    b.eq    5f
-    cmp     w19, #12
-    b.eq    6f
-    cmp     w19, #14
-    b.eq    7f
-    mov     w5, #BTN_SECONDARY
-    b       8f
-5:  mov     w5, #BTN_PRIMARY
-    b       8f
-6:  mov     w5, #BTN_DESTRUCTIVE
-    b       8f
-7:  mov     w5, #BTN_ACCENT
-8:  mov     w6, #BTN_AUTO
-    mov     w7, #-1
-    bl      draw_button2
-    add     w19, w19, #1
-    b       calc_btn_loop
-calc_draw_done:
-    add     sp, sp, #32
-    ldr     x30, [sp, #48]
-    ldp     x23, x24, [sp, #32]
-    ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #64
-    ret
-
-calc_display_value:                 // -> x0
-    ldr     x0, =calc_entering
-    ldr     w0, [x0]
-    cbz     w0, 1f
-    ldr     x0, =calc_entry
-    ldr     x0, [x0]
-    ret
-1:  ldr     x0, =calc_acc
-    ldr     x0, [x0]
-    ret
-
-// calc_apply: aplica operador pendente acc (op) entry -> acc
-// define calc_error em divisao por zero / overflow grosseiro
-calc_apply:
-    ldr     x0, =calc_op
-    ldr     w0, [x0]
-    cbz     w0, 9f
-    ldr     x1, =calc_acc
-    ldr     x1, [x1]
-    ldr     x2, =calc_entry
-    ldr     x2, [x2]
-    ldr     x3, =calc_has_rem
-    str     wzr, [x3]
-    cmp     w0, #'+'
-    b.eq    calc_add
-    cmp     w0, #'-'
-    b.eq    calc_sub
-    cmp     w0, #'*'
-    b.eq    calc_mul
-    cmp     w0, #'/'
-    b.eq    calc_div
-    b       9f
-calc_add:
-    adds    x1, x1, x2
-    b.vs    calc_ovf
-    b       calc_store
-calc_sub:
-    subs    x1, x1, x2
-    b.vs    calc_ovf
-    b       calc_store
-calc_mul:
-    // verificar overflow: |a| ou |b| > 3e9 e produto grande
-    mul     x4, x1, x2
-    smulh   x5, x1, x2
-    asr     x6, x4, #63
-    cmp     x5, x6
-    b.ne    calc_ovf
-    mov     x1, x4
-    b       calc_store
-calc_div:
-    cbz     x2, calc_div0
-    sdiv    x4, x1, x2
-    msub    x5, x4, x2, x1          // resto
-    ldr     x3, =calc_rem
-    str     x5, [x3]
-    ldr     x3, =calc_has_rem
-    mov     w6, #1
-    str     w6, [x3]
-    mov     x1, x4
-    b       calc_store
-calc_div0:
-    ldr     x3, =str_calc_div0
-    b       calc_err_set
-calc_ovf:
-    ldr     x3, =str_calc_ovf
-calc_err_set:
-    ldr     x4, =calc_error
-    mov     w5, #1
-    str     w5, [x4]
-    ldr     x4, =calc_err_ptr
-    str     x3, [x4]
-    ret
-calc_store:
-    ldr     x3, =calc_acc
-    str     x1, [x3]
-9:  ret
-
-calc_clear_all:
-    ldr     x0, =calc_acc
-    str     xzr, [x0]
-    ldr     x0, =calc_entry
-    str     xzr, [x0]
-    ldr     x0, =calc_op
-    str     wzr, [x0]
-    ldr     x0, =calc_entering
-    str     wzr, [x0]
-    ldr     x0, =calc_error
-    str     wzr, [x0]
-    ldr     x0, =calc_has_rem
-    str     wzr, [x0]
-    ret
-
-// calc_input: w0 = carater '0'..'9' '+' '-' '*' '/' '=' 'C' 8
-calc_input:
-    stp     x19, x20, [sp, #-32]!
-    str     x30, [sp, #16]
-    mov     w19, w0
-    cmp     w19, #'C'
-    b.eq    calc_in_clear
-    cmp     w19, #'c'
-    b.eq    calc_in_clear
-    // se em erro, qualquer tecla limpa primeiro
-    ldr     x0, =calc_error
-    ldr     w0, [x0]
-    cbz     w0, 1f
-    bl      calc_clear_all
-1:  cmp     w19, #'0'
-    b.lt    calc_in_op
-    cmp     w19, #'9'
-    b.gt    calc_in_op
-    // digito
-    ldr     x0, =calc_entering
-    ldr     w1, [x0]
-    cbnz    w1, 2f
-    mov     w1, #1
-    str     w1, [x0]
-    ldr     x0, =calc_entry
-    str     xzr, [x0]
-    ldr     x0, =calc_has_rem
-    str     wzr, [x0]
-2:  ldr     x0, =calc_entry
-    ldr     x1, [x0]
-    // limite: nao deixar passar de 15 digitos
-    ldr     x2, =999999999999999
-    cmp     x1, x2
-    b.gt    calc_in_done
-    mov     x2, #10
-    mul     x1, x1, x2
-    sub     w19, w19, #'0'
-    add     x1, x1, w19, uxtw
-    str     x1, [x0]
-    b       calc_in_done
-calc_in_op:
-    cmp     w19, #8
-    b.eq    calc_in_bksp
-    cmp     w19, #'='
-    b.eq    calc_in_eq
-    cmp     w19, #13
-    b.eq    calc_in_eq
-    cmp     w19, #'+'
-    b.eq    calc_in_setop
-    cmp     w19, #'-'
-    b.eq    calc_in_setop
-    cmp     w19, #'*'
-    b.eq    calc_in_setop
-    cmp     w19, #'/'
-    b.eq    calc_in_setop
-    b       calc_in_done
-calc_in_bksp:
-    ldr     x0, =calc_entry
-    ldr     x1, [x0]
-    mov     x2, #10
-    udiv    x1, x1, x2
-    str     x1, [x0]
-    b       calc_in_done
-calc_in_eq:
-    ldr     x0, =calc_op
-    ldr     w0, [x0]
-    cbz     w0, calc_in_done
-    bl      calc_apply
-    ldr     x0, =calc_op
-    str     wzr, [x0]
-    ldr     x0, =calc_entering
-    str     wzr, [x0]
-    b       calc_in_done
-calc_in_setop:
-    ldr     x0, =calc_op
-    ldr     w1, [x0]
-    cbz     w1, 3f
-    // ja ha operador: se esta a introduzir, aplicar primeiro (cadeia)
-    ldr     x0, =calc_entering
-    ldr     w1, [x0]
-    cbz     w1, 4f
-    bl      calc_apply
-    b       4f
-3:  // sem operador: acc = entrada atual (se houver) 
-    ldr     x0, =calc_entering
-    ldr     w1, [x0]
-    cbz     w1, 4f
-    ldr     x0, =calc_entry
-    ldr     x1, [x0]
-    ldr     x0, =calc_acc
-    str     x1, [x0]
-4:  ldr     x0, =calc_op
-    str     w19, [x0]
-    ldr     x0, =calc_entering
-    str     wzr, [x0]
-    b       calc_in_done
-calc_in_clear:
-    bl      calc_clear_all
-calc_in_done:
-    ldr     x30, [sp, #16]
-    ldp     x19, x20, [sp], #32
-    ret
-
-calc_click:                         // w0=lx w1=ly
-    stp     x19, x20, [sp, #-32]!
-    str     x30, [sp, #16]
-    sub     w0, w0, #16
-    cmp     w0, #0
-    b.lt    calc_click_done
-    sub     w1, w1, #116
-    cmp     w1, #0
-    b.lt    calc_click_done
-    mov     w2, #72
-    udiv    w19, w0, w2             // coluna
-    udiv    w20, w1, w2             // linha
-    cmp     w19, #4
-    b.ge    calc_click_done
-    cmp     w20, #4
-    b.ge    calc_click_done
-    lsl     w0, w20, #2
-    add     w0, w0, w19
-    ldr     x1, =calc_keys
-    ldrb    w0, [x1, x0]
-    bl      calc_input
-calc_click_done:
-    ldr     x30, [sp, #16]
-    ldp     x19, x20, [sp], #32
-    ret
-
-calc_key:                           // w0=tecla -> w0=1 consumiu
-    stp     x19, x20, [sp, #-32]!
-    str     x30, [sp, #16]
-    mov     w19, w0
-    cmp     w19, #'0'
-    b.lt    1f
-    cmp     w19, #'9'
-    b.le    2f
-1:  cmp     w19, #'+'
-    b.eq    2f
-    cmp     w19, #'-'
-    b.eq    2f
-    cmp     w19, #'*'
-    b.eq    2f
-    cmp     w19, #'/'
-    b.eq    2f
-    cmp     w19, #'='
-    b.eq    2f
-    cmp     w19, #13
-    b.eq    2f
-    cmp     w19, #'C'
-    b.eq    2f
-    cmp     w19, #'c'
-    b.eq    2f
-    cmp     w19, #8
-    b.eq    2f
-    cmp     w19, #127
-    b.ne    3f
-    mov     w19, #8
-2:  mov     w0, w19
-    bl      calc_input
-    mov     w0, #APP_CALC
-    bl      app_redraw
-    mov     w0, #1
-    b       9f
-3:  mov     w0, #0
-9:  ldr     x30, [sp, #16]
-    ldp     x19, x20, [sp], #32
-    ret
-
-// ============================================================
 // RELOGIO
 // Janela 120,90 420x480. Hora base 20:36:00 + uptime, ajustavel
 // com botoes +1h/+1m (offset em segundos). Analogico + digital.
@@ -6651,6 +6238,7 @@ clockapp_draw:
     mov     w6, #BTN_AUTO
     mov     w7, #11
     bl      draw_button2
+    bl      clock_tabs_draw
     add     sp, sp, #32
     ldr     x30, [sp, #64]
     ldp     x25, x26, [sp, #48]
@@ -6671,17 +6259,26 @@ fmt_2digit:
     ret
 
 clock_click:                        // w0=lx w1=ly
-    cmp     w1, #400
+    stp     x19, x30, [sp, #-16]!
+    mov     w19, w0
+    bl      clock_click_new
+    cbz     w0, clock_click_old
+    ldp     x19, x30, [sp], #16
+    ret
+clock_click_old:
+    mov     w0, w19
+    ldp     x19, x30, [sp], #16
+    cmp     w1, #458
     b.lt    9f
-    cmp     w1, #430
+    cmp     w1, #492
     b.ge    9f
-    cmp     w0, #90
+    cmp     w0, #120
     b.lt    9f
-    cmp     w0, #190
+    cmp     w0, #220
     b.lt    1f
-    cmp     w0, #230
+    cmp     w0, #260
     b.lt    9f
-    cmp     w0, #330
+    cmp     w0, #360
     b.ge    9f
     mov     x0, #60
     b       2f
@@ -6719,652 +6316,6 @@ clock_key:                          // w0=tecla -> w0=1 consumiu
     ldp     x19, x20, [sp], #32
     ret
 
-// ============================================================
-// MINESWEEPER 9x9, 10 minas
-// Janela 260,40 460x560. Grelha: origem local (50,84), celula 40.
-// Clique esquerdo revela, direito ou tecla f marca bandeira,
-// n ou botao = novo jogo. Primeira casa nunca e mina.
-// ============================================================
-.equ MN_X, 260
-.equ MN_Y, 40
-.equ MN_GX, 50                      // local
-.equ MN_GY, 84
-.equ MN_CELL, 40
-.equ MN_N, 9
-.equ MN_MINES, 10
-
-mines_new_game:
-    ldr     x0, =mines_mine
-    mov     w1, #0
-1:  cmp     w1, #81
-    b.ge    2f
-    strb    wzr, [x0, x1]
-    ldr     x2, =mines_rev
-    strb    wzr, [x2, x1]
-    ldr     x2, =mines_flag
-    strb    wzr, [x2, x1]
-    add     w1, w1, #1
-    b       1b
-2:  ldr     x0, =mines_state
-    str     wzr, [x0]               // 0 a jogar, 1 ganhou, 2 perdeu
-    ldr     x0, =mines_placed
-    str     wzr, [x0]
-    ldr     x0, =mines_revealed
-    str     wzr, [x0]
-    ldr     x0, =mines_flags
-    str     wzr, [x0]
-    ldr     x0, =mines_started
-    mov     w1, #1
-    str     w1, [x0]
-    ldr     x0, =mines_start_sec
-    str     xzr, [x0]
-    ret
-
-// mines_rng: -> x0 pseudo-aleatorio (xorshift sobre timer)
-mines_rng:
-    ldr     x0, =mines_seed
-    ldr     x1, [x0]
-    cbnz    x1, 1f
-    mrs     x1, cntpct_el0
-    orr     x1, x1, #1
-1:  lsl     x2, x1, #13
-    eor     x1, x1, x2
-    lsr     x2, x1, #7
-    eor     x1, x1, x2
-    lsl     x2, x1, #17
-    eor     x1, x1, x2
-    str     x1, [x0]
-    mov     x0, x1
-    ret
-
-// mines_place: w0=indice seguro (primeiro clique)
-mines_place:
-    stp     x19, x20, [sp, #-48]!
-    stp     x21, x22, [sp, #16]
-    str     x30, [sp, #32]
-    mov     w19, w0
-    mov     w20, #0                 // colocadas
-1:  cmp     w20, #MN_MINES
-    b.ge    9f
-    bl      mines_rng
-    mov     x1, #81
-    udiv    x2, x0, x1
-    msub    w21, w2, w1, w0         // candidato 0..80 (w)
-    // nao na casa clicada nem vizinhas
-    mov     w0, w21
-    mov     w1, w19
-    bl      mines_adjacent_or_same
-    cbnz    w0, 1b
-    ldr     x0, =mines_mine
-    ldrb    w1, [x0, x21]
-    cbnz    w1, 1b
-    mov     w1, #1
-    strb    w1, [x0, x21]
-    add     w20, w20, #1
-    b       1b
-9:  ldr     x0, =mines_placed
-    mov     w1, #1
-    str     w1, [x0]
-    bl      uptime_seconds
-    ldr     x1, =mines_start_sec
-    str     x0, [x1]
-    ldr     x30, [sp, #32]
-    ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #48
-    ret
-
-// mines_adjacent_or_same: w0=a w1=b -> w0=1 se vizinhas ou iguais
-mines_adjacent_or_same:
-    mov     w2, #9
-    udiv    w3, w0, w2              // ay
-    msub    w4, w3, w2, w0          // ax
-    udiv    w5, w1, w2              // by
-    msub    w6, w5, w2, w1          // bx
-    sub     w3, w3, w5
-    cmp     w3, #0
-    b.ge    1f
-    neg     w3, w3
-1:  cmp     w3, #1
-    b.gt    2f
-    sub     w4, w4, w6
-    cmp     w4, #0
-    b.ge    3f
-    neg     w4, w4
-3:  cmp     w4, #1
-    b.gt    2f
-    mov     w0, #1
-    ret
-2:  mov     w0, #0
-    ret
-
-// mines_count: w0=indice -> w0=minas vizinhas
-mines_count:
-    stp     x19, x20, [sp, #-64]!
-    stp     x21, x22, [sp, #16]
-    stp     x23, x24, [sp, #32]
-    str     x30, [sp, #48]
-    mov     w19, w0
-    mov     w2, #9
-    udiv    w20, w19, w2            // y
-    msub    w21, w20, w2, w19       // x
-    mov     w22, #0                 // total
-    mov     w23, #-1                // dy
-1:  cmp     w23, #1
-    b.gt    9f
-    mov     w24, #-1                // dx
-2:  cmp     w24, #1
-    b.gt    3f
-    add     w0, w21, w24
-    add     w1, w20, w23
-    cmp     w0, #0
-    b.lt    4f
-    cmp     w0, #9
-    b.ge    4f
-    cmp     w1, #0
-    b.lt    4f
-    cmp     w1, #9
-    b.ge    4f
-    mov     w2, #9
-    mul     w1, w1, w2
-    add     w1, w1, w0
-    ldr     x0, =mines_mine
-    ldrb    w0, [x0, x1]
-    add     w22, w22, w0
-4:  add     w24, w24, #1
-    b       2b
-3:  add     w23, w23, #1
-    b       1b
-9:  mov     w0, w22
-    ldr     x30, [sp, #48]
-    ldp     x23, x24, [sp, #32]
-    ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #64
-    ret
-
-// mines_reveal: w0=indice (flood-fill iterativo)
-mines_reveal:
-    stp     x19, x20, [sp, #-64]!
-    stp     x21, x22, [sp, #16]
-    stp     x23, x24, [sp, #32]
-    str     x30, [sp, #48]
-    ldr     x1, =mines_stack
-    strb    w0, [x1]
-    mov     w19, #1                 // tamanho da pilha
-mines_rev_loop:
-    cbz     w19, mines_rev_done
-    sub     w19, w19, #1
-    ldr     x1, =mines_stack
-    ldrb    w20, [x1, x19]          // indice
-    ldr     x1, =mines_rev
-    ldrb    w0, [x1, x20]
-    cbnz    w0, mines_rev_loop
-    ldr     x1, =mines_flag
-    ldrb    w0, [x1, x20]
-    cbnz    w0, mines_rev_loop
-    ldr     x1, =mines_rev
-    mov     w0, #1
-    strb    w0, [x1, x20]
-    ldr     x1, =mines_revealed
-    ldr     w0, [x1]
-    add     w0, w0, #1
-    str     w0, [x1]
-    mov     w0, w20
-    bl      mines_count
-    cbnz    w0, mines_rev_loop      // numero: nao expande
-    // expandir vizinhos
-    mov     w2, #9
-    udiv    w21, w20, w2            // y
-    msub    w22, w21, w2, w20       // x
-    mov     w23, #-1
-1:  cmp     w23, #1
-    b.gt    mines_rev_loop
-    mov     w24, #-1
-2:  cmp     w24, #1
-    b.gt    3f
-    add     w0, w22, w24
-    add     w1, w21, w23
-    cmp     w0, #0
-    b.lt    4f
-    cmp     w0, #9
-    b.ge    4f
-    cmp     w1, #0
-    b.lt    4f
-    cmp     w1, #9
-    b.ge    4f
-    mov     w2, #9
-    mul     w1, w1, w2
-    add     w1, w1, w0
-    ldr     x0, =mines_rev
-    ldrb    w0, [x0, x1]
-    cbnz    w0, 4f
-    cmp     w19, #200
-    b.ge    4f
-    ldr     x0, =mines_stack
-    strb    w1, [x0, x19]
-    add     w19, w19, #1
-4:  add     w24, w24, #1
-    b       2b
-3:  add     w23, w23, #1
-    b       1b
-mines_rev_done:
-    // vitoria? 81-10=71 reveladas
-    ldr     x0, =mines_revealed
-    ldr     w0, [x0]
-    cmp     w0, #71
-    b.lt    9f
-    ldr     x0, =mines_state
-    mov     w1, #1
-    str     w1, [x0]
-9:  ldr     x30, [sp, #48]
-    ldp     x23, x24, [sp, #32]
-    ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #64
-    ret
-
-mines_click:                        // w0=lx w1=ly w2=direito
-    stp     x19, x20, [sp, #-48]!
-    stp     x21, x22, [sp, #16]
-    str     x30, [sp, #32]
-    mov     w19, w0
-    mov     w20, w1
-    mov     w21, w2
-    // botao novo jogo
-    cmp     w20, #36
-    b.lt    mines_click_done
-    cmp     w20, #64
-    b.ge    mines_click_grid
-    cmp     w19, #50
-    b.lt    mines_click_done
-    cmp     w19, #190
-    b.ge    mines_click_done
-    bl      mines_new_game
-    b       mines_click_done
-mines_click_grid:
-    sub     w0, w19, #MN_GX
-    cmp     w0, #0
-    b.lt    mines_click_done
-    sub     w1, w20, #MN_GY
-    cmp     w1, #0
-    b.lt    mines_click_done
-    mov     w2, #MN_CELL
-    udiv    w22, w0, w2             // coluna
-    udiv    w0, w1, w2              // linha
-    cmp     w22, #9
-    b.ge    mines_click_done
-    cmp     w0, #9
-    b.ge    mines_click_done
-    mov     w1, #9
-    mul     w0, w0, w1
-    add     w22, w0, w22            // indice
-    ldr     x0, =mines_state
-    ldr     w0, [x0]
-    cbnz    w0, mines_click_done    // jogo acabado
-    cbnz    w21, mines_do_flag
-    // revelar
-    ldr     x0, =mines_flag
-    ldrb    w0, [x0, x22]
-    cbnz    w0, mines_click_done
-    ldr     x0, =mines_rev
-    ldrb    w0, [x0, x22]
-    cbnz    w0, mines_click_done
-    ldr     x0, =mines_placed
-    ldr     w0, [x0]
-    cbnz    w0, 1f
-    mov     w0, w22
-    bl      mines_place
-1:  ldr     x0, =mines_mine
-    ldrb    w0, [x0, x22]
-    cbz     w0, 2f
-    // pisou mina: revelar todas e perder
-    ldr     x0, =mines_state
-    mov     w1, #2
-    str     w1, [x0]
-    ldr     x0, =mines_rev
-    mov     w1, #1
-    strb    w1, [x0, x22]
-    b       mines_click_done
-2:  mov     w0, w22
-    bl      mines_reveal
-    b       mines_click_done
-mines_do_flag:
-    ldr     x0, =mines_rev
-    ldrb    w0, [x0, x22]
-    cbnz    w0, mines_click_done
-    ldr     x0, =mines_flag
-    ldrb    w1, [x0, x22]
-    eor     w1, w1, #1
-    strb    w1, [x0, x22]
-    ldr     x0, =mines_flags
-    ldr     w2, [x0]
-    cbz     w1, 1f
-    add     w2, w2, #1
-    b       2f
-1:  sub     w2, w2, #1
-2:  str     w2, [x0]
-mines_click_done:
-    ldr     x30, [sp, #32]
-    ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #48
-    ret
-
-mines_flag_at_cursor:
-    stp     x19, x20, [sp, #-32]!
-    str     x30, [sp, #16]
-    mov     w0, #APP_MINES
-    bl      app_geom
-    mov     w19, w0
-    mov     w20, w1
-    // descontar centragem do conteudo
-    sub     w2, w2, #460
-    cmp     w2, #0
-    b.ge    1f
-    mov     w2, #0
-1:  lsr     w2, w2, #1
-    add     w19, w19, w2
-    sub     w3, w3, #560
-    cmp     w3, #0
-    b.ge    1f
-    mov     w3, #0
-1:  lsr     w3, w3, #1
-    add     w20, w20, w3
-    ldr     x0, =mouse_x
-    ldr     w0, [x0]
-    sub     w0, w0, w19
-    ldr     x1, =mouse_y
-    ldr     w1, [x1]
-    sub     w1, w1, w20
-    mov     w2, #1
-    bl      mines_click
-    mov     w0, #APP_MINES
-    bl      app_redraw
-    ldr     x30, [sp, #16]
-    ldp     x19, x20, [sp], #32
-    ret
-
-// draw_flag: w0=x w1=y da casa (38x38) - bandeira coral desenhada
-draw_flag:
-    stp     x19, x20, [sp, #-48]!
-    stp     x21, x22, [sp, #16]
-    str     x30, [sp, #32]
-    mov     w19, w0
-    mov     w20, w1
-    add     w0, w19, #17
-    add     w1, w20, #8
-    mov     w2, #3
-    mov     w3, #22
-    ldr     w4, =COL_INK
-    bl      fill_rect
-    add     w0, w19, #20
-    add     w1, w20, #8
-    mov     w2, #12
-    mov     w3, #4
-    ldr     w4, =COL_RED
-    bl      fill_rect
-    add     w0, w19, #20
-    add     w1, w20, #12
-    mov     w2, #9
-    mov     w3, #4
-    ldr     w4, =COL_RED
-    bl      fill_rect
-    add     w0, w19, #20
-    add     w1, w20, #16
-    mov     w2, #6
-    mov     w3, #3
-    ldr     w4, =COL_RED
-    bl      fill_rect
-    add     w0, w19, #12
-    add     w1, w20, #30
-    mov     w2, #14
-    mov     w3, #3
-    ldr     w4, =COL_INK
-    bl      fill_rect
-    ldr     x30, [sp, #32]
-    ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #48
-    ret
-
-// draw_mine: w0=x w1=y da casa (38x38) - bomba desenhada
-draw_mine:
-    stp     x19, x20, [sp, #-48]!
-    stp     x21, x22, [sp, #16]
-    str     x30, [sp, #32]
-    mov     w19, w0
-    mov     w20, w1
-    add     w21, w19, #19           // cx
-    add     w22, w20, #19           // cy
-    sub     w0, w21, #12
-    mov     w1, w22
-    add     w2, w21, #12
-    mov     w3, w22
-    ldr     w4, =GUI_BLACK
-    bl      draw_line
-    mov     w0, w21
-    sub     w1, w22, #12
-    mov     w2, w21
-    add     w3, w22, #12
-    ldr     w4, =GUI_BLACK
-    bl      draw_line
-    sub     w0, w21, #9
-    sub     w1, w22, #9
-    add     w2, w21, #9
-    add     w3, w22, #9
-    ldr     w4, =GUI_BLACK
-    bl      draw_line
-    sub     w0, w21, #9
-    add     w1, w22, #9
-    add     w2, w21, #9
-    sub     w3, w22, #9
-    ldr     w4, =GUI_BLACK
-    bl      draw_line
-    mov     w0, w21
-    mov     w1, w22
-    mov     w2, #10
-    ldr     w3, =GUI_BLACK
-    bl      fill_circle
-    sub     w0, w21, #4
-    sub     w1, w22, #4
-    mov     w2, #2
-    ldr     w3, =GUI_WHITE
-    bl      fill_circle
-    ldr     x30, [sp, #32]
-    ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #48
-    ret
-
-mines_draw:
-    stp     x19, x20, [sp, #-80]!
-    stp     x21, x22, [sp, #16]
-    stp     x23, x24, [sp, #32]
-    stp     x25, x26, [sp, #48]
-    str     x30, [sp, #64]
-    // botao novo jogo + estado + contador em capsula
-    mov     w0, #(MN_X+50)
-    mov     w1, #(MN_Y+34)
-    mov     w2, #140
-    mov     w3, #32
-    ldr     x4, =str_mn_novo
-    mov     w5, #BTN_ACCENT
-    mov     w6, #BTN_AUTO
-    mov     w7, #3
-    bl      draw_button2
-    ldr     x0, =mines_state
-    ldr     w19, [x0]
-    cmp     w19, #1
-    b.eq    1f
-    cmp     w19, #2
-    b.eq    2f
-    ldr     x2, =str_mn_jogar
-    ldr     w24, =COL_TEAL_L
-    b       3f
-1:  ldr     x2, =str_mn_ganhou
-    ldr     w24, =COL_GREEN
-    b       3f
-2:  ldr     x2, =str_mn_perdeu
-    ldr     w24, =COL_RED
-3:  mov     w0, #(MN_X+210)
-    mov     w1, #(MN_Y+42)
-    mov     w3, w24
-    bl      draw_text_t
-    mov     w0, #(MN_X+211)
-    mov     w1, #(MN_Y+42)
-    mov     w3, w24
-    bl      draw_text_t
-    mov     w0, #(MN_X+338)
-    mov     w1, #(MN_Y+36)
-    mov     w2, #80
-    mov     w3, #28
-    mov     w4, #14
-    ldr     w5, =COL_PANEL
-    bl      fill_rounded_rect
-    mov     w0, #(MN_X+346)
-    mov     w1, #(MN_Y+42)
-    ldr     x2, =str_mn_minas
-    ldr     w3, =GUI_WHITE
-    bl      draw_text_t
-    ldr     x0, =mines_flags
-    ldr     w2, [x0]
-    mov     w0, #10
-    sub     w2, w0, w2
-    mov     w0, #(MN_X+402)
-    mov     w1, #(MN_Y+42)
-    ldr     w3, =COL_AMBER_L
-    bl      draw_dec_t
-    // painel da grelha
-    mov     w0, #(MN_X+46)
-    mov     w1, #(MN_Y+81)
-    mov     w2, #372
-    mov     w3, #372
-    mov     w4, #12
-    ldr     w5, =COL_BTN_SHADOW
-    bl      fill_rounded_rect
-    mov     w0, #(MN_X+44)
-    mov     w1, #(MN_Y+78)
-    mov     w2, #372
-    mov     w3, #372
-    mov     w4, #12
-    ldr     w5, =0x00DCD2BC
-    bl      fill_rounded_rect
-    // grelha
-    mov     w19, #0                 // indice
-mines_cell_loop:
-    cmp     w19, #81
-    b.ge    mines_draw_done
-    mov     w2, #9
-    udiv    w20, w19, w2            // linha
-    msub    w21, w20, w2, w19       // coluna
-    mov     w0, #MN_CELL
-    mul     w22, w21, w0
-    add     w22, w22, #(MN_X+MN_GX) // x celula
-    mul     w23, w20, w0
-    add     w23, w23, #(MN_Y+MN_GY) // y celula
-    ldr     x0, =mines_rev
-    ldrb    w24, [x0, x19]
-    ldr     x0, =mines_mine
-    ldrb    w25, [x0, x19]
-    ldr     x0, =mines_state
-    ldr     w26, [x0]
-    // face da casa
-    cbnz    w24, 1f
-    cmp     w26, #2
-    b.ne    2f
-    cbz     w25, 2f
-    b       mines_face_mine          // mina exposta ao perder
-2:  // nao revelada: squircle petroleo em gradiente + brilho
-    mov     w0, w22
-    mov     w1, w23
-    mov     w2, #(MN_CELL-2)
-    mov     w3, #(MN_CELL-2)
-    mov     w4, #8
-    ldr     w5, =0x0035A4BC
-    ldr     w6, =COL_TEAL
-    bl      gradient_squircle_rect
-    add     w0, w22, #3
-    add     w1, w23, #2
-    mov     w2, #32
-    mov     w3, #10
-    mov     w4, #5
-    ldr     w5, =GUI_WHITE
-    mov     w6, #42
-    bl      blend_squircle_rect
-    b       mines_content
-1:  cbz     w25, 4f
-mines_face_mine:
-    mov     w0, w22
-    mov     w1, w23
-    mov     w2, #(MN_CELL-2)
-    mov     w3, #(MN_CELL-2)
-    mov     w4, #8
-    ldr     w5, =0x00E87A64
-    ldr     w6, =COL_RED
-    bl      gradient_squircle_rect
-    b       mines_content
-4:  // revelada sem mina: papel quente afundado
-    mov     w0, w22
-    mov     w1, w23
-    mov     w2, #(MN_CELL-2)
-    mov     w3, #(MN_CELL-2)
-    mov     w4, #8
-    ldr     w5, =COL_BTN_EDGE
-    bl      fill_squircle_rect
-    add     w0, w22, #1
-    add     w1, w23, #1
-    mov     w2, #(MN_CELL-4)
-    mov     w3, #(MN_CELL-4)
-    mov     w4, #7
-    ldr     w5, =0x00F7F2E6
-    ldr     w6, =0x00EFE9DA
-    bl      gradient_squircle_rect
-mines_content:
-    ldr     x0, =mines_flag
-    ldrb    w0, [x0, x19]
-    cbz     w0, 5f
-    cbnz    w24, 5f
-    mov     w0, w22
-    mov     w1, w23
-    bl      draw_flag
-    b       mines_cell_next
-5:  // mina visivel: revelada ou exposta ao perder
-    cbz     w25, 6f
-    cbnz    w24, 7f
-    cmp     w26, #2
-    b.ne    mines_cell_next
-7:  mov     w0, w22
-    mov     w1, w23
-    bl      draw_mine
-    b       mines_cell_next
-6:  cbz     w24, mines_cell_next
-    mov     w0, w19
-    bl      mines_count
-    cbz     w0, mines_cell_next
-    mov     w24, w0                 // numero
-    add     w2, w0, #'0'
-    add     w0, w22, #11
-    add     w1, w23, #3
-    ldr     x3, =mine_num_colors
-    sub     w4, w24, #1
-    ldr     w3, [x3, w4, uxtw #2]
-    mov     w4, #2
-    bl      draw_char_s
-mines_cell_next:
-    add     w19, w19, #1
-    b       mines_cell_loop
-mines_draw_done:
-    mov     w0, #(MN_X+50)
-    mov     w1, #(MN_Y+464)
-    ldr     x2, =str_mn_ajuda
-    ldr     w3, =COL_MUTED
-    bl      draw_text_t
-    mov     w0, #(MN_X+50)
-    mov     w1, #(MN_Y+488)
-    ldr     x2, =str_mn_ajuda2
-    ldr     w3, =COL_MUTED
-    bl      draw_text_t
-    ldr     x30, [sp, #64]
-    ldp     x25, x26, [sp, #48]
-    ldp     x23, x24, [sp, #32]
-    ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #80
-    ret
 trig60:  // (sin,cos)*256 para 0..59 passos de 6 graus
     .hword 0, 256
     .hword 27, 255
@@ -7427,48 +6378,71 @@ trig60:  // (sin,cos)*256 para 0..59 passos de 6 graus
     .hword -53, 250
     .hword -27, 255
 
+// ---------- idioma (v0.8: titulos/menus principais) ----------
+.section .text,"ax",@progbits
+// tr_pick: x0=pt-BR x1=English -> x0 conforme cfg_idioma
+tr_pick:
+    ldr     x2, =cfg_idioma
+    ldr     w2, [x2]
+    cbz     w2, 1f
+    mov     x0, x1
+1:  ret
+// app_title_ptr/app_short_ptr: w0=app -> x0 nome no idioma
+app_title_ptr:
+    ldr     x1, =cfg_idioma
+    ldr     w1, [x1]
+    ldr     x2, =app_titles
+    cbz     w1, 1f
+    ldr     x2, =app_titles_en
+1:  ldr     x0, [x2, w0, uxtw #3]
+    ret
+app_short_ptr:
+    ldr     x1, =cfg_idioma
+    ldr     w1, [x1]
+    ldr     x2, =app_short
+    cbz     w1, 1f
+    ldr     x2, =app_short_en
+1:  ldr     x0, [x2, w0, uxtw #3]
+    ret
 // ---------- dados das apps ----------
 .section .rodata,"a",@progbits
 .align 3
 app_geoms:      // x,y,w,h iniciais
     .word 60, 60, 460, 300          // 0 Terminal
-    .word 560, 140, 380, 260        // 1 Sobre
     .word 90, 50, 700, 520          // 2 Editor
     .word 180, 60, 560, 480         // 3 Calendario
     .word 620, 80, 320, 460         // 4 Calculadora
-    .word 120, 90, 420, 480         // 5 Relogio
+    .word 90, 30, 560, 640          // 5 Relogio
     .word 260, 40, 460, 560         // 6 Minesweeper
     .word 240, 70, 560, 480         // 7 Monitor
     .word 200, 80, 620, 460         // 8 MIDI
     .word 140, 60, 720, 520         // 9 Imagens
     .word 260, 90, 520, 440         // 10 Musica
     .word 120, 60, 760, 540         // 11 Email
-    .word 300, 70, 460, 520         // 12 Mensagens
-    .word 160, 70, 700, 500         // 13 Video
-    .word 240, 90, 560, 420         // 14 Audio
-    .word 100, 50, 800, 560         // 15 Folha
-    .word 140, 60, 740, 520         // 16 Slides
-    .word 300, 80, 440, 460         // 17 3D
-    .word 150, 60, 720, 520         // 18 Ficheiros
-    .word 260, 90, 560, 460         // 19 Lixeira
-    .word 130, 50, 760, 540         // 20 Configuracoes
-    .word 260, 90, 496, 424         // 21 .pia (desc manda ao abrir)
+    .word 160, 70, 700, 500         // 12 Video
+    .word 100, 50, 800, 560         // 14 Folha
+    .word 140, 60, 740, 520         // 15 Slides
+    .word 300, 80, 440, 460         // 16 3D
+    .word 150, 60, 720, 520         // 17 Ficheiros
+    .word 260, 90, 560, 460         // 18 Lixeira
+    .word 130, 50, 760, 540         // 19 Configuracoes
+    .word 260, 90, 496, 424         // 20 .pia (desc manda ao abrir)
+    .word 288, 112, 496, 424        // 21 .pia
+    .word 316, 134, 496, 424        // 22 .pia
+    .word 344, 156, 496, 424        // 23 .pia
 app_mins:       // largura,altura minimas por app
     .word 340, 240                  // Terminal
-    .word 320, 220                  // Sobre
     .word 480, 360                  // Editor
     .word 440, 400                  // Calendario
     .word 300, 420                  // Calculadora
-    .word 340, 400                  // Relogio
+    .word 460, 560                  // Relogio
     .word 440, 520                  // Minesweeper
     .word 420, 380                  // Monitor
     .word 420, 320                  // MIDI
     .word 420, 340                  // Imagens
     .word 380, 320                  // Musica
     .word 480, 360                  // Email
-    .word 340, 380                  // Mensagens
     .word 440, 340                  // Video
-    .word 420, 320                  // Audio
     .word 520, 380                  // Folha
     .word 480, 360                  // Slides
     .word 320, 340                  // 3D
@@ -7476,38 +6450,79 @@ app_mins:       // largura,altura minimas por app
     .word 420, 320                  // Lixeira
     .word 620, 440                  // Configuracoes
     .word 256, 204                  // .pia (desc manda ao abrir)
-app_colors:         // cor escura de cada app (titulo/icone)
-    .word 0x000E4A5A, 0x006B5A7A, 0x001E7A4F, 0x007A3E6E
-    .word 0x00C05A1E, 0x0020508A, 0x00A93424, 0x00145A5E
-    .word 0x005A2E7A, 0x001E6E7A, 0x00A32E5E, 0x0020508A
-    .word 0x001E7A4F, 0x007A1E2E, 0x00C05A1E, 0x001E7A4F
-    .word 0x00B96A1E, 0x002E3A7A, 0x002E6E8E, 0x005A5A5A
-    .word 0x00334A52, 0x007A3E1E
-app_colors_light:   // cor clara (topo do gradiente/brilho)
-    .word 0x001B7A8C, 0x008E7AA3, 0x0035A468, 0x00A35C93
-    .word 0x00E88B3A, 0x003A74B8, 0x00D94F3D, 0x002E8A8E
-    .word 0x008E5AA3, 0x0035A4BC, 0x00D95E8E, 0x003A74B8
-    .word 0x0035A468, 0x00A35E6E, 0x00E88B3A, 0x0035A468
-    .word 0x00E8A83A, 0x005E6EA3, 0x005E9EB8, 0x008A8A8A
-    .word 0x005F7A8A, 0x00E88B3A
+    .word 256, 204
+    .word 256, 204
+    .word 256, 204
+app_colors:
+    .word 0x000E4A5A, 0x001E7A4F, 0x007A3E6E, 0x00C05A1E
+    .word 0x0020508A, 0x00A93424, 0x00145A5E, 0x005A2E7A
+    .word 0x001E6E7A, 0x00A32E5E, 0x0020508A, 0x001E7A4F
+    .word 0x00C05A1E, 0x001E7A4F, 0x00B96A1E, 0x002E3A7A
+    .word 0x002E6E8E, 0x005A5A5A, 0x00334A52, 0x007A3E1E
+    .word 0x007A3E1E, 0x007A3E1E, 0x007A3E1E
+app_colors_light:
+    .word 0x001B7A8C, 0x0035A468, 0x00A35C93, 0x00E88B3A
+    .word 0x003A74B8, 0x00D94F3D, 0x002E8A8E, 0x008E5AA3
+    .word 0x0035A4BC, 0x00D95E8E, 0x003A74B8, 0x0035A468
+    .word 0x00E88B3A, 0x0035A468, 0x00E8A83A, 0x005E6EA3
+    .word 0x005E9EB8, 0x008A8A8A, 0x005F7A8A, 0x00E88B3A
+    .word 0x00E88B3A, 0x00E88B3A, 0x00E88B3A
 app_titles:
-    .quad gui_str_win1, gui_str_win2, str_app_editor, str_app_cal
+    .quad gui_str_win1, str_app_editor, str_app_cal
     .quad str_app_calc, str_app_clock, str_app_mines
     .quad str_app_monitor, str_app_midi, str_app_images
-    .quad str_app_music, str_app_email, str_app_msgs
-    .quad str_app_video, str_app_audio, str_app_sheet
+    .quad str_app_music, str_app_email
+    .quad str_app_video, str_app_sheet
     .quad str_app_slides, str_app_3d
     .quad str_app_files, str_app_trash, str_app_settings
-    .quad str_app_pia
+    .quad str_app_pia, str_app_pia, str_app_pia, str_app_pia
 app_short:
-    .quad str_short_term, str_short_about, str_short_editor
+    .quad str_short_term, str_short_editor
     .quad str_short_cal, str_short_calc, str_short_clock
     .quad str_short_mines, str_short_monitor, str_short_midi
     .quad str_short_images, str_short_music, str_short_email
-    .quad str_short_msgs, str_short_video, str_short_audio
+    .quad str_short_video
     .quad str_short_sheet, str_short_slides, str_short_3d
     .quad str_short_files, str_short_trash, str_short_settings
-    .quad str_short_pia
+    .quad str_short_pia, str_short_pia, str_short_pia, str_short_pia
+app_titles_en:
+    .quad str_en_term, str_en_editor, str_en_cal
+    .quad str_en_calc, str_en_clock, str_en_mines
+    .quad str_en_monitor, str_app_midi, str_en_images
+    .quad str_en_music, str_app_email
+    .quad str_en_video, str_en_sheet
+    .quad str_en_slides, str_app_3d
+    .quad str_en_files, str_en_trash, str_en_settings
+    .quad str_en_pia, str_en_pia, str_en_pia, str_en_pia
+app_short_en:
+    .quad str_en_term, str_short_editor
+    .quad str_en_cal_s, str_en_calc_s, str_en_clock
+    .quad str_en_mines_s, str_short_monitor, str_app_midi
+    .quad str_en_images, str_en_music, str_app_email
+    .quad str_en_video
+    .quad str_en_sheet, str_short_slides, str_app_3d
+    .quad str_en_files_s, str_en_trash, str_en_settings
+    .quad str_short_pia, str_short_pia, str_short_pia, str_short_pia
+str_en_term:    .asciz "Terminal"
+str_en_editor:  .asciz "Text Editor"
+str_en_cal:     .asciz "Calendar"
+str_en_calc:    .asciz "Calculator"
+str_en_clock:   .asciz "Clock"
+str_en_mines:   .asciz "Minesweeper"
+str_en_monitor: .asciz "Resource Monitor"
+str_en_images:  .asciz "Images"
+str_en_music:   .asciz "Music"
+str_en_video:   .asciz "Video"
+str_en_sheet:   .asciz "Spreadsheet"
+str_en_slides:  .asciz "Presentations"
+str_en_files:   .asciz "File Manager"
+str_en_trash:   .asciz "Trash"
+str_en_settings:.asciz "Settings"
+str_en_pia:     .asciz ".pia App"
+str_en_cal_s:   .asciz "Calendar"
+str_en_calc_s:  .asciz "Calc."
+str_en_mines_s: .asciz "Mines"
+str_en_files_s: .asciz "Files"
 glyph_wave_h:   .byte 10,18,26,32,24,16,12
 str_app_editor: .asciz "Editor de Texto"
 str_app_cal:    .asciz "Calend\341rio"
@@ -7519,7 +6534,6 @@ str_app_midi:   .asciz "MIDI"
 str_app_images: .asciz "Imagens"
 str_app_music:  .asciz "M\372sica"
 str_app_email:  .asciz "E-mail"
-str_app_msgs:   .asciz "Mensagens"
 str_app_video:  .asciz "V\355deo"
 str_app_audio:  .asciz "\301udio"
 str_app_sheet:  .asciz "Planilha"
@@ -7541,7 +6555,6 @@ str_short_midi:   .asciz "MIDI"
 str_short_images: .asciz "Imagens"
 str_short_music:  .asciz "M\372sica"
 str_short_email:  .asciz "E-mail"
-str_short_msgs:   .asciz "Mensagens"
 str_short_video:  .asciz "V\355deo"
 str_short_audio:  .asciz "\301udio"
 str_short_sheet:  .asciz "Planilha"
@@ -7556,42 +6569,23 @@ str_glyph_fx: .asciz "fx"
 str_glyph_term:   .asciz ">_"
 str_launchpad:    .asciz "Apps"
 str_launchpad_title: .asciz "Apps"
-str_launchpad_hint:  .asciz "Clique abre - dir./f fixa no dock - .pia instalados no fim"
+str_launchpad_hint:  .asciz "Clique abre - dir./f fixa no dock - so instalados"
+str_launchpad_hint_en: .asciz "Click opens - right-click/f pins to dock - installed only"
 str_pin_on:  .asciz "v"
 str_pin_off: .asciz "+"
-str_dock_cfg: .asciz "dock.cfg"
+str_dock_cfg: .asciz "/Sistema/Configura\303\247\303\265es/dock.cfg"
+str_dock_legado: .asciz "dock.cfg"
 str_page_prev: .asciz "<"
 str_page_next: .asciz ">"
 
 term_lines:
     .quad tl1, tl2, tl3, tl4, tl5, 0
-tl1: .asciz "PiOS-ASM v0.7 - GUI em assembly"
+tl1: .asciz "PiOS-ASM v0.8 - GUI em assembly"
 tl2: .asciz "Dock: dir./f fixa apps. l: gaveta de apps."
 tl3: .asciz "m mover - r tamanho - z min - x max"
 tl4: .asciz "Ctrl-T alt+tab - espaco: clique - Esc foco"
 tl5: .asciz "q ou Ctrl-Q: sair para o shell"
-about_lines:
-    .quad al1, al2, al3, al4, 0
-al1: .asciz "Raspberry Pi 3, AArch64, sem C."
-al2: .asciz "21 apps: Arquivos, Lixeira, MIDI,"
-al3: .asciz "Email, Video, Folha, Slides, 3D..."
-al4: .asciz "SD/PiOSFS e USB: ver shell (help)."
 str_term_prompt: .asciz "pios> _"
-str_about_pi:    .asciz "Pi"
-str_about_name:  .asciz "PiOS-ASM"
-str_about_ver:   .asciz "v0.7 - 100% assembly"
-
-str_abrir:      .asciz "Abrir"
-str_guardar:    .asciz "Salvar"
-str_bytes:      .asciz "Bytes:"
-str_ed_hint:    .asciz "Esc solta o foco"
-
-str_ed_default: .asciz "nota.txt"
-str_ed_saved:   .asciz "Salvo"
-str_ed_save_err:.asciz "Erro ao salvar (SD/PiOSFS?)"
-str_ed_loaded:  .asciz "Arquivo aberto"
-str_ed_load_err:.asciz "Sem arquivo (ou sem SD)"
-
 month_days: .byte 31,28,31,30,31,30,31,31,30,31,30,31
 .align 3
 month_names:
@@ -7627,52 +6621,12 @@ str_cal_m1:   .asciz "Base +1m"
 str_cal_a1:   .asciz "Base +1a"
 str_cal_nota: .asciz "Sem RTC: base 2026-12-31 + uptime. ,/. muda mes."
 
-calc_keys: .ascii "789/456*123-C0=+"
-.align 3
-calc_labels:
-    .quad ck7,ck8,ck9,ckdiv,ck4,ck5,ck6,ckmul
-    .quad ck1,ck2,ck3,cksub,ckc,ck0,ckeq,ckadd
-ck7:.asciz "7"
-ck8:.asciz "8"
-ck9:.asciz "9"
-ckdiv:.asciz "/"
-ck4:.asciz "4"
-ck5:.asciz "5"
-ck6:.asciz "6"
-ckmul:.asciz "*"
-ck1:.asciz "1"
-ck2:.asciz "2"
-ck3:.asciz "3"
-cksub:.asciz "-"
-ckc:.asciz "C"
-ck0:.asciz "0"
-ckeq:.asciz "="
-ckadd:.asciz "+"
-str_calc_resto: .asciz "resto"
-str_calc_div0:  .asciz "Erro: divis\343o por zero"
-str_calc_ovf:   .asciz "Erro: overflow"
-str_calc_err:   .asciz "Erro"
-
 str_clk_h: .asciz "+1 hora"
 str_clk_12: .asciz "12"
 str_clk_m: .asciz "+1 min"
 
-str_mn_novo:   .asciz "Novo jogo"
-str_mn_jogar:  .asciz "Jogando"
-str_mn_ganhou: .asciz "Voce ganhou!"
-str_mn_perdeu: .asciz "Boom! Voce perdeu"
-str_mn_minas:  .asciz "Minas:"
-str_mn_ajuda:  .asciz "Clique revela. Botao direito ou f: bandeira."
-str_mn_ajuda2: .asciz "n: novo jogo. Primeira casa e segura."
-mine_num_colors:  // 1..8
-    .word 0x0020508A, 0x001E7A4F, 0x00D94F3D, 0x006B5A7A
-    .word 0x00C05A1E, 0x0017708A, 0x0017323B, 0x005F747A
-
 .section .data,"aw",@progbits
 .align 3
-ed_status_ptr:  .quad str_ed_init
-str_ed_init:    .asciz "Arquivo: nota.txt"
-calc_err_ptr:   .quad str_calc_err
 icon_sc256:     .word 256
 icon_req_tile:  .word 0
 icon_req_glyph: .word 0
@@ -7738,32 +6692,6 @@ alttab_usb:     .word 0
 alttab_sel:     .word 0
 alttab_n:       .word 0
 alttab_ids:     .space 32
-ed_len:         .word 0
-ed_cursor:      .word 0
-ed_scroll:      .word 0
-ed_click_line:  .word 0
-ed_click_col:   .word 0
-ed_buffer:      .space 8192
-ed_filename:    .space 32
-calc_acc:       .quad 0
-calc_entry:     .quad 0
-calc_rem:       .quad 0
-calc_op:        .word 0
-calc_entering:  .word 0
-calc_error:     .word 0
-calc_has_rem:   .word 0
-mines_state:    .word 0
-mines_placed:   .word 0
-mines_started:  .word 0
-mines_revealed: .word 0
-mines_flags:    .word 0
-mines_seed:     .quad 0
-mines_start_sec:.quad 0
-mines_mine:     .space 81
-mines_rev:      .space 81
-mines_flag:     .space 81
-mines_stack:    .space 256
-
 // ============================================================
 // v0.6: gestor de janelas (arrastar/animacao/modos), alt+tab,
 // tick periodico. Monitor e 3D a seguir.
@@ -7857,8 +6785,8 @@ launchpad_open_animate:
     cbz     w5, 2f
     mov     w0, #0
     mov     w1, #0
-    mov     w2, #FB_WIDTH
-    mov     w3, #FB_HEIGHT
+    SCR_W     w2
+    SCR_H     w3
     ldr     w4, =0x00041C26
     bl      blend_rect
 2:  mov     w0, #22
@@ -8198,7 +7126,7 @@ alttab_panel_geom:
     lsr     w0, w0, #1              // px
     mov     w4, #112
     mul     w1, w3, w4
-    add     w1, w1, #56
+    add     w1, w1, #88
     mov     w4, #768
     sub     w1, w4, w1
     lsr     w1, w1, #1
@@ -8220,7 +7148,7 @@ draw_alttab:
     add     w23, w23, #24           // pw
     mov     w0, #112
     mul     w24, w22, w0
-    add     w24, w24, #56           // ph
+    add     w24, w24, #88           // ph: icones+rotulos+ajuda
     add     w0, w19, #2
     add     w1, w20, #6
     mov     w2, w23
@@ -8299,13 +7227,15 @@ draw_alttab:
     // nome curto centrado sob o icone (.pia: titulo do app)
     ldr     w1, [sp, #80]
     cmp     w1, #APP_PIA
-    b.ne    4f
-    bl      pia_wm_title_ptr
+    b.lt    4f
+    mov     w0, w1
+    bl      pia_wm_title_ptr_win
     b       5f
-4:  ldr     x0, =app_short
-    ldr     x0, [x0, w1, uxtw #3]
+4:  mov     w0, w1
+    bl      app_title_ptr
 5:  str     x0, [sp, #56]
-    bl      text_width
+    mov     w1, #0
+    bl      text_width_p
     lsr     w1, w0, #1
     ldr     w0, [sp, #72]
     add     w0, w0, #44
@@ -8314,14 +7244,20 @@ draw_alttab:
     add     w1, w1, #92
     ldr     x2, [sp, #56]
     ldr     w3, =GUI_WHITE
-    bl      draw_text_t
+    mov     w4, #0
+    bl      draw_text_p
     add     w26, w26, #1
     b       1b
-9:  // ajuda
-    mov     w0, w19
-    add     w0, w0, #16
+9:  // ajuda centrada na faixa inferior propria
+    ldr     x0, =str_alttab_hint
+    bl      text_width
+    mov     w2, w0
+    lsr     w1, w23, #1
+    add     w0, w19, w1
+    lsr     w2, w2, #1
+    sub     w0, w0, w2
     add     w1, w20, w24
-    sub     w1, w1, #24
+    sub     w1, w1, #30
     ldr     x2, =str_alttab_hint
     ldr     w3, =GUI_MUTED
     bl      draw_text_t
@@ -8421,7 +7357,6 @@ wm_periodic_tick:
     str     x0, [x1]
     bl      mail_tick               // mail: ~50 ms (nao a cada iteracao)
     orr     w19, w19, w0
-    bl      cube_advance
     bl      pia_wm_periodic         // tick/resize/toast do .pia
     str     w0, [sp, #28]           // 0 nada 1 conteudo 2 total
     mov     w20, #1                 // janela do tick 50ms
@@ -8442,8 +7377,10 @@ wm_periodic_tick:
     cbnz    w0, 9f
     bl      app_topmost
     str     w0, [sp, #24]
-    cmp     w0, #APP_PIA
-    b.ne    5f
+    cmp     w0, #0
+    b.lt    5f
+    bl      pia_wm_is_pia_window
+    cbz     w0, 5f
     ldr     w0, [sp, #28]
     cmp     w0, #1
     b.eq    2f                      // conteudo .pia no topo
@@ -8452,8 +7389,6 @@ wm_periodic_tick:
     cmp     w0, #1
     b.eq    6f                      // .pia visivel sob outra: total
     ldr     w0, [sp, #24]
-    cmp     w0, #APP_3D
-    b.eq    1f
     // transicao de toggle nas Configuracoes: redesenhar
     cmp     w0, #APP_SETTINGS
     b.ne    3f
@@ -8473,8 +7408,6 @@ wm_periodic_tick:
     b.gt    9f
     cbz     w19, 9f
     cbz     w20, 9f
-    b       2f
-1:  cbz     w20, 9f                 // cubo: 20x/s
     b       2f
 6:  bl      cursor_restore
     bl      gui_draw_desktop
@@ -8936,7 +7869,10 @@ monitor_draw:
     add     w26, w26, #8
 2:  add     w25, w25, #1
     b       1b
-9:  ldr     x30, [sp, #64]
+9:  mov     w0, w22
+    add     w1, w24, #30
+    bl      monitor_extra_draw
+    ldr     x30, [sp, #64]
     ldp     x25, x26, [sp, #48]
     ldp     x23, x24, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -8998,594 +7934,1325 @@ mon_last_idle:  .quad 0
 mon_cpu_pct:    .word 0
 mon_hist:       .space 64
 
-// ============================================================
-// 3D (app 17): cubo rotativo por software, projecao
-// perspetiva, faces sombreadas (painter + cube_fill_tri
-// baricentrico), arestas AA. Anima no wm_periodic_tick.
-// Espaco/clique pausa, +/- velocidade.
-// ============================================================
+
 .section .text,"ax",@progbits
-
-cube_advance:
-    ldr     x0, =cube_paused
-    ldr     w0, [x0]
-    cbnz    w0, 9f
-    mov     w0, #APP_3D
-    stp     x29, x30, [sp, #-16]!
-    bl      app_is_open
-    ldp     x29, x30, [sp], #16
-    cbz     w0, 9f
-    ldr     x0, =cube_speed
-    ldr     w1, [x0]
-    ldr     x0, =cube_ay
-    ldr     w2, [x0]
-    add     w2, w2, w1
-    str     w2, [x0]
-    ldr     x0, =cube_ax
-    ldr     w2, [x0]
-    add     w2, w2, w1
-    str     w2, [x0]
-9:  ret
-cube_click:
-    ldr     x0, =cube_paused
-    ldr     w1, [x0]
-    eor     w1, w1, #1
-    str     w1, [x0]
-    ret
-cube_key:                           // w0=tecla -> w0=1 consumiu
-    cmp     w0, #' '
-    b.eq    1f
-    cmp     w0, #'p'
-    b.eq    1f
-    cmp     w0, #'+'
-    b.eq    2f
-    cmp     w0, #'='
-    b.eq    2f
-    cmp     w0, #'-'
-    b.eq    3f
-    mov     w0, #0
-    ret
-1:  stp     x29, x30, [sp, #-16]!
-    bl      cube_click
-    mov     w0, #APP_3D
-    bl      app_redraw
-    ldp     x29, x30, [sp], #16
-    mov     w0, #1
-    ret
-2:  ldr     x0, =cube_speed
-    ldr     w1, [x0]
-    cmp     w1, #6
-    b.ge    4f
-    add     w1, w1, #1
-    str     w1, [x0]
-4:  mov     w0, #1
-    ret
-3:  ldr     x0, =cube_speed
-    ldr     w1, [x0]
-    cmp     w1, #1
-    b.le    4b
-    sub     w1, w1, #1
-    str     w1, [x0]
-    mov     w0, #1
-    ret
-
-// cube_shade_color: w0=cor w1=fator 0..255 -> w0
-cube_shade_color:
-    mov     w2, #0
-    mov     w3, #16
-1:  lsr     w4, w0, w3
-    and     w4, w4, #255
-    mul     w4, w4, w1
-    lsr     w4, w4, #8
-    cmp     w4, #255
-    b.le    2f
-    mov     w4, #255
-2:  lsl     w4, w4, w3
-    orr     w2, w2, w4
-    subs    w3, w3, #8
-    b.ge    1b
-    mov     w0, w2
-    ret
-
-// cube_fill_tri: w0=x0 w1=y0 w2=x1 w3=y1 w4=x2 w5=y2 w6=cor
-// Baricentrico por funcoes de aresta sobre a caixa envolvente;
-// escreve direto no FB respeitando clip (sem offset: so 3D).
-cube_fill_tri:
-    stp     x19, x20, [sp, #-144]!
+// menu_open_app: w0=x w1=y w2=id do app (dock/gaveta)
+menu_open_app:
+    stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
-    stp     x23, x24, [sp, #32]
-    stp     x25, x26, [sp, #48]
-    stp     x27, x28, [sp, #64]
-    str     x30, [sp, #96]
+    str     x30, [sp, #32]
     mov     w19, w0
     mov     w20, w1
     mov     w21, w2
-    mov     w22, w3
-    mov     w23, w4
-    mov     w24, w5
-    mov     w25, w6
-    // area2 = (x1-x0)(y2-y0)-(y1-y0)(x2-x0)
-    sub     w0, w21, w19
-    sub     w1, w24, w20
-    mul     w0, w0, w1
-    sub     w1, w22, w20
-    sub     w2, w23, w19
-    mul     w1, w1, w2
-    sub     w26, w0, w1
-    cbz     w26, 9f
-    // caixa envolvente recortada ao clip/ecra
-    mov     w27, w19
-    cmp     w21, w27
-    b.ge    1f
-    mov     w27, w21
-1:  cmp     w23, w27
-    b.ge    1f
-    mov     w27, w23
-1:  mov     w28, w19
-    cmp     w21, w28
-    b.le    1f
-    mov     w28, w21
-1:  cmp     w23, w28
-    b.le    1f
-    mov     w28, w23
-1:  str     w27, [sp, #88]          // minx
-    str     w28, [sp, #92]          // maxx
-    mov     w27, w20
-    cmp     w22, w27
-    b.ge    1f
-    mov     w27, w22
-1:  cmp     w24, w27
-    b.ge    1f
-    mov     w27, w24
-1:  mov     w28, w20
-    cmp     w22, w28
-    b.le    1f
-    mov     w28, w22
-1:  cmp     w24, w28
-    b.le    1f
-    mov     w28, w24
-1:  // w27=miny w28=maxy; recortar
-    ldr     x0, =clip_x0
-    ldr     w0, [x0]
-    ldr     w1, [sp, #88]
-    cmp     w1, w0
-    b.ge    1f
-    str     w0, [sp, #88]
-1:  ldr     x0, =clip_x1
-    ldr     w0, [x0]
-    sub     w0, w0, #1
-    ldr     w1, [sp, #92]
-    cmp     w1, w0
-    b.le    1f
-    str     w0, [sp, #92]
-1:  ldr     x0, =clip_y0
-    ldr     w0, [x0]
-    cmp     w27, w0
-    b.ge    1f
-    mov     w27, w0
-1:  ldr     x0, =clip_y1
-    ldr     w0, [x0]
-    sub     w0, w0, #1
-    cmp     w28, w0
-    b.le    1f
-    mov     w28, w0
-1:  cmp     w27, #0
-    b.ge    1f
-    mov     w27, #0
-1:  cmp     w28, #FB_HEIGHT
-    b.lt    1f
-    mov     w28, #(FB_HEIGHT-1)
-1:  ldr     x0, =fb_ptr
-    ldr     x0, [x0]
-    cbz     x0, 9f
-    str     x0, [sp, #80]
-    // y em w27..w28 (guardar maxy na pilha reutilizando slot)
-    str     w28, [sp, #104]
-tri_y:
-    ldr     w0, [sp, #104]
-    cmp     w27, w0
-    b.gt    9f
-    ldr     w28, [sp, #88]          // x = minx
-    // e0/e1/e2 no inicio da linha; incrementais em x:
-    // de0/dx=-(y1-y0), de1/dx=-(y2-y1), de2/dx=-(y0-y2)
-    sub     w0, w21, w19
-    sub     w1, w27, w20
-    mul     w0, w0, w1
-    sub     w1, w22, w20
-    sub     w2, w28, w19
-    mul     w1, w1, w2
-    sub     w0, w0, w1
-    str     w0, [sp, #108]
-    sub     w0, w20, w22
-    str     w0, [sp, #120]
-    sub     w0, w23, w21
-    sub     w1, w27, w22
-    mul     w0, w0, w1
-    sub     w1, w24, w22
-    sub     w2, w28, w21
-    mul     w1, w1, w2
-    sub     w0, w0, w1
-    str     w0, [sp, #112]
-    sub     w0, w22, w24
-    str     w0, [sp, #124]
-    sub     w0, w19, w23
-    sub     w1, w27, w24
-    mul     w0, w0, w1
-    sub     w1, w20, w24
-    sub     w2, w28, w23
-    mul     w1, w1, w2
-    sub     w0, w0, w1
-    str     w0, [sp, #116]
-    sub     w0, w24, w20
-    str     w0, [sp, #128]
-tri_x:
-    ldr     w0, [sp, #92]
-    cmp     w28, w0
-    b.gt    tri_next_y
-    cmp     w28, #0
-    b.lt    tri_next_x
-    cmp     w28, #FB_WIDTH
-    b.ge    tri_next_x
-    ldr     w0, [sp, #108]
-    ldr     w1, [sp, #112]
-    ldr     w2, [sp, #116]
-    cmp     w26, #0
-    b.lt    1f
-    cmp     w0, #0
-    b.lt    tri_next_x
-    cmp     w1, #0
-    b.lt    tri_next_x
-    cmp     w2, #0
-    b.lt    tri_next_x
+    ldr     x22, =menu_dyn_items
+    ldr     x0, =menu_str_abrir
+    str     x0, [x22]
+    mov     w0, #1
+    str     w0, [x22, #8]
+    str     wzr, [x22, #12]
+    mov     w0, w21
+    bl      dock_is_pinned
+    cbz     w0, 1f
+    ldr     x0, =menu_str_desafixar
     b       2f
-1:  cmp     w0, #0
-    b.gt    tri_next_x
-    cmp     w1, #0
-    b.gt    tri_next_x
-    cmp     w2, #0
-    b.gt    tri_next_x
-2:  ldr     x0, [sp, #80]
-    ldr     x1, =fb_pitch
-    ldr     w1, [x1]
-    mul     w2, w27, w1
-    add     x0, x0, x2
-    str     w25, [x0, w28, uxtw #2]
-tri_next_x:
-    ldr     w0, [sp, #108]
-    ldr     w1, [sp, #120]
-    add     w0, w0, w1
-    str     w0, [sp, #108]
-    ldr     w0, [sp, #112]
-    ldr     w1, [sp, #124]
-    add     w0, w0, w1
-    str     w0, [sp, #112]
-    ldr     w0, [sp, #116]
-    ldr     w1, [sp, #128]
-    add     w0, w0, w1
-    str     w0, [sp, #116]
-    add     w28, w28, #1
-    b       tri_x
-tri_next_y:
-    add     w27, w27, #1
-    b       tri_y
-9:  ldr     x30, [sp, #96]
-    ldp     x27, x28, [sp, #64]
-    ldp     x25, x26, [sp, #48]
-    ldp     x23, x24, [sp, #32]
-    ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #144
-    ret
-
-cube_draw:
-    stp     x19, x20, [sp, #-96]!
-    stp     x21, x22, [sp, #16]
-    stp     x23, x24, [sp, #32]
-    stp     x25, x26, [sp, #48]
-    str     x30, [sp, #64]
-    ldr     x0, =win_content_x
-    ldr     w19, [x0]
-    ldr     x0, =win_content_y
-    ldr     w20, [x0]
-    ldr     x0, =win_content_w
-    ldr     w21, [x0]
-    ldr     x0, =win_content_h
-    ldr     w22, [x0]
-    // fundo escuro com gradiente
+1:  ldr     x0, =menu_str_fixar
+2:  str     x0, [x22, #16]
+    mov     w0, #2
+    str     w0, [x22, #24]
+    str     wzr, [x22, #28]
+    ldr     x0, =menu_str_desinstalar
+    str     x0, [x22, #32]
+    mov     w0, #3
+    str     w0, [x22, #40]
+    // desativado: protegido (17/18/19) ou generico (>=20)
+    mov     w0, #0
+    cmp     w21, #15
+    b.lt    1f
+    mov     w0, #1
+1:  str     w0, [x22, #44]
     mov     w0, w19
     mov     w1, w20
-    mov     w2, w21
-    mov     w3, w22
-    ldr     w4, =0x0010262F
-    ldr     w5, =0x00041C26
-    bl      gradient_rect
-    // centro e escala
-    lsr     w0, w21, #1
-    add     w23, w19, w0            // cx
-    lsr     w0, w22, #1
-    add     w24, w20, w0
-    sub     w24, w24, #10           // cy
-    cmp     w21, w22
-    b.le    1f
-    mov     w25, w22
-    b       2f
-1:  mov     w25, w21
-2:  lsl     w25, w25, #1
-    mov     w0, #5
-    udiv    w25, w25, w0           // escala S ~ min*2/5
-    cmp     w25, #40
-    b.ge    1f
-    mov     w25, #40
-1:  // projetar 8 vertices
-    mov     w26, #0
-1:  cmp     w26, #8
-    b.ge    2f
-    ldr     x0, =cube_verts
-    add     x0, x0, w26, uxtw #2
-    add     x0, x0, w26, uxtw #1    // *6 total
-    ldrsh   w0, [x0]
-    ldr     x1, =cube_verts
-    add     x1, x1, w26, uxtw #2
-    add     x1, x1, w26, uxtw #1
-    ldrsh   w1, [x1, #2]
-    ldr     x2, =cube_verts
-    add     x2, x2, w26, uxtw #2
-    add     x2, x2, w26, uxtw #1
-    ldrsh   w2, [x2, #4]
-    str     w0, [sp, #72]
-    str     w1, [sp, #76]
-    str     w2, [sp, #80]
-    // rotacao Y: x1=x*cosY+z*sinY, z1=-x*sinY+z*cosY
-    ldr     x0, =cube_ay
-    ldr     w0, [x0]
-    mov     w1, #60
-    sdiv    w2, w0, w1
-    msub    w0, w2, w1, w0
-    cmp     w0, #0
-    b.ge    3f
-    add     w0, w0, #60
-3:  ldr     x1, =trig60
-    add     x1, x1, w0, uxtw #2
-    ldrsh   w3, [x1]                // sinY
-    ldrsh   w4, [x1, #2]            // cosY
-    ldr     w0, [sp, #72]
-    ldr     w2, [sp, #80]
-    mul     w5, w0, w4
-    mul     w6, w2, w3
-    add     w5, w5, w6
-    asr     w5, w5, #8              // x1
-    mul     w6, w0, w3
-    neg     w6, w6
-    mul     w7, w2, w4
-    add     w6, w6, w7
-    asr     w6, w6, #8              // z1
-    str     w5, [sp, #72]
-    str     w6, [sp, #80]
-    // rotacao X: y2=y*cosX-z1*sinX, z2=y*sinX+z1*cosX
-    ldr     x0, =cube_ax
-    ldr     w0, [x0]
-    mov     w1, #60
-    sdiv    w2, w0, w1
-    msub    w0, w2, w1, w0
-    cmp     w0, #0
-    b.ge    3f
-    add     w0, w0, #60
-3:  ldr     x1, =trig60
-    add     x1, x1, w0, uxtw #2
-    ldrsh   w3, [x1]                // sinX
-    ldrsh   w4, [x1, #2]            // cosX
-    ldr     w0, [sp, #76]           // y
-    ldr     w2, [sp, #80]           // z1
-    mul     w5, w0, w4
-    mul     w6, w2, w3
-    sub     w5, w5, w6
-    asr     w5, w5, #8              // y2
-    mul     w6, w0, w3
-    mul     w7, w2, w4
-    add     w6, w6, w7
-    asr     w6, w6, #8              // z2
-    // perspetiva: px=cx + x*S/(512+z/2), idem y
-    asr     w7, w6, #1
-    add     w7, w7, #512            // denominador (perspetiva suave)
-    ldr     w0, [sp, #72]
-    mul     w0, w0, w25
-    sdiv    w0, w0, w7
-    add     w0, w23, w0
-    ldr     x1, =cube_px
-    str     w0, [x1, w26, uxtw #2]
-    mul     w0, w5, w25
-    sdiv    w0, w0, w7
-    add     w0, w24, w0
-    ldr     x1, =cube_py
-    str     w0, [x1, w26, uxtw #2]
-    ldr     x1, =cube_pz
-    str     w6, [x1, w26, uxtw #2]
-    add     w26, w26, #1
-    b       1b
-2:  // ordenar faces por z medio descendente (z+ longe primeiro)
-    mov     w26, #0
-1:  cmp     w26, #6
-    b.ge    2f
-    ldr     x0, =cube_order
-    strb    w26, [x0, x26]
-    ldr     x0, =cube_faces
-    add     x0, x0, w26, uxtw #2
-    mov     w1, #0                  // soma z
-    mov     w2, #0
-3:  cmp     w2, #4
-    b.ge    4f
-    ldrb    w3, [x0, x2]
-    ldr     x4, =cube_pz
-    ldr     w3, [x4, w3, uxtw #2]
-    add     w1, w1, w3
-    add     w2, w2, #1
-    b       3b
-4:  ldr     x0, =cube_face_z
-    str     w1, [x0, w26, uxtw #2]
-    add     w26, w26, #1
-    b       1b
-2:  mov     w26, #0                 // bubble sort simples
-1:  cmp     w26, #5
-    b.ge    2f
-    mov     w0, #0
-3:  mov     w1, #5
-    sub     w1, w1, w26
-    cmp     w0, w1
-    b.ge    4f
-    ldr     x1, =cube_order
-    ldrb    w2, [x1, x0]
-    add     w3, w0, #1
-    ldrb    w4, [x1, x3]
-    ldr     x5, =cube_face_z
-    ldr     w6, [x5, w2, uxtw #2]
-    ldr     w7, [x5, w4, uxtw #2]
-    cmp     w6, w7
-    b.ge    5f                      // descendente: z+ = longe, desenha primeiro
-    strb    w4, [x1, x0]
-    strb    w2, [x1, x3]
-5:  add     w0, w0, #1
-    b       3b
-4:  add     w26, w26, #1
-    b       1b
-2:  // desenhar faces
-    mov     w26, #0
-1:  cmp     w26, #6
+    mov     x2, x22
+    mov     w3, #3
+    mov     w4, #3
+    mov     w5, w21
+    bl      menu_ctx_open
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// menu_ctx_dispatch: w0=id; contexto em menu_ctx_ctx/arg
+// 1=Gerenciador 2=desktop 3=app 4=.pia 5=E-mail (mail.S)
+menu_ctx_dispatch:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, w0
+    ldr     x0, =menu_ctx_ctx
+    ldr     w20, [x0]
+    ldr     x0, =menu_ctx_arg
+    ldr     w21, [x0]
+    cmp     w20, #1
+    b.ne    1f
+    mov     w0, w19
+    bl      fm_menu_action
+    b       9f
+1:  cmp     w20, #5
+    b.ne    1f
+    mov     w0, w19
+    bl      mail_menu_action
+    b       9f
+1:  cmp     w20, #4
+    b.ne    1f
+    mov     w0, w19
+    mov     w1, w21
+    bl      pia_menu_dispatch
+    b       9f
+1:  cmp     w20, #2
+    b.ne    5f
+    cmp     w19, #1
+    b.ne    2f
+    mov     w0, #0                  // Aparencia (plano de fundo)
+    bl      settings_open_section
+    b       9f
+2:  cmp     w19, #2
+    b.ne    3f
+    mov     w0, #19
+    bl      app_raise
+    b       9f
+3:  bl      launchpad_open_animate
+    b       9f
+5:  cmp     w20, #3
+    b.ne    9f
+    cmp     w19, #1
+    b.ne    6f
+    mov     w0, w21
+    bl      app_raise
+    b       9f
+6:  cmp     w19, #2
+    b.ne    7f
+    mov     w0, w21
+    bl      dock_toggle_pin
+    b       9f
+7:  cmp     w19, #3
+    b.ne    9f
+    cmp     w21, #18
     b.ge    9f
-    ldr     x0, =cube_order
-    ldrb    w0, [x0, x26]           // face
-    str     w0, [sp, #72]
-    // cor sombreada pelo z medio
-    ldr     x1, =cube_face_z
-    ldr     w1, [x1, w0, uxtw #2]
-    asr     w1, w1, #3              // -128..128 aprox
-    add     w1, w1, #170
-    cmp     w1, #80
-    b.ge    3f
-    mov     w1, #80
-3:  cmp     w1, #255
-    b.le    3f
-    mov     w1, #255
-3:  ldr     w0, [sp, #72]
-    ldr     x2, =cube_face_colors
-    ldr     w0, [x2, w0, uxtw #2]
-    bl      cube_shade_color
-    str     w0, [sp, #76]           // cor final
-    // dois triangulos (0,1,2) e (0,2,3) da face
-    mov     w0, #0
-    str     w0, [sp, #80]
-3:  ldr     w0, [sp, #80]
-    cmp     w0, #2
-    b.ge    4f
-    // indices: tri0 = f[0],f[1],f[2]; tri1 = f[0],f[2],f[3]
-    ldr     w1, [sp, #72]
-    ldr     x2, =cube_faces
-    add     x2, x2, w1, uxtw #2
-    ldrb    w3, [x2]                // a
-    cbz     w0, 5f
-    ldrb    w4, [x2, #2]
-    ldrb    w5, [x2, #3]
-    b       6f
-5:  ldrb    w4, [x2, #1]
-    ldrb    w5, [x2, #2]
-6:  ldr     x2, =cube_px
-    ldr     w0, [x2, w3, uxtw #2]
-    ldr     x2, =cube_py
-    ldr     w1, [x2, w3, uxtw #2]
-    ldr     x2, =cube_px
-    ldr     w2, [x2, w4, uxtw #2]
-    ldr     x6, =cube_py
-    ldr     w3, [x6, w4, uxtw #2]
-    ldr     x6, =cube_px
-    ldr     w4, [x6, w5, uxtw #2]
-    ldr     x6, =cube_py
-    ldr     w5, [x6, w5, uxtw #2]
-    ldr     w6, [sp, #76]
-    bl      cube_fill_tri
-    ldr     w0, [sp, #80]
-    add     w0, w0, #1
-    str     w0, [sp, #80]
-    b       3b
-4:  // arestas AA da face
-    mov     w0, #0
-    str     w0, [sp, #80]
-3:  ldr     w0, [sp, #80]
-    cmp     w0, #4
-    b.ge    4f
-    ldr     w1, [sp, #72]
-    ldr     x2, =cube_faces
-    add     x2, x2, w1, uxtw #2
-    ldrb    w3, [x2, x0]
-    add     w0, w0, #1
-    and     w0, w0, #3
-    ldrb    w4, [x2, x0]
-    ldr     x2, =cube_px
-    ldr     w0, [x2, w3, uxtw #2]
-    ldr     x2, =cube_py
-    ldr     w1, [x2, w3, uxtw #2]
-    ldr     x2, =cube_px
-    ldr     w2, [x2, w4, uxtw #2]
-    ldr     x6, =cube_py
-    ldr     w3, [x6, w4, uxtw #2]
-    ldr     w4, =0x00E8F4F2
-    bl      draw_line
-    ldr     w0, [sp, #80]
-    add     w0, w0, #1
-    str     w0, [sp, #80]
-    b       3b
-4:  add     w26, w26, #1
+    // desinstalar de fabrica pelo nome do catalogo
+    mov     w0, w21
+    mov     w1, #1
+    bl      pia_wm_close_window
+    ldr     x0, =app_titles
+    ldr     x0, [x0, x21, lsl #3]
+    bl      pia_uninstall
+    bl      pia_wm_refresh
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+.section .rodata,"a",@progbits
+menu_str_abrir: .asciz "Abrir"
+menu_str_fixar: .asciz "Fixar no dock"
+menu_str_desafixar: .asciz "Desafixar do dock"
+menu_str_desinstalar: .asciz "Desinstalar"
+menu_str_fundo: .asciz "Plano de fundo..."
+menu_str_config: .asciz "Configura\303\247\303\265es"
+menu_str_gaveta: .asciz "Todos os aplicativos"
+.align 3
+menu_desktop_items:
+    .quad menu_str_fundo
+    .word 1, 0
+    .quad menu_str_config
+    .word 2, 0
+    .quad menu_str_gaveta
+    .word 3, 0
+.section .bss,"aw",@nobits
+.align 3
+menu_dyn_items: .space 4*16
+.section .text,"ax",@progbits
+
+// editor_load/ed_filename: gancho do E-mail (anexo de texto)
+// para o Editor .pia via pedido em /Sistema/Dados.
+editor_load:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x19, =ed_filename
+    mov     x0, x19
+    bl      fm_strlen
+    mov     w2, w0
+    ldr     x0, =str_editor_pedido_apps
+    mov     x1, x19
+    bl      fs_write_path
+    ldp     x19, x30, [sp], #16
+    ret
+.section .rodata,"a",@progbits
+str_editor_pedido_apps: .asciz "/Sistema/Dados/editor-abrir.txt"
+.section .bss,"aw",@nobits
+ed_filename: .space 128
+.section .text,"ax",@progbits
+
+// ---------- Relogio v0.8: abas/alarme/crono/timer ----------
+// Abas no topo do conteudo; servico em apps_tick dispara
+// alarme/timer mesmo com o app fechado/minimizado.
+// Persistencia: /Sistema/Dados/relogio.cfg (texto simples).
+// Som: MP3 padrao /Sistema/Sons/alarme.mp3 via md_load_name
+// + gancho fraco md_play_loaded; sem motor, beep do sistema.
+.weak md_play_loaded, ntp_start_query
+
+clock_tabs_draw:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    bl      clock_load_once
+    // faixa das abas (conteudo comeca ~x128 y126 abs? usa
+    // coordenadas do desenho do relogio: CLK_X/CLK_Y)
+    mov     w19, #0
+1:  cmp     w19, #4
+    b.ge    2f
+    mov     w0, #104
+    mul     w0, w19, w0
+    add     w0, w0, #CLK_X
+    mov     w1, #CLK_Y
+    sub     w1, w1, #28
+    mov     w2, #96
+    mov     w3, #34
+    ldr     x4, =clock_tab_names
+    ldr     x4, [x4, w19, uxtw #3]
+    ldr     x0, =clock_tab
+    ldr     w0, [x0]
+    cmp     w0, w19
+    mov     w5, #BTN_SECONDARY
+    b.ne    3f
+    mov     w5, #BTN_PRIMARY
+3:  mov     w0, #104
+    mul     w0, w19, w0
+    add     w0, w0, #CLK_X
+    mov     w1, #CLK_Y
+    sub     w1, w1, #28
+    mov     w2, #96
+    mov     w3, #34
+    mov     w6, #BTN_AUTO
+    add     w7, w19, #60
+    bl      draw_button2
+    add     w19, w19, #1
     b       1b
-9:  add     w0, w19, #8
-    add     w1, w20, w22
-    sub     w1, w1, #22
-    ldr     x2, =str_cube_hint
-    ldr     w3, =GUI_MUTED
+2:  ldr     x0, =clock_tab
+    ldr     w0, [x0]
+    cbz     w0, clock_tab_relogio
+    cmp     w0, #1
+    b.eq    clock_tab_alarme
+    cmp     w0, #2
+    b.eq    clock_tab_crono
+    b       clock_tab_timer
+
+clock_tab_relogio:
+    // estilo: Ambos/Analogico/Digital + NTP + seletor hora
+    mov     w0, #CLK_X
+    add     w1, w0, #0
+    mov     w0, #(CLK_X)
+    mov     w1, #(CLK_Y+452)
+    ldr     x2, =str_clk_estilo
+    ldr     w3, =COL_INK
     bl      draw_text_t
-    ldr     x0, =cube_paused
+    mov     w19, #0
+1:  cmp     w19, #3
+    b.ge    2f
+    mov     w0, #104
+    mul     w0, w19, w0
+    add     w0, w0, #(CLK_X+110)
+    mov     w1, #(CLK_Y+446)
+    mov     w2, #96
+    mov     w3, #32
+    ldr     x4, =clock_style_names
+    ldr     x4, [x4, w19, uxtw #3]
+    ldr     x0, =clock_style
+    ldr     w0, [x0]
+    cmp     w0, w19
+    mov     w5, #BTN_SECONDARY
+    b.ne    3f
+    mov     w5, #BTN_PRIMARY
+3:  mov     w0, #104
+    mul     w0, w19, w0
+    add     w0, w0, #(CLK_X+110)
+    mov     w1, #(CLK_Y+446)
+    mov     w2, #96
+    mov     w3, #32
+    mov     w6, #BTN_AUTO
+    add     w7, w19, #70
+    bl      draw_button2
+    add     w19, w19, #1
+    b       1b
+2:  // digital grande se estilo digital (cobre analogico)
+    ldr     x0, =clock_style
+    ldr     w0, [x0]
+    cmp     w0, #2
+    b.ne    3f
+    mov     w0, #(CLK_X+40)
+    mov     w1, #(CLK_Y+120)
+    mov     w2, #340
+    mov     w3, #180
+    mov     w4, #24
+    ldr     w5, =COL_PANEL
+    bl      fill_rounded_rect
+    bl      clock_now
+    sub     sp, sp, #32
+    mov     x22, sp
+    bl      fmt_hora_buf            // w0 h w1 m w2 s x22 buf
+    mov     w0, #(CLK_X+90)
+    mov     w1, #(CLK_Y+185)
+    mov     x2, x22
+    ldr     w3, =GUI_WHITE
+    mov     w4, #2
+    bl      draw_text_s
+    add     sp, sp, #32
+3:  // NTP: toggle + atualizar agora + estado
+    mov     w0, #CLK_X
+    mov     w1, #(CLK_Y+492)
+    ldr     x2, =str_clk_ntp
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    mov     w0, #(CLK_X+150)
+    mov     w1, #(CLK_Y+488)
+    mov     w2, #110
+    mov     w3, #32
+    ldr     x0, =clock_ntp_on
+    ldr     w0, [x0]
+    ldr     x4, =str_off
+    cbz     w0, 4f
+    ldr     x4, =str_on
+4:  mov     w0, #(CLK_X+150)
+    mov     w5, #BTN_SECONDARY
+    mov     w6, #BTN_AUTO
+    mov     w7, #73
+    bl      draw_button2
+    mov     w0, #(CLK_X+272)
+    mov     w1, #(CLK_Y+488)
+    mov     w2, #150
+    mov     w3, #32
+    ldr     x4, =str_clk_ntp_now
+    mov     w5, #BTN_PRIMARY
+    mov     w6, #BTN_AUTO
+    mov     w7, #74
+    bl      draw_button2
+    mov     w0, #CLK_X
+    mov     w1, #(CLK_Y+532)
+    ldr     x2, =clock_ntp_status
+    ldr     w3, =COL_MUTED
+    bl      draw_text_small
+    b       clock_tabs_done
+
+clock_tab_alarme:
+    // cobre o mostrador com painel da lista
+    mov     w0, #(CLK_X-10)
+    mov     w1, #(CLK_Y-4)
+    mov     w2, #440
+    mov     w3, #560
+    mov     w4, #18
+    ldr     w5, =COL_PAPER
+    bl      fill_rounded_rect
+    mov     w19, #0
+1:  cmp     w19, #3
+    b.ge    clock_tabs_done
+    mov     w0, #64
+    mul     w20, w19, w0            // offset alarme
+    mov     w0, #150
+    mul     w21, w19, w0
+    add     w21, w21, #(CLK_Y+16)   // y linha
+    mov     w0, #(CLK_X+8)
+    mov     w1, w21
+    ldr     x2, =str_clk_alarme
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    // hora:minuto grandes + botoes -/+
+    sub     sp, sp, #32
+    ldr     x0, =clock_alarms
+    add     x0, x0, w20, uxtw
+    ldr     w0, [x0]                // hora
+    mov     x1, sp
+    bl      fmt_2digit
+    mov     w0, #':'
+    strb    w0, [sp, #2]
+    ldr     x0, =clock_alarms
+    add     x0, x0, w20, uxtw
+    ldr     w0, [x0, #4]
+    add     x1, sp, #3
+    bl      fmt_2digit
+    strb    wzr, [sp, #5]
+    mov     w0, #(CLK_X+110)
+    mov     w1, w21
+    mov     x2, sp
+    ldr     w3, =COL_INK
+    mov     w4, #2
+    bl      draw_text_s
+    add     sp, sp, #32
+    // - hora + / - min +
+    mov     w22, #0
+2:  cmp     w22, #4
+    b.ge    3f
+    mov     w0, #52
+    mul     w0, w22, w0
+    add     w0, w0, #(CLK_X+210)
+    mov     w1, w21
+    mov     w2, #44
+    mov     w3, #32
+    ldr     x4, =clock_pm_names
+    ldr     x4, [x4, w22, uxtw #3]
+    mov     w5, #BTN_SECONDARY
+    mov     w6, #BTN_AUTO
+    mov     w7, #80
+    add     w7, w7, w19, lsl #2
+    add     w7, w7, w22
+    mov     w0, #52
+    mul     w0, w22, w0
+    add     w0, w0, #(CLK_X+210)
+    bl      draw_button2
+    add     w22, w22, #1
+    b       2b
+3:  // dias D S T Q Q S S + ligado + soneca
+    mov     w22, #0
+2:  cmp     w22, #7
+    b.ge    3f
+    mov     w0, #44
+    mul     w0, w22, w0
+    add     w0, w0, #(CLK_X+8)
+    add     w1, w21, #48
+    mov     w2, #36
+    mov     w3, #30
+    ldr     x4, =clock_day_names
+    ldr     x4, [x4, w22, uxtw #3]
+    ldr     x0, =clock_alarms
+    add     x0, x0, w20, uxtw
+    ldr     w0, [x0, #8]            // mascara dias
+    mov     w5, #1
+    lsl     w5, w5, w22
+    tst     w0, w5
+    mov     w5, #BTN_SECONDARY
+    b.eq    4f
+    mov     w5, #BTN_PRIMARY
+4:  mov     w0, #44
+    mul     w0, w22, w0
+    add     w0, w0, #(CLK_X+8)
+    add     w1, w21, #48
+    mov     w2, #36
+    mov     w3, #30
+    mov     w6, #BTN_AUTO
+    mov     w7, #100
+    add     w7, w7, w19, lsl #3
+    add     w7, w7, w22
+    bl      draw_button2
+    add     w22, w22, #1
+    b       2b
+3:  mov     w0, #(CLK_X+8)
+    add     w1, w21, #92
+    mov     w2, #130
+    mov     w3, #32
+    ldr     x0, =clock_alarms
+    add     x0, x0, w20, uxtw
+    ldr     w0, [x0, #12]
+    ldr     x4, =str_off
+    cbz     w0, 4f
+    ldr     x4, =str_on
+4:  mov     w0, #(CLK_X+8)
+    add     w1, w21, #92
+    mov     w5, #BTN_ACCENT
+    mov     w6, #BTN_AUTO
+    add     w7, w19, #130
+    bl      draw_button2
+    mov     w0, #(CLK_X+150)
+    add     w1, w21, #92
+    ldr     x2, =str_clk_som
+    ldr     w3, =COL_MUTED
+    bl      draw_text_small
+    add     w19, w19, #1
+    b       1b
+
+clock_tab_crono:
+    mov     w0, #(CLK_X-10)
+    mov     w1, #(CLK_Y-4)
+    mov     w2, #440
+    mov     w3, #560
+    mov     w4, #18
+    ldr     w5, =COL_PAPER
+    bl      fill_rounded_rect
+    bl      clock_crono_ms
+    sub     sp, sp, #48
+    mov     x1, sp
+    bl      fmt_ms_buf
+    mov     w0, #(CLK_X+70)
+    mov     w1, #(CLK_Y+80)
+    mov     x2, sp
+    ldr     w3, =COL_INK
+    mov     w4, #2
+    bl      draw_text_s
+    add     sp, sp, #48
+    mov     w19, #0
+1:  cmp     w19, #3
+    b.ge    2f
+    mov     w0, #140
+    mul     w0, w19, w0
+    add     w0, w0, #CLK_X
+    mov     w1, #(CLK_Y+150)
+    mov     w2, #128
+    mov     w3, #36
+    ldr     x4, =clock_crono_names
+    ldr     x4, [x4, w19, uxtw #3]
+    mov     w5, #BTN_PRIMARY
+    mov     w6, #BTN_AUTO
+    add     w7, w19, #140
+    mov     w0, #140
+    mul     w0, w19, w0
+    add     w0, w0, #CLK_X
+    bl      draw_button2
+    add     w19, w19, #1
+    b       1b
+2:  mov     w0, #CLK_X
+    mov     w1, #(CLK_Y+210)
+    ldr     x2, =str_clk_voltas
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    mov     w19, #0
+1:  ldr     x0, =clock_laps_n
+    ldr     w0, [x0]
+    cmp     w19, w0
+    b.ge    clock_tabs_done
+    cmp     w19, #8
+    b.ge    clock_tabs_done
+    ldr     x0, =clock_laps
+    ldr     w0, [x0, w19, uxtw #2]
+    sub     sp, sp, #48
+    mov     x1, sp
+    bl      fmt_ms_buf
+    mov     w0, #CLK_X
+    mov     w1, #30
+    mul     w1, w19, w1
+    add     w1, w1, #(CLK_Y+244)
+    mov     x2, sp
+    ldr     w3, =COL_MUTED
+    bl      draw_text_t
+    add     sp, sp, #48
+    add     w19, w19, #1
+    b       1b
+
+clock_tab_timer:
+    mov     w0, #(CLK_X-10)
+    mov     w1, #(CLK_Y-4)
+    mov     w2, #440
+    mov     w3, #560
+    mov     w4, #18
+    ldr     w5, =COL_PAPER
+    bl      fill_rounded_rect
+    ldr     x0, =clock_timer_left
+    ldr     w0, [x0]
+    sub     sp, sp, #48
+    mov     x1, sp
+    bl      fmt_ms_buf
+    mov     w0, #(CLK_X+70)
+    mov     w1, #(CLK_Y+80)
+    mov     x2, sp
+    ldr     w3, =COL_INK
+    mov     w4, #2
+    bl      draw_text_s
+    add     sp, sp, #48
+    mov     w19, #0
+1:  cmp     w19, #4
+    b.ge    2f
+    mov     w0, #104
+    mul     w0, w19, w0
+    add     w0, w0, #CLK_X
+    mov     w1, #(CLK_Y+150)
+    mov     w2, #96
+    mov     w3, #36
+    ldr     x4, =clock_timer_names
+    ldr     x4, [x4, w19, uxtw #3]
+    mov     w5, #BTN_PRIMARY
+    mov     w6, #BTN_AUTO
+    add     w7, w19, #150
+    mov     w0, #104
+    mul     w0, w19, w0
+    add     w0, w0, #CLK_X
+    bl      draw_button2
+    add     w19, w19, #1
+    b       1b
+2:  mov     w0, #CLK_X
+    mov     w1, #(CLK_Y+220)
+    ldr     x2, =str_clk_timer_nota
+    ldr     w3, =COL_MUTED
+    bl      draw_text_small
+    b       clock_tabs_done
+
+clock_tabs_done:
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// fmt_hora_buf: w0 h w1 m w2 s x22 buf; respeita 12/24h
+fmt_hora_buf:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     w19, w0
+    mov     w20, w1
+    str     w2, [sp, #24]
+    ldr     x0, =cfg_hora12
     ldr     w0, [x0]
     cbz     w0, 1f
-    add     w0, w19, #8
-    add     w1, w20, #6
-    ldr     x2, =str_cube_paused
-    ldr     w3, =COL_AMBER_L
+    cmp     w19, #12
+    b.lt    2f
+    sub     w19, w19, #12
+2:  cbnz    w19, 1f
+    mov     w19, #12
+1:  mov     w0, w19
+    mov     x1, x22
+    bl      fmt_2digit
+    mov     w0, #':'
+    strb    w0, [x22, #2]
+    mov     w0, w20
+    add     x1, x22, #3
+    bl      fmt_2digit
+    mov     w0, #':'
+    strb    w0, [x22, #5]
+    ldr     w0, [sp, #24]
+    add     x1, x22, #6
+    bl      fmt_2digit
+    strb    wzr, [x22, #8]
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// fmt_ms_buf: w0=ms x1=buf -> "MM:SS.d"
+fmt_ms_buf:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     w19, w0
+    mov     x20, x1
+    mov     w1, #60000
+    udiv    w0, w19, w1
+    cmp     w0, #99
+    b.le    1f
+    mov     w0, #99
+1:  mov     x1, x20
+    bl      fmt_2digit
+    mov     w0, #':'
+    strb    w0, [x20, #2]
+    mov     w1, #60000
+    udiv    w0, w19, w1
+    msub    w0, w0, w1, w19
+    mov     w1, #1000
+    udiv    w0, w0, w1
+    add     x1, x20, #3
+    bl      fmt_2digit
+    mov     w0, #'.'
+    strb    w0, [x20, #5]
+    mov     w1, #1000
+    udiv    w0, w19, w1
+    msub    w0, w0, w1, w19
+    mov     w1, #100
+    udiv    w0, w0, w1
+    add     w0, w0, #'0'
+    strb    w0, [x20, #6]
+    strb    wzr, [x20, #7]
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+clock_crono_ms:
+    ldr     x0, =clock_crono_acc
+    ldr     w0, [x0]
+    ldr     x1, =clock_crono_run
+    ldr     w1, [x1]
+    cbz     w1, 9f
+    stp     x19, x30, [sp, #-16]!
+    mov     w19, w0
+    bl      uptime_ms
+    ldr     x1, =clock_crono_start
+    ldr     w1, [x1]
+    sub     w0, w0, w1
+    add     w0, w0, w19
+    ldp     x19, x30, [sp], #16
+9:  ret
+
+// clock_service_tick: 1x/s de apps_tick (app fechado tambem)
+clock_service_tick:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    bl      clock_load_once
+    // timer
+    ldr     x0, =clock_timer_run
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    ldr     x0, =clock_timer_left
+    ldr     w0, [x0]
+    sub     w0, w0, #1000
+    cmp     w0, #0
+    b.gt    2f
+    mov     w0, #0
+    ldr     x1, =clock_timer_left
+    str     w0, [x1]
+    ldr     x1, =clock_timer_run
+    str     wzr, [x1]
+    bl      clock_alarm_fire
+    b       1f
+2:  ldr     x1, =clock_timer_left
+    str     w0, [x1]
+1:  // alarmes: hora:minuto atuais, dias, 1x por minuto
+    bl      clock_now
+    mov     w19, w0
+    mov     w20, w1
+    cmp     w2, #5
+    b.gt    9f
+    bl      cal_today
+    mov     w21, w0
+    mov     w22, w1
+    mov     w0, w21
+    mov     w1, w22
+    bl      weekday_first
+    // dia da semana = (primeiro + dia-1) % 7; dia em stack?
+    mov     w21, w0
+    bl      cal_today
+    sub     w2, w2, #1
+    add     w21, w21, w2
+    mov     w0, #7
+    udiv    w1, w21, w0
+    msub    w21, w1, w0, w21        // 0=domingo
+    mov     w22, #0
+1:  cmp     w22, #3
+    b.ge    9f
+    mov     w0, #64
+    mul     w0, w22, w0
+    ldr     x1, =clock_alarms
+    add     x1, x1, w0, uxtw
+    ldr     w0, [x1, #12]
+    cbz     w0, 8f
+    ldr     w0, [x1]
+    cmp     w0, w19
+    b.ne    8f
+    ldr     w0, [x1, #4]
+    cmp     w0, w20
+    b.ne    8f
+    ldr     w0, [x1, #8]
+    mov     w2, #1
+    lsl     w2, w2, w21
+    tst     w0, w2
+    b.eq    8f
+    // nao repetir no mesmo minuto
+    ldr     x0, =clock_alarm_last
+    ldr     w0, [x0, w22, uxtw #2]
+    mov     w2, #60
+    mul     w2, w19, w2
+    add     w2, w2, w20
+    cmp     w0, w2
+    b.eq    8f
+    ldr     x0, =clock_alarm_last
+    str     w2, [x0, w22, uxtw #2]
+    bl      clock_alarm_fire
+8:  add     w22, w22, #1
+    b       1b
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+clock_alarm_fire:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x0, =clock_alarm_ringing
+    mov     w1, #1
+    str     w1, [x0]
+    ldr     x0, =md_play_loaded
+    cbz     x0, 1f
+    ldr     x0, =str_alarme_som
+    bl      md_load_name
+    cbnz    w0, 1f
+    bl      md_play_loaded
+    b       9f
+1:  ldr     x0, =snd_ready
+    ldr     w0, [x0]
+    cbz     w0, 9f
+    mov     w0, #880
+    mov     w1, #600
+    bl      sound_beep
+9:  ldp     x19, x30, [sp], #16
+    ret
+
+clock_load_once:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x0, =clock_loaded
+    ldr     w0, [x0]
+    cbnz    w0, 9f
+    mov     w0, #1
+    ldr     x1, =clock_loaded
+    str     w0, [x1]
+    ldr     x1, =clock_timer_left
+    ldr     w0, [x1]
+    cbnz    w0, 1f
+    ldr     w0, =300000
+    str     w0, [x1]
+1:
+    ldr     x0, =str_relogio_cfg
+    ldr     x1, =clock_cfg_buf
+    mov     w2, #500
+    bl      fs_read_path
+    cmp     w0, #0
+    b.le    9f
+    ldr     x19, =clock_cfg_buf
+    strb    wzr, [x19, w0, uxtw]
+    // formato: estilo ntp a1h a1m dias on a2... (numeros)
+    mov     x0, x19
+    ldr     x1, =clock_cfg_vals
+    mov     w2, #0
+1:  cmp     w2, #14
+    b.ge    2f
+    bl      clock_parse_num
+    str     w0, [x1, w2, uxtw #2]
+    add     w2, w2, #1
+    b       1b
+2:  ldr     x1, =clock_cfg_vals
+    ldr     w0, [x1]
+    ldr     x2, =clock_style
+    str     w0, [x2]
+    ldr     w0, [x1, #4]
+    ldr     x2, =clock_ntp_on
+    str     w0, [x2]
+    mov     w2, #0
+3:  cmp     w2, #3
+    b.ge    9f
+    mov     w0, #16
+    mul     w0, w2, w0
+    add     x0, x1, w0, uxtw
+    add     x0, x0, #8
+    mov     w3, #64
+    mul     w3, w2, w3
+    ldr     x4, =clock_alarms
+    add     x4, x4, w3, uxtw
+    ldp     w5, w6, [x0]
+    stp     w5, w6, [x4]
+    ldp     w5, w6, [x0, #8]
+    stp     w5, w6, [x4, #8]
+    add     w2, w2, #1
+    b       3b
+9:  ldp     x19, x30, [sp], #16
+    ret
+
+// clock_parse_num: x0=ptr (avanca global) -> w0 valor
+clock_parse_num:
+    ldr     x1, =clock_parse_ptr
+    ldr     x2, [x1]
+    cbnz    x2, 1f
+    mov     x2, x0
+1:  ldrb    w3, [x2]
+    cbz     w3, 9f
+    cmp     w3, #'0'
+    b.lt    2f
+    cmp     w3, #'9'
+    b.le    3f
+2:  add     x2, x2, #1
+    b       1b
+3:  mov     w0, #0
+4:  ldrb    w3, [x2]
+    cmp     w3, #'0'
+    b.lt    5f
+    cmp     w3, #'9'
+    b.gt    5f
+    sub     w3, w3, #'0'
+    mov     w4, #10
+    mul     w0, w0, w4
+    add     w0, w0, w3
+    add     x2, x2, #1
+    b       4b
+5:  ldr     x1, =clock_parse_ptr
+    str     x2, [x1]
+    ret
+9:  mov     w0, #0
+    ret
+
+clock_save:
+    stp     x19, x20, [sp, #-48]!
+    str     x30, [sp, #16]
+    ldr     x19, =clock_cfg_buf
+    mov     x20, x19
+    ldr     x0, =clock_style
+    ldr     w0, [x0]
+    bl      clock_cat_num
+    ldr     x0, =clock_ntp_on
+    ldr     w0, [x0]
+    bl      clock_cat_num
+    mov     w19, #0
+1:  cmp     w19, #3
+    b.ge    2f
+    mov     w0, #64
+    mul     w0, w19, w0
+    ldr     x1, =clock_alarms
+    add     x1, x1, w0, uxtw
+    str     x1, [sp, #24]
+    mov     w20, #0
+3:  cmp     w20, #4
+    b.ge    4f
+    ldr     x1, [sp, #24]
+    ldr     w0, [x1, w20, uxtw #2]
+    str     w20, [sp, #32]
+    bl      clock_cat_num
+    ldr     w20, [sp, #32]
+    add     w20, w20, #1
+    b       3b
+4:  add     w19, w19, #1
+    b       1b
+2:  ldr     x0, =str_relogio_cfg
+    ldr     x1, =clock_cfg_buf
+    sub     x2, x20, x1
+    bl      fs_write_path
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// clock_cat_num: w0=num; anexa "num " em x20 (preserva x19)
+clock_cat_num:
+    stp     x21, x30, [sp, #-32]!
+    sub     sp, sp, #16
+    mov     x21, sp
+    mov     w1, #0
+    cbnz    w0, 1f
+    mov     w2, #'0'
+    strb    w2, [x20], #1
+    b       3f
+1:  cbz     w0, 2f
+    mov     w2, #10
+    udiv    w3, w0, w2
+    msub    w4, w3, w2, w0
+    add     w4, w4, #'0'
+    strb    w4, [x21, x1]
+    add     w1, w1, #1
+    mov     w0, w3
+    b       1b
+2:  cbz     w1, 3f
+    sub     w1, w1, #1
+    ldrb    w2, [x21, x1]
+    strb    w2, [x20], #1
+    b       2b
+3:  mov     w2, #' '
+    strb    w2, [x20], #1
+    add     sp, sp, #16
+    ldp     x21, x30, [sp], #32
+    ret
+
+.section .rodata,"a",@progbits
+str_clk_estilo: .asciz "Estilo:"
+str_clk_ntp: .asciz "Atualizar pela rede (NTP):"
+str_clk_ntp_now: .asciz "Atualizar agora"
+str_clk_alarme: .asciz "Alarme"
+str_clk_som: .asciz "Som: alarme.mp3 (Sistema/Sons)"
+str_clk_voltas: .asciz "Voltas:"
+str_clk_timer_nota: .asciz "Aviso sonoro e visual ao terminar."
+str_alarme_som: .asciz "/Sistema/Sons/alarme.mp3"
+str_relogio_cfg: .asciz "/Sistema/Dados/relogio.cfg"
+str_on: .asciz "Ligado"
+str_off: .asciz "Desligado"
+clock_ntp_status: .asciz "Ultima sincronizacao: ainda nao nesta sessao."
+.align 3
+clock_tab_names:
+    .quad str_tab_relogio, str_tab_alarme, str_tab_crono, str_tab_timer
+str_tab_relogio: .asciz "Relogio"
+str_tab_alarme: .asciz "Alarme"
+str_tab_crono: .asciz "Cronometro"
+str_tab_timer: .asciz "Timer"
+clock_style_names:
+    .quad str_est_ambos, str_est_analog, str_est_digital
+str_est_ambos: .asciz "Ambos"
+str_est_analog: .asciz "Analogico"
+str_est_digital: .asciz "Digital"
+clock_pm_names:
+    .quad str_pm_hm, str_pm_hp, str_pm_mm, str_pm_mp
+str_pm_hm: .asciz "- h"
+str_pm_hp: .asciz "+ h"
+str_pm_mm: .asciz "- min"
+str_pm_mp: .asciz "+ min"
+clock_day_names:
+    .quad str_d0, str_d1, str_d2, str_d3, str_d4, str_d5, str_d6
+str_d0: .asciz "D"
+str_d1: .asciz "S"
+str_d2: .asciz "T"
+str_d3: .asciz "Q"
+str_d4: .asciz "Q"
+str_d5: .asciz "S"
+str_d6: .asciz "S"
+clock_crono_names:
+    .quad str_crono_start, str_crono_lap, str_crono_reset
+str_crono_start: .asciz "Iniciar/Pausar"
+str_crono_lap: .asciz "Volta"
+str_crono_reset: .asciz "Zerar"
+clock_timer_names:
+    .quad str_timer_m5, str_timer_p5, str_timer_start, str_timer_reset
+str_timer_m5: .asciz "-5 min"
+str_timer_p5: .asciz "+5 min"
+str_timer_start: .asciz "Iniciar/Pausar"
+str_timer_reset: .asciz "Zerar"
+.section .bss,"aw",@nobits
+.align 3
+clock_tab: .word 0
+clock_style: .word 0
+clock_ntp_on: .word 0
+clock_loaded: .word 0
+clock_alarm_ringing: .word 0
+clock_crono_run: .word 0
+clock_crono_acc: .word 0
+clock_crono_start: .word 0
+clock_laps_n: .word 0
+clock_laps: .space 8*4
+clock_timer_run: .word 0
+clock_timer_left: .word 0
+clock_alarm_last: .space 3*4
+clock_alarms: .space 3*64
+clock_cfg_vals: .space 14*4
+clock_cfg_buf: .space 512
+clock_parse_ptr: .quad 0
+cfg_hora12: .word 0
+.section .text,"ax",@progbits
+uptime_ms:
+    mrs     x0, cntpct_el0
+    mrs     x1, cntfrq_el0
+    mov     x2, #1000
+    udiv    x1, x1, x2
+    udiv    x0, x0, x1
+    ret
+
+// clock_click_new: w0=lx w1=ly (coords conteudo) -> w0=1
+// Conteudo relogio: CLK_X/Y sao coords de desenho; clique
+// chega relativo ao conteudo (desconto centragem feito).
+clock_click_new:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, w0
+    mov     w20, w1
+    // abas: y 62..96 desenho (CLK_Y-28), clique relativo
+    cmp     w20, #28
+    b.lt    9f
+    cmp     w20, #70
+    b.ge    1f
+    cmp     w19, #30
+    b.lt    9f
+    sub     w0, w19, #30
+    mov     w1, #104
+    udiv    w0, w0, w1
+    cmp     w0, #4
+    b.ge    9f
+    ldr     x1, =clock_tab
+    str     w0, [x1]
+    b       8f
+1:  ldr     x0, =clock_tab
+    ldr     w21, [x0]
+    cbz     w21, clock_click_relogio
+    cmp     w21, #1
+    b.eq    clock_click_alarme
+    cmp     w21, #2
+    b.eq    clock_click_crono
+    // timer botoes (relativo a janela)
+    cmp     w20, #210
+    b.lt    9f
+    cmp     w20, #250
+    b.ge    9f
+    sub     w0, w19, #30
+    cmp     w0, #0
+    b.lt    9f
+    mov     w1, #104
+    udiv    w0, w0, w1
+    cmp     w0, #0
+    b.eq    2f
+    cmp     w0, #1
+    b.eq    3f
+    cmp     w0, #2
+    b.eq    4f
+    cmp     w0, #3
+    b.ne    9f
+    ldr     x0, =clock_timer_run
+    str     wzr, [x0]
+    ldr     x0, =clock_timer_left
+    ldr     w1, =300000
+    str     w1, [x0]
+    b       8f
+2:  ldr     x0, =clock_timer_left
+    ldr     w1, [x0]
+    ldr     w2, =300000
+    sub     w1, w1, w2
+    cmp     w1, #0
+    b.ge    5f
+    mov     w1, #0
+5:  str     w1, [x0]
+    b       8f
+3:  ldr     x0, =clock_timer_left
+    ldr     w1, [x0]
+    ldr     w2, =300000
+    add     w1, w1, w2
+    str     w1, [x0]
+    b       8f
+4:  ldr     x0, =clock_timer_run
+    ldr     w1, [x0]
+    eor     w1, w1, #1
+    str     w1, [x0]
+    b       8f
+clock_click_crono:
+    cmp     w20, #210
+    b.lt    9f
+    cmp     w20, #250
+    b.ge    9f
+    sub     w0, w19, #30
+    cmp     w0, #0
+    b.lt    9f
+    mov     w1, #140
+    udiv    w0, w0, w1
+    cmp     w0, #0
+    b.eq    2f
+    cmp     w0, #1
+    b.eq    3f
+    cmp     w0, #2
+    b.ne    9f
+    ldr     x0, =clock_crono_run
+    str     wzr, [x0]
+    ldr     x0, =clock_crono_acc
+    str     wzr, [x0]
+    ldr     x0, =clock_laps_n
+    str     wzr, [x0]
+    b       8f
+2:  ldr     x0, =clock_crono_run
+    ldr     w1, [x0]
+    cbz     w1, 4f
+    bl      clock_crono_ms
+    ldr     x1, =clock_crono_acc
+    str     w0, [x1]
+    ldr     x0, =clock_crono_run
+    str     wzr, [x0]
+    b       8f
+4:  bl      uptime_ms
+    ldr     x1, =clock_crono_start
+    str     w0, [x1]
+    ldr     x0, =clock_crono_run
+    mov     w1, #1
+    str     w1, [x0]
+    b       8f
+3:  bl      clock_crono_ms
+    ldr     x1, =clock_laps_n
+    ldr     w2, [x1]
+    cmp     w2, #8
+    b.ge    8f
+    ldr     x1, =clock_laps
+    str     w0, [x1, w2, uxtw #2]
+    add     w2, w2, #1
+    ldr     x1, =clock_laps_n
+    str     w2, [x1]
+    b       8f
+clock_click_relogio:
+    // estilo y~536, NTP y~578 (desenho CLK_Y+446/488)
+    cmp     w20, #506
+    b.lt    9f
+    cmp     w20, #542
+    b.ge    1f
+    sub     w0, w19, #140
+    cmp     w0, #0
+    b.lt    9f
+    mov     w1, #104
+    udiv    w0, w0, w1
+    cmp     w0, #3
+    b.ge    9f
+    ldr     x1, =clock_style
+    str     w0, [x1]
+    bl      clock_save
+    b       8f
+1:  cmp     w20, #548
+    b.lt    9f
+    cmp     w20, #584
+    b.ge    9f
+    cmp     w19, #302
+    b.ge    2f
+    ldr     x0, =clock_ntp_on
+    ldr     w1, [x0]
+    eor     w1, w1, #1
+    str     w1, [x0]
+    bl      clock_save
+    b       8f
+2:  ldr     x0, =ntp_start_query
+    cbz     x0, 8f
+    bl      ntp_start_query
+    b       8f
+clock_click_alarme:
+    // linhas y 106.. cada 150; botoes hora/min, dias, on
+    sub     w0, w20, #76
+    cmp     w0, #0
+    b.lt    9f
+    mov     w1, #150
+    udiv    w21, w0, w1             // alarme
+    cmp     w21, #3
+    b.ge    9f
+    msub    w22, w21, w1, w0        // dy na linha
+    mov     w0, #64
+    mul     w0, w21, w0
+    ldr     x1, =clock_alarms
+    add     x1, x1, w0, uxtw
+    str     x1, [sp, #40]
+    cmp     w22, #44
+    b.ge    1f
+    sub     w0, w19, #240
+    cmp     w0, #0
+    b.lt    9f
+    mov     w1, #52
+    udiv    w0, w0, w1
+    cmp     w0, #4
+    b.ge    9f
+    ldr     x1, [sp, #40]
+    cmp     w0, #0
+    b.eq    2f
+    cmp     w0, #1
+    b.eq    3f
+    cmp     w0, #2
+    b.eq    4f
+    ldr     w2, [x1, #4]
+    add     w2, w2, #1
+    cmp     w2, #60
+    b.lt    5f
+    mov     w2, #0
+5:  str     w2, [x1, #4]
+    b       7f
+4:  ldr     w2, [x1, #4]
+    sub     w2, w2, #1
+    cmp     w2, #0
+    b.ge    5b
+    mov     w2, #59
+    b       5b
+3:  ldr     w2, [x1]
+    add     w2, w2, #1
+    cmp     w2, #24
+    b.lt    5f
+    mov     w2, #0
+5:  str     w2, [x1]
+    b       7f
+2:  ldr     w2, [x1]
+    sub     w2, w2, #1
+    cmp     w2, #0
+    b.ge    5b
+    mov     w2, #23
+    b       5b
+1:  cmp     w22, #88
+    b.ge    1f
+    sub     w0, w19, #38
+    cmp     w0, #0
+    b.lt    9f
+    mov     w1, #44
+    udiv    w0, w0, w1
+    cmp     w0, #7
+    b.ge    9f
+    mov     w2, #1
+    lsl     w2, w2, w0
+    ldr     x1, [sp, #40]
+    ldr     w3, [x1, #8]
+    eor     w3, w3, w2
+    str     w3, [x1, #8]
+    b       7f
+1:  cmp     w22, #132
+    b.ge    9f
+    ldr     x1, [sp, #40]
+    ldr     w2, [x1, #12]
+    eor     w2, w2, #1
+    str     w2, [x1, #12]
+7:  bl      clock_save
+8:  mov     w0, #APP_CLOCK
+    bl      app_redraw
+    mov     w0, #1
+    b       10f
+9:  mov     w0, #0
+10: ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// media_id_traduz: ID v0.8 -> ID interno media.S (legado)
+media_id_traduz:
+    cmp     w0, #7
+    b.ne    1f
+    mov     w0, #8
+    ret
+1:  cmp     w0, #8
+    b.ne    1f
+    mov     w0, #9
+    ret
+1:  cmp     w0, #9
+    b.ne    1f
+    mov     w0, #10
+    ret
+1:  cmp     w0, #11
+    b.ne    1f
+    mov     w0, #13
+    ret
+1:  cmp     w0, #12
+    b.ne    1f
+    mov     w0, #15
+    ret
+1:  cmp     w0, #13
+    b.ne    1f
+    mov     w0, #16
+    ret
+1:  ret
+
+// monitor_extra_draw: w0=x w1=y; nucleos/armazenamento/apps
+monitor_extra_draw:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, w0
+    mov     w20, w1
+    mov     w0, w19
+    mov     w1, w20
+    ldr     x2, =str_mon_cores
+    ldr     w3, =COL_INK
     bl      draw_text_t
-1:  ldr     x30, [sp, #64]
-    ldp     x25, x26, [sp, #48]
-    ldp     x23, x24, [sp, #32]
+    add     w20, w20, #26
+    mov     w0, w19
+    mov     w1, w20
+    ldr     x2, =str_mon_store
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    add     x0, sp, #48
+    bl      fs_stats
+    ldr     w21, [sp, #48]          // arquivos
+    ldr     x22, [sp, #64]          // bytes total
+    add     w0, w19, #150
+    mov     w1, w20
+    mov     w2, w21
+    ldr     w3, =COL_INK
+    bl      draw_dec_t
+    add     w0, w0, w19
+    add     w0, w0, #150
+    mov     w1, w20
+    ldr     x2, =str_mon_files
+    ldr     w3, =COL_MUTED
+    bl      draw_text_t
+    add     w20, w20, #26
+    mov     w0, w19
+    mov     w1, w20
+    ldr     x2, =str_mon_apps
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    mov     w21, #0
+    mov     w22, #0
+1:  cmp     w22, #22
+    b.ge    2f
+    ldr     x0, =app_open
+    ldrb    w0, [x0, x22]
+    cbz     w0, 3f
+    add     w21, w21, #1
+3:  add     w22, w22, #1
+    b       1b
+2:  add     w0, w19, #150
+    mov     w1, w20
+    mov     w2, w21
+    ldr     w3, =COL_INK
+    bl      draw_dec_t
+    ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
     ldp     x19, x20, [sp], #96
     ret
 
 .section .rodata,"a",@progbits
-str_cube_hint:  .asciz "Espa\347o/clique: pausa   +/-: velocidade"
-str_cube_paused:.asciz "PAUSA"
-cube_verts:     // x,y,z em -256/256 (hwords)
-    .hword -256,-256,-256
-    .hword  256,-256,-256
-    .hword  256, 256,-256
-    .hword -256, 256,-256
-    .hword -256,-256, 256
-    .hword  256,-256, 256
-    .hword  256, 256, 256
-    .hword -256, 256, 256
-cube_faces:
-    .byte 4,5,6,7                   // frente
-    .byte 1,0,3,2                   // tras
-    .byte 5,1,2,6                   // direita
-    .byte 0,4,7,3                   // esquerda
-    .byte 0,1,5,4                   // cima
-    .byte 7,6,2,3                   // baixo
-cube_face_colors:
-    .word 0x001B7A8C, 0x006B5A7A, 0x00E88B3A
-    .word 0x001E7A4F, 0x00FFC65C, 0x00D94F3D
-.section .data,"aw",@progbits
-cube_speed:     .word 1
-cube_ax:        .word 7
-.section .bss,"aw",@nobits
-.align 3
-cube_ay:        .word 0
-cube_paused:    .word 0
-cube_tick_n:    .word 0
-cube_px:        .space 32
-cube_py:        .space 32
-cube_pz:        .space 32
-cube_face_z:    .space 24
-cube_order:     .space 8
+str_mon_cores: .asciz "Nucleos: 1 ativo (kernel unicore; restantes parados)"
+str_mon_store: .asciz "Armazenamento:"
+str_mon_files: .asciz " arquivos no PiOSFS"
+str_mon_apps:  .asciz "Apps abertos:"
+.section .text,"ax",@progbits
