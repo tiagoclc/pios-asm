@@ -12,14 +12,23 @@
  *                   unsigned tamanho_codigo, PiosDesc *desc);
  * Preencher desc (desenhar obrigatorio) e devolver 0.
  *
- * Compilar (freestanding, sem libc):
+ * Compilar (freestanding, sem libc do sistema):
  *   clang --target=aarch64-none-elf -O2 -ffreestanding \
  *     -nostdlib -fno-pic -c app.c -o app.o
- *   ld.lld -T sdk/pia.ld app.o -o app.elf
+ *   clang --target=aarch64-none-elf -O2 -ffreestanding \
+ *     -nostdlib -fno-pic -fno-builtin -c sdk/libc_min.c \
+ *     -o libc_min.o
+ *   ld.lld -T sdk/pia.ld app.o libc_min.o -o app.elf
  *   python3 tools/make_pia.py --elf app.elf --nome "Meu App" \
  *     --versao 1.0 --autor "Eu" --saida meu-app.pia
- * Textos desenhados: Latin-1 (a fonte do sistema nao e
- * UTF-8); nome do pacote: UTF-8. Ver docs/PIA.md.
+ * libc_min.c e a libc minima do SDK (memcpy/memset/strlen
+ * e afins, prototipos no fim deste arquivo); sem ela, so
+ * liga codigo que nao precise dessas funcoes - e o
+ * compilador pode pedi-las por sua conta. Receita completa
+ * e provada: sdk/COMPILAR.md. Textos desenhados: Latin-1
+ * (a fonte do sistema nao e UTF-8); nome do pacote: UTF-8.
+ * Ver docs/PIA.md.
+ * Desenvolvido por tiagoclc
  */
 #ifndef PIOS_H
 #define PIOS_H
@@ -102,6 +111,9 @@ typedef int (*PiosTecla)(const PiosApi *api, int tecla);
 typedef int (*PiosRedimensionar)(const PiosApi *api, int largura, int altura);
 typedef int (*PiosFechar)(const PiosApi *api);
 typedef int (*PiosTick)(const PiosApi *api, int ms_desde_ultimo);
+/* roda: x/y relativos ao conteudo, delta>0 = rodar p/ cima.
+ * Sem este callback, a roda chega como setas cima/baixo. */
+typedef int (*PiosRoda)(const PiosApi *api, int x, int y, int delta);
 
 typedef struct {
     pios_u32 tamanho;              /* 128 */
@@ -117,7 +129,8 @@ typedef struct {
     PiosRedimensionar redimensionar; /* @56 */
     PiosFechar fechar;             /* @64 */
     PiosTick tick;                 /* @72 */
-    pios_u64 reservado2[6];
+    PiosRoda roda;                 /* @80 roda do mouse (v0.8) */
+    pios_u64 reservado2[5];
 } PiosDesc;                        /* 128 bytes */
 
 /* Entrada de pasta (listar_pasta / arquivo_info), 48B */
@@ -160,11 +173,11 @@ typedef struct {
     pios_u32 reservado2;
 } PiosBluetoothEstado;             /* 40 bytes */
 
-/* Tabela API v1 (360 bytes). Nao guardar ponteiros para
+/* Tabela API v1 (448 bytes na v0.8; offsets antigos intactos). Nao guardar ponteiros para
  * alem da vida da janela; a tabela e do sistema. */
 struct PiosApi {
     pios_u32 api_versao;           /* @0 = 1 */
-    pios_u32 tamanho_tabela;       /* @4 = 360 */
+    pios_u32 tamanho_tabela;       /* @4 = 448 */
     pios_u32 tela_largura;         /* @8 = 1024 */
     pios_u32 tela_altura;          /* @12 = 768 */
     void (*sair)(int codigo);      /* @16 pede fechar; nao retorna ao app */
@@ -219,6 +232,38 @@ struct PiosApi {
     int (*bluetooth_sondar)(void); /* @336 0 ok, 1 sem resposta HCI */
     int (*bluetooth_procurar)(void *out, int max); /* @344 -20 (esqueleto) */
     int (*notificacao)(const char *texto); /* @352 0 enfileirada (Latin-1) */
+    void (*janela_origem)(int out[2]);     /* @360 origem absoluta */
+    void (*relogio_ajustar)(int segundos); /* @368 +-86400 */
+    void (*data_obter)(int out[6]);        /* @376 ano,mes,dia,h,m,s */
+    void (*data_definir_base)(int ano, int mes, int dia); /* @384 */
+    /* itens[16B]{const char *rotulo; int id; int flags}; a
+     * escolha chega ao clique com x=id, y=-2. */
+    int (*menu_contextual)(const void *itens, int n);     /* @392 */
+    void (*copiar_texto)(const char *str);                /* @400 */
+    int (*colar_texto)(char *buf, int max);               /* @408 len */
+    /* menus[24B]{const char *rotulo; const void *itens;
+     * int n_itens}; desenha a barra; dropdown via menu. */
+    void (*barra_menus)(int x, int y, const void *menus,
+                        int n);                           /* @416 */
+    int (*idioma)(void);  /* @424 0 pt-BR, 1 English */
+    int (*hora12)(void);  /* @432 0 = 24h, 1 = 12h */
+    int (*ler_roda)(void); /* @440 delta acumulado da roda */
 };
+
+/* libc minima do SDK (sdk/libc_min.c): ligar libc_min.o
+ * junto do app. Sem malloc/printf - estado estatico e
+ * servicos pela tabela acima. */
+typedef unsigned long pios_size_t;
+void *memcpy(void *dst, const void *src, pios_size_t n);
+void *memmove(void *dst, const void *src, pios_size_t n);
+void *memset(void *dst, int valor, pios_size_t n);
+int memcmp(const void *a, const void *b, pios_size_t n);
+pios_size_t strlen(const char *s);
+char *strcpy(char *dst, const char *src);
+char *strncpy(char *dst, const char *src, pios_size_t n);
+char *strcat(char *dst, const char *src);
+int strcmp(const char *a, const char *b);
+int strncmp(const char *a, const char *b, pios_size_t n);
+char *strchr(const char *s, int c);
 
 #endif /* PIOS_H */

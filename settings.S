@@ -18,7 +18,11 @@
 .equ SET_SEC_TIME, 5
 .equ SET_SEC_STORE, 6
 .equ SET_SEC_APPS, 7
-.equ SET_SEC_ABOUT, 8
+.equ SET_SEC_FONTS, 8
+.equ SET_SEC_ABOUT, 9
+.equ SET_SEC_LANG, 10
+.equ SET_SEC_USERS, 11
+.equ SET_SEC_SSH, 12
 
 // ---------- zonas de clique (registadas ao desenhar) ----------
 // set_hit: w0=x w1=y w2=w w3=h w4=acao (coords absolutas)
@@ -389,6 +393,17 @@ set_fmt_hex:    // w0=valor x1=buf -> "0x...."
     ret
 
 // ---------- desenho ----------
+// settings_open_section: w0=secao; abre Configuracoes nela
+settings_open_section:
+    stp     x29, x30, [sp, #-16]!
+    ldr     x1, =set_section
+    str     w0, [x1]
+    mov     w0, #17
+    bl      app_raise
+    bl      settings_on_open
+    ldp     x29, x30, [sp], #16
+    ret
+
 settings_on_open:
     stp     x29, x30, [sp, #-16]!
     bl      files_refresh
@@ -504,7 +519,7 @@ set_sec_icon_cb:
     str     w0, [x1]
     ldr     x0, =set_sec_colors
     ldr     w4, [x0, w21, uxtw #2]
-    add     x0, x0, #36
+    add     x0, x0, #52          // fundo: 13 cores apos topo
     ldr     w5, [x0, w21, uxtw #2]
     mov     w0, w19
     mov     w1, w20
@@ -526,7 +541,13 @@ set_sec_icon_cb:
     cmp     w21, #7
     b.eq    si_apps
     cmp     w21, #8
+    b.eq    si_fonts
+    cmp     w21, #9
     b.eq    si_about
+    cmp     w21, #11
+    b.eq    si_users
+    cmp     w21, #12
+    b.eq    si_ssh
     // rede: globo
     SMCIRC 14, 14, 9, GUI_WHITE
     SMCIRC 14, 14, 7, 0x0017708A
@@ -578,9 +599,23 @@ si_apps:
     SMRRECT 5, 15, 8, 8, 2, COL_AMBER_L
     SMRRECT 15, 15, 8, 8, 2, GUI_WHITE
     b       si_done
+si_fonts:
+    SMLINE 7, 23, 14, 5, GUI_WHITE
+    SMLINE 21, 23, 14, 5, GUI_WHITE
+    SMRECT 10, 16, 8, 2, COL_AMBER_L
+    b       si_done
 si_about:
     SMCIRC 14, 9, 3, GUI_WHITE
     SMRRECT 12, 14, 4, 8, 2, GUI_WHITE
+    b       si_done
+si_users:
+    SMCIRC 14, 10, 5, GUI_WHITE
+    SMRRECT 6, 17, 16, 7, 3, GUI_WHITE
+    b       si_done
+si_ssh:
+    SMLINE 7, 8, 13, 14, GUI_WHITE
+    SMLINE 13, 14, 7, 20, GUI_WHITE
+    SMRECT 15, 19, 7, 2, GUI_WHITE
 si_done:
     ldr     x0, =line_thickness
     str     wzr, [x0]
@@ -624,16 +659,16 @@ settings_draw:
     ldr     w23, [x0]               // seccao atual
     mov     w24, #0                 // i
 set_side_loop:
-    cmp     w24, #9
+    cmp     w24, #13
     b.ge    set_detail
-    mov     w0, #46
+    mov     w0, #34
     mul     w25, w24, w0
     add     w25, w25, w20
-    add     w25, w25, #58           // y do item
+    add     w25, w25, #52           // y do item
     add     w0, w19, #10
     mov     w1, w25
     mov     w2, #194
-    mov     w3, #40
+    mov     w3, #32
     add     w4, w24, #40
     bl      set_hit
     cmp     w24, w23
@@ -641,7 +676,7 @@ set_side_loop:
     add     w0, w19, #10
     mov     w1, w25
     mov     w2, #194
-    mov     w3, #40
+    mov     w3, #32
     mov     w4, #12
     ldr     w5, =COL_AMBER_L
     ldr     w6, =COL_AMBER
@@ -650,25 +685,29 @@ set_side_loop:
 1:  add     w0, w19, #10
     mov     w1, w25
     mov     w2, #194
-    mov     w3, #44
+    mov     w3, #32
     bl      set_hover
     cbz     w0, 2f
     add     w0, w19, #10
     mov     w1, w25
     mov     w2, #194
-    mov     w3, #40
+    mov     w3, #32
     mov     w4, #12
     ldr     w5, =0x00FFFFFF
     mov     w6, #36
     bl      blend_squircle_rect
 2:  mov     w0, w24
     add     w1, w19, #20
-    add     w2, w25, #6
+    add     w2, w25, #2
     bl      set_sec_icon
-    ldr     x0, =set_sec_names
-    ldr     x2, [x0, w24, uxtw #3]
+    ldr     x0, =cfg_idioma
+    ldr     w0, [x0]
+    ldr     x1, =set_sec_names
+    cbz     w0, 5f
+    ldr     x1, =set_sec_names_en
+5:  ldr     x2, [x1, w24, uxtw #3]
     add     w0, w19, #58
-    add     w1, w25, #11
+    add     w1, w25, #7
     cmp     w24, w23
     b.eq    3f
     ldr     w3, =GUI_WHITE
@@ -682,14 +721,22 @@ set_detail:
     sub     w25, w21, #246          // dw (margem dir. 16)
     str     w24, [sp, #64]
     str     w25, [sp, #68]
-    ldr     x0, =set_sec_names
-    ldr     x2, [x0, w23, uxtw #3]
+    ldr     x0, =cfg_idioma
+    ldr     w0, [x0]
+    ldr     x1, =set_sec_names
+    cbz     w0, 5f
+    ldr     x1, =set_sec_names_en
+5:  ldr     x2, [x1, w23, uxtw #3]
     mov     w0, w24
     add     w1, w20, #10
     ldr     w3, =COL_INK
     bl      draw_text_title
-    ldr     x0, =set_sec_subs
-    ldr     x2, [x0, w23, uxtw #3]
+    ldr     x0, =cfg_idioma
+    ldr     w0, [x0]
+    ldr     x1, =set_sec_subs
+    cbz     w0, 5f
+    ldr     x1, =set_sec_subs_en
+5:  ldr     x2, [x1, w23, uxtw #3]
     mov     w0, w24
     add     w1, w20, #42
     ldr     w3, =COL_MUTED
@@ -724,6 +771,14 @@ set_detail:
     b.eq    set_draw_store
     cmp     w23, #SET_SEC_APPS
     b.eq    set_draw_apps
+    cmp     w23, #SET_SEC_FONTS
+    b.eq    set_draw_fonts
+    cmp     w23, #SET_SEC_LANG
+    b.eq    set_draw_lang
+    cmp     w23, #SET_SEC_USERS
+    b.eq    set_draw_users
+    cmp     w23, #SET_SEC_SSH
+    b.eq    set_draw_ssh
     b       set_draw_about
 set_draw_done:
     ldr     x30, [sp, #80]
@@ -733,27 +788,621 @@ set_draw_done:
     ldp     x19, x20, [sp], #96
     ret
 
-// ---- Rede ----
+// ---------- rede manual (LAN/Wi-Fi) ----------
+// Campos editaveis centrados em capsula, com respiro.
+// DHCP ligado: campos mostram os valores guardados mas
+// nao editam (cinzentos). Aplicar valida tudo, guarda em
+// settings.cfg e chama o gancho net_apply_manual (fraco:
+// pilha de rede, outra frente) se existir.
+.weak net_apply_manual, bt_pair, bt_unpair
+.weak font_count, font_name, font_is_installed
+.weak font_ui_get, font_ui_set, font_ui_name
+.weak font_ui_set_by_name, font_draw_preview
+.weak font_draw_selector, font_remove_installed
+.weak font_scan_installed, font_install_file
+.weak font_install_info, font_error_str, font_draw
+.weak font_ui_set_size
+
+// ---------- integracao v0.8: rede manual + bonds BT ----------
+// net_apply_manual: w0=iface (0 LAN, 1 Wi-Fi) w1=dhcp
+// x2=ptr p/ 5x IPv4 (ip/mascara/gateway/dns1/dns2, ordem de
+// rede). LAN: monta struct net_config e chama
+// net_config_apply (net.S). Wi-Fi sem driver: 2 (so guardado).
+net_apply_manual:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    cbnz    w0, 9f                  // Wi-Fi: sem driver ainda
+    ldr     x19, =set_net_struct
+    str     w1, [x19]
+    mov     w20, #0
+1:  cmp     w20, #20
+    b.ge    2f
+    ldrb    w0, [x2, x20]
+    add     x1, x19, #4
+    strb    w0, [x1, x20]
+    add     w20, w20, #1
+    b       1b
+2:  mov     x0, x19
+    bl      net_config_apply
+    b       8f
+9:  mov     w0, #2
+8:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// set_bt_sync_paired: cfg_bt_paired (apresentacao) a partir
+// da tabela de bonds do net.S (addr LE, entradas de 80B).
+set_bt_sync_paired:
+    ldr     x0, =bt_bond_count
+    ldr     w0, [x0]
+    cmp     w0, #4
+    b.le    1f
+    mov     w0, #4
+1:  ldr     x1, =cfg_bt_paired_n
+    str     w0, [x1]
+    mov     w1, #0                  // i
+2:  ldr     x0, =cfg_bt_paired_n
+    ldr     w0, [x0]
+    cmp     w1, w0
+    b.ge    9f
+    mov     w2, #80
+    mul     w2, w1, w2
+    ldr     x3, =bt_bond_table
+    add     x3, x3, w2, uxtw        // entrada LE
+    mov     w2, #6
+    mul     w2, w1, w2
+    ldr     x4, =cfg_bt_paired
+    add     x4, x4, w2, uxtw        // destino apresentacao
+    mov     w2, #0
+3:  cmp     w2, #6
+    b.ge    4f
+    mov     w5, #5
+    sub     w5, w5, w2
+    ldrb    w5, [x3, x5]
+    strb    w5, [x4, x2]
+    add     w2, w2, #1
+    b       3b
+4:  add     w1, w1, #1
+    b       2b
+9:  ret
+
+// bt_bonds_changed: chamado pelo net.S apos parear/desparear;
+// persiste o export em bluetooth.bonds nas Configuracoes
+// (chaves de ligacao: arquivo do sistema, nao partilhar).
+bt_bonds_changed:
+    stp     x19, x30, [sp, #-16]!
+    bl      set_bt_sync_paired
+    ldr     x0, =set_bt_bonds_buf
+    mov     w1, #1024
+    bl      bt_bonds_export
+    cbz     w0, 9f
+    mov     w2, w0
+    ldr     x0, =str_bt_bonds_path
+    ldr     x1, =set_bt_bonds_buf
+    bl      fs_write_file
+9:  ldp     x19, x30, [sp], #16
+    ret
+
+// settings_apply_boot: apos settings_load no arranque.
+// Aplica a config de rede guardada (estatico ou DHCP; sem
+// Ethernet fica guardada e net_init aplica) e importa os
+// bonds Bluetooth persistidos.
+settings_apply_boot:
+    stp     x19, x30, [sp, #-16]!
+    mov     w0, #0                  // LAN
+    ldr     x1, =cfg_lan_dhcp
+    ldr     w1, [x1]
+    ldr     x2, =cfg_lan_ip
+    bl      net_apply_manual
+    ldr     x0, =str_bt_bonds_path
+    ldr     x1, =set_bt_bonds_buf
+    mov     w2, #1024
+    bl      fs_read_file
+    cmp     w0, #0
+    b.le    9f
+    mov     w1, w0
+    ldr     x0, =set_bt_bonds_buf
+    bl      bt_bonds_import
+    cbnz    w0, 9f
+    bl      set_bt_sync_paired
+9:  ldp     x19, x30, [sp], #16
+    ret
+
+// set_net_init_fields: buffers a partir dos cfg (uma vez)
+set_net_init_fields:
+    stp     x19, x20, [sp, #-48]!
+    str     x30, [sp, #16]
+    ldr     x0, =set_fields_init
+    ldr     w0, [x0]
+    cbnz    w0, 9f
+    mov     w0, #1
+    ldr     x1, =set_fields_init
+    str     w0, [x1]
+    mov     w19, #0                 // iface 0/1
+1:  cmp     w19, #2
+    b.ge    9f
+    mov     w20, #0                 // campo
+2:  cmp     w20, #5
+    b.ge    3f
+    mov     w0, w19
+    mov     w1, w20
+    bl      set_net_cfg_ptr
+    str     x0, [sp, #24]           // antes de w1 apagar x1
+    mov     w0, w19
+    mov     w1, w20
+    bl      set_net_buf_ptr
+    mov     x1, x0
+    ldr     x0, [sp, #24]
+    bl      set_fmt_ip
+    add     w20, w20, #1
+    b       2b
+3:  add     w19, w19, #1
+    b       1b
+9:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// set_net_cfg_ptr: w0=iface w1=campo -> x0=ptr4 cfg
+set_net_cfg_ptr:
+    ldr     x2, =cfg_lan_ip
+    cbz     w0, 1f
+    ldr     x2, =cfg_wifi_ip
+1:  add     x0, x2, w1, uxtw #2
+    ret
+// set_net_buf_ptr: w0=iface w1=campo -> x0=buf16
+set_net_buf_ptr:
+    ldr     x2, =set_lan_fields
+    cbz     w0, 1f
+    ldr     x2, =set_wifi_fields
+1:  lsl     w1, w1, #4
+    add     x0, x2, w1, uxtw
+    ret
+// set_net_dhcp_ptr: w0=iface -> x0=ptr word
+set_net_dhcp_ptr:
+    cbz     w0, 1f
+    ldr     x0, =cfg_wifi_dhcp
+    ret
+1:  ldr     x0, =cfg_lan_dhcp
+    ret
+
+// set_parse_ipv4: x0=str x1=out4 -> w0=0 ok, -1 invalido
+set_parse_ipv4:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    mov     x19, x0
+    mov     x20, x1
+    mov     w21, #0                 // octeto
+1:  cmp     w21, #4
+    b.ge    8f
+    mov     w22, #0                 // valor
+    mov     w0, #0                  // digitos
+2:  ldrb    w1, [x19]
+    cmp     w1, #'0'
+    b.lt    3f
+    cmp     w1, #'9'
+    b.gt    3f
+    sub     w1, w1, #'0'
+    mov     w2, #10
+    mul     w22, w22, w2
+    add     w22, w22, w1
+    cmp     w22, #255
+    b.gt    9f
+    add     w0, w0, #1
+    cmp     w0, #3
+    b.gt    9f
+    add     x19, x19, #1
+    b       2b
+3:  cbz     w0, 9f
+    strb    w22, [x20, x21]
+    add     w21, w21, #1
+    cmp     w21, #4
+    b.ge    4f
+    ldrb    w1, [x19]
+    cmp     w1, #'.'
+    b.ne    9f
+    add     x19, x19, #1
+    b       1b
+4:  ldrb    w1, [x19]
+    cbnz    w1, 9f
+8:  mov     w0, #0
+    b       7f
+9:  mov     w0, #-1
+7:  ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// set_net_apply: w0=iface. Valida, guarda, gancho.
+set_net_apply:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    sub     sp, sp, #32             // tmp 5*4
+    mov     w19, w0
+    bl      set_net_dhcp_ptr
+    ldr     w20, [x0]               // dhcp
+    cbnz    w20, set_net_apply_dhcp
+    mov     w21, #0
+1:  cmp     w21, #5
+    b.ge    2f
+    mov     w0, w19
+    mov     w1, w21
+    bl      set_net_buf_ptr
+    add     x1, sp, w21, uxtw #2
+    bl      set_parse_ipv4
+    cbnz    w0, set_net_apply_bad
+    add     w21, w21, #1
+    b       1b
+2:  // IP nao pode ser 0.0.0.0 nem 255.255.255.255
+    ldr     w0, [sp]
+    cbz     w0, set_net_apply_bad
+    ldr     w1, =0xFFFFFFFF
+    cmp     w0, w1
+    b.eq    set_net_apply_bad
+    // mascara contigua: ~m+1 potencia de 2 (ou m=0 recusado)
+    ldr     w0, [sp, #4]
+    cbz     w0, set_net_apply_bad
+    // mascara em ordem de rede nos bytes; montar u32 BE
+    ldrb    w0, [sp, #4]
+    lsl     w0, w0, #24
+    ldrb    w1, [sp, #5]
+    orr     w0, w0, w1, lsl #16
+    ldrb    w1, [sp, #6]
+    orr     w0, w0, w1, lsl #8
+    ldrb    w1, [sp, #7]
+    orr     w0, w0, w1
+    mvn     w1, w0
+    add     w2, w1, #1
+    and     w1, w1, w2
+    cbnz    w1, set_net_apply_mask
+    // gateway na mesma sub-rede do IP
+    mov     w21, #0
+3:  cmp     w21, #4
+    b.ge    4f
+    ldrb    w0, [sp, x21]
+    add     w1, w21, #4
+    ldrb    w1, [sp, x1]
+    and     w0, w0, w1
+    add     w1, w21, #8
+    ldrb    w2, [sp, x1]
+    add     w1, w21, #4
+    ldrb    w1, [sp, x1]
+    and     w2, w2, w1
+    cmp     w0, w2
+    b.ne    set_net_apply_gw
+    add     w21, w21, #1
+    b       3b
+4:  // copiar tmp -> cfg
+    mov     w21, #0
+5:  cmp     w21, #5
+    b.ge    6f
+    mov     w0, w19
+    mov     w1, w21
+    bl      set_net_cfg_ptr
+    add     x1, sp, w21, uxtw #2
+    ldr     w2, [x1]
+    str     w2, [x0]
+    add     w21, w21, #1
+    b       5b
+6:  bl      settings_save
+    // gancho pilha de rede (fraco)
+    ldr     x0, =net_apply_manual
+    cbz     x0, 7f
+    mov     w0, w19
+    mov     w1, #0
+    mov     w2, #0
+    bl      set_net_cfg_ptr
+    mov     x2, x0
+    mov     w0, w19
+    mov     w1, w20
+    ldr     x3, =net_apply_manual
+    blr     x3
+7:  ldr     x0, =str_set_net_applied
+    bl      set_set_status
+    b       set_net_apply_done
+set_net_apply_dhcp:
+    bl      settings_save
+    ldr     x0, =net_apply_manual
+    cbz     x0, 1f
+    mov     w0, w19
+    mov     w1, #1
+    mov     x2, #0
+    ldr     x3, =net_apply_manual
+    blr     x3
+    b       2f
+1:  cbz     w19, 2f
+    b       3f
+2:  cbz     w19, 4f
+3:  ldr     x0, =str_set_wifi_dhcp_saved
+    bl      set_set_status
+    b       set_net_apply_done
+4:  // LAN DHCP: renovar ja pelo caminho existente
+    mov     w0, #2
+    mov     w1, #0
+    bl      settings_action
+    ldr     x0, =str_set_net_dhcp_on
+    bl      set_set_status
+    b       set_net_apply_done
+set_net_apply_bad:
+    ldr     x0, =str_set_net_bad_ip
+    bl      set_set_status
+    b       set_net_apply_done
+set_net_apply_mask:
+    ldr     x0, =str_set_net_bad_mask
+    bl      set_set_status
+    b       set_net_apply_done
+set_net_apply_gw:
+    ldr     x0, =str_set_net_bad_gw
+    bl      set_set_status
+set_net_apply_done:
+    add     sp, sp, #32
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// set_net_field: w0=x w1=y w2=w x3=rotulo x4=buf
+// w5=acao w6=editavel. Capsula centrada a direita.
+set_net_field:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    mov     w19, w0
+    mov     w20, w1
+    mov     w21, w2
+    mov     x22, x3
+    mov     x23, x4
+    mov     w24, w5
+    str     w6, [sp, #56]
+    add     w0, w19, #18
+    add     w1, w20, #13
+    mov     x2, x22
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    // capsula: x+170 .. x+w-18, altura 36
+    add     w0, w19, #170
+    mov     w1, w20
+    sub     w2, w21, #188
+    mov     w3, #36
+    mov     w4, w24
+    bl      set_hit
+    ldr     x0, =set_net_focus
+    ldr     w0, [x0]
+    add     w1, w24, #-400
+    cmp     w0, w1
+    b.ne    1f
+    ldr     w0, [sp, #56]
+    cbz     w0, 1f
+    add     w0, w19, #168
+    sub     w1, w20, #2
+    sub     w2, w21, #184
+    mov     w3, #40
+    mov     w4, #12
+    ldr     w5, =COL_AMBER
+    bl      fill_squircle_rect
+1:  add     w0, w19, #170
+    mov     w1, w20
+    sub     w2, w21, #188
+    mov     w3, #36
+    mov     w4, #10
+    ldr     w5, =0x00F2EEE2
+    ldr     w0, [sp, #56]
+    cbnz    w0, 2f
+    ldr     w5, =0x00E7E0CE
+2:  add     w0, w19, #170
+    bl      fill_squircle_rect
+    mov     x0, x23
+    bl      text_width
+    sub     w1, w21, #188
+    sub     w1, w1, w0
+    asr     w1, w1, #1
+    add     w0, w19, #170
+    add     w0, w0, w1
+    add     w1, w20, #13
+    mov     x2, x23
+    ldr     w3, =COL_INK
+    ldr     w0, [sp, #56]
+    cbnz    w0, 3f
+    ldr     w3, =COL_MUTED
+3:  sub     w1, w21, #188
+    mov     x0, x23
+    str     w3, [sp, #60]
+    bl      text_width
+    sub     w1, w21, #188
+    sub     w1, w1, w0
+    asr     w1, w1, #1
+    add     w0, w19, #170
+    add     w0, w0, w1
+    add     w1, w20, #13
+    mov     x2, x23
+    ldr     w3, [sp, #60]
+    bl      draw_text_t
+    ldr     x30, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// set_draw_net_fields: w0=iface; usa w24/w25/w20 do pai
+// linhas a partir de cy+196, passo 44
+set_draw_net_fields:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, w0
+    bl      set_net_init_fields
+    mov     w0, w19
+    bl      set_net_dhcp_ptr
+    ldr     w0, [x0]
+    eor     w22, w0, #1             // editavel
+    mov     w20, #0
+1:  cmp     w20, #5
+    b.ge    9f
+    mov     w0, #44
+    mul     w0, w20, w0
+    add     w0, w0, w20
+    // y = cy + 196 + campo*44 (w20 do pai guardado?)
+    ldr     x1, =win_content_y
+    ldr     w1, [x1]
+    mov     w0, #44
+    mul     w0, w20, w0
+    add     w21, w1, w0
+    add     w21, w21, #196
+    mov     w0, w19
+    mov     w1, w20
+    bl      set_net_buf_ptr
+    str     x0, [sp, #40]
+    ldr     x0, =set_net_labels
+    ldr     x3, [x0, w20, uxtw #3]
+    mov     w0, w24
+    mov     w1, w21
+    mov     w2, w25
+    ldr     x4, [sp, #40]
+    mov     w5, #400
+    cmp     w19, #0
+    b.eq    2f
+    mov     w5, #410
+2:  add     w5, w5, w20
+    mov     w6, w22
+    bl      set_net_field
+    add     w20, w20, #1
+    b       1b
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+
+
+
+// ---- SSH (so preferencia; servidor apos a fase TLS) ----
+// w24=dx w20=cy w25=dw (como set_draw_net)
+set_draw_ssh:
+    mov     w19, w24
+    mov     w21, w25
+    // sincronizar campo se nao estiver em edicao
+    ldr     x0, =set_ssh_focus
+    ldr     w0, [x0]
+    cbnz    w0, 1f
+    ldr     x0, =cfg_ssh_port
+    ldr     w0, [x0]
+    ldr     x1, =set_ssh_port_buf
+    bl      fmt_dec
+1:  mov     w0, w19
+    add     w1, w20, #76
+    mov     w2, w21
+    mov     w3, #330
+    bl      set_card
+    ldr     x0, =cfg_ssh_on
+    ldr     w4, [x0]
+    mov     w0, w19
+    add     w1, w20, #76
+    mov     w2, w21
+    ldr     x3, =str_ssh_on
+    mov     w5, #490
+    bl      set_row_switch
+    mov     w0, w19
+    add     w1, w20, #120
+    mov     w2, w21
+    ldr     x3, =str_set_state
+    ldr     x4, =str_ssh_state
+    bl      set_row_val
+    add     w0, w19, #18
+    add     w1, w20, #162
+    sub     w2, w21, #36
+    bl      set_sep
+    // campo da porta (capsula como a da rede)
+    add     w0, w19, #18
+    add     w1, w20, #189
+    ldr     x2, =str_ssh_port
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    add     w0, w19, #170
+    add     w1, w20, #176
+    sub     w2, w21, #188
+    mov     w3, #36
+    mov     w4, #491
+    bl      set_hit
+    ldr     x0, =set_ssh_focus
+    ldr     w0, [x0]
+    cbz     w0, 2f
+    add     w0, w19, #168
+    add     w1, w20, #174
+    sub     w2, w21, #184
+    mov     w3, #40
+    mov     w4, #12
+    ldr     w5, =COL_AMBER
+    bl      fill_squircle_rect
+2:  add     w0, w19, #170
+    add     w1, w20, #176
+    sub     w2, w21, #188
+    mov     w3, #36
+    mov     w4, #10
+    ldr     w5, =0x00F2EEE2
+    bl      fill_squircle_rect
+    ldr     x0, =set_ssh_port_buf
+    bl      text_width
+    sub     w1, w21, #188
+    sub     w1, w1, w0
+    asr     w1, w1, #1
+    add     w0, w19, #170
+    add     w0, w0, w1
+    add     w1, w20, #189
+    ldr     x2, =set_ssh_port_buf
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    add     w0, w19, #18
+    add     w1, w20, #228
+    mov     w2, #170
+    ldr     x3, =str_set_apply
+    mov     w4, #492
+    mov     w5, #1
+    bl      set_btn
+    add     w0, w19, #18
+    add     w1, w20, #286
+    ldr     x2, =str_ssh_note1
+    ldr     w3, =COL_MUTED
+    bl      draw_text_small
+    add     w0, w19, #18
+    add     w1, w20, #308
+    ldr     x2, =str_ssh_note2
+    ldr     w3, =COL_MUTED
+    bl      draw_text_small
+    add     w0, w19, #18
+    add     w1, w20, #330
+    ldr     x2, =str_ssh_note3
+    ldr     w3, =COL_MUTED
+    bl      draw_text_small
+    b       set_draw_done
+
+// ---- Rede (LAN) ----
 set_draw_net:
     mov     w0, w24
     add     w1, w20, #76
     mov     w2, w25
-    mov     w3, #330
+    mov     w3, #430
     bl      set_card
+    ldr     x0, =cfg_net_on
+    ldr     w4, [x0]
     mov     w0, w24
     add     w1, w20, #76
     mov     w2, w25
     ldr     x3, =str_set_net_on
-    ldr     x0, =cfg_net_on
-    ldr     w4, [x0]
     mov     w5, #1
+    bl      set_row_switch
+    ldr     x0, =cfg_lan_dhcp
+    ldr     w4, [x0]
     mov     w0, w24
+    add     w1, w20, #120
+    mov     w2, w25
+    ldr     x3, =str_set_dhcp
+    mov     w5, #32
     bl      set_row_switch
     add     w0, w24, #18
-    add     w1, w20, #120
+    add     w1, w20, #164
     sub     w2, w25, #36
     bl      set_sep
-    // estado
+    // estado atual (DHCP/manual + ligado)
     ldr     x0, =net_dev_addr
     ldr     w0, [x0]
     cbz     w0, 1f
@@ -766,217 +1415,524 @@ set_draw_net:
     b       3f
 1:  ldr     x4, =str_set_net_none
 3:  mov     w0, w24
-    add     w1, w20, #126
+    add     w1, w20, #166
     mov     w2, w25
     ldr     x3, =str_set_state
     bl      set_row_val
-    ldr     x0, =net_mac
-    ldr     x1, =set_val_buf
-    bl      set_fmt_mac
-    mov     w0, w24
-    add     w1, w20, #162
-    mov     w2, w25
-    ldr     x3, =str_set_mac
-    ldr     x4, =set_val_buf
-    bl      set_row_val
-    ldr     x0, =net_ip
-    ldr     x1, =set_val_buf
-    bl      set_fmt_ip
-    mov     w0, w24
-    add     w1, w20, #198
-    mov     w2, w25
-    ldr     x3, =str_set_ip
-    ldr     x4, =set_val_buf
-    bl      set_row_val
-    ldr     x0, =net_mask
-    ldr     x1, =set_val_buf
-    bl      set_fmt_ip
-    mov     w0, w24
-    add     w1, w20, #234
-    mov     w2, w25
-    ldr     x3, =str_set_mask
-    ldr     x4, =set_val_buf
-    bl      set_row_val
-    ldr     x0, =net_gw
-    ldr     x1, =set_val_buf
-    bl      set_fmt_ip
-    mov     w0, w24
-    add     w1, w20, #270
-    mov     w2, w25
-    ldr     x3, =str_set_gw
-    ldr     x4, =set_val_buf
-    bl      set_row_val
-    ldr     x0, =net_dns
-    ldr     x1, =set_val_buf
-    bl      set_fmt_ip
-    mov     w0, w24
-    add     w1, w20, #306
-    mov     w2, w25
-    ldr     x3, =str_set_dns
-    ldr     x4, =set_val_buf
-    bl      set_row_val
-    ldr     x0, =net_speed
-    ldr     w0, [x0]
-    ldr     x1, =set_val_buf
-    bl      fmt_dec
-    mov     w0, w24
-    add     w1, w20, #342
-    mov     w2, w25
-    ldr     x3, =str_set_speed
-    ldr     x4, =set_val_buf
-    bl      set_row_val
+    mov     w0, #0
+    bl      set_draw_net_fields
     add     w0, w24, #18
-    add     w1, w20, #438
-    mov     w2, #200
-    ldr     x3, =str_set_dhcp_renew
-    mov     w4, #2
+    add     w1, w20, #424
+    mov     w2, #170
+    ldr     x3, =str_set_apply
+    mov     w4, #420
     mov     w5, #1
     bl      set_btn
+    add     w0, w24, #198
+    add     w1, w20, #424
+    mov     w2, #190
+    ldr     x3, =str_set_dhcp_renew
+    mov     w4, #2
+    mov     w5, #0
+    bl      set_btn
     add     w0, w24, #18
-    add     w1, w20, #472
+    add     w1, w20, #468
     ldr     x2, =str_set_net_note
     ldr     w3, =COL_MUTED
     bl      draw_text_small
     b       set_draw_done
 
-// ---- Wi-Fi (honesto: sem driver) ----
+// ---- Wi-Fi (honesto: sem driver; valores guardados) ----
 set_draw_wifi:
     mov     w0, w24
     add     w1, w20, #76
     mov     w2, w25
-    mov     w3, #240
+    mov     w3, #430
     bl      set_card
     mov     w0, w24
-    add     w1, w20, #84
+    add     w1, w20, #76
     mov     w2, w25
     ldr     x3, =str_set_state
     ldr     x4, =str_set_wifi_none
     bl      set_row_val
-    ldr     x0, =wifi_present
-    ldr     w0, [x0]
-    cbz     w0, 1f
-    ldr     x4, =str_set_wifi_det
-    b       2f
-1:  ldr     x4, =str_set_wifi_nodet
-2:  mov     w0, w24
-    add     w1, w20, #120
-    mov     w2, w25
-    ldr     x3, =str_set_wifi_chip
-    bl      set_row_val
-    ldr     x0, =wifi_vendor
-    ldr     w0, [x0]
-    ldr     x1, =set_val_buf
-    bl      set_fmt_hex
+    ldr     x0, =cfg_wifi_dhcp
+    ldr     w4, [x0]
     mov     w0, w24
-    add     w1, w20, #156
+    add     w1, w20, #112
     mov     w2, w25
-    ldr     x3, =str_set_wifi_vendor
-    ldr     x4, =set_val_buf
-    bl      set_row_val
-    ldr     x0, =wifi_chip_id
-    ldr     w0, [x0]
-    ldr     x1, =set_val_buf
-    bl      set_fmt_hex
-    mov     w0, w24
-    add     w1, w20, #192
-    mov     w2, w25
-    ldr     x3, =str_set_wifi_id
-    ldr     x4, =set_val_buf
-    bl      set_row_val
+    ldr     x3, =str_set_dhcp
+    mov     w5, #33
+    bl      set_row_switch
     add     w0, w24, #18
-    add     w1, w20, #236
+    add     w1, w20, #156
+    sub     w2, w25, #36
+    bl      set_sep
+    add     w0, w24, #18
+    add     w1, w20, #164
     ldr     x2, =str_set_wifi_note1
     ldr     w3, =COL_MUTED
-    bl      draw_text_t
+    bl      draw_text_small
+    mov     w0, #1
+    bl      set_draw_net_fields
     add     w0, w24, #18
-    add     w1, w20, #262
-    ldr     x2, =str_set_wifi_note2
-    ldr     w3, =COL_MUTED
-    bl      draw_text_t
-    add     w0, w24, #18
-    add     w1, w20, #300
-    mov     w2, #240
+    add     w1, w20, #424
+    mov     w2, #170
+    ldr     x3, =str_set_apply
+    mov     w4, #421
+    mov     w5, #1
+    bl      set_btn
+    add     w0, w24, #198
+    add     w1, w20, #424
+    mov     w2, #190
     ldr     x3, =str_set_wifi_probe
     mov     w4, #3
     mov     w5, #0
     bl      set_btn
     add     w0, w24, #18
-    add     w1, w20, #366
+    add     w1, w20, #468
     ldr     x2, =str_set_wifi_warn
     ldr     w3, =COL_RED
     bl      draw_text_small
     b       set_draw_done
 
-// ---- Bluetooth ----
+// ---- Bluetooth (pareamento) ----
 set_draw_bt:
-    mov     w0, w24
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, w24
+    mov     w20, w20
+    mov     w21, w25
+    mov     w0, w19
+    ldr     x0, =win_content_y
+    ldr     w20, [x0]
+    mov     w0, w19
     add     w1, w20, #76
-    mov     w2, w25
-    mov     w3, #240
+    mov     w2, w21
+    mov     w3, #430
     bl      set_card
     ldr     x0, =cfg_bt_on
     ldr     w4, [x0]
-    mov     w0, w24
+    mov     w0, w19
     add     w1, w20, #76
-    mov     w2, w25
+    mov     w2, w21
     ldr     x3, =str_set_bt_on
     mov     w5, #4
     bl      set_row_switch
-    add     w0, w24, #18
-    add     w1, w20, #120
-    sub     w2, w25, #36
-    bl      set_sep
     ldr     x0, =bt_present
     ldr     w0, [x0]
     cbz     w0, 1f
     ldr     x4, =str_set_bt_ok
     b       2f
 1:  ldr     x4, =str_set_bt_none
-2:  mov     w0, w24
-    add     w1, w20, #126
-    mov     w2, w25
+2:  mov     w0, w19
+    add     w1, w20, #120
+    mov     w2, w21
     ldr     x3, =str_set_state
     bl      set_row_val
-    ldr     x0, =bt_bdaddr
+    add     w0, w19, #18
+    add     w1, w20, #162
+    mov     w2, #200
+    ldr     x3, =str_set_bt_search
+    mov     w4, #430
+    mov     w5, #1
+    bl      set_btn
+    add     w0, w19, #18
+    add     w1, w20, #206
+    ldr     x2, =str_set_bt_found
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    // lista encontrados (bt_scan_table: addr6, classe@8, rssi@12)
+    ldr     x0, =bt_scan_count
+    ldr     w22, [x0]
+    cmp     w22, #4
+    b.le    3f
+    mov     w22, #4
+3:  cbz     w22, set_bt_none_found
+    mov     w0, #0
+    str     w0, [sp, #40]
+set_bt_row:
+    ldr     w0, [sp, #40]
+    cmp     w0, w22
+    b.ge    set_bt_paired
+    mov     w0, #40
+    ldr     w1, [sp, #40]
+    mul     w0, w1, w0
+    add     w0, w0, w20
+    add     w0, w0, #228
+    str     w0, [sp, #44]           // y
+    ldr     w0, [sp, #40]
+    mov     w1, #80                 // entrada bt_scan_table
+    mul     w0, w0, w1
+    ldr     x1, =bt_scan_table
+    add     x1, x1, w0, uxtw
+    str     x1, [sp, #48]
+    // endereco invertido p/ apresentacao
+    mov     w0, #0
+4:  cmp     w0, #6
+    b.ge    5f
+    ldr     x1, [sp, #48]
+    mov     w2, #5
+    sub     w2, w2, w0
+    ldrb    w2, [x1, x2]
+    ldr     x1, =set_bt_addr_tmp
+    strb    w2, [x1, x0]
+    add     w0, w0, #1
+    b       4b
+5:  ldr     x0, =set_bt_addr_tmp
     ldr     x1, =set_val_buf
     bl      set_fmt_mac
-    mov     w0, w24
-    add     w1, w20, #162
-    mov     w2, w25
-    ldr     x3, =str_set_bt_addr
-    ldr     x4, =set_val_buf
-    bl      set_row_val
-    ldr     x0, =bt_hci_ver
-    ldr     w0, [x0]
+    add     w0, w19, #18
+    ldr     w1, [sp, #44]
+    add     w1, w1, #10
+    ldr     x2, =set_val_buf
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    // tipo pela classe maior + sinal
+    ldr     x0, [sp, #48]
+    ldr     w0, [x0, #8]
+    lsr     w0, w0, #8
+    and     w0, w0, #31
+    ldr     x2, =str_bt_tipo_outro
+    cmp     w0, #1
+    b.ne    6f
+    ldr     x2, =str_bt_tipo_pc
+    b       7f
+6:  cmp     w0, #2
+    b.ne    6f
+    ldr     x2, =str_bt_tipo_tel
+    b       7f
+6:  cmp     w0, #4
+    b.ne    7f
+    ldr     x2, =str_bt_tipo_audio
+7:  add     w0, w19, #190
+    ldr     w1, [sp, #44]
+    add     w1, w1, #10
+    ldr     w3, =COL_MUTED
+    bl      draw_text_small
+    ldr     x0, [sp, #48]
+    ldr     w0, [x0, #12]
+    cbz     w0, 8f
+    sxtw    x0, w0
     ldr     x1, =set_val_buf
     bl      fmt_dec
-    mov     w0, w24
-    add     w1, w20, #198
-    mov     w2, w25
-    ldr     x3, =str_set_bt_hci
-    ldr     x4, =set_val_buf
-    bl      set_row_val
-    ldr     x0, =bt_manufacturer
+    add     w0, w19, #290
+    ldr     w1, [sp, #44]
+    add     w1, w1, #10
+    ldr     x2, =set_val_buf
+    ldr     w3, =COL_MUTED
+    bl      draw_text_small
+8:  add     w0, w19, w21
+    sub     w0, w0, #150
+    ldr     w1, [sp, #44]
+    mov     w2, #132
+    ldr     x3, =str_set_bt_pair
+    ldr     w4, [sp, #40]
+    add     w4, w4, #440
+    mov     w5, #1
+    bl      set_btn
+    ldr     w0, [sp, #40]
+    add     w0, w0, #1
+    str     w0, [sp, #40]
+    b       set_bt_row
+set_bt_none_found:
+    add     w0, w19, #18
+    add     w1, w20, #238
+    ldr     x2, =str_set_bt_none_found
+    ldr     w3, =COL_MUTED
+    bl      draw_text_small
+set_bt_paired:
+    add     w0, w19, #18
+    add     w1, w20, #396
+    ldr     x2, =str_set_bt_paired
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    ldr     x0, =cfg_bt_paired_n
     ldr     w0, [x0]
+    cbz     w0, set_bt_no_paired
+    mov     w0, #0
+    str     w0, [sp, #40]
+set_bt_prow:
+    ldr     w0, [sp, #40]
+    ldr     x1, =cfg_bt_paired_n
+    ldr     w1, [x1]
+    cmp     w0, w1
+    b.ge    set_bt_done
+    cmp     w0, #2
+    b.ge    set_bt_done
+    mov     w1, #40
+    mul     w1, w0, w1
+    add     w1, w1, w20
+    add     w1, w1, #420
+    str     w1, [sp, #44]
+    ldr     w0, [sp, #40]
+    mov     w1, #6
+    mul     w0, w0, w1
+    ldr     x1, =cfg_bt_paired
+    add     x0, x1, w0, uxtw
     ldr     x1, =set_val_buf
-    bl      fmt_dec
-    mov     w0, w24
-    add     w1, w20, #234
-    mov     w2, w25
-    ldr     x3, =str_set_bt_manuf
-    ldr     x4, =set_val_buf
-    bl      set_row_val
-    add     w0, w24, #18
-    add     w1, w20, #336
-    ldr     x2, =str_set_bt_note1
-    ldr     w3, =COL_MUTED
+    bl      set_fmt_mac
+    add     w0, w19, #18
+    ldr     w1, [sp, #44]
+    add     w1, w1, #10
+    ldr     x2, =set_val_buf
+    ldr     w3, =COL_INK
     bl      draw_text_t
-    add     w0, w24, #18
-    add     w1, w20, #362
-    ldr     x2, =str_set_bt_note2
+    add     w0, w19, w21
+    sub     w0, w0, #150
+    ldr     w1, [sp, #44]
+    mov     w2, #132
+    ldr     x3, =str_set_bt_unpair
+    ldr     w4, [sp, #40]
+    add     w4, w4, #450
+    mov     w5, #0
+    bl      set_btn
+    ldr     w0, [sp, #40]
+    add     w0, w0, #1
+    str     w0, [sp, #40]
+    b       set_bt_prow
+set_bt_no_paired:
+    add     w0, w19, #18
+    add     w1, w20, #426
+    ldr     x2, =str_set_bt_no_paired
     ldr     w3, =COL_MUTED
-    bl      draw_text_t
+    bl      draw_text_small
+set_bt_done:
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
     b       set_draw_done
+
+// ---- Fontes ----
+set_draw_fonts:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, w24
+    mov     w21, w25
+    ldr     x0, =win_content_y
+    ldr     w20, [x0]
+    mov     w0, w19
+    add     w1, w20, #76
+    mov     w2, w21
+    mov     w3, #430
+    bl      set_card
+    // dialogo instalar (duplo clique no Gerenciador)
+    ldr     x0, =set_font_pending
+    ldrb    w0, [x0]
+    cbz     w0, set_fonts_list
+    add     w0, w19, #18
+    add     w1, w20, #92
+    ldr     x2, =str_set_font_install_q
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    add     w0, w19, #18
+    add     w1, w20, #120
+    ldr     x2, =set_font_pending_name
+    ldr     w3, =COL_MUTED
+    bl      draw_text_small
+    add     w0, w19, #18
+    add     w1, w20, #148
+    mov     w2, #120
+    ldr     x3, =str_set_yes
+    mov     w4, #487
+    mov     w5, #1
+    bl      set_btn
+    add     w0, w19, #148
+    add     w1, w20, #148
+    mov     w2, #120
+    ldr     x3, =str_set_no
+    mov     w4, #488
+    mov     w5, #0
+    bl      set_btn
+    b       set_fonts_done
+set_fonts_list:
+    ldr     x0, =font_count
+    cbz     x0, set_fonts_no_engine
+    bl      font_count
+    mov     w22, w0                 // total
+    ldr     x0, =set_font_first
+    ldr     w0, [x0]
+    cmp     w0, w22
+    b.lt    1f
+    str     wzr, [x0]
+1:  ldr     x0, =font_ui_get
+    cbz     x0, 2f
+    bl      font_ui_get
+    b       3f
+2:  mov     w0, #0
+3:  str     w0, [sp, #40]           // selecionada (interface)
+    ldr     x0, =set_font_sel
+    ldr     w0, [x0]
+    cmp     w0, #0
+    b.ge    4f
+    ldr     w0, [sp, #40]
+    ldr     x1, =set_font_sel
+    str     w0, [x1]
+4:  add     w0, w19, #18
+    add     w1, w20, #84
+    sub     w2, w21, #36
+    ldr     x0, =set_font_sel
+    ldr     w3, [x0]
+    ldr     x0, =set_font_first
+    ldr     w4, [x0]
+    mov     w5, #7
+    add     w0, w19, #18
+    bl      font_draw_selector
+    // hits das 7 linhas
+    mov     w0, #0
+    str     w0, [sp, #44]
+5:  ldr     w0, [sp, #44]
+    cmp     w0, #7
+    b.ge    6f
+    add     w0, w19, #18
+    mov     w1, #34
+    ldr     w2, [sp, #44]
+    mul     w1, w2, w1
+    add     w1, w1, w20
+    add     w1, w1, #84
+    sub     w2, w21, #36
+    mov     w3, #34
+    ldr     w4, [sp, #44]
+    add     w4, w4, #460
+    bl      set_hit
+    ldr     w0, [sp, #44]
+    add     w0, w0, #1
+    str     w0, [sp, #44]
+    b       5b
+6:  add     w0, w19, #18
+    add     w1, w20, #330
+    mov     w2, #104
+    ldr     x3, =str_btn_anterior
+    mov     w4, #478
+    mov     w5, #0
+    bl      set_btn
+    add     w0, w19, #132
+    add     w1, w20, #330
+    mov     w2, #92
+    ldr     x3, =str_btn_proxima
+    mov     w4, #479
+    mov     w5, #0
+    bl      set_btn
+    // previa da selecionada + tamanho
+    add     w0, w19, #18
+    add     w1, w20, #376
+    ldr     x0, =set_font_sel
+    ldr     w2, [x0]
+    ldr     w3, =COL_INK
+    add     w0, w19, #18
+    bl      font_draw_preview
+    add     w0, w19, #18
+    add     w1, w20, #420
+    mov     w2, #150
+    ldr     x3, =str_set_font_use
+    mov     w4, #483
+    mov     w5, #1
+    bl      set_btn
+    add     w0, w19, #178
+    add     w1, w20, #420
+    mov     w2, #170
+    ldr     x3, =str_set_font_install
+    mov     w4, #484
+    mov     w5, #0
+    bl      set_btn
+    add     w0, w19, #358
+    add     w1, w20, #420
+    mov     w2, #132
+    ldr     x3, =str_set_font_remove
+    mov     w4, #485
+    mov     w5, #0
+    bl      set_btn
+    // tamanho: 12/15/18
+    mov     w0, #0
+    str     w0, [sp, #44]
+7:  ldr     w0, [sp, #44]
+    cmp     w0, #3
+    b.ge    set_fonts_done
+    mov     w1, #76
+    mul     w1, w0, w1
+    add     w0, w19, #240
+    add     w0, w0, w1
+    add     w1, w20, #330
+    mov     w2, #66
+    ldr     x3, =set_font_sizes
+    ldr     w4, [sp, #44]
+    ldr     x3, [x3, w4, uxtw #3]
+    add     w4, w4, #480
+    ldr     x5, =cfg_font_size
+    ldr     w5, [x5]
+    ldr     x6, =set_font_size_vals
+    ldr     w0, [sp, #44]
+    ldr     w6, [x6, w0, uxtw #2]
+    cmp     w5, w6
+    cset    w5, eq
+    mov     w1, #76
+    mul     w1, w0, w1
+    add     w0, w19, #240
+    add     w0, w0, w1
+    add     w1, w20, #330
+    bl      set_btn
+    ldr     w0, [sp, #44]
+    add     w0, w0, #1
+    str     w0, [sp, #44]
+    b       7b
+set_fonts_no_engine:
+    add     w0, w19, #18
+    add     w1, w20, #92
+    ldr     x2, =str_set_font_no_engine
+    ldr     w3, =COL_MUTED
+    bl      draw_text_small
+    add     w0, w19, #18
+    add     w1, w20, #120
+    ldr     x2, =str_set_font_builtin
+    ldr     w3, =COL_INK
+    bl      draw_text_small
+set_fonts_done:
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    b       set_draw_done
+
+// settings_font_open: x0=caminho .ttf/.otf (Gerenciador)
+// Abre Configuracoes > Fontes e pergunta (nao instala).
+settings_font_open:
+    stp     x19, x30, [sp, #-16]!
+    mov     x19, x0
+    ldr     x0, =set_font_pending
+    mov     x1, x19
+    bl      fm_strcpy
+    // nome base p/ dialogo
+    mov     x0, x19
+    mov     x1, x0
+1:  ldrb    w2, [x0]
+    cbz     w2, 2f
+    cmp     w2, #'/'
+    b.ne    3f
+    add     x1, x0, #1
+3:  add     x0, x0, #1
+    b       1b
+2:  ldr     x0, =set_font_pending_name
+    bl      fm_strcpy
+    // familia/estilo se o motor existir
+    ldr     x0, =font_install_info
+    cbz     x0, 4f
+    sub     sp, sp, #128
+    ldr     x0, =set_font_pending
+    mov     x1, sp
+    bl      font_install_info
+    cbnz    w0, 5f
+    ldr     x0, =set_font_pending_name
+    mov     x1, sp
+    bl      fm_strcpy
+5:  add     sp, sp, #128
+4:  ldr     x0, =set_section
+    mov     w1, #SET_SEC_FONTS
+    str     w1, [x0]
+    mov     w0, #APP_SETTINGS
+    bl      app_raise
+    ldp     x19, x30, [sp], #16
+    ret
+
 
 // ---- Som ----
 set_draw_sound:
@@ -1473,8 +2429,19 @@ set_draw_look:
     mov     w5, #10
     bl      set_row_switch
     add     w0, w24, #18
-    add     w1, w20, #426
-    ldr     x2, =str_set_look_note
+    add     w1, w20, #412
+    mov     w2, #300
+    ldr     x3, =str_set_font_row
+    mov     w4, #486
+    mov     w5, #0
+    bl      set_btn
+    add     w0, w24, #330
+    add     w1, w20, #424
+    ldr     x2, =cfg_font_name
+    ldrb    w0, [x2]
+    cbnz    w0, 1f
+    ldr     x2, =str_set_font_default
+1:  add     w0, w24, #330
     ldr     w3, =COL_MUTED
     bl      draw_text_small
     b       set_draw_done
@@ -1532,10 +2499,20 @@ set_row_pm:
     mov     w3, #12
     mov     w4, w24
     bl      set_btn_icon
+    // campo centrado entre os botoes - e + (respiro 6):
+    // botoes terminam/comecam em dw-146 e dw-62; centro dw-104
+    add     w0, w19, w21
+    sub     w0, w0, #140
+    add     w1, w20, #4
+    mov     w2, #72
+    mov     w3, #36
+    mov     w4, #10
+    ldr     w5, =0x00F2EEE2
+    bl      fill_squircle_rect
     mov     x0, x23
     bl      text_width
     add     w1, w19, w21
-    sub     w1, w1, #82
+    sub     w1, w1, #104
     lsr     w0, w0, #1
     sub     w0, w1, w0
     add     w1, w20, #13
@@ -1566,11 +2543,8 @@ set_draw_time:
     str     w1, [sp, #68]
     str     w2, [sp, #72]
     // data atual formatada AAAA-MM-DD (simples, com fmt_dec)
-    ldr     x0, =set_val_buf
-    ldr     w1, [sp, #64]
-    str     x0, [sp, #80]
-    mov     x0, x1
-    ldr     x1, [sp, #80]
+    ldr     w0, [sp, #64]
+    ldr     x1, =set_val_buf
     bl      fmt_dec
     mov     w0, w24
     add     w1, w20, #84
@@ -1638,6 +2612,26 @@ set_draw_time:
     ldr     x4, =set_val_buf
     mov     w5, #28
     bl      set_row_pm
+    // formato 12h/24h (toggle pilula via botao)
+    add     w0, w24, #18
+    add     w1, w20, #346
+    ldr     x2, =str_set_hora_fmt
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    add     w0, w24, w25
+    sub     w0, w0, #150
+    add     w1, w20, #338
+    mov     w2, #132
+    ldr     x0, =cfg_hora12
+    ldr     w0, [x0]
+    ldr     x3, =str_fmt_24
+    cbz     w0, 1f
+    ldr     x3, =str_fmt_12
+1:  mov     w4, #34
+    mov     w5, #1
+    add     w0, w24, w25
+    sub     w0, w0, #150
+    bl      set_btn
     add     w0, w24, #18
     add     w1, w20, #422
     ldr     x2, =str_set_time_note
@@ -1708,7 +2702,9 @@ set_draw_store:
     ldr     w5, =COL_AMBER_L
     ldr     w6, =COL_AMBER
     bl      gradient_rounded_rect
-3:  ldr     x0, =fm_count
+3:  ldr     x0, =set_fs_stats
+    bl      fs_stats
+    ldr     x0, =set_fs_stats
     ldr     w0, [x0]
     ldr     x1, =set_val_buf
     bl      fmt_dec
@@ -1727,15 +2723,38 @@ set_draw_store:
     ldr     x3, =str_set_trash_n
     ldr     x4, =set_val_buf
     bl      set_row_val
-    add     w0, w24, #18
-    add     w1, w20, #392
+    // categorias reais (bytes -> KB formatado)
+    mov     w26, #0
+1:  cmp     w26, #5
+    b.ge    2f
+    ldr     x0, =set_fs_stats
+    mov     w1, #12
+    add     w1, w1, w26, lsl #2
+    ldr     w0, [x0, x1]
+    lsr     w0, w0, #10
+    ldr     x1, =set_val_buf
+    bl      fmt_size_kb
+    mov     w0, w24
+    mov     w1, #36
+    mul     w1, w26, w1
+    add     w1, w1, w20
+    add     w1, w1, #300
+    mov     w2, w25
+    ldr     x3, =set_cat_names
+    ldr     x3, [x3, w26, uxtw #3]
+    ldr     x4, =set_val_buf
+    bl      set_row_val
+    add     w26, w26, #1
+    b       1b
+2:  add     w0, w24, #18
+    add     w1, w20, #492
     mov     w2, #190
     ldr     x3, =str_set_open_files
     mov     w4, #30
     mov     w5, #1
     bl      set_btn
     add     w0, w24, #224
-    add     w1, w20, #392
+    add     w1, w20, #492
     mov     w2, #190
     ldr     x3, =str_set_open_trash
     mov     w4, #31
@@ -1743,18 +2762,81 @@ set_draw_store:
     bl      set_btn
     b       set_draw_done
 
-// ---- Aplicativos (.pia instalados em /Aplicativos) ----
-// Lista os .pia da pasta /Aplicativos (PiOSFS v3) com
-// Abrir (janela do sistema, pia_wm_open_by_name) e
-// Desinstalar por item. A desinstalacao usa
-// pia_uninstall_hook (gui.S); sem hook, apaga o arquivo.
+// ---- Aplicativos (fabrica .pia + utilizador) ----
+// Lista paginada (7 por pagina): os 21 de fabrica sempre
+// (instalados ou nao, com Instalar/Desinstalar; protegidos
+// sem desinstalar) e depois os do utilizador. Rodape com
+// Anterior/Proxima e «Restaurar aplicativos padrao».
+// A lista vem da cache pia_wm_list (sem reler o disco a
+// cada redesenho); acoes refrescam cache/gaveta/dock.
+.equ SET_APPS_POR_PAGINA, 7
+
+// set_apps_user_count: -> w0=apps do utilizador na cache
+set_apps_user_count:
+    mov     w0, #0
+    mov     w1, #0
+1:  ldr     x2, =pia_wm_count
+    ldr     w2, [x2]
+    cmp     w1, w2
+    b.ge    9f
+    mov     w2, #96
+    mul     w2, w1, w2
+    ldr     x3, =pia_wm_list
+    ldr     w2, [x3, w2, uxtw]
+    // origem em +72: reler com offset
+    mov     w2, #96
+    mul     w2, w1, w2
+    add     w2, w2, #72
+    ldr     x3, =pia_wm_list
+    ldr     w2, [x3, w2, uxtw]
+    cbnz    w2, 2f
+    add     w0, w0, #1
+2:  add     w1, w1, #1
+    b       1b
+9:  ret
+
+// set_apps_total: -> w0=linhas (20 fabrica + utilizador)
+set_apps_total:
+    stp     x29, x30, [sp, #-16]!
+    bl      set_apps_user_count
+    add     w0, w0, #18
+    ldp     x29, x30, [sp], #16
+    ret
+
+// set_apps_user_entry: w0=n do utilizador -> x0=entrada/0,
+// w1=indice na cache
+set_apps_user_entry:
+    mov     w1, #0                 // indice cache
+    mov     w2, #0                 // contados
+1:  ldr     x3, =pia_wm_count
+    ldr     w3, [x3]
+    cmp     w1, w3
+    b.ge    9f
+    mov     w3, #96
+    mul     w3, w1, w3
+    ldr     x4, =pia_wm_list
+    add     x4, x4, w3, uxtw
+    ldr     w3, [x4, #72]
+    cbnz    w3, 2f
+    cmp     w2, w0
+    b.eq    8f
+    add     w2, w2, #1
+2:  add     w1, w1, #1
+    b       1b
+8:  mov     x0, x4
+    ret
+9:  mov     x0, #0
+    mov     w1, #-1
+    ret
+
 set_draw_apps:
-    stp     x19, x20, [sp, #-64]!
+    stp     x19, x20, [sp, #-96]!
     stp     x21, x22, [sp, #16]
-    str     x30, [sp, #32]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    str     x30, [sp, #80]
     mov     w19, w24                // dx
     mov     w20, w25                // dw
-    mov     w0, w19
     ldr     x0, =win_content_y
     ldr     w21, [x0]               // cy
     mov     w0, w19
@@ -1762,133 +2844,340 @@ set_draw_apps:
     mov     w2, w20
     mov     w3, #380
     bl      set_card
-    ldr     x0, =str_apps_dir
-    bl      fs_resolve_path
-    cmp     w0, #0
-    b.le    set_apps_empty
-    ldr     x1, =set_apps_dirents
-    mov     w2, #16
-    bl      fs_list_dir
-    cmp     w0, #0
-    b.le    set_apps_empty
-    mov     w22, w0                 // n
-    ldr     x0, =set_apps_count
-    str     w22, [x0]
-    mov     w21, #0                 // i
-set_apps_loop:
-    cmp     w21, w22
-    b.ge    set_apps_done
-    cmp     w21, #8
-    b.ge    set_apps_done
-    ldr     x0, =set_apps_dirents
-    mov     w1, #48
-    mul     w1, w21, w1
-    add     x0, x0, w1, uxtw
-    str     x0, [sp, #40]
-    mov     w0, #44
-    mul     w0, w21, w0
-    ldr     x1, =win_content_y
-    ldr     w1, [x1]
-    add     w0, w0, w1
-    add     w0, w0, #92
-    str     w0, [sp, #48]           // y linha
-    add     w0, w19, #18
-    ldr     w1, [sp, #48]
-    add     w1, w1, #6
-    mov     w2, #9
-    bl      fm_type_icon
-    add     w0, w19, #50
-    ldr     w1, [sp, #48]
-    add     w1, w1, #10
-    ldr     x2, [sp, #40]
+    bl      set_apps_total
+    mov     w22, w0                 // total linhas
+    // pagina valida
+    add     w0, w22, #(SET_APPS_POR_PAGINA-1)
+    mov     w1, #SET_APPS_POR_PAGINA
+    udiv    w23, w0, w1             // paginas
+    cmp     w23, #1
+    b.ge    1f
+    mov     w23, #1
+1:  ldr     x0, =set_apps_page
+    ldr     w24, [x0]
+    cmp     w24, w23
+    b.lt    1f
+    sub     w24, w23, #1
+    ldr     x0, =set_apps_page
+    str     w24, [x0]
+1:  cmp     w24, #0
+    b.ge    1f
+    mov     w24, #0
+    ldr     x0, =set_apps_page
+    str     w24, [x0]
+1:  mov     w25, #0                 // linha na pagina
+set_apps_row_loop:
+    cmp     w25, #SET_APPS_POR_PAGINA
+    b.ge    set_apps_footer
+    mov     w0, #SET_APPS_POR_PAGINA
+    mul     w26, w24, w0
+    add     w26, w26, w25           // linha global
+    cmp     w26, w22
+    b.ge    set_apps_footer
+    mov     w0, #42
+    mul     w0, w25, w0
+    add     w0, w0, w21
+    add     w0, w0, #90
+    str     w0, [sp, #64]           // y da linha
+    cmp     w26, #18
+    b.ge    set_apps_row_user
+    // --- fabrica: id = linha ---
+    mov     w0, w26
+    add     w1, w19, #18
+    ldr     w2, [sp, #64]
+    mov     w3, #32
+    mov     w4, #26
+    mov     w5, #0
+    mov     w6, #0
+    mov     w7, #0
+    mov     w8, #0
+    bl      draw_app_icon_ex
+    add     w0, w19, #62
+    ldr     w1, [sp, #64]
+    mov     w0, w26
+    bl      app_title_ptr
+    mov     x2, x0
     ldr     w3, =COL_INK
     bl      draw_text_t
-    ldr     x0, [sp, #40]
-    bl      set_name_is_pia
-    cbz     w0, 1f
+    mov     w0, w26
+    bl      pia_factory_entry
+    ldr     w0, [x0, #24]           // flags
+    str     w0, [sp, #68]
+    mov     w0, w26
+    bl      pia_wm_factory_entry
+    str     x0, [sp, #72]           // entrada ou 0
+    add     w0, w19, #62
+    ldr     w1, [sp, #64]
+    add     w1, w1, #20
+    ldr     x0, [sp, #72]
+    cbz     x0, 1f
+    ldr     w2, [sp, #68]
+    tst     w2, #1
+    b.ne    2f
+    tst     w2, #2
+    b.ne    3f
+    ldr     x2, =str_apps_fabrica_pia
+    b       4f
+2:  ldr     x2, =str_apps_protegido
+    b       4f
+3:  ldr     x2, =str_apps_fabrica_interno
+    b       4f
+1:  ldr     x2, =str_apps_nao_instalado
+4:  mov     w0, w0
+    add     w0, w19, #62
+    ldr     w3, =COL_MUTED
+    bl      draw_text_small
+    ldr     x0, [sp, #72]
+    cbz     x0, set_apps_btn_install
+    // Abrir
     add     w0, w19, w20
     sub     w0, w0, #252
-    ldr     w1, [sp, #48]
+    ldr     w1, [sp, #64]
     mov     w2, #92
     ldr     x3, =str_btn_open_app
-    add     w4, w21, #70
+    add     w4, w26, #100
     mov     w5, #1
     bl      set_btn
-1:  add     w0, w19, w20
+    ldr     w0, [sp, #68]
+    tst     w0, #1
+    b.ne    set_apps_btn_protegido
+    add     w0, w19, w20
     sub     w0, w0, #150
-    ldr     w1, [sp, #48]
+    ldr     w1, [sp, #64]
     mov     w2, #132
     ldr     x3, =str_btn_uninstall
-    add     w4, w21, #50
+    add     w4, w26, #200
     mov     w5, #0
     bl      set_btn
-    add     w21, w21, #1
-    b       set_apps_loop
-set_apps_empty:
-    ldr     x0, =set_apps_count
-    str     wzr, [x0]
+    b       set_apps_row_next
+set_apps_btn_protegido:
+    add     w0, w19, w20
+    sub     w0, w0, #150
+    ldr     w1, [sp, #64]
+    mov     w2, #132
+    ldr     x3, =str_btn_protegido
+    mov     w4, #399                // sem acao
+    mov     w5, #0
+    bl      set_btn
+    b       set_apps_row_next
+set_apps_btn_install:
+    ldr     x0, =set_restore_mode
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    ldr     x0, =set_restore_mask
+    ldr     w0, [x0]
+    mov     w1, #1
+    lsl     w1, w1, w26
+    tst     w0, w1
+    ldr     x3, =str_check_off
+    b.eq    2f
+    ldr     x3, =str_check_on
+2:  add     w0, w19, w20
+    sub     w0, w0, #150
+    ldr     w1, [sp, #64]
+    mov     w2, #132
+    add     w4, w26, #320
+    mov     w5, #0
+    bl      set_btn
+    b       set_apps_row_next
+1:  add     w0, w19, w20
+    sub     w0, w0, #150
+    ldr     w1, [sp, #64]
+    mov     w2, #132
+    ldr     x3, =str_btn_install
+    add     w4, w26, #200
+    mov     w5, #1
+    bl      set_btn
+    b       set_apps_row_next
+set_apps_row_user:
+    sub     w0, w26, #18
+    bl      set_apps_user_entry
+    cbz     x0, set_apps_footer
+    str     w1, [sp, #68]           // indice na cache
     add     w0, w19, #18
-    ldr     x1, =win_content_y
-    ldr     w1, [x1]
-    add     w1, w1, #100
-    ldr     x2, =str_apps_none
+    ldr     w1, [sp, #64]
+    mov     w2, #9
+    bl      fm_type_icon
+    ldr     w0, [sp, #68]
+    add     w1, w19, #20
+    ldr     w2, [sp, #64]
+    add     w2, w2, #2
+    mov     w3, #28
+    bl      pia_wm_draw_list_icon
+    ldr     w0, [sp, #68]
+    bl      pia_wm_label
+    mov     x2, x0
+    add     w0, w19, #62
+    ldr     w1, [sp, #64]
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    add     w0, w19, #62
+    ldr     w1, [sp, #64]
+    add     w1, w1, #20
+    ldr     x2, =str_apps_utilizador
+    ldr     w3, =COL_MUTED
+    bl      draw_text_small
+    add     w0, w19, w20
+    sub     w0, w0, #252
+    ldr     w1, [sp, #64]
+    mov     w2, #92
+    ldr     x3, =str_btn_open_app
+    add     w4, w26, #100
+    mov     w5, #1
+    bl      set_btn
+    add     w0, w19, w20
+    sub     w0, w0, #150
+    ldr     w1, [sp, #64]
+    mov     w2, #132
+    ldr     x3, =str_btn_uninstall
+    add     w4, w26, #200
+    mov     w5, #0
+    bl      set_btn
+set_apps_row_next:
+    add     w25, w25, #1
+    b       set_apps_row_loop
+set_apps_footer:
+    // Anterior | Pagina x/y | Proxima | Restaurar padrao
+    add     w0, w19, #18
+    add     w1, w21, #404
+    mov     w2, #104
+    ldr     x3, =str_btn_anterior
+    mov     w4, #300
+    mov     w5, #0
+    bl      set_btn
+    add     w0, w19, #132
+    add     w1, w21, #404
+    mov     w2, #92
+    ldr     x3, =str_btn_proxima
+    mov     w4, #301
+    mov     w5, #0
+    bl      set_btn
+    add     w0, w19, w20
+    sub     w0, w0, #262
+    add     w1, w21, #404
+    mov     w2, #244
+    ldr     x3, =str_btn_restaurar
+    mov     w4, #302
+    mov     w5, #1
+    bl      set_btn
+    // "Pagina x/y" centrado entre Proxima e Restaurar
+    sub     sp, sp, #32
+    ldr     x0, =str_pagina
+    mov     x1, sp
+    bl      fm_strcpy
+    mov     x0, sp
+    bl      fm_strlen
+    add     w24, w24, #1
+    add     w24, w24, #'0'
+    strb    w24, [sp, w0, uxtw]
+    add     w0, w0, #1
+    mov     w1, #'/'
+    strb    w1, [sp, w0, uxtw]
+    add     w0, w0, #1
+    add     w23, w23, #'0'
+    strb    w23, [sp, w0, uxtw]
+    add     w0, w0, #1
+    strb    wzr, [sp, w0, uxtw]
+    mov     x0, sp
+    bl      text_width
+    add     w1, w19, #234           // inicio da zona livre
+    add     w2, w19, w20
+    sub     w2, w2, #272            // fim da zona livre
+    sub     w2, w2, w1
+    sub     w2, w2, w0
+    asr     w2, w2, #1
+    add     w0, w1, w2
+    add     w1, w21, #414
+    mov     x2, sp
     ldr     w3, =COL_MUTED
     bl      draw_text_t
-set_apps_done:
-    ldr     x30, [sp, #32]
+    add     sp, sp, #32
+    ldr     x0, =set_restore_mode
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    add     w0, w19, #18
+    add     w1, w21, #448
+    mov     w2, #190
+    ldr     x3, =str_btn_restore_sel
+    mov     w4, #303
+    mov     w5, #1
+    bl      set_btn
+    add     w0, w19, #218
+    add     w1, w21, #448
+    mov     w2, #130
+    ldr     x3, =str_btn_restore_all
+    mov     w4, #304
+    mov     w5, #0
+    bl      set_btn
+    add     w0, w19, #358
+    add     w1, w21, #448
+    mov     w2, #100
+    ldr     x3, =str_btn_back2
+    mov     w4, #305
+    mov     w5, #0
+    bl      set_btn
+1:  ldr     x0, =set_uninstall_pending
+    ldr     w0, [x0]
+    cbz     w0, 2f
+    add     w0, w19, #90
+    add     w1, w21, #190
+    sub     w2, w20, #180
+    mov     w3, #130
+    bl      set_card
+    add     w0, w19, #114
+    add     w1, w21, #214
+    ldr     x2, =str_confirm_uninstall
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    add     w0, w19, #114
+    add     w1, w21, #246
+    ldr     x2, =str_confirm_uninstall2
+    ldr     w3, =COL_MUTED
+    bl      draw_text_small
+    add     w0, w19, #114
+    add     w1, w21, #276
+    mov     w2, #110
+    ldr     x3, =str_btn_desinstalar_conf
+    mov     w4, #310
+    mov     w5, #1
+    bl      set_btn
+    add     w0, w19, #234
+    add     w1, w21, #276
+    mov     w2, #110
+    ldr     x3, =str_btn_cancelar_conf
+    mov     w4, #311
+    mov     w5, #0
+    bl      set_btn
+2:  ldr     x30, [sp, #80]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
     ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #64
+    ldp     x19, x20, [sp], #96
     b       set_draw_done
 
-// set_name_is_pia: x0=nome -> w0=1 se termina em .pia
-set_name_is_pia:
+// set_apps_row_name: w0=linha -> x0=nome UTF-8 ou 0
+set_apps_row_name:
     stp     x19, x30, [sp, #-16]!
-    mov     x19, x0
-    bl      fm_strlen
-    cmp     w0, #5
-    b.lt    9f
-    add     x0, x19, w0, uxtw
-    sub     x0, x0, #4
-    ldr     x1, =str_pia_ext
-    bl      strcmp
-    cmp     w0, #0
-    cset    w0, eq
+    cmp     w0, #18
+    b.ge    1f
+    bl      pia_factory_entry
+    cbz     x0, 9f
+    ldr     x0, [x0]
     b       8f
-9:  mov     w0, #0
+1:  sub     w0, w0, #18
+    bl      set_apps_user_entry
+    // x0 = entrada (nome em +0) ou 0
 8:  ldp     x19, x30, [sp], #16
     ret
+9:  mov     x0, #0
+    b       8b
 
-// set_open_app: w0=indice na lista; abre na janela .pia
+// set_open_app: w0=linha; abre (fabrica interno/.pia ou
+// utilizador) pela janela do sistema
 set_open_app:
-    stp     x19, x20, [sp, #-48]!
-    str     x30, [sp, #16]
-    mov     w19, w0
-    ldr     x0, =set_apps_count
-    ldr     w0, [x0]
-    cmp     w19, w0
-    b.ge    9f
-    ldr     x0, =set_apps_dirents
-    mov     w1, #48
-    mul     w1, w19, w1
-    add     x20, x0, w1, uxtw
-    mov     x0, x20
-    bl      set_name_is_pia
-    cbz     w0, 9f
-    mov     x0, x20
-    bl      fm_strlen
-    sub     w0, w0, #4              // sem ".pia"
-    cmp     w0, #63
-    b.gt    9f
-    ldr     x1, =set_apps_name
-    mov     w2, #0
-1:  cmp     w2, w0
-    b.ge    2f
-    ldrb    w3, [x20, x2]
-    strb    w3, [x1, x2]
-    add     w2, w2, #1
-    b       1b
-2:  strb    wzr, [x1, x2]
-    ldr     x0, =set_apps_name
+    stp     x19, x30, [sp, #-16]!
+    bl      set_apps_row_name
+    cbz     x0, 9f
     bl      pia_wm_open_by_name
     cbnz    w0, 8f
     ldr     x0, =str_apps_opened
@@ -1896,53 +3185,90 @@ set_open_app:
     b       9f
 8:  ldr     x0, =str_apps_open_err
     bl      set_set_status
-9:  ldr     x30, [sp, #16]
-    ldp     x19, x20, [sp], #48
+9:  ldp     x19, x30, [sp], #16
     ret
 
-// set_uninstall_app: w0=indice na lista
-set_uninstall_app:
+// set_install_uninstall_app: w0=linha. Fabrica nao
+// instalada instala; instalada/utilizador desinstala
+// (fechando a janela primeiro). Protegido recusa.
+set_install_uninstall_app:
     stp     x19, x20, [sp, #-48]!
     str     x30, [sp, #16]
-    mov     w19, w0
-    ldr     x0, =set_apps_count
-    ldr     w0, [x0]
-    cmp     w19, w0
-    b.ge    9f
-    ldr     x0, =set_apps_dirents
-    mov     w1, #48
-    mul     w1, w19, w1
-    add     x20, x0, w1, uxtw
-    // caminho /Aplicativos/<nome>
-    ldr     x0, =set_apps_path
-    ldr     x1, =str_apps_prefix
-    bl      fm_strcpy
-    ldr     x0, =set_apps_path
-    bl      fm_strlen
-    ldr     x1, =set_apps_path
-    add     x0, x1, w0, uxtw
-    mov     x1, x20
-    bl      fm_strcpy
-    ldr     x0, =pia_uninstall_hook
-    ldr     x0, [x0]
-    cbz     x0, 1f
-    ldr     x0, =set_apps_path
-    ldr     x1, =pia_uninstall_hook
-    ldr     x1, [x1]
-    blr     x1
-    b       2f
-1:  ldr     x0, =set_apps_path
-    bl      fs_delete_tree
-2:  cbnz    w0, 8f
-    bl      pia_wm_refresh          // gaveta sem o desinstalado
+    mov     w19, w0                 // linha
+    cmp     w19, #18
+    b.ge    set_iu_user
+    mov     w0, w19
+    bl      pia_wm_factory_entry
+    cbnz    x0, set_iu_uninstall
+    mov     w0, w19
+    bl      pia_factory_install_one
+    cbnz    w0, 8f
+    bl      pia_wm_refresh
+    bl      dock_rebuild
+    ldr     x0, =str_apps_installed
+    bl      set_set_status
+    b       9f
+set_iu_user:
+    sub     w0, w19, #18
+    bl      set_apps_user_entry
+    cbz     x0, 9f
+set_iu_uninstall:
+    mov     w0, w19
+    bl      set_apps_row_name
+    cbz     x0, 9f
+    mov     x20, x0                 // nome
+    // fechar se estiver aberto (janela .pia ou interna)
+    mov     x0, x20
+    bl      pia_find_running
+    cmp     w0, #0
+    b.lt    1f
+    bl      pia_slot_window_id
+    cmp     w0, #0
+    b.lt    1f
+    mov     w1, #1
+    bl      pia_wm_close_window
+1:  cmp     w19, #18
+    b.ge    2f
+    mov     w0, w19
+    bl      app_is_open
+    cbz     w0, 2f
+    mov     w0, w19
+    bl      app_close
+2:  mov     x0, x20
+    bl      pia_uninstall
+    cbnz    w0, 8f
+    bl      pia_wm_refresh
+    bl      dock_rebuild
     ldr     x0, =str_apps_uninstalled
     bl      set_set_status
     b       9f
-8:  ldr     x0, =str_apps_uninstall_err
+8:  cmp     w0, #-13
+    b.ne    7f
+    ldr     x0, =str_apps_protegido_err
     bl      set_set_status
-9:  ldr     x30, [sp, #16]
-    ldp     x19, x20, [sp], #48
+    b       9f
+7:  ldr     x0, =str_apps_uninstall_err
+    bl      set_set_status
+9:  ldp     x19, x20, [sp], #48
     ret
+
+// set_restore_factory: Restaurar aplicativos padrao
+set_restore_factory:
+    stp     x19, x30, [sp, #-16]!
+    bl      pia_factory_restore
+    mov     w19, w0
+    bl      pia_wm_refresh
+    bl      dock_rebuild
+    cmp     w19, #0
+    b.lt    8f
+    ldr     x0, =str_apps_restored
+    bl      set_set_status
+    b       9f
+8:  ldr     x0, =str_apps_restore_err
+    bl      set_set_status
+9:  ldp     x19, x30, [sp], #16
+    ret
+
 
 // ---- Sobre ----
 set_draw_about:
@@ -1972,11 +3298,12 @@ set_draw_about:
     ldr     x2, =str_set_about_ver
     ldr     w3, =COL_MUTED
     bl      draw_text_t
+    bl      hal_board_name          // placa detetada (hal.S)
+    mov     x4, x0
     mov     w0, w24
     add     w1, w20, #206
     mov     w2, w25
     ldr     x3, =str_set_cpu
-    ldr     x4, =str_set_cpu_v
     bl      set_row_val
     mov     w0, w24
     add     w1, w20, #238
@@ -2037,16 +3364,471 @@ set_toggle_var:
     mov     w0, w1
     ret
 
+// set_action_new: w19=acao >=400 (rede/bt/fontes)
+set_action_new:
+    stp     x19, x20, [sp, #-48]!
+    str     x30, [sp, #16]
+    mov     w20, w19
+    cmp     w20, #420
+    b.eq    san_apply_lan
+    cmp     w20, #421
+    b.eq    san_apply_wifi
+    cmp     w20, #430
+    b.eq    san_bt_search
+    cmp     w20, #440
+    b.lt    san_field
+    cmp     w20, #444
+    b.le    san_bt_pair
+    cmp     w20, #450
+    b.lt    san_done
+    cmp     w20, #451
+    b.le    san_bt_unpair
+    cmp     w20, #460
+    b.lt    san_done
+    cmp     w20, #466
+    b.le    san_font_row
+    cmp     w20, #478
+    b.eq    san_font_prev
+    cmp     w20, #479
+    b.eq    san_font_next
+    cmp     w20, #480
+    b.lt    san_done
+    cmp     w20, #482
+    b.le    san_font_size
+    cmp     w20, #483
+    b.eq    san_font_use
+    cmp     w20, #484
+    b.eq    san_font_install_btn
+    cmp     w20, #485
+    b.eq    san_font_remove
+    cmp     w20, #486
+    b.eq    san_font_section
+    cmp     w20, #487
+    b.eq    san_font_install_yes
+    cmp     w20, #488
+    b.eq    san_font_install_no
+    cmp     w20, #490
+    b.eq    san_ssh_toggle
+    cmp     w20, #491
+    b.eq    san_ssh_field
+    cmp     w20, #492
+    b.eq    san_ssh_apply
+    b       san_done
+// SSH: so preferencia guardada; o servidor entra apos a
+// fase TLS (ssh.S). Nada escuta em porta nenhuma ainda.
+san_ssh_toggle:
+    ldr     x0, =cfg_ssh_on
+    bl      set_toggle_var
+    bl      settings_save
+    ldr     x0, =cfg_ssh_on
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    ldr     x0, =str_ssh_saved_on
+    bl      set_set_status
+    b       san_done
+1:  ldr     x0, =str_ssh_saved_off
+    bl      set_set_status
+    b       san_done
+san_ssh_field:
+    ldr     x0, =cfg_ssh_port
+    ldr     w0, [x0]
+    ldr     x1, =set_ssh_port_buf
+    bl      fmt_dec
+    mov     w0, #1
+    ldr     x1, =set_ssh_focus
+    str     w0, [x1]
+    b       san_done
+san_ssh_apply:
+    ldr     x0, =set_ssh_port_buf
+    bl      ssh_port_parse
+    cmp     w0, #0
+    b.lt    1f
+    bl      ssh_set_port
+    ldr     x0, =set_ssh_focus
+    str     wzr, [x0]
+    bl      settings_save
+    ldr     x0, =str_ssh_port_saved
+    bl      set_set_status
+    b       san_done
+1:  ldr     x0, =str_ssh_port_bad
+    bl      set_set_status
+    b       san_done
+san_field:
+    cmp     w20, #415
+    b.gt    san_done
+    sub     w0, w20, #400
+    ldr     x1, =set_net_focus
+    str     w0, [x1]
+    b       san_done
+san_apply_lan:
+    mov     w0, #0
+    bl      set_net_apply
+    b       san_done
+san_apply_wifi:
+    mov     w0, #1
+    bl      set_net_apply
+    b       san_done
+san_bt_search:
+    ldr     x0, =cfg_bt_on
+    ldr     w0, [x0]
+    cbz     w0, san_bt_off
+    ldr     x0, =bt_present
+    ldr     w0, [x0]
+    cbnz    w0, 1f
+    bl      bt_power_on
+    ldr     x0, =bt_present
+    ldr     w0, [x0]
+    cbz     w0, san_bt_none
+1:  ldr     x0, =str_set_bt_searching
+    bl      set_set_status
+    bl      bt_scan
+    cmp     w0, #0
+    b.lt    san_bt_none
+    bl      bt_scan_names
+    ldr     x0, =str_set_bt_searched
+    bl      set_set_status
+    b       san_done
+san_bt_off:
+    ldr     x0, =str_set_bt_off_msg
+    bl      set_set_status
+    b       san_done
+san_bt_none:
+    ldr     x0, =str_set_bt_none
+    bl      set_set_status
+    b       san_done
+san_bt_pair:
+    sub     w0, w20, #440
+    mov     w1, #80                 // entrada bt_scan_table
+    mul     w0, w0, w1
+    ldr     x1, =bt_scan_table
+    add     x19, x1, w0, uxtw       // entrada (addr LE)
+    // guardar endereco de apresentacao (invertido)
+    sub     sp, sp, #16
+    mov     w0, #0
+1:  cmp     w0, #6
+    b.ge    2f
+    mov     w1, #5
+    sub     w1, w1, w0
+    ldrb    w1, [x19, x1]
+    strb    w1, [sp, x0]
+    add     w0, w0, #1
+    b       1b
+2:  str     x19, [sp, #8]          // entrada (addr LE)
+    mov     x0, sp
+    bl      set_bt_store_paired
+    ldr     x0, [sp, #8]            // bt_pair(addr LE, PIN=0)
+    mov     x1, #0
+    bl      bt_pair
+    cbnz    w0, 4f
+    ldr     x0, =str_set_bt_paired_ok
+    bl      set_set_status
+    b       5f
+4:  ldr     x0, =str_set_bt_pair_fail
+    bl      set_set_status
+    b       5f
+5:  add     sp, sp, #16
+    bl      settings_save
+    b       san_done
+san_bt_unpair:
+    sub     w0, w20, #450
+    bl      set_bt_remove_paired
+    bl      settings_save
+    ldr     x0, =str_set_bt_unpaired
+    bl      set_set_status
+    b       san_done
+san_font_row:
+    sub     w0, w20, #460
+    ldr     x1, =set_font_first
+    ldr     w1, [x1]
+    add     w0, w0, w1
+    ldr     x1, =set_font_sel
+    str     w0, [x1]
+    b       san_done
+san_font_prev:
+    ldr     x0, =set_font_first
+    ldr     w1, [x0]
+    sub     w1, w1, #7
+    cmp     w1, #0
+    b.ge    1f
+    mov     w1, #0
+1:  str     w1, [x0]
+    b       san_done
+san_font_next:
+    ldr     x0, =font_count
+    cbz     x0, san_done
+    bl      font_count
+    ldr     x1, =set_font_first
+    ldr     w2, [x1]
+    add     w2, w2, #7
+    cmp     w2, w0
+    b.ge    san_done
+    str     w2, [x1]
+    b       san_done
+san_font_size:
+    sub     w0, w20, #480
+    ldr     x1, =set_font_size_vals
+    ldr     w0, [x1, w0, uxtw #2]
+    ldr     x1, =cfg_font_size
+    str     w0, [x1]
+    bl      font_ui_set_size
+    bl      settings_save
+    ldr     x0, =str_set_font_size_saved
+    bl      set_set_status
+    b       san_done
+san_font_use:
+    ldr     x0, =font_ui_set
+    cbz     x0, san_font_no_engine
+    ldr     x0, =set_font_sel
+    ldr     w0, [x0]
+    bl      font_ui_set
+    ldr     x0, =font_ui_name
+    cbz     x0, 1f
+    bl      font_ui_name
+    mov     x1, x0
+    ldr     x0, =cfg_font_name
+    bl      fm_strcpy
+1:  bl      settings_save
+    ldr     x0, =str_set_font_applied
+    bl      set_set_status
+    b       san_done
+san_font_install_btn:
+    ldr     x0, =fm_pick_font
+    mov     w1, #1
+    str     w1, [x0]
+    mov     w0, #APP_FILES
+    bl      app_raise
+    ldr     x0, =str_set_font_pick
+    bl      set_set_status
+    b       san_done
+san_font_remove:
+    ldr     x0, =font_is_installed
+    cbz     x0, san_font_no_engine
+    ldr     x0, =set_font_sel
+    ldr     w0, [x0]
+    bl      font_is_installed
+    cbz     w0, san_font_builtin
+    ldr     x0, =font_remove_installed
+    cbz     x0, san_font_no_engine
+    ldr     x0, =set_font_sel
+    ldr     w0, [x0]
+    bl      font_remove_installed
+    cbnz    w0, san_font_err
+    ldr     x0, =set_font_sel
+    str     wzr, [x0]
+    ldr     x0, =str_set_font_removed
+    bl      set_set_status
+    b       san_done
+san_font_builtin:
+    ldr     x0, =str_set_font_builtin_no
+    bl      set_set_status
+    b       san_done
+san_font_section:
+    ldr     x0, =set_section
+    mov     w1, #SET_SEC_FONTS
+    str     w1, [x0]
+    b       san_done
+san_font_install_yes:
+    ldr     x0, =font_install_file
+    cbz     x0, san_font_no_engine
+    ldr     x0, =set_font_pending
+    bl      font_install_file
+    cmp     w0, #0
+    b.lt    san_font_err_neg
+    ldr     x0, =set_font_pending
+    strb    wzr, [x0]
+    ldr     x0, =str_set_font_installed
+    bl      set_set_status
+    b       san_done
+san_font_install_no:
+    ldr     x0, =set_font_pending
+    strb    wzr, [x0]
+    ldr     x0, =str_set_font_cancelled
+    bl      set_set_status
+    b       san_done
+san_font_no_engine:
+    ldr     x0, =str_set_font_no_engine
+    bl      set_set_status
+    b       san_done
+san_font_err_neg:
+    neg     w0, w0
+san_font_err:
+    mov     w19, w0
+    ldr     x0, =font_error_str
+    cbz     x0, san_font_no_engine
+    mov     w0, w19
+    bl      font_error_str
+    bl      set_set_status
+san_done:
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// set_bt_store_paired: x0=addr6 apresentacao -> w0=0/-1
+set_bt_store_paired:
+    ldr     x1, =cfg_bt_paired_n
+    ldr     w2, [x1]
+    cmp     w2, #4
+    b.ge    9f
+    mov     w3, #6
+    mul     w3, w2, w3
+    ldr     x4, =cfg_bt_paired
+    add     x4, x4, w3, uxtw
+    mov     w3, #0
+1:  cmp     w3, #6
+    b.ge    2f
+    ldrb    w5, [x0, x3]
+    strb    w5, [x4, x3]
+    add     w3, w3, #1
+    b       1b
+2:  add     w2, w2, #1
+    str     w2, [x1]
+    mov     w0, #0
+    ret
+9:  mov     w0, #-1
+    ret
+
+// set_bt_remove_paired: w0=indice
+set_bt_remove_paired:
+    stp     x19, x20, [sp, #-48]!
+    str     x30, [sp, #16]
+    mov     w19, w0
+    mov     w1, #6
+    mul     w0, w19, w1
+    ldr     x1, =cfg_bt_paired
+    add     x0, x1, w0, uxtw        // apresentacao
+    mov     w1, #0
+6:  cmp     w1, #6
+    b.ge    7f
+    mov     w2, #5
+    sub     w2, w2, w1
+    ldrb    w2, [x0, x2]
+    add     x3, sp, #24
+    strb    w2, [x3, x1]            // LE p/ bt_unpair
+    add     w1, w1, #1
+    b       6b
+7:  add     x0, sp, #24
+    bl      bt_unpair
+1:  ldr     x0, =cfg_bt_paired_n
+    ldr     w20, [x0]
+    cmp     w19, w20
+    b.ge    9f
+2:  add     w0, w19, #1
+    cmp     w0, w20
+    b.ge    3f
+    mov     w1, #6
+    mul     w2, w0, w1
+    ldr     x3, =cfg_bt_paired
+    add     x3, x3, w2, uxtw
+    mul     w2, w19, w1
+    ldr     x4, =cfg_bt_paired
+    add     x4, x4, w2, uxtw
+    mov     w1, #0
+4:  cmp     w1, #6
+    b.ge    5f
+    ldrb    w2, [x3, x1]
+    strb    w2, [x4, x1]
+    add     w1, w1, #1
+    b       4b
+5:  add     w19, w19, #1
+    b       2b
+3:  sub     w20, w20, #1
+    ldr     x0, =cfg_bt_paired_n
+    str     w20, [x0]
+9:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+
 settings_action:    // w0=acao w1=x absoluto do clique
     stp     x19, x20, [sp, #-48]!
     str     x30, [sp, #32]
     mov     w19, w0
     mov     w20, w1
-    cmp     w19, #70
+    cmp     w19, #600
     b.lt    0f
-    cmp     w19, #78
+    mov     w0, w19
+    bl      users_panel_action
+    b       9f
+0:  cmp     w19, #400
+    b.lt    0f
+    bl      set_action_new
+    b       9f
+0:  cmp     w19, #300
+    b.lt    0f
+    cmp     w19, #300
+    b.eq    act_apps_prev
+    cmp     w19, #301
+    b.eq    act_apps_next
+    cmp     w19, #302
+    b.ne    1f
+    ldr     x0, =set_restore_mode
+    mov     w1, #1
+    str     w1, [x0]
+    ldr     x0, =set_restore_mask
+    str     wzr, [x0]
+    b       9f
+1:  cmp     w19, #303
+    b.ne    1f
+    bl      set_restore_selected
+    b       9f
+1:  cmp     w19, #304
+    b.ne    1f
+    bl      set_restore_factory
+    ldr     x0, =set_restore_mode
+    str     wzr, [x0]
+    b       9f
+1:  cmp     w19, #305
+    b.ne    1f
+    ldr     x0, =set_restore_mode
+    str     wzr, [x0]
+    b       9f
+1:  cmp     w19, #310
+    b.ne    1f
+    ldr     x0, =set_uninstall_pending
+    ldr     w0, [x0]
+    sub     w0, w0, #1
+    ldr     x1, =set_uninstall_pending
+    str     wzr, [x1]
+    bl      set_install_uninstall_app
+    b       9f
+1:  cmp     w19, #311
+    b.ne    1f
+    ldr     x0, =set_uninstall_pending
+    str     wzr, [x0]
+    b       9f
+1:  cmp     w19, #320
+    b.lt    9f
+    cmp     w19, #338
     b.ge    9f
-    sub     w0, w19, #70            // Abrir aplicativo .pia
+    sub     w0, w19, #320
+    mov     w1, #1
+    lsl     w1, w1, w0
+    ldr     x0, =set_restore_mask
+    ldr     w2, [x0]
+    eor     w2, w2, w1
+    str     w2, [x0]
+    b       9f
+act_apps_prev:
+    ldr     x0, =set_apps_page
+    ldr     w1, [x0]
+    cbz     w1, 9f
+    sub     w1, w1, #1
+    str     w1, [x0]
+    b       9f
+act_apps_next:
+    ldr     x0, =set_apps_page
+    ldr     w1, [x0]
+    add     w1, w1, #1
+    str     w1, [x0]                // desenho limita a pagina
+    b       9f
+0:  cmp     w19, #200
+    b.lt    0f
+    sub     w0, w19, #200           // Instalar/Desinstalar
+    bl      set_install_uninstall_app
+    b       9f
+0:  cmp     w19, #100
+    b.lt    0f
+    sub     w0, w19, #100           // Abrir aplicativo
     bl      set_open_app
     b       9f
 0:  cmp     w19, #60
@@ -2056,21 +3838,20 @@ settings_action:    // w0=acao w1=x absoluto do clique
     b       act_wallpaper
 0:  cmp     w19, #40
     b.lt    1f
-    cmp     w19, #50
-    b.lt    1f
-    cmp     w19, #58
-    b.ge    9f
-    sub     w0, w19, #50
-    bl      set_uninstall_app
-    b       9f
-1:  sub     w0, w19, #40
-    cmp     w0, #9
+    sub     w0, w19, #40
+    cmp     w0, #13
     b.ge    9f
     ldr     x1, =set_section
     str     w0, [x1]
+    ldr     x1, =set_ssh_focus
+    str     wzr, [x1]
     cmp     w0, #SET_SEC_STORE
-    b.ne    9f
+    b.ne    1f
     bl      files_refresh
+    b       9f
+1:  cmp     w0, #SET_SEC_APPS
+    b.ne    9f
+    bl      pia_wm_refresh          // cache fresca ao entrar
     b       9f
 1:  cmp     w19, #1
     b.eq    act_net
@@ -2096,7 +3877,7 @@ settings_action:    // w0=acao w1=x absoluto do clique
     b.lt    2f
     cmp     w19, #13
     b.le    act_theme
-2:  cmp     w19, #20
+2:  cmp     w19, #18
     b.lt    3f
     cmp     w19, #29
     b.le    act_time
@@ -2104,7 +3885,34 @@ settings_action:    // w0=acao w1=x absoluto do clique
     b.eq    act_files
     cmp     w19, #31
     b.eq    act_trash
-    b       9f
+    cmp     w19, #32
+    b.eq    act_lan_dhcp
+    cmp     w19, #33
+    b.eq    act_wifi_dhcp
+    cmp     w19, #34
+    b.ne    1f
+    ldr     x0, =cfg_hora12
+    bl      set_toggle_var
+    b       act_save
+1:  cmp     w19, #35
+    b.ne    1f
+    ldr     x0, =cfg_idioma
+    str     wzr, [x0]
+    b       act_save
+1:  cmp     w19, #36
+    b.ne    9f
+    ldr     x0, =cfg_idioma
+    mov     w1, #1
+    str     w1, [x0]
+    b       act_save
+act_lan_dhcp:
+    ldr     x0, =cfg_lan_dhcp
+    bl      set_toggle_var
+    b       act_save
+act_wifi_dhcp:
+    ldr     x0, =cfg_wifi_dhcp
+    bl      set_toggle_var
+    b       act_save
 act_net:
     ldr     x0, =cfg_net_on
     bl      set_toggle_var
@@ -2121,15 +3929,7 @@ act_net:
     bl      set_set_status
     b       act_save
 act_dhcp:
-    mov     w0, #1
-    ldr     x1, =net_dhcp_state
-    str     w0, [x1]
-    ldr     x1, =net_dhcp_retries
-    str     wzr, [x1]
-    ldr     x1, =net_dhcp_deadline
-    str     xzr, [x1]
-    ldr     x1, =net_ready
-    str     wzr, [x1]
+    bl      net_config_apply_dhcp   // limpa IP e recomeca DHCP
     bl      net_poll
     ldr     x0, =str_set_dhcp_renewing
     bl      set_set_status
@@ -2143,15 +3943,11 @@ act_bt:
     ldr     x0, =cfg_bt_on
     bl      set_toggle_var
     cbz     w0, 1f
-    bl      bt_probe
+    bl      bt_power_on
     ldr     x0, =str_set_bt_probed
     bl      set_set_status
     b       act_save
-1:  mov     w0, #128                // BT_ON
-    mov     w1, #0
-    bl      net_mbox_set_expander_gpio
-    ldr     x0, =bt_present
-    str     wzr, [x0]
+1:  bl      bt_power_off
     ldr     x0, =str_set_bt_off
     bl      set_set_status
     b       act_save
@@ -2390,10 +4186,180 @@ settings_click:     // w0=lx w1=ly w2=direito (rel. janela)
     ldp     x19, x20, [sp], #64
     ret
 
+
+// set_net_key: w0=tecla -> w0=1 consumida
+set_net_key:
+    stp     x19, x20, [sp, #-48]!
+    str     x30, [sp, #16]
+    mov     w19, w0
+    ldr     x0, =set_net_focus
+    ldr     w20, [x0]
+    cmp     w19, #9                 // Tab: campo seguinte
+    b.eq    snk_tab
+    cmp     w19, #10
+    b.eq    snk_enter
+    cmp     w19, #13
+    b.eq    snk_enter
+    // buffer do campo
+    cmp     w20, #10
+    b.ge    1f
+    mov     w0, #0
+    mov     w1, w20
+    b       2f
+1:  mov     w0, #1
+    sub     w1, w20, #10
+2:  bl      set_net_buf_ptr
+    mov     x20, x0
+    cmp     w19, #8
+    b.eq    snk_back
+    cmp     w19, #127
+    b.eq    snk_back
+    cmp     w19, #'.'
+    b.eq    snk_add
+    cmp     w19, #'0'
+    b.lt    snk_no
+    cmp     w19, #'9'
+    b.gt    snk_no
+snk_add:
+    mov     x0, x20
+    bl      fm_strlen
+    cmp     w0, #15
+    b.ge    snk_yes
+    strb    w19, [x20, x0]
+    add     w0, w0, #1
+    strb    wzr, [x20, x0]
+    b       snk_yes
+snk_back:
+    mov     x0, x20
+    bl      fm_strlen
+    cbz     w0, snk_yes
+    sub     w0, w0, #1
+    strb    wzr, [x20, x0]
+    b       snk_yes
+snk_tab:
+    add     w20, w20, #1
+    cmp     w20, #5
+    b.eq    1f
+    cmp     w20, #15
+    b.lt    2f
+    mov     w20, #10
+    b       2f
+1:  mov     w20, #0
+2:  ldr     x0, =set_net_focus
+    str     w20, [x0]
+    b       snk_yes
+snk_enter:
+    cmp     w20, #10
+    b.ge    1f
+    mov     w0, #0
+    b       2f
+1:  mov     w0, #1
+2:  bl      set_net_apply
+snk_yes:
+    mov     w0, #1
+    b       snk_done
+snk_no:
+    mov     w0, #0
+snk_done:
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// set_ssh_key: w0=tecla no campo da porta SSH
+set_ssh_key:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     w19, w0
+    cmp     w19, #10
+    b.eq    8f
+    cmp     w19, #13
+    b.eq    8f
+    cmp     w19, #27
+    b.eq    7f
+    cmp     w19, #9
+    b.eq    7f
+    ldr     x20, =set_ssh_port_buf
+    cmp     w19, #8
+    b.eq    6f
+    cmp     w19, #127
+    b.eq    6f
+    cmp     w19, #'0'
+    b.lt    9f
+    cmp     w19, #'9'
+    b.gt    9f
+    mov     x0, x20
+    bl      fm_strlen
+    cmp     w0, #5
+    b.ge    9f
+    strb    w19, [x20, x0]
+    add     w0, w0, #1
+    strb    wzr, [x20, x0]
+    b       9f
+6:  mov     x0, x20
+    bl      fm_strlen
+    cbz     w0, 9f
+    sub     w0, w0, #1
+    strb    wzr, [x20, x0]
+    b       9f
+7:  ldr     x0, =set_ssh_focus
+    str     wzr, [x0]
+    b       9f
+8:  mov     w0, #492
+    mov     w1, #0
+    bl      settings_action
+9:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
 settings_key:       // w0=tecla
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
-    cmp     w19, #'1'
+    ldr     x0, =set_section
+    ldr     w0, [x0]
+    cmp     w0, #SET_SEC_SSH
+    b.ne    1f
+    ldr     x0, =set_ssh_focus
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    mov     w0, w19
+    bl      set_ssh_key
+    b       9f
+1:
+    ldr     x0, =set_section
+    ldr     w0, [x0]
+    cmp     w0, #SET_SEC_USERS
+    b.ne    1f
+    cmp     w19, #258               // esquerda: seccao anterior
+    b.eq    2f
+    cmp     w19, #259               // direita: seguinte
+    b.eq    3f
+    mov     w0, w19
+    bl      users_panel_key
+    b       9f
+2:  ldr     x0, =set_section
+    ldr     w1, [x0]
+    sub     w1, w1, #1
+    str     w1, [x0]
+    b       9f
+3:  ldr     x0, =set_section
+    str     wzr, [x0]
+    b       9f
+1:
+    ldr     x0, =set_net_focus
+    ldr     w0, [x0]
+    cmp     w0, #0
+    b.lt    1f
+    mov     w0, w19
+    bl      set_net_key
+    cbnz    w0, 9f
+1:
+    cmp     w19, #'0'
+    b.ne    1f
+    mov     w0, #49
+    mov     w1, #0
+    bl      settings_action
+    b       9f
+1:  cmp     w19, #'1'
     b.lt    1f
     cmp     w19, #'9'
     b.gt    1f
@@ -2409,7 +4375,7 @@ settings_key:       // w0=tecla
 2:  ldr     x0, =set_section
     ldr     w1, [x0]
     add     w1, w1, #1
-    cmp     w1, #9
+    cmp     w1, #13                  // 13 seccoes (0..12)
     b.lt    4f
     mov     w1, #0
 4:  str     w1, [x0]
@@ -2423,7 +4389,7 @@ settings_key:       // w0=tecla
     sub     w1, w1, #1
     cmp     w1, #0
     b.ge    4f
-    mov     w1, #7
+    mov     w1, #12                  // ultima: SSH
 4:  str     w1, [x0]
     b       9f
 5:  ldr     x0, =set_section
@@ -2536,6 +4502,311 @@ set_app_kv:
     ldp     x19, x30, [sp], #16
     ret
 
+
+// set_app_ip_kv: x0=chave x1=ptr4
+set_app_ip_kv:
+    stp     x19, x20, [sp, #-48]!
+    str     x30, [sp, #16]
+    mov     x19, x1
+    bl      set_app_str
+    mov     x0, x19
+    ldr     x1, =set_val_buf
+    bl      set_fmt_ip
+    ldr     x0, =set_val_buf
+    bl      set_app_str
+    ldr     x0, =str_set_nl
+    bl      set_app_str
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+// set_app_str_kv: x0=chave x1=str
+set_app_str_kv:
+    stp     x19, x30, [sp, #-16]!
+    mov     x19, x1
+    bl      set_app_str
+    mov     x0, x19
+    bl      set_app_str
+    ldr     x0, =str_set_nl
+    bl      set_app_str
+    ldp     x19, x30, [sp], #16
+    ret
+// set_parse_str_key: x0=chave x1=out w2=max -> w0=1 achou
+set_parse_str_key:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+    mov     w21, w2
+    bl      fm_strlen
+    mov     w22, w0
+    ldr     x0, =set_cfg_buf
+    ldr     x1, =set_cfg_len
+    ldr     w1, [x1]
+    mov     w2, #0
+1:  add     w3, w2, w22
+    cmp     w3, w1
+    b.gt    8f
+    mov     w3, #0
+2:  cmp     w3, w22
+    b.ge    3f
+    add     w4, w2, w3
+    ldrb    w4, [x0, x4]
+    ldrb    w5, [x19, x3]
+    cmp     w4, w5
+    b.ne    4f
+    add     w3, w3, #1
+    b       2b
+4:  add     w2, w2, #1
+    b       1b
+3:  add     w2, w2, w22
+    mov     w3, #0
+5:  add     w4, w2, w3
+    cmp     w4, w1
+    b.ge    6f
+    ldrb    w4, [x0, x4]
+    cmp     w4, #10
+    b.eq    6f
+    cmp     w4, #13
+    b.eq    6f
+    cmp     w3, w21
+    b.ge    6f
+    strb    w4, [x20, x3]
+    add     w3, w3, #1
+    b       5b
+6:  strb    wzr, [x20, x3]
+    mov     w0, #1
+    b       9f
+8:  strb    wzr, [x20]
+    mov     w0, #0
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+// set_load_ip_key: x0=chave x1=ptr4
+set_load_ip_key:
+    stp     x19, x20, [sp, #-48]!
+    str     x30, [sp, #16]
+    mov     x19, x1
+    ldr     x1, =set_val_buf
+    mov     w2, #31
+    bl      set_parse_str_key
+    cbz     w0, 9f
+    ldr     x0, =set_val_buf
+    mov     x1, x19
+    bl      set_parse_ipv4
+9:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+
+set_save_new_prefs:
+    stp     x19, x20, [sp, #-48]!
+    str     x30, [sp, #16]
+    ldr     x0, =str_k_ssh
+    ldr     x1, =cfg_ssh_on
+    ldr     w1, [x1]
+    bl      set_app_kv
+    ldr     x0, =str_k_ssh_port
+    ldr     x1, =cfg_ssh_port
+    ldr     w1, [x1]
+    bl      set_app_kv
+    ldr     x0, =str_k_lan_dhcp
+    ldr     x1, =cfg_lan_dhcp
+    ldr     w1, [x1]
+    bl      set_app_kv
+    ldr     x0, =str_k_wifi_dhcp
+    ldr     x1, =cfg_wifi_dhcp
+    ldr     w1, [x1]
+    bl      set_app_kv
+    mov     w19, #0
+1:  cmp     w19, #10
+    b.ge    2f
+    ldr     x0, =set_net_keys
+    ldr     x0, [x0, w19, uxtw #3]
+    cmp     w19, #5
+    b.ge    3f
+    mov     w0, #0
+    mov     w1, w19
+    b       4f
+3:  mov     w0, #1
+    sub     w1, w19, #5
+4:  str     w19, [sp, #24]
+    bl      set_net_cfg_ptr
+    mov     x1, x0
+    ldr     w19, [sp, #24]
+    ldr     x0, =set_net_keys
+    ldr     x0, [x0, w19, uxtw #3]
+    bl      set_app_ip_kv
+    add     w19, w19, #1
+    b       1b
+2:  ldr     x0, =str_k_font_name
+    ldr     x1, =cfg_font_name
+    bl      set_app_str_kv
+    ldr     x0, =str_k_font_size
+    ldr     x1, =cfg_font_size
+    ldr     w1, [x1]
+    bl      set_app_kv
+    // bt pareados: bt_pareadoN=AA:BB:CC:DD:EE:FF
+    mov     w19, #0
+5:  ldr     x0, =cfg_bt_paired_n
+    ldr     w0, [x0]
+    cmp     w19, w0
+    b.ge    9f
+    ldr     x0, =set_bt_keys
+    ldr     x0, [x0, w19, uxtw #3]
+    mov     w1, #6
+    mul     w1, w19, w1
+    ldr     x2, =cfg_bt_paired
+    add     x2, x2, w1, uxtw
+    str     x0, [sp, #24]
+    mov     x0, x2
+    ldr     x1, =set_val_buf
+    bl      set_fmt_mac
+    ldr     x0, [sp, #24]
+    ldr     x1, =set_val_buf
+    bl      set_app_str_kv
+    add     w19, w19, #1
+    b       5b
+9:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+set_load_new_prefs:
+    stp     x19, x20, [sp, #-48]!
+    str     x30, [sp, #16]
+    ldr     x0, =str_k_ssh
+    ldr     x1, =cfg_ssh_on
+    mov     w2, #0
+    mov     w3, #1
+    bl      set_load_key
+    ldr     x0, =str_k_ssh_port
+    ldr     x1, =cfg_ssh_port
+    mov     w2, #1
+    mov     w3, #65535
+    bl      set_load_key
+    ldr     x0, =str_k_lan_dhcp
+    ldr     x1, =cfg_lan_dhcp
+    mov     w2, #0
+    mov     w3, #1
+    bl      set_load_key
+    ldr     x0, =str_k_wifi_dhcp
+    ldr     x1, =cfg_wifi_dhcp
+    mov     w2, #0
+    mov     w3, #1
+    bl      set_load_key
+    mov     w19, #0
+1:  cmp     w19, #10
+    b.ge    2f
+    cmp     w19, #5
+    b.ge    3f
+    mov     w0, #0
+    mov     w1, w19
+    b       4f
+3:  mov     w0, #1
+    sub     w1, w19, #5
+4:  bl      set_net_cfg_ptr
+    mov     x1, x0
+    ldr     x0, =set_net_keys
+    ldr     x0, [x0, w19, uxtw #3]
+    bl      set_load_ip_key
+    add     w19, w19, #1
+    b       1b
+2:  ldr     x0, =str_k_font_name
+    ldr     x1, =cfg_font_name
+    mov     w2, #47
+    bl      set_parse_str_key
+    ldr     x0, =str_k_font_size
+    ldr     x1, =cfg_font_size
+    mov     w2, #12
+    mov     w3, #18
+    bl      set_load_key
+    ldr     x0, =font_ui_set_by_name
+    cbz     x0, 5f
+    ldr     x0, =cfg_font_name
+    ldrb    w0, [x0]
+    cbz     w0, 5f
+    ldr     x0, =cfg_font_name
+    bl      font_ui_set_by_name
+5:  ldr     x0, =cfg_font_size
+    ldr     w0, [x0]
+    bl      font_ui_set_size
+    // bt pareados
+    ldr     x0, =cfg_bt_paired_n
+    str     wzr, [x0]
+    mov     w19, #0
+6:  cmp     w19, #4
+    b.ge    9f
+    ldr     x0, =set_bt_keys
+    ldr     x0, [x0, w19, uxtw #3]
+    ldr     x1, =set_val_buf
+    mov     w2, #31
+    bl      set_parse_str_key
+    cbz     w0, 9f
+    ldr     x0, =set_val_buf
+    bl      set_parse_mac
+    cbz     w0, 9f
+    add     w19, w19, #1
+    b       6b
+9:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// set_parse_mac: x0="AA:BB:.." -> guarda em cfg_bt_paired
+set_parse_mac:
+    stp     x19, x20, [sp, #-48]!
+    str     x30, [sp, #16]
+    mov     x19, x0
+    sub     sp, sp, #16
+    mov     w20, #0
+1:  cmp     w20, #6
+    b.ge    8f
+    mov     w0, #0
+    mov     w1, #0
+2:  cmp     w1, #2
+    b.ge    3f
+    ldrb    w2, [x19]
+    cmp     w2, #'0'
+    b.lt    9f
+    cmp     w2, #'9'
+    b.le    4f
+    cmp     w2, #'A'
+    b.lt    9f
+    cmp     w2, #'F'
+    b.le    5f
+    cmp     w2, #'a'
+    b.lt    9f
+    cmp     w2, #'f'
+    b.gt    9f
+    sub     w2, w2, #('a'-10)
+    b       6f
+5:  sub     w2, w2, #('A'-10)
+    b       6f
+4:  sub     w2, w2, #'0'
+6:  lsl     w0, w0, #4
+    orr     w0, w0, w2
+    add     x19, x19, #1
+    add     w1, w1, #1
+    b       2b
+3:  strb    w0, [sp, x20]
+    add     w20, w20, #1
+    cmp     w20, #6
+    b.ge    8f
+    ldrb    w2, [x19]
+    cmp     w2, #':'
+    b.ne    9f
+    add     x19, x19, #1
+    b       1b
+8:  mov     x0, sp
+    bl      set_bt_store_paired
+    mov     w0, #1
+    b       7f
+9:  mov     w0, #0
+7:  add     sp, sp, #16
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
 settings_save:
     stp     x19, x30, [sp, #-16]!
     ldr     x0, =set_cfg_pos
@@ -2613,12 +4884,18 @@ settings_save:
     ldr     x1, =clock_offset
     ldr     x1, [x1]
     bl      set_app_kv
+    bl      set_save_new_prefs
+    ldr     x0, =users_internal     // sistema guarda prefs:
+    mov     w1, #1                  // settings.cfg imutavel
+    str     w1, [x0]                // p/ escrita direta
     ldr     x0, =str_settings_cfg
     ldr     x1, =set_cfg_buf
     ldr     x2, =set_cfg_pos
     ldr     w2, [x2]
     bl      fs_write_file
     mov     w19, w0
+    ldr     x0, =users_internal
+    str     wzr, [x0]
     cbz     w0, 1f
     ldr     x0, =str_set_save_fail
     bl      set_set_status
@@ -2835,10 +5112,17 @@ settings_load:
     stp     x19, x30, [sp, #-16]!
     ldr     x0, =str_settings_cfg
     ldr     x1, =set_cfg_buf
-    mov     w2, #1023
+    mov     w2, #2047
+    bl      fs_read_file
+    cmp     w0, #0
+    b.ge    1f
+    ldr     x0, =str_settings_legado   // compat: raiz antiga
+    ldr     x1, =set_cfg_buf
+    mov     w2, #2047
     bl      fs_read_file
     cmp     w0, #0
     b.lt    9f                      // sem SD/config: padroes
+1:
     ldr     x1, =set_cfg_len
     str     w0, [x1]
     ldr     x0, =str_k_volume
@@ -2906,6 +5190,7 @@ settings_load:
     ldr     w0, [x0]
     ldr     x1, =cal_view_month
     str     w0, [x1]
+    bl      set_load_new_prefs
     ldr     x0, =str_k_clock
     bl      set_parse_key
     ldr     x1, =-999999
@@ -2918,7 +5203,8 @@ settings_load:
 
 .section .rodata,"a",@progbits
 str_set_title:    .asciz "Configura\347\365es"
-str_settings_cfg: .asciz "settings.cfg"
+str_settings_cfg: .asciz "/Sistema/Configura\303\247\303\265es/settings.cfg"
+str_settings_legado: .asciz "settings.cfg"
 str_set_nl:       .asciz "\n"
 str_k_volume:  .asciz "volume="
 str_k_startup: .asciz "arranque="
@@ -2940,18 +5226,59 @@ str_k_clock:   .asciz "relogio_seg="
 set_sec_names:
     .quad str_sec_net, str_sec_wifi, str_sec_bt, str_sec_sound
     .quad str_sec_look, str_sec_time, str_sec_store, str_sec_apps
-    .quad str_sec_about
+    .quad str_sec_fonts, str_sec_about, str_sec_lang
+    .quad str_users_title, str_sec_ssh
+set_sec_names_en:
+    .quad str_sec_net_en, str_sec_wifi, str_sec_bt, str_sec_sound_en
+    .quad str_sec_look_en, str_sec_time_en, str_sec_store_en
+    .quad str_sec_apps_en, str_sec_fonts_en, str_sec_about_en
+    .quad str_sec_lang_en, str_sec_users_en, str_sec_ssh
 set_sec_subs:
     .quad str_sub_net, str_sub_wifi, str_sub_bt, str_sub_sound
     .quad str_sub_look, str_sub_time, str_sub_store, str_sub_apps
-    .quad str_sub_about
-set_sec_colors:     // topo (9) + fundo (9)
+    .quad str_sub_fonts, str_sub_about, str_sub_lang
+    .quad str_users_sub, str_sub_ssh
+set_sec_subs_en:
+    .quad str_sub_net_en, str_sub_wifi_en, str_sub_bt
+    .quad str_sub_sound_en, str_sub_look_en, str_sub_time_en
+    .quad str_sub_store_en, str_sub_apps_en, str_sub_fonts_en
+    .quad str_sub_about_en, str_sub_lang
+    .quad str_sub_users_en, str_sub_ssh_en
+str_sub_wifi_en:  .asciz "No driver: real status"
+str_sub_sound_en: .asciz "PWM audio on the headphone jack"
+str_sub_look_en:  .asciz "Theme, wallpaper and dock"
+str_sub_time_en:  .asciz "No RTC: adjustable base + uptime"
+str_sub_store_en: .asciz "PiOSFS on SD card partition 2"
+str_sub_apps_en:  .asciz ".pia apps installed in /Sistema/Aplicativos"
+str_sub_fonts_en: .asciz "System and installed fonts"
+str_sub_about_en: .asciz "About this system"
+str_sub_net_en:   .asciz "Ethernet LAN9514 over USB, DHCP"
+set_sec_colors:     // topo (13) + fundo (13)
     .word 0x0035A4BC, 0x005E9EB8, 0x003A74B8, 0x00E86A55
     .word 0x00E8A83A, 0x008E7AA3, 0x0035A468, 0x0035A4BC
-    .word 0x009FB0B4
+    .word 0x008E5AA3, 0x009FB0B4, 0x0035A468, 0x00E86A55
+    .word 0x003A74B8
     .word 0x001E6E7A, 0x002E6E8E, 0x0020508A, 0x00A93424
     .word 0x00B96A1E, 0x006B5A7A, 0x001E7A4F, 0x001E6E7A
-    .word 0x005A5A5A
+    .word 0x005A2E7A, 0x005A5A5A, 0x001E7A4F, 0x00A93424
+    .word 0x0020508A
+str_sec_users_en: .asciz "Users"
+str_sec_ssh:      .asciz "SSH"
+str_sub_ssh:      .asciz "Acesso remoto ap\363s a fase TLS"
+str_sub_ssh_en:   .asciz "Remote access after the TLS phase"
+str_ssh_on:       .asciz "Ativar servidor SSH"
+str_ssh_state:    .asciz "Ainda n\343o ativo"
+str_ssh_port:     .asciz "Porta"
+str_ssh_note1:    .asciz "O servidor entra ap\363s a fase TLS; ainda n\343o est\341 ativo."
+str_ssh_note2:    .asciz "Acesso com usu\341rio e senha: guard e administradores."
+str_ssh_note3:    .asciz "Usu\341rios comuns n\343o entram. Desligado por padr\343o."
+str_ssh_saved_on: .asciz "SSH marcado para ativar. O servidor entra ap\363s a fase TLS."
+str_ssh_saved_off: .asciz "SSH desligado e guardado."
+str_ssh_port_saved: .asciz "Porta SSH guardada. O servidor entra ap\363s a fase TLS."
+str_ssh_port_bad: .asciz "Porta inv\341lida: use um n\372mero de 1 a 65535."
+str_k_ssh:        .asciz "ssh="
+str_k_ssh_port:   .asciz "ssh_porta="
+str_sub_users_en: .asciz "Accounts, administrators and passwords"
 str_sec_net:   .asciz "Rede"
 str_sec_wifi:  .asciz "Wi-Fi"
 str_sec_bt:    .asciz "Bluetooth"
@@ -2960,6 +5287,7 @@ str_sec_look:  .asciz "Apar\352ncia"
 str_sec_time:  .asciz "Data e hora"
 str_sec_store: .asciz "Armazenamento"
 str_sec_apps:  .asciz "Aplicativos"
+str_sec_fonts: .asciz "Fontes"
 str_sec_about: .asciz "Sobre"
 str_sub_net:   .asciz "Ethernet LAN9514 por USB, DHCP"
 str_sub_wifi:  .asciz "Sem driver: status real"
@@ -2968,11 +5296,27 @@ str_sub_sound: .asciz "\301udio PWM na sa\355da de fones de ouvido"
 str_sub_look:  .asciz "Tema, plano de fundo e dock"
 str_sub_time:  .asciz "Sem RTC: base ajust\341vel + uptime"
 str_sub_store: .asciz "PiOSFS na parti\347\343o 2 do cart\343o SD"
-str_sub_apps:  .asciz "Aplicativos .pia instalados em /Aplicativos"
+str_sub_apps:  .asciz "Aplicativos .pia instalados em /Sistema/Aplicativos"
+str_sub_fonts: .asciz "Fonte do sistema e instaladas"
 str_sub_about: .asciz "Sobre este sistema"
 str_apps_dir:  .asciz "Aplicativos"
-str_apps_prefix: .asciz "/Aplicativos/"
+str_apps_prefix: .asciz "/Sistema/Aplicativos/"
 str_btn_uninstall: .asciz "Desinstalar"
+str_btn_install: .asciz "Instalar"
+str_btn_protegido: .asciz "Protegido"
+str_btn_anterior: .asciz "Anterior"
+str_btn_proxima: .asciz "Pr\363xima"
+str_btn_restaurar: .asciz "Restaurar aplicativos padr\343o"
+str_pagina: .asciz "P\341gina "
+str_apps_fabrica_pia: .asciz "F\341brica \267 .pia em assembly"
+str_apps_fabrica_interno: .asciz "F\341brica \267 m\363dulo do sistema"
+str_apps_protegido: .asciz "F\341brica \267 protegido do sistema"
+str_apps_nao_instalado: .asciz "F\341brica \267 n\343o instalado"
+str_apps_utilizador: .asciz "Do usu\341rio \267 .pia"
+str_apps_installed: .asciz "Aplicativo instalado."
+str_apps_restored: .asciz "Aplicativos padr\343o restaurados."
+str_apps_restore_err: .asciz "N\343o foi poss\355vel restaurar tudo."
+str_apps_protegido_err: .asciz "Aplicativo protegido: n\343o desinstala."
 str_btn_open_app: .asciz "Abrir"
 str_pia_ext:    .asciz ".pia"
 str_apps_opened: .asciz "Aplicativo aberto na janela do sistema."
@@ -3051,7 +5395,16 @@ str_set_store_ok: .asciz "Montado (parti\347\343o 2)"
 str_set_store_none: .asciz "Sem PiOSFS (SD/parti\347\343o 2?)"
 str_set_used: .asciz "Usado"
 str_set_free: .asciz "Livre"
-str_set_files_n: .asciz "Arquivos"
+str_set_files_n: .asciz "Arquivos (total)"
+str_cat_apps: .asciz "Aplicativos (.pia)"
+str_cat_img: .asciz "Imagens"
+str_cat_audio: .asciz "Audio e musica"
+str_cat_video: .asciz "Video"
+str_cat_docs: .asciz "Documentos"
+.align 3
+set_cat_names:
+    .quad str_cat_apps, str_cat_img, str_cat_audio
+    .quad str_cat_video, str_cat_docs
 str_set_trash_n: .asciz "Na lixeira"
 str_set_open_files: .asciz "Abrir Arquivos"
 str_set_open_trash: .asciz "Abrir Lixeira"
@@ -3070,12 +5423,117 @@ str_set_license1: .asciz "C\363digo do PiOS-ASM: licen\347a MIT."
 str_set_license2: .asciz "Firmware oficial Raspberry Pi e licen\347as de terceiros"
 str_set_license3: .asciz "s\343o separados e est\343o na parti\347\343o de inicializa\347\343o."
 str_set_credits: .asciz "Fonte DejaVu Sans (licen\347a livre inclu\355da)."
-str_set_saved: .asciz "Salvo em settings.cfg."
+str_set_saved: .asciz "Salvo em Sistema/Configura\347\365es."
 str_set_save_fail: .asciz "Sem PiOSFS: n\343o salvou."
+
+
+str_set_dhcp: .asciz "DHCP autom\341tico"
+str_set_apply: .asciz "Aplicar"
+str_set_net_applied: .asciz "Rede manual aplicada e guardada."
+str_set_net_dhcp_on: .asciz "DHCP ligado: a renovar endere\347o."
+str_set_wifi_dhcp_saved: .asciz "DHCP do Wi-Fi guardado (sem driver ainda)."
+str_set_net_bad_ip: .asciz "Endere\347o inv\341lido: usa 4 n\372meros 0-255 com pontos."
+str_set_net_bad_mask: .asciz "M\341scara inv\341lida: ex. 255.255.255.0."
+str_set_net_bad_gw: .asciz "Gateway fora da sub-rede do IP/m\341scara."
+str_set_bt_search: .asciz "Procurar dispositivos"
+str_set_bt_found: .asciz "Encontrados"
+str_set_bt_none_found: .asciz "Nenhum ainda. Toca em Procurar dispositivos."
+str_set_bt_paired: .asciz "Pareados / guardados"
+str_set_bt_no_paired: .asciz "Nenhum dispositivo guardado."
+str_set_bt_pair: .asciz "Parear"
+str_set_bt_unpair: .asciz "Desparear"
+str_set_bt_searching: .asciz "A procurar dispositivos Bluetooth..."
+str_set_bt_searched: .asciz "Procura conclu\355da."
+str_set_bt_off_msg: .asciz "Liga o Bluetooth primeiro."
+str_set_bt_paired_ok: .asciz "Dispositivo pareado e guardado."
+str_set_bt_pair_fail: .asciz "Pareamento falhou; ficou guardado."
+str_set_bt_saved_only: .asciz "Guardado. Pareamento HCI ainda n\343o ligado."
+str_set_bt_unpaired: .asciz "Dispositivo despareado."
+str_bt_tipo_pc: .asciz "Computador"
+str_bt_tipo_tel: .asciz "Telefone"
+str_bt_tipo_audio: .asciz "A\372dio"
+str_bt_tipo_outro: .asciz "Dispositivo"
+str_set_font_row: .asciz "Fonte do sistema..."
+str_set_font_default: .asciz "DejaVu Sans (padr\343o)"
+str_set_font_use: .asciz "Usar esta fonte"
+str_set_font_install: .asciz "Instalar fonte..."
+str_set_font_remove: .asciz "Remover"
+str_set_font_install_q: .asciz "Instalar esta fonte?"
+str_set_yes: .asciz "Sim"
+str_set_no: .asciz "N\343o"
+str_set_font_applied: .asciz "Fonte da interface aplicada e guardada."
+str_set_font_pick: .asciz "Escolhe um arquivo .ttf ou .otf."
+str_set_font_removed: .asciz "Fonte instalada removida."
+str_set_font_builtin_no: .asciz "Fonte padr\343o do sistema: n\343o se desinstala."
+str_set_font_installed: .asciz "Fonte instalada em Sistema/Fontes."
+str_set_font_cancelled: .asciz "Instala\347\343o cancelada."
+str_set_font_no_engine: .asciz "Motor de fontes ainda n\343o ligado."
+str_set_font_builtin: .asciz "Inclu\355das: DejaVu, Carlito, Liberation, Noto, Lato."
+str_set_font_size_saved: .asciz "Tamanho da fonte guardado."
+str_bt_bonds_path: .asciz "/Sistema/Configura\303\247\303\265es/bluetooth.bonds"
+str_k_lan_dhcp: .asciz "lan_dhcp="
+str_k_wifi_dhcp: .asciz "wifi_dhcp="
+str_k_font_name: .asciz "fonte_ui="
+str_k_font_size: .asciz "fonte_tamanho="
+str_k_lan_ip: .asciz "lan_ip="
+str_k_lan_mask: .asciz "lan_mascara="
+str_k_lan_gw: .asciz "lan_gateway="
+str_k_lan_dns1: .asciz "lan_dns1="
+str_k_lan_dns2: .asciz "lan_dns2="
+str_k_wifi_ip: .asciz "wifi_ip="
+str_k_wifi_mask: .asciz "wifi_mascara="
+str_k_wifi_gw: .asciz "wifi_gateway="
+str_k_wifi_dns1: .asciz "wifi_dns1="
+str_k_wifi_dns2: .asciz "wifi_dns2="
+str_k_bt1: .asciz "bt_pareado1="
+str_k_bt2: .asciz "bt_pareado2="
+str_k_bt3: .asciz "bt_pareado3="
+str_k_bt4: .asciz "bt_pareado4="
+str_net_lbl_ip: .asciz "Endere\347o IP"
+str_net_lbl_mask: .asciz "M\341scara"
+str_net_lbl_gw: .asciz "Gateway"
+str_net_lbl_dns1: .asciz "DNS prim\341rio"
+str_net_lbl_dns2: .asciz "DNS secund\341rio"
+str_font_sz12: .asciz "12 px"
+str_font_sz15: .asciz "15 px"
+str_font_sz18: .asciz "18 px"
+.align 3
+set_net_labels:
+    .quad str_net_lbl_ip, str_net_lbl_mask, str_net_lbl_gw
+    .quad str_net_lbl_dns1, str_net_lbl_dns2
+set_net_keys:
+    .quad str_k_lan_ip, str_k_lan_mask, str_k_lan_gw
+    .quad str_k_lan_dns1, str_k_lan_dns2
+    .quad str_k_wifi_ip, str_k_wifi_mask, str_k_wifi_gw
+    .quad str_k_wifi_dns1, str_k_wifi_dns2
+set_bt_keys:
+    .quad str_k_bt1, str_k_bt2, str_k_bt3, str_k_bt4
+set_font_sizes:
+    .quad str_font_sz12, str_font_sz15, str_font_sz18
+set_font_size_vals:
+    .word 12, 15, 18
 
 .section .data,"aw",@progbits
 .align 3
 cfg_net_on:     .word 1
+cfg_lan_dhcp:   .word 1
+cfg_wifi_dhcp:  .word 1
+cfg_lan_ip:     .byte 192,168,0,50
+cfg_lan_mask:   .byte 255,255,255,0
+cfg_lan_gw:     .byte 192,168,0,1
+cfg_lan_dns1:   .byte 192,168,0,1
+cfg_lan_dns2:   .byte 8,8,8,8
+cfg_wifi_ip:    .byte 192,168,0,60
+cfg_wifi_mask:  .byte 255,255,255,0
+cfg_wifi_gw:    .byte 192,168,0,1
+cfg_wifi_dns1:  .byte 192,168,0,1
+cfg_wifi_dns2:  .byte 8,8,8,8
+cfg_bt_paired_n: .word 0
+cfg_font_size:  .word 15
+set_net_focus:  .word -1
+set_ssh_focus:  .word 0
+set_font_sel:   .word -1
+set_font_first: .word 0
 cfg_bt_on:      .word 0
 cfg_startup_snd: .word 1
 cfg_click_snd:  .word 1
@@ -3083,19 +5541,31 @@ cfg_dock_mag:   .word 1
 cfg_dock_labels: .word 1
 cfg_theme:      .word 0
 set_section:    .word 0
+set_apps_page:  .word 0
 set_status:     .quad 0
 
 .section .bss,"aw",@nobits
 .align 3
 set_hit_n:      .word 0
+set_fields_init: .word 0
+set_lan_fields: .space 80
+set_wifi_fields: .space 80
+cfg_bt_paired:  .space 24
+set_bt_addr_tmp: .space 8
+cfg_font_name:  .space 48
+set_font_pending: .space 192
+set_font_pending_name: .space 64
 set_vol_x:      .word 0
 set_vol_w:      .word 0
 set_cfg_len:    .word 0
 set_cfg_pos:    .quad 0
 set_hits:       .space 28*20
 set_val_buf:    .space 96
+set_ssh_port_buf: .space 32
+set_net_struct: .space 24
+set_bt_bonds_buf: .space 1024
 set_num_buf:    .space 32
-set_cfg_buf:    .space 1024
+set_cfg_buf:    .space 2048
 set_space_buf:  .space 32
 set_apps_dirents: .space 16*48
 set_apps_count: .word 0
@@ -3104,4 +5574,142 @@ set_apps_name:  .space 64
 switch_anim_active: .word 0
 set_sw_anim:    .space 48*24
 
+.section .text,"ax",@progbits
+
+.section .bss,"aw",@nobits
+set_fs_stats: .space 32
+.section .text,"ax",@progbits
+
+// set_apps_confirm_gate: w0=linha; desinstalar pede
+// confirmacao, instalar e direto.
+set_apps_confirm_gate:
+    stp     x19, x30, [sp, #-16]!
+    mov     w19, w0
+    cmp     w19, #18
+    b.ge    1f
+    mov     w0, w19
+    bl      pia_wm_factory_entry
+    cbz     x0, 2f                  // nao instalado: instala
+1:  ldr     x0, =set_uninstall_pending
+    add     w1, w19, #1
+    str     w1, [x0]
+    b       9f
+2:  mov     w0, w19
+    bl      set_install_uninstall_app
+9:  ldp     x19, x30, [sp], #16
+    ret
+
+// set_restore_selected: instala so os marcados na mascara
+set_restore_selected:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     w19, #0
+    mov     w20, #0
+1:  cmp     w19, #18
+    b.ge    2f
+    ldr     x0, =set_restore_mask
+    ldr     w0, [x0]
+    mov     w1, #1
+    lsl     w1, w1, w19
+    tst     w0, w1
+    b.eq    3f
+    mov     w0, w19
+    bl      pia_factory_install_one
+    cbnz    w0, 3f
+    add     w20, w20, #1
+3:  add     w19, w19, #1
+    b       1b
+2:  bl      pia_wm_refresh
+    bl      dock_rebuild
+    ldr     x0, =set_restore_mode
+    str     wzr, [x0]
+    ldr     x0, =str_apps_restored
+    bl      set_set_status
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+.section .rodata,"a",@progbits
+str_check_on: .asciz "[x] Restaurar"
+str_check_off: .asciz "[ ] Restaurar"
+str_btn_restore_sel: .asciz "Restaurar selecionados"
+str_btn_restore_all: .asciz "Todos"
+str_btn_back2: .asciz "Voltar"
+str_confirm_uninstall: .asciz "Desinstalar este aplicativo?"
+str_confirm_uninstall2: .asciz "Some da gaveta e do dock. Pode restaurar depois."
+str_btn_desinstalar_conf: .asciz "Desinstalar"
+str_btn_cancelar_conf: .asciz "Cancelar"
+.section .bss,"aw",@nobits
+set_restore_mode: .word 0
+set_restore_mask: .word 0
+set_uninstall_pending: .word 0
+.section .text,"ax",@progbits
+
+// ---- Idioma / Language ----
+set_draw_lang:
+    mov     w0, w24
+    add     w1, w20, #76
+    mov     w2, w25
+    mov     w3, #240
+    bl      set_card
+    add     w0, w24, #18
+    add     w1, w20, #96
+    ldr     x2, =str_lang_note
+    ldr     w3, =COL_INK
+    bl      draw_text_t
+    add     w0, w24, #18
+    add     w1, w20, #140
+    mov     w2, #220
+    ldr     x3, =str_lang_pt
+    mov     w4, #35
+    ldr     x0, =cfg_idioma
+    ldr     w0, [x0]
+    mov     w5, #1
+    cbz     w0, 1f
+    mov     w5, #0
+1:  add     w0, w24, #18
+    bl      set_btn
+    add     w0, w24, #254
+    add     w1, w20, #140
+    mov     w2, #220
+    ldr     x3, =str_lang_en
+    mov     w4, #36
+    ldr     x0, =cfg_idioma
+    ldr     w0, [x0]
+    mov     w5, #0
+    cbz     w0, 1f
+    mov     w5, #1
+1:  add     w0, w24, #254
+    bl      set_btn
+    add     w0, w24, #18
+    add     w1, w20, #210
+    ldr     x2, =str_lang_note2
+    ldr     w3, =COL_MUTED
+    bl      draw_text_small
+    b       set_draw_done
+
+.section .rodata,"a",@progbits
+str_sec_lang: .asciz "Idioma"
+str_sec_lang_en: .asciz "Language"
+str_sec_net_en: .asciz "Network"
+str_sec_sound_en: .asciz "Sound"
+str_sec_look_en: .asciz "Appearance"
+str_sec_time_en: .asciz "Date & Time"
+str_sec_store_en: .asciz "Storage"
+str_sec_apps_en: .asciz "Applications"
+str_sec_fonts_en: .asciz "Fonts"
+str_sec_about_en: .asciz "About"
+str_sub_lang: .asciz "Portugues (Brasil) ou English"
+str_lang_note: .asciz "Idioma da interface / Interface language:"
+str_lang_pt: .asciz "Portugues (Brasil)"
+str_lang_en: .asciz "English"
+str_lang_note2: .asciz "A escolha fica guardada nas preferencias."
+str_set_hora_fmt: .asciz "Formato da hora:"
+str_fmt_24: .asciz "24 horas"
+str_fmt_12: .asciz "12 horas"
+str_k_hora12: .asciz "hora12="
+str_k_idioma: .asciz "idioma="
+.section .bss,"aw",@nobits
+.align 3
+cfg_idioma: .word 0
 .section .text,"ax",@progbits

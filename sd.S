@@ -7,7 +7,9 @@
 // Todos os esperas tem timeout: nunca bloqueia para sempre.
 // ============================================================
 
-.equ EMMC_BASE, 0x3F300000
+// EMMC_BASE vem do boot.S conforme a placa (.include nao
+// passa pelo pre-processador): Pi3 0x3F300000, Pi4 EMMC2
+// 0xFE340000, Pi5 xdhci 0x107C0FF000 (sem driver ainda).
 // offsets: ARG2 00 BLKSIZECNT 04 ARG1 08 CMDTM 0C RESP0 10
 // DATA 20 STATUS 24 CONTROL0 28 CONTROL1 2C INTERRUPT 30
 // IRPT_MASK 34 IRPT_EN 38 CONTROL2 3C

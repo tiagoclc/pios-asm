@@ -101,10 +101,10 @@
 // (boot.S) para o sound_status_print.
 // ============================================================
 
-.equ SND_GPIO_BASE, 0x3F200000
-.equ SND_PWM_BASE,  0x3F20C000
-.equ SND_CM_PWMCTL, 0x3F1010A0
-.equ SND_CM_PWMDIV, 0x3F1010A4
+.equ SND_GPIO_BASE, PERIPHERAL_BASE + 0x200000
+.equ SND_PWM_BASE,  PERIPHERAL_BASE + 0x20C000
+.equ SND_CM_PWMCTL, PERIPHERAL_BASE + 0x1010A0
+.equ SND_CM_PWMDIV, PERIPHERAL_BASE + 0x1010A4
 
 .equ SND_RANGE,     200          // RNG1/RNG2 -> 48 kHz
 .equ SND_CENTER,    100          // amostra de silencio
@@ -213,6 +213,13 @@ snd_pwm_center_restart:
 // ------------------------------------------------------------
 sound_init:
     stp     x19, x30, [sp, #-16]!
+    // Audio PWM so provado no Pi 3; Pi4/Pi5 devolvem erro
+    // honesto (hal_driver_status) em vez de tocar no gestor
+    // de relogios nao modelado/provado nessas placas.
+    ldr     x0, =hal_board
+    ldr     w0, [x0]
+    cmp     w0, #3
+    b.ne    sound_init_fail
     ldr     x0, =snd_ready
     ldr     w0, [x0]
     cbnz    w0, sound_init_ok       // ja inicializado

@@ -92,10 +92,10 @@
 //   mailbox (tag 0x00038041, pinos 128=BT_ON, 129=WL_ON).
 // ============================================================
 
-.equ NET_GPIO_BASE, 0x3F200000
-.equ NET_MBOX_BASE, 0x3F00B880
-.equ NET_EMMC_BASE, 0x3F300000
-.equ NET_AUX_BASE,  0x3F215000
+.equ NET_GPIO_BASE, PERIPHERAL_BASE + 0x200000
+.equ NET_MBOX_BASE, PERIPHERAL_BASE + 0x00B880
+.equ NET_EMMC_BASE, PERIPHERAL_BASE + 0x300000
+.equ NET_AUX_BASE,  PERIPHERAL_BASE + 0x215000
 
 // ------------------------------------------------------------
 // Utilitarios gerais
@@ -1189,16 +1189,54 @@ net_init:
     eor     w0, w0, w1
     ldr     x1, =net_dhcp_xid
     str     w0, [x1]
-    mov     w0, #1                  // estado: discover
-    ldr     x1, =net_dhcp_state
-    str     w0, [x1]
     ldr     x0, =net_dhcp_retries
     str     wzr, [x0]
     ldr     x0, =net_dhcp_deadline
     str     xzr, [x0]               // enviar assim que houver link
     ldr     x0, =net_next_link_check
     str     xzr, [x0]
+    ldr     x0, =net_config_dhcp
+    ldr     w0, [x0]
+    cbz     w0, net_init_static
+    mov     w0, #1                  // estado: discover
+    ldr     x1, =net_dhcp_state
+    str     w0, [x1]
     bl      net_update_link
+    mov     w0, #0
+    b       net_init_ret
+net_init_static:
+    // IP estatico guardado nas preferencias: aplicar ja
+    ldr     x0, =net_static_ip
+    ldr     w0, [x0]
+    ldr     x1, =net_ip
+    str     w0, [x1]
+    ldr     x0, =net_static_mask
+    ldr     w0, [x0]
+    ldr     x1, =net_mask
+    str     w0, [x1]
+    ldr     x0, =net_static_gw
+    ldr     w0, [x0]
+    ldr     x1, =net_gw
+    str     w0, [x1]
+    ldr     x0, =net_static_dns
+    ldr     w0, [x0]
+    ldr     x1, =net_dns
+    str     w0, [x1]
+    ldr     x0, =net_static_dns2
+    ldr     w0, [x0]
+    ldr     x1, =net_dns2
+    str     w0, [x1]
+    ldr     x0, =net_dhcp_state
+    str     wzr, [x0]
+    ldr     x0, =ntp_dhcp_server
+    str     wzr, [x0]
+    mov     w0, #1
+    ldr     x1, =net_ready
+    str     w0, [x1]
+    bl      net_cfg_clear_caches
+    bl      net_update_link
+    bl      net_send_gratuitous_arp
+    bl      ntp_on_network_up
     mov     w0, #0
     b       net_init_ret
 net_init_nodev:
@@ -1280,6 +1318,9 @@ net_update_link:
     ldr     x0, =net_ready
     ldr     w0, [x0]
     cbnz    w0, 7f
+    ldr     x0, =net_config_dhcp
+    ldr     w0, [x0]
+    cbz     w0, 7f                  // estatico: sem DHCP
     ldr     x0, =net_dhcp_deadline
     str     xzr, [x0]               // DHCP ja no proximo poll
 7:  mov     w0, #1
@@ -1493,7 +1534,7 @@ net_dhcp_opts_common:
     mov     w0, #55                 // parametros pedidos
     strb    w0, [x19, x20]
     add     w20, w20, #1
-    mov     w0, #4
+    mov     w0, #5
     strb    w0, [x19, x20]
     add     w20, w20, #1
     mov     w0, #1                  // mascara
@@ -1506,6 +1547,9 @@ net_dhcp_opts_common:
     strb    w0, [x19, x20]
     add     w20, w20, #1
     mov     w0, #51                 // lease
+    strb    w0, [x19, x20]
+    add     w20, w20, #1
+    mov     w0, #42                 // servidor NTP (sem RTC!)
     strb    w0, [x19, x20]
     add     w20, w20, #1
     mov     w0, #255                // fim
@@ -1808,6 +1852,20 @@ net_disp_udp:
     bl      net_dhcp_parse          // x19=frame w21=IHL [sp,#40]=total
     b       net_disp_ret
 net_disp_dns:
+    ldr     x0, =ntp_pending
+    ldr     w0, [x0]
+    cbz     w0, net_disp_dns2
+    ldr     w0, [sp, #44]
+    ldr     x1, =ntp_local_port
+    ldr     w1, [x1]
+    cmp     w0, w1
+    b.ne    net_disp_dns2
+    mov     x0, x19
+    mov     w1, w21
+    ldr     w2, [sp, #40]
+    bl      ntp_input
+    b       net_disp_ret
+net_disp_dns2:
     ldr     x0, =dns_pending
     ldr     w0, [x0]
     cbz     w0, net_disp_ret
@@ -1836,6 +1894,9 @@ net_disp_ret:
 net_dhcp_parse:
     stp     x22, x24, [sp, #-48]!
     str     x30, [sp, #32]
+    ldr     x0, =net_config_dhcp
+    ldr     w0, [x0]
+    cbz     w0, net_dhcp_parse_ret  // estatico: ignorar DHCP
     // BOOTP = frame + 14 + IHL + 8
     add     x22, x19, #14
     add     x22, x22, x21
@@ -1919,8 +1980,19 @@ net_dhcp_opt_loop:
     b.ne    6f
     ldr     x1, =net_dhcp_dns
     str     w0, [x1]
+    cmp     w2, #8
+    b.lt    9f
+    add     x0, x22, x3
+    ldr     w0, [x0, #4]            // DNS secundario
+    ldr     x1, =net_dhcp_dns2
+    str     w0, [x1]
     b       9f
-6:  cmp     w1, #51
+6:  cmp     w1, #42
+    b.ne    7f
+    ldr     x1, =net_dhcp_ntp
+    str     w0, [x1]
+    b       9f
+7:  cmp     w1, #51
     b.ne    9f
     // lease big-endian -> guardar como numero
     add     x0, x22, x3
@@ -1985,12 +2057,21 @@ net_dhcp_ack:
     ldr     w0, [x0]
     ldr     x1, =net_dns
     str     w0, [x1]
+    ldr     x0, =net_dhcp_dns2
+    ldr     w0, [x0]
+    ldr     x1, =net_dns2
+    str     w0, [x1]
     mov     w0, #3
     ldr     x1, =net_dhcp_state
+    str     w0, [x1]
+    ldr     x0, =net_dhcp_ntp
+    ldr     w0, [x0]
+    ldr     x1, =ntp_dhcp_server
     str     w0, [x1]
     mov     w0, #1
     ldr     x1, =net_ready
     str     w0, [x1]
+    bl      ntp_on_network_up       // sem RTC: hora vem da rede
     bl      dns_cache_clear         // rede nova: cache DNS antiga fora
     ldr     x0, =msg_net_dhcp_ok
     bl      print_string
@@ -2081,6 +2162,9 @@ net_poll_frame_next:
     str     w0, [sp, #40]
     b       net_poll_frame_loop
 net_poll_dhcp:
+    ldr     x0, =net_config_dhcp
+    ldr     w0, [x0]
+    cbz     w0, net_poll_ret        // estatico: sem DHCP
     ldr     x0, =net_link
     ldr     w0, [x0]
     cbz     w0, net_poll_ret
@@ -2121,7 +2205,10 @@ net_poll_dhcp:
     ldr     x0, =net_dhcp_deadline
     str     x2, [x0]
 net_poll_ret:
-    bl      tcp_tick                  // retransmissoes TCP
+    bl      usb_hotplug_poll        // HID hotplug (throttle interno)
+    bl      tcp_tick                  // retransmissoes TCP (legado)
+    bl      tcpm_tick                 // multi-ligacao + listen
+    bl      ntp_tick                  // relogio pela rede (async)
     mov     w0, w19
     ldr     x30, [sp, #32]
     ldp     x19, x22, [sp], #48
@@ -2215,7 +2302,22 @@ net_status_ip:
     bl      print_string
     ldr     x0, =net_dns
     bl      net_print_ip
-    mov     w0, #'\n'
+    ldr     x0, =net_dns2
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    ldr     x0, =msg_net_dns2
+    bl      print_string
+    ldr     x0, =net_dns2
+    bl      net_print_ip
+1:  ldr     x0, =net_config_dhcp
+    ldr     w0, [x0]
+    cbz     w0, 2f
+    ldr     x0, =msg_net_mode_dhcp
+    bl      print_string
+    b       3f
+2:  ldr     x0, =msg_net_mode_static
+    bl      print_string
+3:  mov     w0, #'\n'
     bl      putc
     b       net_status_counters
 net_status_noip:
@@ -2365,6 +2467,289 @@ cmd_net_ret:
 .equ TCP_MSS, 1200
 .equ TCP_RX_SIZE, 4096
 .equ TCP_TX_SIZE, 2048
+
+// ---------- configuracao IP: DHCP ou estatico (v0.8) ----------
+// API para Configuracoes (settings.S guarda os valores e
+// chama net_config_apply ao arrancar e ao mudar):
+//   struct net_config (24 bytes, IPs em ordem de rede):
+//     +0  u32 dhcp (1=DHCP, 0=estatico)
+//     +4  ip[4]  +8 mask[4]  +12 gw[4]
+//     +16 dns1[4]  +20 dns2[4]
+//   net_config_apply(x0=&struct) -> w0:
+//     0 aplicado ja, 1 invalido (nada muda),
+//     2 guardado (sem Ethernet ainda; net_init aplica)
+//   net_config_get(x0=&struct) preenche com o desejado.
+//   net_config_apply_dhcp() = apply com dhcp=1.
+//   Variaveis: net_config_dhcp (1/0), net_static_ip/mask/
+//     gw/dns/dns2 (desejado), net_dns2 (secundario em uso;
+//     net_ip/mask/gw/dns continuam a ser os em uso).
+// Estatico: ARP/rotas (net_next_hop)/DNS/NTP usam os
+// valores manuais; DHCP tardio e ignorado; gratuitous ARP
+// anuncia o IP. DNS: primario, secundario na 2a tentativa,
+// 8.8.8.8 so se ambos vazios. Voltar a DHCP limpa o IP e
+// recomeca DISCOVER no proximo net_poll. Wi-Fi sem driver
+// nao entra aqui: isto e so Ethernet LAN9514.
+.weak net_dev_addr
+.weak net_dhcp_state
+.weak net_dhcp_retries
+.weak net_dhcp_deadline
+.weak net_send_gratuitous_arp
+
+// net_cfg_ip_ok: w0=ip (ordem de rede em registo LE) ->
+// w0=1 se unicast plausivel (1o octeto 1..223, nao 127)
+net_cfg_ip_ok:
+    and     w1, w0, #0xFF
+    cbz     w1, 9f
+    cmp     w1, #223
+    b.gt    9f
+    cmp     w1, #127
+    b.eq    9f
+    mov     w0, #1
+    ret
+9:  mov     w0, #0
+    ret
+
+// net_config_validate: x0=struct -> w0=0 ok/1 invalido
+net_config_validate:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0
+    cbz     x19, 9f
+    ldr     w0, [x19]
+    cbnz    w0, 8f                  // DHCP: sempre valido
+    ldr     w20, [x19, #4]          // ip
+    mov     w0, w20
+    bl      net_cfg_ip_ok
+    cbz     w0, 9f
+    ldr     w21, [x19, #8]          // mask
+    cbz     w21, 9f
+    mov     w0, #0xFFFFFFFF
+    cmp     w21, w0
+    b.eq    9f
+    // mascara contigua (em ordem de rede: inverter bytes)
+    rev     w0, w21
+    mvn     w0, w0
+    add     w1, w0, #1
+    and     w2, w0, w1
+    cbnz    w2, 9f
+    // host nao pode ser rede nem broadcast
+    mvn     w0, w21
+    and     w1, w20, w0
+    cbz     w1, 9f
+    cmp     w1, w0
+    b.eq    9f
+    ldr     w22, [x19, #12]         // gw (0 = sem gateway)
+    cbz     w22, 1f
+    mov     w0, w22
+    bl      net_cfg_ip_ok
+    cbz     w0, 9f
+    cmp     w22, w20
+    b.eq    9f
+    and     w0, w22, w21
+    and     w1, w20, w21
+    cmp     w0, w1
+    b.ne    9f                      // gateway fora da rede
+1:  mov     w23, #16                // dns1, depois dns2
+2:  ldr     w24, [x19, x23]
+    cbz     w24, 3f
+    mov     w0, w24
+    bl      net_cfg_ip_ok
+    cbz     w0, 9f
+    and     w0, w24, w21
+    and     w1, w20, w21
+    cmp     w0, w1
+    b.eq    3f
+    cbz     w22, 9f                 // DNS fora sem gateway
+3:  add     w23, w23, #4
+    cmp     w23, #24
+    b.lt    2b
+8:  mov     w0, #0
+    b       7f
+9:  mov     w0, #1
+7:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// net_cfg_device_present -> w0=1 se Ethernet inicializado
+net_cfg_device_present:
+    ldr     x0, =net_dev_addr
+    cbz     x0, 9f
+    ldr     w0, [x0]
+    cmp     w0, #0
+    cset    w0, ne
+    ret
+9:  mov     w0, #0
+    ret
+
+// net_cfg_clear_caches: ARP + DNS (rede mudou)
+net_cfg_clear_caches:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x0, =arp_cache
+    mov     w1, #0
+    mov     x2, #64
+    bl      net_memset
+    bl      dns_cache_clear
+    ldp     x19, x30, [sp], #16
+    ret
+
+net_config_apply:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0
+    bl      net_config_validate
+    cbnz    w0, 91f
+    ldr     w20, [x19]              // dhcp?
+    ldr     x0, =net_config_dhcp
+    str     w20, [x0]
+    // guardar desejado (estatico)
+    ldr     w0, [x19, #4]
+    ldr     x1, =net_static_ip
+    str     w0, [x1]
+    ldr     w0, [x19, #8]
+    ldr     x1, =net_static_mask
+    str     w0, [x1]
+    ldr     w0, [x19, #12]
+    ldr     x1, =net_static_gw
+    str     w0, [x1]
+    ldr     w0, [x19, #16]
+    ldr     x1, =net_static_dns
+    str     w0, [x1]
+    ldr     w0, [x19, #20]
+    ldr     x1, =net_static_dns2
+    str     w0, [x1]
+    bl      net_cfg_clear_caches
+    bl      net_cfg_device_present
+    mov     w21, w0
+    cbnz    w20, 5f
+    // ---- estatico ----
+    ldr     w0, [x19, #4]
+    ldr     x1, =net_ip
+    str     w0, [x1]
+    ldr     w0, [x19, #8]
+    ldr     x1, =net_mask
+    str     w0, [x1]
+    ldr     w0, [x19, #12]
+    ldr     x1, =net_gw
+    str     w0, [x1]
+    ldr     w0, [x19, #16]
+    ldr     x1, =net_dns
+    str     w0, [x1]
+    ldr     w0, [x19, #20]
+    ldr     x1, =net_dns2
+    str     w0, [x1]
+    ldr     x0, =ntp_dhcp_server
+    str     wzr, [x0]               // NTP via pool/DNS manual
+    // parar DHCP
+    ldr     x0, =net_dhcp_state
+    cbz     x0, 1f
+    str     wzr, [x0]
+1:  cbz     w21, 92f
+    mov     w0, #1
+    ldr     x1, =net_ready
+    str     w0, [x1]
+    ldr     x0, =net_send_gratuitous_arp
+    cbz     x0, 2f
+    bl      net_send_gratuitous_arp
+2:  bl      ntp_on_network_up
+    b       80f
+5:  // ---- DHCP ----
+    ldr     x0, =net_ready
+    str     wzr, [x0]
+    ldr     x0, =net_ip
+    str     wzr, [x0]
+    ldr     x0, =net_mask
+    str     wzr, [x0]
+    ldr     x0, =net_gw
+    str     wzr, [x0]
+    ldr     x0, =net_dns
+    str     wzr, [x0]
+    ldr     x0, =net_dns2
+    str     wzr, [x0]
+    ldr     x0, =net_dhcp_state
+    cbz     x0, 6f
+    mov     w1, #1                  // discover
+    str     w1, [x0]
+6:  ldr     x0, =net_dhcp_retries
+    cbz     x0, 61f
+    str     wzr, [x0]
+61: ldr     x0, =net_dhcp_deadline
+    cbz     x0, 62f
+    str     xzr, [x0]               // ja no proximo poll
+62: cbz     w21, 92f
+80: mov     w0, #0
+    b       7f
+91: mov     w0, #1
+    b       7f
+92: ldr     x0, =net_ready
+    str     wzr, [x0]
+    mov     w0, #2
+7:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+net_config_apply_dhcp:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     w0, #1
+    str     w0, [sp, #24]
+    add     x0, sp, #24
+    // struct temporaria de 24B nao cabe: usar buffer global
+    ldr     x19, =net_cfg_tmp
+    mov     x0, x19
+    mov     w1, #0
+    mov     x2, #24
+    bl      net_memset
+    mov     w0, #1
+    str     w0, [x19]
+    mov     x0, x19
+    bl      net_config_apply
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+net_config_get:
+    ldr     x1, =net_config_dhcp
+    ldr     w1, [x1]
+    str     w1, [x0]
+    ldr     x1, =net_static_ip
+    ldr     w1, [x1]
+    str     w1, [x0, #4]
+    ldr     x1, =net_static_mask
+    ldr     w1, [x1]
+    str     w1, [x0, #8]
+    ldr     x1, =net_static_gw
+    ldr     w1, [x1]
+    str     w1, [x0, #12]
+    ldr     x1, =net_static_dns
+    ldr     w1, [x1]
+    str     w1, [x0, #16]
+    ldr     x1, =net_static_dns2
+    ldr     w1, [x1]
+    str     w1, [x0, #20]
+    ret
+
+net_config_is_static:
+    ldr     x0, =net_config_dhcp
+    ldr     w0, [x0]
+    cmp     w0, #0
+    cset    w0, eq
+    ret
 
 // ---------- cache ARP ----------
 // arp_learn: x0=ip x1=mac
@@ -3192,6 +3577,13 @@ tcp_input:
     mov     x19, x0                   // frame
     mov     w20, w1                   // IHL
     mov     w21, w2                   // total IP
+    // multi-ligacao/listen primeiro (consome so os seus
+    // segmentos; o resto cai para a ligacao legada abaixo)
+    mov     x0, x19
+    mov     w1, w20
+    mov     w2, w21
+    bl      tcpm_input
+    cbnz    w0, in_ret
     // destino tem de ser o nosso IP
     add     x0, x19, #30
     ldr     x1, =net_ip
@@ -3444,6 +3836,2392 @@ in_ret:
     ldp     x21, x22, [sp, #16]
     ldp     x19, x20, [sp], #80
     ret
+
+// ============================================================
+// 1c. HORA PELA REDE (NTP/SNTP) — o Pi 3 NAO tem RTC
+// ============================================================
+// Comportamento exato:
+// - Com rede: ao obter IP por DHCP (ntp_on_network_up) e
+//   depois de 6 em 6 horas, acerta automaticamente, sem
+//   bloquear a GUI/shell (maquina de estados em ntp_tick,
+//   chamada de net_poll). Servidor: opcao 42 do DHCP se o
+//   router a der; senao resolve pool.ntp.org por DNS
+//   assincrono (reutiliza a maquinaria DNS sem bloquear;
+//   durante essa resolucao curta, um net_resolve bloqueante
+//   de outro sitio devolve "ocupado") e pergunta UDP/123.
+// - Sem rede/sem resposta: mantem a data/hora guardada nas
+//   preferencias (settings.cfg: ano/mes/dia/relogio_seg,
+//   carregada no arranque) + tempo decorrido desde o
+//   arranque. Nao finge RTC: o tempo desligado nao conta.
+//   Tenta outra vez a cada 60 s enquanto houver IP.
+// - O que fica guardado: apos cada acerto, cal_base_* e
+//   clock_offset (as variaveis que Calendario/Relogio usam)
+//   sao atualizados e settings_save grava settings.cfg, por
+//   isso o proximo arranque sem rede parte da ultima hora
+//   certa conhecida (+ uptime). Fuso: Europa/Lisboa com
+//   horario de verao (ultimo domingo de marco/outubro,
+//   01:00 UTC), calculado aqui; sem base de fusos geral.
+// - wall_now_unix_ms() da o epoch UTC p/ uso futuro (TLS).
+// RTC externo I2C (DS3231): nao implementado — sem hardware
+// para provar, fica fora; a hora certa vem da rede.
+// Provado em Unicorn com servidor NTP/DNS falsos
+// (tools/test_ntp_tcp_multi.py). Nao testado em Pi real.
+// ============================================================
+
+.weak cal_base_year
+.weak cal_base_month
+.weak cal_base_day
+.weak cal_view_year
+.weak cal_view_month
+.weak clock_offset
+.weak settings_save
+
+.equ NTP_STATE_IDLE, 0
+.equ NTP_STATE_DNS,  1
+.equ NTP_STATE_WAIT, 2
+
+// ntp_on_network_up: chamado no ACK do DHCP.
+ntp_on_network_up:
+    ldr     x0, =ntp_synced
+    ldr     w0, [x0]
+    cbnz    w0, 1f
+    ldr     x0, =ntp_next_try_ms
+    str     xzr, [x0]               // tentar ja no proximo tick
+1:  ret
+
+// wall_now_unix_ms -> x0 = epoch ms UTC ou -1 se nao acertado
+wall_now_unix_ms:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x0, =ntp_synced
+    ldr     w0, [x0]
+    cbz     w0, 9f
+    bl      net_now_ms
+    ldr     x1, =wall_uptime_sync_ms
+    ldr     x1, [x1]
+    sub     x0, x0, x1
+    ldr     x1, =wall_epoch_ms_sync
+    ldr     x1, [x1]
+    add     x0, x0, x1
+    b       8f
+9:  mov     x0, #-1
+8:  ldp     x19, x30, [sp], #16
+    ret
+
+// is_leap: w0=ano -> w0=1 se bissexto
+ntp_is_leap:
+    and     w1, w0, #3
+    cbnz    w1, 9f
+    mov     w1, #100
+    udiv    w2, w0, w1
+    msub    w2, w2, w1, w0
+    cbnz    w2, 8f
+    mov     w1, #400
+    udiv    w2, w0, w1
+    msub    w2, w2, w1, w0
+    cbnz    w2, 9f
+8:  mov     w0, #1
+    ret
+9:  mov     w0, #0
+    ret
+
+// civil_from_days: x0=dias desde 1970-01-01 ->
+// w0=ano w1=mes w2=dia (intervalo util 1970..2100)
+civil_from_days:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0                 // dias restantes
+    mov     w20, #1970              // ano
+1:  mov     w0, w20
+    bl      ntp_is_leap
+    add     w1, w0, #365
+    cmp     x19, x1
+    b.lt    2f
+    sub     x19, x19, x1
+    add     w20, w20, #1
+    b       1b
+2:  mov     w21, #1                 // mes
+3:  ldr     x0, =ntp_month_days
+    ldrb    w1, [x0, x21]
+    cmp     w21, #2
+    b.ne    4f
+    mov     w0, w20
+    str     w1, [sp, #88]
+    bl      ntp_is_leap
+    ldr     w1, [sp, #88]
+    add     w1, w1, w0
+4:  cmp     x19, x1
+    b.lt    5f
+    sub     x19, x19, x1
+    add     w21, w21, #1
+    b       3b
+5:  mov     w0, w20
+    mov     w1, w21
+    add     w2, w19, #1
+    ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// days_from_civil: w0=ano w1=mes w2=dia -> x0=dias desde epoch
+days_from_civil:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     w19, w0
+    mov     w20, w1
+    mov     w21, w2
+    mov     x22, #0                 // dias
+    mov     w23, #1970
+1:  cmp     w23, w19
+    b.ge    2f
+    mov     w0, w23
+    bl      ntp_is_leap
+    add     x22, x22, #365
+    add     x22, x22, x0
+    add     w23, w23, #1
+    b       1b
+2:  mov     w23, #1
+3:  cmp     w23, w20
+    b.ge    4f
+    ldr     x0, =ntp_month_days
+    ldrb    w1, [x0, x23]
+    cmp     w23, #2
+    b.ne    31f
+    mov     w0, w19
+    str     w1, [sp, #88]
+    bl      ntp_is_leap
+    ldr     w1, [sp, #88]
+    add     w1, w1, w0
+31: add     x22, x22, x1
+    add     w23, w23, #1
+    b       3b
+4:  add     x0, x22, x21
+    sub     x0, x0, #1
+    ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// lisbon_offset: x0=unix UTC -> x0=offset segundos (0 ou 3600)
+// WEST (UTC+1) do ultimo domingo de marco 01:00 UTC ao ultimo
+// domingo de outubro 01:00 UTC; senao WET (UTC+0).
+lisbon_offset:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0                 // unix
+    ldr     x1, =86400
+    udiv    x0, x19, x1
+    bl      civil_from_days         // w0=ano (UTC)
+    mov     w20, w0
+    // inicio: ultimo domingo de marco
+    mov     w0, w20
+    mov     w1, #3
+    mov     w2, #31
+    bl      days_from_civil         // dias de 31 marco
+    mov     x21, x0
+    add     x0, x0, #4              // dia0=quinta; 0=domingo
+    mov     x1, #7
+    udiv    x2, x0, x1
+    msub    x2, x2, x1, x0          // weekday de 31 marco
+    sub     x21, x21, x2            // ultimo domingo
+    ldr     x1, =86400
+    mul     x21, x21, x1
+    add     x21, x21, #3600         // 01:00 UTC
+    cmp     x19, x21
+    b.lt    9f
+    // fim: ultimo domingo de outubro
+    mov     w0, w20
+    mov     w1, #10
+    mov     w2, #31
+    bl      days_from_civil
+    mov     x21, x0
+    add     x0, x0, #4
+    mov     x1, #7
+    udiv    x2, x0, x1
+    msub    x2, x2, x1, x0
+    sub     x21, x21, x2
+    ldr     x1, =86400
+    mul     x21, x21, x1
+    add     x21, x21, #3600
+    cmp     x19, x21
+    b.ge    9f
+    mov     x0, #3600
+    b       8f
+9:  mov     x0, #0
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// wall_apply: escreve data/hora local nas variaveis que o
+// Calendario/Relogio usam (cal_base_* + clock_offset), de
+// forma que base+uptime = agora. Chamado no acerto e a cada
+// 30 s (a data vira a meia-noite local, nao a do uptime).
+wall_apply:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    bl      wall_now_unix_ms
+    cmp     x0, #0
+    b.lt    9f
+    mov     x1, #1000
+    udiv    x19, x0, x1            // unix UTC s
+    mov     x0, x19
+    bl      lisbon_offset
+    add     x19, x19, x0            // unix local s
+    ldr     x1, =86400
+    udiv    x20, x19, x1           // dias locais
+    msub    x21, x20, x1, x19      // segundos do dia
+    mov     x0, x20
+    bl      civil_from_days         // w0=ano w1=mes w2=dia
+    ldr     x3, =wall_year
+    str     w0, [x3]
+    ldr     x3, =wall_month
+    str     w1, [x3]
+    ldr     x3, =wall_day
+    str     w2, [x3]
+    mov     x1, #3600
+    udiv    x22, x21, x1
+    ldr     x1, =wall_hour
+    str     w22, [x1]
+    mov     x1, #3600
+    msub    x21, x22, x1, x21
+    mov     x1, #60
+    udiv    x22, x21, x1
+    ldr     x1, =wall_min
+    str     w22, [x1]
+    mov     x1, #60
+    msub    x21, x22, x1, x21
+    ldr     x1, =wall_sec
+    str     w21, [x1]
+    // uptime em segundos (net_now_ms/1000 aproxima uptime_seconds)
+    bl      net_now_ms
+    mov     x1, #1000
+    udiv    x22, x0, x1            // uptime s
+    // cal_base = data local - dias de uptime
+    ldr     x1, =86400
+    udiv    x23, x22, x1
+    sub     x0, x20, x23
+    bl      civil_from_days         // w0=ano w1=mes w2=dia
+    ldr     x3, =cal_base_year
+    cbz     x3, 1f
+    str     w0, [x3]
+    ldr     x3, =cal_base_month
+    str     w1, [x3]
+    ldr     x3, =cal_base_day
+    str     w2, [x3]
+    ldr     x1, =cal_view_year
+    cbz     x1, 1f
+    ldr     x2, =wall_year
+    ldr     w2, [x2]
+    str     w2, [x1]
+    ldr     x1, =cal_view_month
+    ldr     x2, =wall_month
+    ldr     w2, [x2]
+    str     w2, [x1]
+1:  // clock_offset = segundos do dia - uptime
+    ldr     x0, =wall_hour
+    ldr     w0, [x0]
+    mov     x1, #3600
+    mul     x0, x0, x1
+    ldr     x1, =wall_min
+    ldr     w1, [x1]
+    mov     x2, #60
+    madd    x0, x1, x2, x0
+    ldr     x1, =wall_sec
+    ldr     w1, [x1]
+    add     x0, x0, x1
+    sub     x0, x0, x22
+    ldr     x1, =clock_offset
+    cbz     x1, 9f
+    str     x0, [x1]
+9:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// ntp_print_pad2: w0=valor 0..99 com zero a esquerda
+ntp_print_pad2:
+    stp     x19, x30, [sp, #-16]!
+    mov     w19, w0
+    cmp     w19, #10
+    b.ge    1f
+    mov     w0, #'0'
+    bl      putc
+1:  mov     w0, w19
+    bl      print_dec
+    ldp     x19, x30, [sp], #16
+    ret
+
+ntp_print_datetime:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x0, =wall_day
+    ldr     w0, [x0]
+    bl      ntp_print_pad2
+    mov     w0, #'/'
+    bl      putc
+    ldr     x0, =wall_month
+    ldr     w0, [x0]
+    bl      ntp_print_pad2
+    mov     w0, #'/'
+    bl      putc
+    ldr     x0, =wall_year
+    ldr     w0, [x0]
+    bl      print_dec
+    mov     w0, #' '
+    bl      putc
+    ldr     x0, =wall_hour
+    ldr     w0, [x0]
+    bl      ntp_print_pad2
+    mov     w0, #':'
+    bl      putc
+    ldr     x0, =wall_min
+    ldr     w0, [x0]
+    bl      ntp_print_pad2
+    mov     w0, #':'
+    bl      putc
+    ldr     x0, =wall_sec
+    ldr     w0, [x0]
+    bl      ntp_print_pad2
+    ldp     x19, x30, [sp], #16
+    ret
+
+// ntp_send_query: constroi e envia UDP/123 p/ ntp_server_ip
+ntp_send_query:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    ldr     x19, =ntp_buf
+    mov     x0, x19
+    mov     w1, #0
+    mov     x2, #56
+    bl      net_memset
+    ldr     x0, =ntp_local_port
+    ldr     w1, [x0]
+    mov     x0, x19
+    bl      net_store_be16
+    mov     w1, #123
+    add     x0, x19, #2
+    bl      net_store_be16
+    mov     w1, #56
+    add     x0, x19, #4
+    bl      net_store_be16
+    // NTP: LI=0 VN=4 Mode=3 (cliente), poll=6, precisao=-20
+    mov     w0, #0x23
+    strb    w0, [x19, #8]
+    mov     w0, #6
+    strb    w0, [x19, #10]
+    mov     w0, #0xEC
+    strb    w0, [x19, #11]
+    // transmit timestamp (bytes 40..47 do NTP): valor unico
+    // que o servidor copia para originate; verificamos o eco.
+    mrs     x0, cntpct_el0
+    ldr     x1, =ntp_originate
+    str     x0, [x1]
+    // gravar big-endian em ntp_buf+8+40
+    mov     w1, #0
+1:  cmp     w1, #8
+    b.ge    2f
+    mov     w2, #56
+    sub     w2, w2, w1, lsl #3
+    lsr     x3, x0, x2
+    add     x4, x19, #48
+    strb    w3, [x4, x1]
+    add     w1, w1, #1
+    b       1b
+2:  // checksum UDP com pseudo-cabecalho (reutiliza dns_pseudo)
+    ldr     x0, =dns_pseudo
+    ldr     x1, =net_ip
+    mov     x2, #4
+    bl      net_memcpy
+    ldr     x0, =dns_pseudo
+    add     x0, x0, #4
+    ldr     x1, =ntp_server_ip
+    mov     x2, #4
+    bl      net_memcpy
+    ldr     x0, =dns_pseudo
+    strb    wzr, [x0, #8]
+    mov     w1, #17
+    strb    w1, [x0, #9]
+    mov     w1, #56
+    add     x0, x0, #10
+    bl      net_store_be16
+    ldr     x0, =dns_pseudo
+    mov     w1, #12
+    bl      net_csum16
+    mov     w20, w0
+    mov     x0, x19
+    mov     w1, #56
+    bl      net_csum16
+    add     w0, w0, w20
+    lsr     w1, w0, #16
+    and     w0, w0, #0xFFFF
+    add     w0, w0, w1
+    lsr     w1, w0, #16
+    add     w0, w0, w1
+    and     w0, w0, #0xFFFF
+    mvn     w0, w0
+    and     w0, w0, #0xFFFF
+    cbnz    w0, 3f
+    mov     w0, #0xFFFF
+3:  lsr     w1, w0, #8
+    strb    w1, [x19, #6]
+    strb    w0, [x19, #7]
+    bl      net_now_ms
+    ldr     x1, =ntp_sent_ms
+    str     x0, [x1]
+    add     x0, x0, #2000
+    ldr     x1, =ntp_deadline_ms
+    str     x0, [x1]
+    ldr     x0, =ntp_server_ip
+    mov     w1, #17
+    mov     x2, x19
+    mov     w3, #56
+    bl      net_send_ipv4           // 1=ARP pedido: timeout reenvia
+    ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// ntp_start_query: servidor ja em ntp_server_ip
+ntp_start_query:
+    stp     x19, x30, [sp, #-16]!
+    // porta local efemera rotativa
+    ldr     x0, =ntp_port_ctr
+    ldr     w1, [x0]
+    add     w1, w1, #1
+    str     w1, [x0]
+    and     w1, w1, #0x3FFF
+    mov     w2, #40000
+    add     w1, w1, w2
+    ldr     x0, =ntp_local_port
+    str     w1, [x0]
+    mov     w1, #NTP_STATE_WAIT
+    ldr     x0, =ntp_state
+    str     w1, [x0]
+    mov     w1, #1
+    ldr     x0, =ntp_pending
+    str     w1, [x0]
+    ldr     x0, =ntp_attempts
+    str     wzr, [x0]
+    bl      ntp_send_query
+    ldp     x19, x30, [sp], #16
+    ret
+
+// ntp_start_resolve: DNS assincrono de pool.ntp.org.
+// Devolve w0=0 a resolver, 1 servidor ja conhecido (query
+// enviada), 2 DNS ocupado (tentar depois), 3 erro.
+ntp_start_resolve:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    ldr     x0, =dns_pending
+    ldr     w0, [x0]
+    cbnz    w0, 92f
+    ldr     x0, =str_ntp_pool
+    ldr     x1, =dns_query_buf
+    add     x1, x1, #20
+    bl      dns_encode_name
+    cbz     w0, 93f
+    mov     w19, w0                 // qname len
+    ldr     x0, =dns_query_name
+    ldr     x1, =ntp_server_ip
+    bl      dns_cache_lookup
+    cbz     w0, 1f
+    bl      ntp_start_query         // cache: direto a query
+    mov     w0, #1
+    b       8f
+1:  ldr     x0, =net_dns
+    ldr     w0, [x0]
+    cbnz    w0, 2f
+    ldr     x0, =net_dns2
+    ldr     w0, [x0]
+    cbnz    w0, 2f
+    ldr     w0, =0x08080808
+2:  ldr     x1, =dns_server_ip
+    str     w0, [x1]
+    ldr     x0, =dns_id_ctr
+    ldr     w1, [x0]
+    add     w1, w1, #1
+    str     w1, [x0]
+    mov     w20, w1
+    bl      net_now_ms
+    mov     w1, #0x9E37
+    mul     w1, w20, w1
+    eor     w1, w1, w0
+    and     w1, w1, #0xFFFF
+    cbnz    w1, 3f
+    mov     w1, #1
+3:  ldr     x0, =dns_id
+    str     w1, [x0]
+    bl      net_now_ms
+    lsr     x0, x0, #4
+    mov     w1, #257
+    mul     w1, w20, w1
+    eor     x0, x0, x1
+    and     w0, w0, #0x3FFF
+    add     w0, w0, #49152
+    ldr     x1, =dns_local_port
+    str     w0, [x1]
+    ldr     x0, =dns_done_code
+    str     wzr, [x0]
+    ldr     x0, =dns_rcode
+    str     wzr, [x0]
+    mov     w1, #1
+    ldr     x0, =dns_pending
+    str     w1, [x0]
+    mov     w0, w19
+    bl      dns_build_query
+    ldr     x1, =ntp_dns_udp_len
+    str     w0, [x1]
+    mov     w1, #NTP_STATE_DNS
+    ldr     x0, =ntp_state
+    str     w1, [x0]
+    ldr     x0, =ntp_attempts
+    str     wzr, [x0]
+    bl      ntp_dns_send
+    mov     w0, #0
+    b       8f
+92: mov     w0, #2
+    b       8f
+93: mov     w0, #3
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+ntp_dns_send:
+    stp     x19, x30, [sp, #-16]!
+    bl      net_now_ms
+    add     x0, x0, #2000
+    ldr     x1, =ntp_deadline_ms
+    str     x0, [x1]
+    ldr     x0, =dns_server_ip
+    mov     w1, #17
+    ldr     x2, =dns_query_buf
+    ldr     x3, =ntp_dns_udp_len
+    ldr     w3, [x3]
+    bl      net_send_ipv4
+    ldp     x19, x30, [sp], #16
+    ret
+
+// ntp_fail: w0=codigo erro; agenda nova tentativa automatica
+ntp_fail:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x1, =ntp_last_error
+    str     w0, [x1]
+    ldr     x0, =ntp_state
+    str     wzr, [x0]
+    ldr     x0, =ntp_pending
+    str     wzr, [x0]
+    bl      net_now_ms
+    ldr     x17, =60000
+    add     x0, x0, x17          // tentar outra vez em 60 s
+    ldr     x1, =ntp_next_try_ms
+    str     x0, [x1]
+    ldp     x19, x30, [sp], #16
+    ret
+
+// ntp_input: x0=frame w1=IHL w2=IP total (dispatch UDP)
+ntp_input:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0
+    mov     w20, w1
+    mov     w21, w2
+    // origem tem de ser o servidor e porta 123
+    add     x0, x19, #26
+    ldr     x1, =ntp_server_ip
+    mov     x2, #4
+    bl      net_mem_eq
+    cbz     w0, 9f
+    add     x22, x19, #14
+    add     x22, x22, x20           // UDP
+    mov     x0, x22
+    bl      net_load_be16
+    cmp     w0, #123
+    b.ne    9f
+    add     x0, x22, #4
+    bl      net_load_be16           // comprimento UDP
+    cmp     w0, #56
+    b.lt    9f
+    sub     w1, w21, w20
+    cmp     w0, w1
+    b.gt    9f
+    add     x22, x22, #8            // NTP
+    ldrb    w0, [x22]
+    and     w1, w0, #7              // modo: 4 servidor, 5 broadcast
+    cmp     w1, #4
+    b.eq    1f
+    cmp     w1, #5
+    b.ne    9f
+1:  lsr     w1, w0, #6              // LI: 3 = nao sincronizado
+    cmp     w1, #3
+    b.eq    9f
+    ldrb    w0, [x22, #1]           // stratum 1..15
+    cbz     w0, 9f
+    cmp     w0, #15
+    b.gt    9f
+    // originate (bytes 24..31) tem de ecoar o nosso transmit
+    add     x0, x22, #24
+    mov     w1, #0
+    mov     x23, #0
+31: cmp     w1, #8
+    b.ge    32f
+    ldrb    w2, [x0, x1]
+    lsl     x23, x23, #8
+    orr     x23, x23, x2
+    add     w1, w1, #1
+    b       31b
+32: ldr     x0, =ntp_originate
+    ldr     x0, [x0]
+    cmp     x23, x0
+    b.ne    9f                      // nao e resposta a nossa query
+    // transmit timestamp do servidor: segundos BE em +40
+    add     x0, x22, #40
+    mov     w1, #0
+    mov     x23, #0
+4:  cmp     w1, #4
+    b.ge    5f
+    ldrb    w2, [x0, x1]
+    lsl     x23, x23, #8
+    orr     x23, x23, x2
+    add     w1, w1, #1
+    b       4b
+5:  cbz     x23, 9f
+    // fracao -> ms (aprox: fracao * 1000 / 2^32)
+    add     x0, x22, #44
+    mov     w1, #0
+    mov     x2, #0
+6:  cmp     w1, #4
+    b.ge    7f
+    ldrb    w3, [x0, x1]
+    lsl     x2, x2, #8
+    orr     x2, x2, x3
+    add     w1, w1, #1
+    b       6b
+7:  mov     x3, #1000
+    mul     x2, x2, x3
+    lsr     x2, x2, #32             // ms da fracao
+    str     x2, [sp, #88]
+    // era NTP: segundos < 2^31 sao era 1 (depois de 2036)
+    ldr     x0, =0x80000000
+    cmp     x23, x0
+    b.ge    71f
+    ldr     x0, =0x100000000
+    add     x23, x23, x0
+71: ldr     x0, =2208988800         // 1900 -> 1970
+    sub     x23, x23, x0            // unix segundos
+    ldr     x0, =1577836800         // 2020-01-01: sanidade
+    cmp     x23, x0
+    b.lt    9f
+    ldr     x0, =4102444800         // 2100-01-01
+    cmp     x23, x0
+    b.gt    9f
+    // epoch ms + metade do RTT
+    mov     x0, #1000
+    mul     x23, x23, x0
+    ldr     x2, [sp, #88]
+    add     x23, x23, x2
+    bl      net_now_ms
+    mov     x20, x0                 // agora (uptime ms)
+    ldr     x1, =ntp_sent_ms
+    ldr     x1, [x1]
+    sub     x1, x0, x1
+    lsr     x1, x1, #1
+    add     x23, x23, x1
+    ldr     x0, =wall_epoch_ms_sync
+    str     x23, [x0]
+    ldr     x0, =wall_uptime_sync_ms
+    str     x20, [x0]
+    mov     w1, #1
+    ldr     x0, =ntp_synced
+    str     w1, [x0]
+    ldr     x0, =ntp_state
+    str     wzr, [x0]
+    ldr     x0, =ntp_pending
+    str     wzr, [x0]
+    ldr     x0, =ntp_last_error
+    str     wzr, [x0]
+    ldr     x0, =ntp_sync_count
+    ldr     w1, [x0]
+    add     w1, w1, #1
+    str     w1, [x0]
+    ldr     x0, =ntp_last_sync_ms
+    str     x20, [x0]
+    bl      wall_apply
+    // guardar nas preferencias (proximo arranque sem rede
+    // parte desta hora + uptime; nao ha RTC)
+    ldr     x0, =settings_save
+    cbz     x0, 8f
+    blr     x0
+8:  ldr     x0, =msg_ntp_ok
+    bl      print_string
+    bl      ntp_print_datetime
+    ldr     x0, =msg_ntp_ok2
+    bl      print_string
+    ldr     x0, =ntp_server_ip
+    bl      net_print_ip
+    mov     w0, #'\n'
+    bl      putc
+9:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// ntp_tick: maquina de estados, chamada de net_poll.
+ntp_tick:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    bl      net_now_ms
+    mov     x19, x0                 // agora
+    // reaplicar data/hora a cada 30 s apos acerto
+    ldr     x0, =ntp_synced
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    ldr     x0, =wall_apply_next_ms
+    ldr     x1, [x0]
+    cmp     x19, x1
+    b.lt    1f
+    ldr     x17, =30000
+    add     x1, x19, x17
+    str     x1, [x0]
+    bl      wall_apply
+1:  ldr     x0, =ntp_state
+    ldr     w20, [x0]
+    cmp     w20, #NTP_STATE_DNS
+    b.eq    ntp_tick_dns
+    cmp     w20, #NTP_STATE_WAIT
+    b.eq    ntp_tick_wait
+    // idle: arrancar se houver rede e for altura
+    ldr     x0, =net_ready
+    ldr     w0, [x0]
+    cbz     w0, 9f
+    ldr     x0, =ntp_synced
+    ldr     w0, [x0]
+    cbz     w0, 2f
+    // ja acertado: reacertar de 6 em 6 horas
+    ldr     x0, =ntp_last_sync_ms
+    ldr     x0, [x0]
+    ldr     x1, =21600000
+    add     x0, x0, x1
+    cmp     x19, x0
+    b.lt    9f
+    b       3f
+2:  ldr     x0, =ntp_next_try_ms
+    ldr     x0, [x0]
+    cmp     x19, x0
+    b.lt    9f
+3:  // servidor do DHCP ou pool.ntp.org
+    ldr     x0, =ntp_dhcp_server
+    ldr     w0, [x0]
+    cbz     w0, 4f
+    ldr     x1, =ntp_server_ip
+    str     w0, [x1]
+    bl      ntp_start_query
+    b       9f
+4:  bl      ntp_start_resolve
+    cmp     w0, #2
+    b.ne    9f
+    // DNS ocupado: tentar daqui a 5 s
+    ldr     x17, =5000
+    add     x0, x19, x17
+    ldr     x1, =ntp_next_try_ms
+    str     x0, [x1]
+    b       9f
+ntp_tick_dns:
+    ldr     x0, =dns_done_code
+    ldr     w0, [x0]
+    cbz     w0, 5f
+    mov     w20, w0
+    ldr     x0, =dns_pending
+    str     wzr, [x0]
+    cmp     w20, #1
+    b.ne    6f
+    ldr     x0, =ntp_server_ip
+    ldr     x1, =dns_result_ip
+    mov     x2, #4
+    bl      net_memcpy
+    ldr     x0, =dns_query_name
+    ldr     x1, =ntp_server_ip
+    ldr     x2, =dns_result_ttl
+    ldr     w2, [x2]
+    bl      dns_cache_store
+    bl      ntp_start_query
+    b       9f
+6:  mov     w0, #4                  // DNS falhou
+    bl      ntp_fail
+    b       9f
+5:  ldr     x0, =ntp_deadline_ms
+    ldr     x0, [x0]
+    cmp     x19, x0
+    b.lt    9f
+    ldr     x0, =ntp_attempts
+    ldr     w1, [x0]
+    add     w1, w1, #1
+    str     w1, [x0]
+    cmp     w1, #3
+    b.ge    7f
+    bl      ntp_dns_send
+    b       9f
+7:  ldr     x0, =dns_pending
+    str     wzr, [x0]
+    mov     w0, #3                  // DNS timeout
+    bl      ntp_fail
+    b       9f
+ntp_tick_wait:
+    ldr     x0, =ntp_deadline_ms
+    ldr     x0, [x0]
+    cmp     x19, x0
+    b.lt    9f
+    ldr     x0, =ntp_attempts
+    ldr     w1, [x0]
+    add     w1, w1, #1
+    str     w1, [x0]
+    cmp     w1, #3
+    b.ge    8f
+    bl      ntp_send_query
+    b       9f
+8:  mov     w0, #2                  // NTP timeout
+    bl      ntp_fail
+9:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// cmd_ntp: "ntp" ou "ntp <IP|nome>" na shell.
+cmd_ntp:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    ldr     x0, =net_ready
+    ldr     w0, [x0]
+    cbnz    w0, 1f
+    ldr     x0, =msg_ntp_nonet
+    bl      print_string
+    b       9f
+1:  // argumento opcional depois de "ntp "
+    ldr     x19, =line_buffer
+    ldrb    w0, [x19, #3]
+    cbz     w0, cmd_ntp_auto
+    add     x19, x19, #4
+    // IP literal?
+    mov     x0, x19
+    ldr     x1, =ntp_server_ip
+    bl      net_parse_ip
+    cbz     x0, 2f
+    ldrb    w0, [x0]
+    cbz     w0, cmd_ntp_query
+2:  mov     x0, x19
+    ldr     x1, =ntp_server_ip
+    bl      net_resolve
+    cbz     w0, cmd_ntp_query
+    ldr     x0, =msg_ntp_dnsfail
+    bl      print_string
+    b       9f
+cmd_ntp_auto:
+    ldr     x0, =ntp_dhcp_server
+    ldr     w0, [x0]
+    cbz     w0, 3f
+    ldr     x1, =ntp_server_ip
+    str     w0, [x1]
+    b       cmd_ntp_query
+3:  // sem servidor do DHCP: forcar resolucao ja (tick trata)
+    ldr     x0, =ntp_next_try_ms
+    str     xzr, [x0]
+    ldr     x0, =ntp_synced
+    str     wzr, [x0]               // forcar novo acerto
+    b       cmd_ntp_wait
+cmd_ntp_query:
+    ldr     x0, =ntp_synced
+    str     wzr, [x0]
+    bl      ntp_start_query
+cmd_ntp_wait:
+    ldr     x0, =msg_ntp_wait
+    bl      print_string
+    bl      net_now_ms
+    ldr     x17, =15000
+    add     x20, x0, x17
+    ldr     x0, =ntp_sync_count
+    ldr     w21, [x0]
+4:  bl      net_poll
+    ldr     x0, =ntp_sync_count
+    ldr     w0, [x0]
+    cmp     w0, w21
+    b.gt    9f                      // acertado (mensagem ja impressa)
+    bl      uart_try_getc
+    cmp     w0, #'q'
+    b.eq    5f
+    cmp     w0, #27
+    b.eq    5f
+    bl      net_now_ms
+    cmp     x0, x20
+    b.ge    6f
+    mov     x0, #5
+    bl      delay_ms
+    b       4b
+5:  ldr     x0, =ntp_state
+    ldr     w0, [x0]
+    cmp     w0, #NTP_STATE_DNS
+    b.ne    51f
+    ldr     x0, =dns_pending
+    str     wzr, [x0]
+51: mov     w0, #6
+    bl      ntp_fail
+    ldr     x0, =msg_ntp_cancel
+    bl      print_string
+    b       9f
+6:  ldr     x0, =msg_ntp_timeout
+    bl      print_string
+9:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+.section .rodata,"a",@progbits
+str_ntp_pool:   .asciz "pool.ntp.org"
+msg_ntp_ok:     .asciz "NTP: relogio acertado pela rede: "
+msg_ntp_ok2:    .asciz " (servidor "
+msg_ntp_nonet:  .asciz "NTP: sem rede/IP (corre 'net'). Sem RTC no Pi 3: mantem a data/hora guardada nas preferencias + tempo desde o arranque.\n"
+msg_ntp_dnsfail:.asciz "NTP: nao consegui resolver o servidor.\n"
+msg_ntp_wait:   .asciz "NTP: a perguntar a hora a rede (q cancela)...\n"
+msg_ntp_cancel: .asciz "NTP: cancelado; mantem a hora anterior.\n"
+msg_ntp_timeout:.asciz "NTP: sem resposta; mantem a hora anterior e tenta outra vez em 60 s.\n"
+ntp_month_days: .byte 0,31,28,31,30,31,30,31,31,30,31,30,31
+.section .bss,"aw",@nobits
+.align 3
+ntp_state:      .word 0
+ntp_pending:    .word 0
+ntp_synced:     .word 0
+ntp_local_port: .word 0
+ntp_port_ctr:   .word 0
+ntp_attempts:   .word 0
+ntp_last_error: .word 0
+ntp_sync_count: .word 0
+ntp_dns_udp_len:.word 0
+wall_year:      .word 0
+wall_month:     .word 0
+wall_day:       .word 0
+wall_hour:      .word 0
+wall_min:       .word 0
+wall_sec:       .word 0
+ntp_deadline_ms:.quad 0
+ntp_next_try_ms:.quad 0
+ntp_sent_ms:    .quad 0
+ntp_last_sync_ms:.quad 0
+wall_apply_next_ms:.quad 0
+wall_epoch_ms_sync:.quad 0
+wall_uptime_sync_ms:.quad 0
+ntp_originate:  .quad 0
+ntp_server_ip:  .space 4
+ntp_dhcp_server:.space 4
+ntp_buf:        .space 64
+.section .text,"ax",@progbits
+
+// ============================================================
+// 1d. TCP MULTI-LIGACAO + LISTEN/SERVIDOR (v0.8)
+// ============================================================
+// A ligacao legada de uma-so-vez (1b, usada por E-mail/
+// Mensagens/.pia) fica intacta. Ao lado, ate 4 ligacoes
+// simultaneas com handles 0..3, cliente e servidor:
+//   tcp_listen(w0=porta) -> 0/-1; tcp_unlisten()
+//   tcp_accept() -> handle ou -1 (ligacao ja aceite no SYN)
+//   tcp_conn_connect(x0=ip,w1=porta) -> handle ou -1
+//   tcp_conn_send(w0=h,x1=buf,w2=len) -> bytes aceites
+//   tcp_conn_recv(w0=h,x1=buf,w2=max) -> bytes lidos
+//   tcp_conn_close/abort/state/eof(w0=h)
+//   tcp_echo_poll(): ecoa o que chegar nas ligacoes de
+//     servidor aceites (base do comando `eco [porta]`).
+// SYN para porta sem listen (e que nao e da ligacao legada)
+// recebe RST, como manda o RFC. Buffers 1 KiB TX/RX por
+// ligacao, retransmissao com backoff igual a legada, sem
+// reassembly (fora de ordem descartado com ACK duplicado).
+// Provado em Unicorn com pares forjados (2 clientes em
+// simultaneo + servidor de eco). Nao testado em Pi real.
+// ============================================================
+
+.equ TCPM_MAX,      4
+.equ TCPM_BUF,      1024
+.equ TCPM_FREE,     0
+.equ TCPM_SYN_SENT, 1
+.equ TCPM_ESTAB,    2
+.equ TCPM_FIN_WAIT, 3
+.equ TCPM_SYN_RCVD, 4
+// TCB (128 bytes): +0 estado +4 porta_local +8 porta_remota
+// +12 ip_remoto +16 snd_una +20 snd_nxt +24 rcv_nxt +28 iss
+// +32 janela_par +36 tx_len +40 tx_sent +44 rx_head
+// +48 rx_tail +52 rx_count +56 eof +60 erro +64 fin_pending
+// +68 fin_sent +72 fin_acked +76 tentativas +80 rto_ms
+// +84 flags (1=por aceitar,2=servidor,4=aceite) +88 prazo_rto
+
+// tcpm_tcb: w0=handle -> x0=ptr TCB ou 0
+tcpm_tcb:
+    cmp     w0, #TCPM_MAX
+    b.ge    9f
+    cmp     w0, #0
+    b.lt    9f
+    ldr     x1, =tcpm_tcbs
+    add     x0, x1, x0, lsl #7
+    ret
+9:  mov     x0, #0
+    ret
+
+// tcpm_csum: x0=ip_origem x1=segmento w2=len -> w0=soma
+// dobrada com pseudo-cabecalho (origem -> net_ip, proto 6).
+// Para verificar: resultado tem de ser 0xFFFF. Para gravar:
+// checksum = ~resultado (com segmento a zero no campo).
+tcpm_csum:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0
+    mov     x20, x1
+    mov     w21, w2
+    ldr     x0, =tcpm_pseudo
+    mov     x1, x19
+    mov     x2, #4
+    bl      net_memcpy
+    ldr     x0, =tcpm_pseudo
+    add     x0, x0, #4
+    ldr     x1, =net_ip
+    mov     x2, #4
+    bl      net_memcpy
+    ldr     x0, =tcpm_pseudo
+    strb    wzr, [x0, #8]
+    mov     w1, #6
+    strb    w1, [x0, #9]
+    mov     w1, w21
+    add     x0, x0, #10
+    bl      net_store_be16
+    ldr     x0, =tcpm_pseudo
+    mov     w1, #12
+    bl      net_csum16
+    mov     w19, w0
+    mov     x0, x20
+    mov     w1, w21
+    bl      net_csum16
+    add     w0, w0, w19
+    lsr     w1, w0, #16
+    and     w0, w0, #0xFFFF
+    add     w0, w0, w1
+    lsr     w1, w0, #16
+    add     w0, w0, w1
+    and     w0, w0, #0xFFFF
+    ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// tcpm_send_segment: w0=handle w1=flags x2=dados w3=len
+// w4=seq. ACK = rcv_nxt, janela = livre no RX.
+tcpm_send_segment:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     w19, w0                 // handle
+    mov     w20, w1                 // flags
+    mov     x21, x2                 // dados
+    mov     w22, w3                 // len
+    str     w4, [sp, #88]           // seq
+    bl      tcpm_tcb
+    cbz     x0, 9f
+    mov     x23, x0                 // TCB
+    ldr     x0, =tcpm_seg_buf
+    mov     w1, #0
+    mov     x2, #20
+    bl      net_memset
+    ldr     x0, =tcpm_seg_buf
+    ldr     w1, [x23, #4]
+    bl      net_store_be16
+    ldr     x0, =tcpm_seg_buf
+    add     x0, x0, #2
+    ldr     w1, [x23, #8]
+    bl      net_store_be16
+    ldr     w0, [sp, #88]
+    rev     w0, w0
+    ldr     x1, =tcpm_seg_buf
+    str     w0, [x1, #4]
+    ldr     w0, [x23, #24]
+    rev     w0, w0
+    str     w0, [x1, #8]
+    mov     w0, #0x50
+    strb    w0, [x1, #12]
+    strb    w20, [x1, #13]
+    ldr     w0, [x23, #52]
+    mov     w2, #TCPM_BUF
+    sub     w1, w2, w0              // janela livre
+    ldr     x0, =tcpm_seg_buf
+    add     x0, x0, #14
+    bl      net_store_be16
+    cbz     w22, 1f
+    ldr     x0, =tcpm_seg_buf
+    add     x0, x0, #20
+    mov     x1, x21
+    mov     w2, w22
+    bl      net_memcpy
+1:  // checksum: pseudo net_ip -> ip_remoto. tcpm_csum faz
+    // origem->net_ip; para enviar trocamos os papeis usando
+    // um pseudo manual aqui.
+    ldr     x0, =tcpm_pseudo
+    ldr     x1, =net_ip
+    mov     x2, #4
+    bl      net_memcpy
+    ldr     x0, =tcpm_pseudo
+    add     x0, x0, #4
+    add     x1, x23, #12
+    mov     x2, #4
+    bl      net_memcpy
+    ldr     x0, =tcpm_pseudo
+    strb    wzr, [x0, #8]
+    mov     w1, #6
+    strb    w1, [x0, #9]
+    add     w1, w22, #20
+    add     x0, x0, #10
+    bl      net_store_be16
+    ldr     x0, =tcpm_pseudo
+    mov     w1, #12
+    bl      net_csum16
+    str     w0, [sp, #92]
+    ldr     x0, =tcpm_seg_buf
+    add     w1, w22, #20
+    bl      net_csum16
+    ldr     w1, [sp, #92]
+    add     w0, w0, w1
+    lsr     w1, w0, #16
+    and     w0, w0, #0xFFFF
+    add     w0, w0, w1
+    lsr     w1, w0, #16
+    add     w0, w0, w1
+    and     w0, w0, #0xFFFF
+    mvn     w0, w0
+    and     w0, w0, #0xFFFF
+    ldr     x1, =tcpm_seg_buf
+    lsr     w2, w0, #8
+    strb    w2, [x1, #16]
+    strb    w0, [x1, #17]
+    add     x0, x23, #12
+    mov     w1, #6
+    ldr     x2, =tcpm_seg_buf
+    add     w3, w22, #20
+    bl      net_send_ipv4
+    b       8f
+9:  mov     w0, #2
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+tcpm_arm_rto:                       // w0=handle
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     w19, w0
+    bl      net_now_ms
+    mov     x20, x0
+    mov     w0, w19
+    bl      tcpm_tcb
+    ldr     w1, [x0, #80]
+    add     x20, x20, x1
+    str     x20, [x0, #88]
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// tcpm_try_send: w0=handle; envia TX pendente + FIN
+tcpm_try_send:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     w19, w0
+    bl      tcpm_tcb
+    cbz     x0, 9f
+    mov     x20, x0
+    ldr     w0, [x20, #0]
+    cmp     w0, #TCPM_ESTAB
+    b.eq    1f
+    cmp     w0, #TCPM_FIN_WAIT
+    b.ne    9f
+1:  ldr     w21, [x20, #36]         // tx_len
+    ldr     w22, [x20, #40]         // tx_sent
+    cmp     w22, w21
+    b.ge    5f
+    ldr     w23, [x20, #32]         // janela do par
+    sub     w1, w21, w22
+    cmp     w1, w23
+    b.le    2f
+    mov     w1, w23
+2:  cmp     w1, #TCPM_BUF
+    b.le    3f
+    mov     w1, #TCPM_BUF
+3:  cbz     w1, 9f
+    str     w1, [sp, #88]           // n a enviar
+    mov     w0, w19
+    mov     w1, #(TCP_F_ACK | TCP_F_PSH)
+    ldr     x2, =tcpm_tx_bufs
+    add     x2, x2, x19, lsl #10
+    add     x2, x2, x22
+    ldr     w3, [sp, #88]
+    ldr     w4, [x20, #16]
+    add     w4, w4, w22             // seq = una+sent
+    bl      tcpm_send_segment
+    ldr     w1, [sp, #88]
+    add     w22, w22, w1
+    str     w22, [x20, #40]
+    ldr     w0, [x20, #20]
+    add     w0, w0, w1
+    str     w0, [x20, #20]
+    mov     w0, w19
+    bl      tcpm_arm_rto
+    b       9f
+5:  ldr     w0, [x20, #64]          // fin_pending
+    cbz     w0, 9f
+    ldr     w0, [x20, #68]          // fin_sent
+    cbnz    w0, 9f
+    mov     w0, w19
+    mov     w1, #(TCP_F_FIN | TCP_F_ACK)
+    mov     x2, #0
+    mov     w3, #0
+    ldr     w4, [x20, #20]
+    bl      tcpm_send_segment
+    mov     w0, #1
+    str     w0, [x20, #68]
+    ldr     w0, [x20, #20]
+    add     w0, w0, #1
+    str     w0, [x20, #20]
+    mov     w0, #TCPM_FIN_WAIT
+    str     w0, [x20, #0]
+    mov     w0, w19
+    bl      tcpm_arm_rto
+9:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// tcpm_alloc: -> w0=handle livre ou -1; TCB a zero
+tcpm_alloc:
+    mov     w1, #0
+1:  cmp     w1, #TCPM_MAX
+    b.ge    9f
+    ldr     x0, =tcpm_tcbs
+    add     x0, x0, x1, lsl #7
+    ldr     w2, [x0, #0]
+    cbz     w2, 2f
+    add     w1, w1, #1
+    b       1b
+2:  mov     w2, #0
+3:  cmp     w2, #128
+    b.ge    4f
+    str     xzr, [x0, x2]
+    add     w2, w2, #8
+    b       3b
+4:  mov     w0, w1
+    ret
+9:  mov     w0, #-1
+    ret
+
+tcp_listen:                         // w0=porta -> 0/-1
+    cbz     w0, 9f
+    mov     w1, #65535
+    cmp     w0, w1
+    b.gt    9f
+    ldr     x1, =net_ready
+    ldr     w1, [x1]
+    cbz     w1, 9f
+    ldr     x1, =tcpm_listen_active
+    ldr     w1, [x1]
+    cbnz    w1, 9f                  // ja ha listen
+    // nao colidir com a ligacao legada ativa
+    ldr     x1, =tcp_state
+    ldr     w1, [x1]
+    cbz     w1, 1f
+    ldr     x1, =tcp_local_port
+    ldr     w1, [x1]
+    cmp     w1, w0
+    b.eq    9f
+1:  ldr     x1, =tcpm_listen_port
+    str     w0, [x1]
+    mov     w0, #1
+    ldr     x1, =tcpm_listen_active
+    str     w0, [x1]
+    mov     w0, #0
+    ret
+9:  mov     w0, #-1
+    ret
+
+tcp_unlisten:
+    ldr     x0, =tcpm_listen_active
+    str     wzr, [x0]
+    ret
+
+tcp_accept:                         // -> handle ou -1
+    mov     w1, #0
+1:  cmp     w1, #TCPM_MAX
+    b.ge    9f
+    ldr     x0, =tcpm_tcbs
+    add     x0, x0, x1, lsl #7
+    ldr     w2, [x0, #84]
+    tst     w2, #1                  // por aceitar?
+    b.eq    2f
+    bic     w2, w2, #1
+    orr     w2, w2, #4              // aceite
+    str     w2, [x0, #84]
+    mov     w0, w1
+    ret
+2:  add     w1, w1, #1
+    b       1b
+9:  mov     w0, #-1
+    ret
+
+// tcp_conn_connect: x0=ip w1=porta -> handle ou -1
+tcp_conn_connect:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0
+    mov     w20, w1
+    cbz     w20, 9f
+    ldr     x0, =net_ready
+    ldr     w0, [x0]
+    cbz     w0, 9f
+    ldr     w0, [x19]
+    cbz     w0, 9f
+    bl      tcpm_alloc
+    cmp     w0, #0
+    b.lt    9f
+    mov     w21, w0                 // handle
+    bl      tcpm_tcb
+    mov     x22, x0
+    ldr     w0, [x19]
+    str     w0, [x22, #12]
+    str     w20, [x22, #8]
+    ldr     x0, =tcpm_next_port
+    ldr     w1, [x0]
+    add     w2, w1, #1
+    mov     w3, #49000
+    cmp     w2, w3
+    b.lt    1f
+    mov     w2, #40000
+1:  str     w2, [x0]
+    str     w1, [x22, #4]
+    bl      net_now_ms
+    lsl     x0, x0, #4
+    add     w0, w0, w21
+    str     w0, [x22, #28]          // iss
+    str     w0, [x22, #16]
+    add     w0, w0, #1
+    str     w0, [x22, #20]
+    mov     w0, #TCPM_BUF
+    str     w0, [x22, #32]
+    mov     w0, #1000
+    str     w0, [x22, #80]
+    mov     w0, #TCPM_SYN_SENT
+    str     w0, [x22, #0]
+    mov     w0, w21
+    mov     w1, #TCP_F_SYN
+    mov     x2, #0
+    mov     w3, #0
+    ldr     w4, [x22, #28]
+    bl      tcpm_send_segment
+    mov     w0, w21
+    bl      tcpm_arm_rto
+    mov     w0, w21
+    b       8f
+9:  mov     w0, #-1
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+tcp_conn_send:                      // w0=h x1=buf w2=len -> aceites
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     w19, w0
+    mov     x20, x1
+    mov     w21, w2
+    bl      tcpm_tcb
+    cbz     x0, 9f
+    mov     x22, x0
+    ldr     w0, [x22, #0]
+    cmp     w0, #TCPM_ESTAB
+    b.ne    9f
+    ldr     w0, [x22, #64]
+    cbnz    w0, 9f
+    ldr     w0, [x22, #36]
+    mov     w1, #TCPM_BUF
+    sub     w1, w1, w0
+    cmp     w21, w1
+    b.le    1f
+    mov     w21, w1
+1:  cbz     w21, 9f
+    ldr     x0, =tcpm_tx_bufs
+    add     x0, x0, x19, lsl #10
+    ldr     w1, [x22, #36]
+    add     x0, x0, x1
+    mov     x1, x20
+    mov     w2, w21
+    bl      net_memcpy
+    ldr     w0, [x22, #36]
+    add     w0, w0, w21
+    str     w0, [x22, #36]
+    mov     w0, w19
+    bl      tcpm_try_send
+    mov     w0, w21
+    b       8f
+9:  mov     w0, #0
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+tcp_conn_recv:                      // w0=h x1=buf w2=max -> lidos
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     w19, w0
+    mov     x20, x1
+    mov     w21, w2
+    bl      tcpm_tcb
+    cbz     x0, 9f
+    mov     x22, x0
+    ldr     w0, [x22, #52]
+    cmp     w21, w0
+    b.le    1f
+    mov     w21, w0
+1:  cbz     w21, 9f
+    mov     w2, #0
+2:  cmp     w2, w21
+    b.ge    3f
+    ldr     w3, [x22, #48]
+    ldr     x0, =tcpm_rx_bufs
+    add     x0, x0, x19, lsl #10
+    ldrb    w4, [x0, x3]
+    strb    w4, [x20, x2]
+    add     w3, w3, #1
+    and     w3, w3, #(TCPM_BUF - 1)
+    str     w3, [x22, #48]
+    add     w2, w2, #1
+    b       2b
+3:  ldr     w0, [x22, #52]
+    sub     w0, w0, w21
+    str     w0, [x22, #52]
+    // anunciar janela reaberta
+    ldr     w0, [x22, #0]
+    cmp     w0, #TCPM_ESTAB
+    b.ne    4f
+    mov     w0, w19
+    mov     w1, #TCP_F_ACK
+    mov     x2, #0
+    mov     w3, #0
+    ldr     w4, [x22, #20]
+    bl      tcpm_send_segment
+4:  mov     w0, w21
+    b       8f
+9:  mov     w0, #0
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+tcp_conn_close:                     // w0=h
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     w19, w0
+    bl      tcpm_tcb
+    cbz     x0, 9f
+    mov     x20, x0
+    ldr     w0, [x20, #0]
+    cbz     w0, 9f
+    cmp     w0, #TCPM_SYN_SENT
+    b.eq    1f
+    cmp     w0, #TCPM_SYN_RCVD
+    b.eq    1f
+    mov     w0, #1
+    str     w0, [x20, #64]
+    mov     w0, w19
+    bl      tcpm_try_send
+    b       9f
+1:  str     wzr, [x20, #0]
+9:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+tcp_conn_abort:                     // w0=h
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     w19, w0
+    bl      tcpm_tcb
+    cbz     x0, 9f
+    mov     x20, x0
+    ldr     w0, [x20, #0]
+    cbz     w0, 9f
+    mov     w0, w19
+    mov     w1, #TCP_F_RST
+    mov     x2, #0
+    mov     w3, #0
+    ldr     w4, [x20, #20]
+    bl      tcpm_send_segment
+    str     wzr, [x20, #0]
+    ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+tcp_conn_state:                     // w0=h -> estado ou -1
+    stp     x19, x30, [sp, #-16]!
+    bl      tcpm_tcb
+    cbz     x0, 9f
+    ldr     w0, [x0, #0]
+    b       8f
+9:  mov     w0, #-1
+8:  ldp     x19, x30, [sp], #16
+    ret
+
+tcp_conn_eof:                       // w0=h -> 1 se par fechou
+    stp     x19, x30, [sp, #-16]!
+    bl      tcpm_tcb
+    cbz     x0, 9f
+    ldr     w0, [x0, #56]
+    b       8f
+9:  mov     w0, #1
+8:  ldp     x19, x30, [sp], #16
+    ret
+
+// tcp_echo_poll: ecoa dados das ligacoes de servidor aceites;
+// fecha as que chegaram a EOF sem dados por ecoar.
+tcp_echo_poll:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     w19, #0
+1:  cmp     w19, #TCPM_MAX
+    b.ge    9f
+    mov     w0, w19
+    bl      tcpm_tcb
+    mov     x20, x0
+    ldr     w0, [x20, #84]
+    and     w0, w0, #6              // servidor+aceite
+    cmp     w0, #6
+    b.ne    8f
+    ldr     w0, [x20, #0]
+    cmp     w0, #TCPM_ESTAB
+    b.ne    8f
+2:  mov     w0, w19
+    ldr     x1, =tcpm_echo_buf
+    mov     w2, #512
+    bl      tcp_conn_recv
+    cbz     w0, 3f
+    mov     w21, w0
+    mov     w0, w19
+    ldr     x1, =tcpm_echo_buf
+    mov     w2, w21
+    bl      tcp_conn_send
+    cmp     w0, w21
+    b.lt    3f                      // TX cheio: resto fica p/ depois
+    b       2b
+3:  ldr     w0, [x20, #56]          // eof?
+    cbz     w0, 8f
+    ldr     w0, [x20, #52]
+    cbnz    w0, 8f
+    mov     w0, w19
+    bl      tcp_conn_close
+8:  add     w19, w19, #1
+    b       1b
+9:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// tcpm_send_rst: x0=ip_destino w1=porta_local w2=porta_remota
+// w3=seq w4=ack w5=flags (RST solto p/ porta sem listen)
+tcpm_send_rst:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0
+    mov     w20, w1
+    mov     w21, w2
+    str     w3, [sp, #88]
+    str     w4, [sp, #92]
+    mov     w22, w5
+    ldr     x0, =tcpm_seg_buf
+    mov     w1, #0
+    mov     x2, #20
+    bl      net_memset
+    ldr     x0, =tcpm_seg_buf
+    mov     w1, w20
+    bl      net_store_be16
+    ldr     x0, =tcpm_seg_buf
+    add     x0, x0, #2
+    mov     w1, w21
+    bl      net_store_be16
+    ldr     w0, [sp, #88]
+    rev     w0, w0
+    ldr     x1, =tcpm_seg_buf
+    str     w0, [x1, #4]
+    ldr     w0, [sp, #92]
+    rev     w0, w0
+    str     w0, [x1, #8]
+    mov     w0, #0x50
+    strb    w0, [x1, #12]
+    strb    w22, [x1, #13]
+    // checksum com pseudo net_ip -> destino
+    ldr     x0, =tcpm_pseudo
+    ldr     x1, =net_ip
+    mov     x2, #4
+    bl      net_memcpy
+    ldr     x0, =tcpm_pseudo
+    add     x0, x0, #4
+    mov     x1, x19
+    mov     x2, #4
+    bl      net_memcpy
+    ldr     x0, =tcpm_pseudo
+    strb    wzr, [x0, #8]
+    mov     w1, #6
+    strb    w1, [x0, #9]
+    mov     w1, #20
+    add     x0, x0, #10
+    bl      net_store_be16
+    ldr     x0, =tcpm_pseudo
+    mov     w1, #12
+    bl      net_csum16
+    mov     w23, w0
+    ldr     x0, =tcpm_seg_buf
+    mov     w1, #20
+    bl      net_csum16
+    add     w0, w0, w23
+    lsr     w1, w0, #16
+    and     w0, w0, #0xFFFF
+    add     w0, w0, w1
+    lsr     w1, w0, #16
+    add     w0, w0, w1
+    and     w0, w0, #0xFFFF
+    mvn     w0, w0
+    and     w0, w0, #0xFFFF
+    ldr     x1, =tcpm_seg_buf
+    lsr     w2, w0, #8
+    strb    w2, [x1, #16]
+    strb    w0, [x1, #17]
+    mov     x0, x19
+    mov     w1, #6
+    ldr     x2, =tcpm_seg_buf
+    mov     w3, #20
+    bl      net_send_ipv4
+    ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// tcpm_input: x0=frame w1=IHL w2=IP total -> w0=1 consumido
+tcpm_input:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0                 // frame
+    mov     w20, w1                 // IHL
+    mov     w21, w2                 // total
+    add     x0, x19, #30
+    ldr     x1, =net_ip
+    mov     x2, #4
+    bl      net_mem_eq
+    cbz     w0, tcpm_in_no
+    add     x22, x19, #14
+    add     x22, x22, x20           // TCP
+    sub     w23, w21, w20           // len segmento
+    cmp     w23, #20
+    b.lt    tcpm_in_no
+    mov     x0, x22
+    bl      net_load_be16
+    mov     w24, w0                 // porta origem
+    add     x0, x22, #2
+    bl      net_load_be16
+    mov     w25, w0                 // porta destino
+    // procurar TCB pelo tuplo
+    mov     w26, #0
+1:  cmp     w26, #TCPM_MAX
+    b.ge    2f
+    mov     w0, w26
+    bl      tcpm_tcb
+    ldr     w1, [x0, #0]
+    cbz     w1, 11f
+    ldr     w1, [x0, #4]
+    cmp     w1, w25
+    b.ne    11f
+    ldr     w1, [x0, #8]
+    cmp     w1, w24
+    b.ne    11f
+    add     x1, x0, #12
+    add     x0, x19, #26
+    mov     x2, #4
+    str     x1, [sp, #88]
+    bl      net_mem_eq
+    cbnz    w0, tcpm_in_found
+11: add     w26, w26, #1
+    b       1b
+2:  // sem TCB: e SYN para a porta de listen?
+    ldrb    w0, [x22, #13]
+    tst     w0, #TCP_F_SYN
+    b.eq    tcpm_in_rst_check
+    tst     w0, #TCP_F_ACK
+    b.ne    tcpm_in_rst_check
+    ldr     x0, =tcpm_listen_active
+    ldr     w0, [x0]
+    cbz     w0, tcpm_in_rst_check
+    ldr     x0, =tcpm_listen_port
+    ldr     w0, [x0]
+    cmp     w0, w25
+    b.ne    tcpm_in_rst_check
+    // verificar checksum antes de aceitar
+    add     x0, x19, #26
+    mov     x1, x22
+    mov     w2, w23
+    bl      tcpm_csum
+    mov     w1, #0xFFFF
+    cmp     w0, w1
+    b.ne    tcpm_in_yes             // checksum mau: descartar
+    bl      tcpm_alloc
+    cmp     w0, #0
+    b.lt    tcpm_in_yes             // sem slots: ignorar (retry)
+    mov     w26, w0
+    bl      tcpm_tcb
+    mov     x20, x0                 // TCB (x20 livre: IHL ja usado)
+    str     w25, [x20, #4]
+    str     w24, [x20, #8]
+    ldr     w0, [x19, #26]
+    str     w0, [x20, #12]
+    ldr     w0, [x22, #4]
+    rev     w0, w0                  // seq do cliente
+    add     w0, w0, #1
+    str     w0, [x20, #24]          // rcv_nxt
+    bl      net_now_ms
+    lsl     x0, x0, #4
+    add     w0, w0, w26
+    str     w0, [x20, #28]
+    str     w0, [x20, #16]
+    add     w0, w0, #1
+    str     w0, [x20, #20]
+    mov     w0, #TCPM_BUF
+    str     w0, [x20, #32]
+    mov     w0, #1000
+    str     w0, [x20, #80]
+    mov     w0, #3                  // por aceitar + servidor
+    str     w0, [x20, #84]
+    mov     w0, #TCPM_SYN_RCVD
+    str     w0, [x20, #0]
+    mov     w0, w26
+    mov     w1, #(TCP_F_SYN | TCP_F_ACK)
+    mov     x2, #0
+    mov     w3, #0
+    ldr     w4, [x20, #28]
+    bl      tcpm_send_segment
+    mov     w0, w26
+    bl      tcpm_arm_rto
+    b       tcpm_in_yes
+tcpm_in_rst_check:
+    // Nao e nosso: se e da ligacao legada, deixar para ela.
+    ldr     x0, =tcp_state
+    ldr     w0, [x0]
+    cbz     w0, 3f
+    ldr     x0, =tcp_local_port
+    ldr     w0, [x0]
+    cmp     w0, w25
+    b.eq    tcpm_in_no
+3:  ldrb    w0, [x22, #13]
+    tst     w0, #TCP_F_RST
+    b.ne    tcpm_in_yes             // RST solto: ignorar
+    // RST+ACK para porta fechada (RFC 793)
+    ldr     w0, [x22, #4]
+    rev     w0, w0                  // seq recebido
+    ldrb    w1, [x22, #12]
+    lsr     w1, w1, #4
+    lsl     w1, w1, #2
+    sub     w2, w23, w1             // dados
+    add     w2, w2, w0
+    ldrb    w1, [x22, #13]
+    tst     w1, #TCP_F_SYN
+    b.eq    4f
+    add     w2, w2, #1
+4:  tst     w1, #TCP_F_FIN
+    b.eq    5f
+    add     w2, w2, #1
+5:  add     x0, x19, #26
+    mov     w1, w25
+    mov     w3, #0                  // seq do RST
+    mov     w4, w2                  // ack = seq+len
+    mov     w2, w24
+    mov     w5, #(TCP_F_RST | TCP_F_ACK)
+    bl      tcpm_send_rst
+    b       tcpm_in_yes
+tcpm_in_found:
+    mov     w0, w26
+    bl      tcpm_tcb
+    mov     x20, x0                 // TCB
+    // checksum
+    add     x0, x19, #26
+    mov     x1, x22
+    mov     w2, w23
+    bl      tcpm_csum
+    mov     w1, #0xFFFF
+    cmp     w0, w1
+    b.ne    tcpm_in_yes
+    ldr     w24, [x22, #4]
+    rev     w24, w24                // seq
+    ldr     w25, [x22, #8]
+    rev     w25, w25                // ack
+    ldrb    w0, [x22, #13]
+    str     w0, [sp, #88]           // flags
+    ldrb    w0, [x22, #12]
+    lsr     w0, w0, #4
+    lsl     w0, w0, #2
+    cmp     w0, #20
+    b.lt    tcpm_in_yes
+    cmp     w0, w23
+    b.gt    tcpm_in_yes
+    str     w0, [sp, #92]           // hdr len
+    add     x0, x22, #14
+    bl      net_load_be16
+    str     w0, [x20, #32]          // janela do par
+    ldr     w0, [sp, #88]
+    tst     w0, #TCP_F_RST
+    b.eq    1f
+    mov     w0, #2
+    str     w0, [x20, #60]
+    str     wzr, [x20, #0]
+    b       tcpm_in_yes
+1:  ldr     w0, [x20, #0]
+    cmp     w0, #TCPM_SYN_SENT
+    b.eq    tcpm_in_synack
+    cmp     w0, #TCPM_SYN_RCVD
+    b.eq    tcpm_in_synrcvd
+    b       tcpm_in_estab
+tcpm_in_synack:
+    ldr     w0, [sp, #88]
+    mov     w1, #(TCP_F_SYN | TCP_F_ACK)
+    and     w2, w0, w1
+    cmp     w2, w1
+    b.ne    tcpm_in_yes
+    ldr     w0, [x20, #28]
+    add     w0, w0, #1
+    cmp     w25, w0
+    b.ne    tcpm_in_yes
+    add     w0, w24, #1
+    str     w0, [x20, #24]
+    str     w25, [x20, #16]
+    str     wzr, [x20, #76]
+    mov     w0, #1000
+    str     w0, [x20, #80]
+    mov     w0, #TCPM_ESTAB
+    str     w0, [x20, #0]
+    mov     w0, w26
+    mov     w1, #TCP_F_ACK
+    mov     x2, #0
+    mov     w3, #0
+    ldr     w4, [x20, #20]
+    bl      tcpm_send_segment
+    mov     w0, w26
+    bl      tcpm_try_send
+    b       tcpm_in_yes
+tcpm_in_synrcvd:
+    ldr     w0, [sp, #88]
+    tst     w0, #TCP_F_ACK
+    b.eq    tcpm_in_yes
+    ldr     w0, [x20, #28]
+    add     w0, w0, #1
+    cmp     w25, w0
+    b.ne    tcpm_in_yes
+    str     w25, [x20, #16]
+    str     wzr, [x20, #76]
+    mov     w0, #1000
+    str     w0, [x20, #80]
+    mov     w0, #TCPM_ESTAB
+    str     w0, [x20, #0]
+    b       tcpm_in_estab           // pode trazer dados/FIN ja
+tcpm_in_estab:
+    ldr     w0, [sp, #88]
+    tst     w0, #TCP_F_ACK
+    b.eq    tcpm_in_data
+    ldr     w0, [x20, #16]
+    sub     w1, w25, w0             // avanco
+    cmp     w1, #0
+    b.le    tcpm_in_data
+    ldr     w0, [x20, #20]
+    sub     w2, w0, w25
+    cmp     w2, #0
+    b.lt    tcpm_in_data
+    ldr     w3, [x20, #36]
+    cmp     w1, w3
+    b.le    1f
+    mov     w1, w3
+1:  str     w1, [sp, #88]           // confirmados (flags ja lidas)
+    str     w25, [x20, #16]
+    ldr     w0, [x20, #68]
+    cbz     w0, 2f
+    ldr     w0, [x20, #20]
+    cmp     w25, w0
+    b.ne    2f
+    mov     w0, #1
+    str     w0, [x20, #72]
+2:  ldr     w1, [sp, #88]
+    cbz     w1, 3f
+    ldr     w3, [x20, #36]
+    sub     w3, w3, w1
+    str     w3, [x20, #36]
+    ldr     w4, [x20, #40]
+    sub     w4, w4, w1
+    cmp     w4, #0
+    b.ge    21f
+    mov     w4, #0
+21: str     w4, [x20, #40]
+    cbz     w3, 3f
+    ldr     x0, =tcpm_tx_bufs
+    add     x0, x0, x26, lsl #10
+    add     x1, x0, x1
+    mov     w2, w3
+    bl      net_memcpy
+3:  str     wzr, [x20, #76]
+    mov     w0, #1000
+    str     w0, [x20, #80]
+    mov     w0, w26
+    bl      tcpm_arm_rto
+    ldr     w0, [x20, #72]
+    cbz     w0, tcpm_in_data
+    ldr     w0, [x20, #56]
+    cbz     w0, tcpm_in_data
+    str     wzr, [x20, #0]          // fecho completo
+    b       tcpm_in_yes
+tcpm_in_data:
+    // flags outra vez (sp72 foi reutilizado no ACK)
+    ldrb    w0, [x22, #13]
+    str     w0, [sp, #88]
+    ldr     w0, [sp, #92]
+    sub     w1, w23, w0             // datalen
+    cbz     w1, tcpm_in_fin
+    ldr     w2, [x20, #24]
+    sub     w3, w24, w2
+    cbnz    w3, tcpm_in_dupack
+    ldr     w3, [x20, #52]
+    mov     w4, #TCPM_BUF
+    sub     w4, w4, w3
+    cmp     w1, w4
+    b.le    1f
+    mov     w1, w4
+1:  cbz     w1, tcpm_in_acknow
+    str     w1, [sp, #88]
+    mov     w2, #0
+    ldr     w3, [sp, #92]
+    add     x5, x22, x3
+2:  cmp     w2, w1
+    b.ge    3f
+    ldrb    w6, [x5, x2]
+    ldr     w7, [x20, #44]
+    ldr     x0, =tcpm_rx_bufs
+    add     x0, x0, x26, lsl #10
+    strb    w6, [x0, x7]
+    add     w7, w7, #1
+    and     w7, w7, #(TCPM_BUF - 1)
+    str     w7, [x20, #44]
+    add     w2, w2, #1
+    b       2b
+3:  ldr     w1, [sp, #88]
+    ldr     w3, [x20, #52]
+    add     w3, w3, w1
+    str     w3, [x20, #52]
+    ldr     w3, [x20, #24]
+    add     w3, w3, w1
+    str     w3, [x20, #24]
+tcpm_in_acknow:
+    mov     w0, w26
+    mov     w1, #TCP_F_ACK
+    mov     x2, #0
+    mov     w3, #0
+    ldr     w4, [x20, #20]
+    bl      tcpm_send_segment
+    b       tcpm_in_fin
+tcpm_in_dupack:
+    mov     w0, w26
+    mov     w1, #TCP_F_ACK
+    mov     x2, #0
+    mov     w3, #0
+    ldr     w4, [x20, #20]
+    bl      tcpm_send_segment
+tcpm_in_fin:
+    ldrb    w0, [x22, #13]
+    tst     w0, #TCP_F_FIN
+    b.eq    tcpm_in_try
+    ldr     w0, [sp, #92]
+    sub     w1, w23, w0
+    add     w1, w24, w1
+    ldr     w2, [x20, #24]
+    cmp     w1, w2
+    b.ne    tcpm_in_try
+    add     w2, w2, #1
+    str     w2, [x20, #24]
+    mov     w0, #1
+    str     w0, [x20, #56]
+    mov     w0, w26
+    mov     w1, #TCP_F_ACK
+    mov     x2, #0
+    mov     w3, #0
+    ldr     w4, [x20, #20]
+    bl      tcpm_send_segment
+    ldr     w0, [x20, #72]
+    cbz     w0, tcpm_in_try
+    str     wzr, [x20, #0]
+    b       tcpm_in_yes
+tcpm_in_try:
+    mov     w0, w26
+    bl      tcpm_try_send
+tcpm_in_yes:
+    mov     w0, #1
+    b       tcpm_in_ret
+tcpm_in_no:
+    mov     w0, #0
+tcpm_in_ret:
+    ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// tcpm_tick: retransmissoes de todas as ligacoes
+tcpm_tick:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    bl      net_now_ms
+    mov     x21, x0                 // agora
+    mov     w19, #0
+1:  cmp     w19, #TCPM_MAX
+    b.ge    9f
+    mov     w0, w19
+    bl      tcpm_tcb
+    mov     x20, x0
+    ldr     w0, [x20, #0]
+    cbz     w0, 8f
+    ldr     x0, [x20, #88]
+    cmp     x21, x0
+    b.lt    7f
+    // prazo: ha algo por confirmar?
+    ldr     w0, [x20, #0]
+    cmp     w0, #TCPM_SYN_SENT
+    b.eq    2f
+    cmp     w0, #TCPM_SYN_RCVD
+    b.eq    2f
+    ldr     w0, [x20, #40]
+    cbnz    w0, 2f
+    ldr     w0, [x20, #68]
+    cbz     w0, 7f
+    ldr     w0, [x20, #72]
+    cbnz    w0, 7f
+2:  ldr     w0, [x20, #76]
+    add     w0, w0, #1
+    str     w0, [x20, #76]
+    cmp     w0, #8
+    b.gt    6f
+    ldr     w0, [x20, #0]
+    cmp     w0, #TCPM_SYN_SENT
+    b.ne    3f
+    mov     w0, w19
+    mov     w1, #TCP_F_SYN
+    mov     x2, #0
+    mov     w3, #0
+    ldr     w4, [x20, #28]
+    bl      tcpm_send_segment
+    b       5f
+3:  cmp     w0, #TCPM_SYN_RCVD
+    b.ne    4f
+    mov     w0, w19
+    mov     w1, #(TCP_F_SYN | TCP_F_ACK)
+    mov     x2, #0
+    mov     w3, #0
+    ldr     w4, [x20, #28]
+    bl      tcpm_send_segment
+    b       5f
+4:  ldr     w2, [x20, #40]
+    cbz     w2, 41f
+    cmp     w2, #TCPM_BUF
+    b.le    42f
+    mov     w2, #TCPM_BUF
+42: mov     w0, w19
+    mov     w1, #(TCP_F_ACK | TCP_F_PSH)
+    ldr     x2, =tcpm_tx_bufs
+    add     x2, x2, x19, lsl #10
+    ldr     w3, [x20, #40]
+    cmp     w3, #TCPM_BUF
+    b.le    43f
+    mov     w3, #TCPM_BUF
+43: ldr     w4, [x20, #16]
+    bl      tcpm_send_segment
+    b       5f
+41: mov     w0, w19
+    mov     w1, #(TCP_F_FIN | TCP_F_ACK)
+    mov     x2, #0
+    mov     w3, #0
+    ldr     w4, [x20, #20]
+    sub     w4, w4, #1
+    bl      tcpm_send_segment
+5:  ldr     w0, [x20, #80]
+    lsl     w0, w0, #1
+    cmp     w0, #4096
+    b.lt    51f
+    mov     w0, #8000
+51: str     w0, [x20, #80]
+    mov     w0, w19
+    bl      tcpm_arm_rto
+    b       8f
+6:  mov     w0, #1                  // timeout: libertar slot
+    str     w0, [x20, #60]
+    str     wzr, [x20, #0]
+    b       8f
+7:  mov     w0, w19
+    bl      tcpm_try_send
+8:  add     w19, w19, #1
+    b       1b
+9:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// cmd_eco: "eco" ou "eco <porta>" — servidor TCP de eco.
+cmd_eco:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    ldr     x0, =net_ready
+    ldr     w0, [x0]
+    cbnz    w0, 1f
+    ldr     x0, =msg_eco_nonet
+    bl      print_string
+    b       9f
+1:  mov     w19, #7778
+    ldr     x0, =line_buffer
+    ldrb    w1, [x0, #3]
+    cbz     w1, 2f
+    add     x0, x0, #4
+    bl      net_parse_dec
+    cbz     w2, 2f
+    cbz     w0, 2f
+    mov     w1, #65535
+    cmp     w0, w1
+    b.gt    2f
+    mov     w19, w0
+2:  mov     w0, w19
+    bl      tcp_listen
+    cbnz    w0, 3f
+    ldr     x0, =msg_eco_listen
+    bl      print_string
+    ldr     x0, =net_ip
+    bl      net_print_ip
+    mov     w0, #':'
+    bl      putc
+    mov     w0, w19
+    bl      print_dec
+    ldr     x0, =msg_eco_listen2
+    bl      print_string
+4:  bl      net_poll
+    bl      tcp_accept
+    cmp     w0, #0
+    b.lt    5f
+    mov     w20, w0
+    ldr     x0, =msg_eco_client
+    bl      print_string
+    mov     w0, w20
+    bl      tcpm_tcb
+    add     x0, x0, #12
+    bl      net_print_ip
+    mov     w0, #':'
+    bl      putc
+    mov     w0, w20
+    bl      tcpm_tcb
+    ldr     w0, [x0, #8]
+    bl      print_dec
+    mov     w0, #'\n'
+    bl      putc
+5:  bl      tcp_echo_poll
+    bl      uart_try_getc
+    cmp     w0, #'q'
+    b.eq    6f
+    cmp     w0, #27
+    b.eq    6f
+    mov     x0, #5
+    bl      delay_ms
+    b       4b
+6:  bl      tcp_unlisten
+    mov     w19, #0
+7:  cmp     w19, #TCPM_MAX
+    b.ge    8f
+    mov     w0, w19
+    bl      tcp_conn_abort
+    add     w19, w19, #1
+    b       7b
+8:  ldr     x0, =msg_eco_done
+    bl      print_string
+    b       9f
+3:  ldr     x0, =msg_eco_fail
+    bl      print_string
+9:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+.section .rodata,"a",@progbits
+msg_eco_nonet:  .asciz "ECO: sem rede/IP (corre 'net' primeiro).\n"
+msg_eco_listen: .asciz "ECO: servidor TCP a escutar em "
+msg_eco_listen2:.asciz " (ate 4 clientes; q sai)\n"
+msg_eco_client: .asciz "ECO: cliente ligado de "
+msg_eco_done:   .asciz "ECO: servidor parado.\n"
+msg_eco_fail:   .asciz "ECO: nao consegui escutar (porta ocupada?).\n"
+.section .data,"aw",@progbits
+.align 3
+tcpm_next_port: .word 40000
+.section .bss,"aw",@nobits
+.align 3
+tcpm_listen_active: .word 0
+tcpm_listen_port:   .word 0
+tcpm_tcbs:      .space 128 * TCPM_MAX
+tcpm_tx_bufs:   .space TCPM_BUF * TCPM_MAX
+tcpm_rx_bufs:   .space TCPM_BUF * TCPM_MAX
+tcpm_seg_buf:   .space 1100
+tcpm_echo_buf:  .space 512
+tcpm_pseudo:    .space 12
+.section .text,"ax",@progbits
 
 // ---------- parsing p/ shell e mail.cfg ----------
 // net_parse_dec: x0=texto -> w0=valor x1=ptr apos w2=1 se houve digitos
@@ -4278,6 +7056,7 @@ dns_res_not_ip:
     bl      dns_encode_name
     cbz     w0, dns_res_badname
     mov     w23, w0                 // qname len
+    str     w23, [sp, #56]
     // cache (chave: nome normalizado sem ponto final)
     ldr     x0, =dns_query_name
     mov     x1, x20
@@ -4289,8 +7068,12 @@ dns_res_nocache:
     ldr     x0, =net_ready
     ldr     w0, [x0]
     cbz     w0, dns_res_nonet
-    // servidor: DNS do DHCP ou 8.8.8.8 de reserva
+    // servidor: DNS primario (DHCP ou manual), senao
+    // secundario, senao 8.8.8.8 de reserva
     ldr     x0, =net_dns
+    ldr     w0, [x0]
+    cbnz    w0, 1f
+    ldr     x0, =net_dns2
     ldr     w0, [x0]
     cbnz    w0, 1f
     ldr     w0, =0x08080808         // 8.8.8.8 em ordem de rede
@@ -4334,7 +7117,21 @@ dns_res_nocache:
 dns_res_attempt:
     cmp     w21, #DNS_ATTEMPTS
     b.ge    dns_res_timeout
-    ldr     x0, =dns_server_ip
+    cmp     w21, #1
+    b.ne    1f
+    // 2a tentativa: DNS secundario, se houver
+    ldr     x0, =net_dns2
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    ldr     x1, =dns_server_ip
+    ldr     w2, [x1]
+    cmp     w0, w2
+    b.eq    1f
+    str     w0, [x1]
+    ldr     w0, [sp, #56]           // qname len
+    bl      dns_build_query         // checksum p/ novo servidor
+    mov     w23, w0
+1:  ldr     x0, =dns_server_ip
     mov     w1, #17                 // UDP
     ldr     x2, =dns_query_buf
     mov     w3, w23
@@ -4711,6 +7508,7 @@ msg_dns_erro7: .asciz "DNS: ja ha uma resolucao em andamento.\n"
 .section .data,"aw",@progbits
 .align 2
 tcp_next_port:  .word 49152
+net_config_dhcp:.word 1
 
 .section .bss,"aw",@nobits
 .align 3
@@ -4742,6 +7540,13 @@ tcp_remote_ip:  .space 4
 ipv4_dst_tmp:   .space 4
 tcp_cmd_ip:     .space 4
 arp_cache:      .space 4*16
+net_static_ip:  .space 4
+net_static_mask:.space 4
+net_static_gw:  .space 4
+net_static_dns: .space 4
+net_static_dns2:.space 4
+net_dns2:       .space 4
+net_cfg_tmp:    .space 24
 tcp_seg_buf:    .space 1224
 tcp_frame_buf:  .space 1600
 tcp_tx_buf:     .space TCP_TX_SIZE
@@ -5120,20 +7925,20 @@ wifi_route_pins:
     mov     w0, #43
     mov     w1, #4                  // ALT0 = GPCLK2
     bl      net_gpio_fsel
-    ldr     x0, =0x3F101080         // CM_GP2CTL
+    ldr     x0, =(PERIPHERAL_BASE + 0x101080)         // CM_GP2CTL
     ldr     w1, =0x5A000000
     str     w1, [x0]                // parar (password, sem ENAB)
     mov     x1, #100
 1:  subs    x1, x1, #1
     b.ne    1b
-    ldr     x0, =0x3F101084         // CM_GP2DIV
+    ldr     x0, =(PERIPHERAL_BASE + 0x101084)         // CM_GP2DIV
     ldr     w1, =0x5A000000
     mov     w2, #585
     orr     w1, w1, w2, lsl #12     // parte inteira
     mov     w2, #3840
     orr     w1, w1, w2              // parte fracionaria /4096
     str     w1, [x0]
-    ldr     x0, =0x3F101080
+    ldr     x0, =(PERIPHERAL_BASE + 0x101080)
     ldr     w1, =0x5A000000
     orr     w1, w1, #(1 << 9)       // MASH=1 (fracionario)
     orr     w1, w1, #(1 << 4)       // ENAB
@@ -5655,14 +8460,16 @@ bt_drain_rx:
 // pacotes ACL/SCO sao saltados ate ao prazo.
 // ------------------------------------------------------------
 bt_hci_cmd:
-    stp     x19, x22, [sp, #-48]!
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     mov     x19, x0
     mov     w20, w1
     mov     w21, w2
     bl      net_now_ms
     add     x22, x0, w3, uxtw       // prazo
-    bl      bt_drain_rx
+    // sem drenar RX: eventos assincronos de pareamento
+    // podem ja estar na fila e nao se podem perder
     mov     w0, #0
     str     w0, [sp, #40]           // i
 1:  ldr     w0, [sp, #40]
@@ -5752,7 +8559,7 @@ bt_hci_event:
     b.lt    bt_hci_fail
     strb    w0, [x19, #1]           // comprimento dos params
     mov     w20, w0
-    cmp     w20, #250
+    cmp     w20, #255
     b.gt    bt_hci_fail
     mov     w0, #0
     str     w0, [sp, #40]
@@ -5774,7 +8581,10 @@ bt_hci_event:
     str     w0, [x1]
     ldrb    w0, [x19]
     cmp     w0, #0x0E               // Command Complete?
-    b.ne    bt_hci_wait             // outro evento: continuar
+    b.eq    3f
+    bl      bt_handle_event         // assincrono: tratar, nao perder
+    b       bt_hci_wait
+3:  nop
     cmp     w20, #3
     b.lt    bt_hci_wait
     ldrb    w0, [x19, #3]           // opcode baixo
@@ -5788,7 +8598,8 @@ bt_hci_fail:
     mov     w0, #1
 bt_hci_ret:
     ldr     x30, [sp, #32]
-    ldp     x19, x22, [sp], #48
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
     ret
 
 // ------------------------------------------------------------
@@ -5892,28 +8703,2966 @@ bt_probe_ret:
     ret
 
 // ------------------------------------------------------------
-// bt_patchram_stub: sem distribuir BCM43430A1.hcd (blob do
-// utilizador, ex. /lib/firmware/brcm/ de um Linux). Passos:
-//  1. Ler o .hcd (precisa de FAT32 na particao 1 ou PiOSFS).
-//  2. HCI vendor Download Minidriver (opcode 0xFC2E), esperar
-//     Command Complete; o chip entra em modo download.
-//  3. Registos do .hcd: cada um e um comando HCI vendor
-//     Write RAM (0xFC4C, endereco 32bit + dados) ja formatado
-//     no ficheiro; enviar um a um esperando Command Complete
-//     (flow control RTS/CTS ajuda aqui; baud pode subir com
-//     o vendor command 0xFC18 apos o launch).
-//  4. Launch RAM (0xFC4E, endereco do registo final), esperar
-//     ~250ms, HCI Reset outra vez e so depois usar a serio
-//     (BD_ADDR publico vem do patchram/NVRAM).
-// Devolve w0=1 (nao implementado).
+// Bluetooth alem do esqueleto (v0.8): patchram + scan HCI.
+// O ficheiro BCM43430A1.hcd ja vai na particao 1 da imagem SD
+// (RPi-Distro/bluez-firmware, permissao Broadcom com aviso em
+// licences/BCM-LEGAL.txt), mas o kernel nao le FAT32: para
+// carregar, copia-o para a raiz do PiOSFS (particao 2), ex.
+// com tools/mkfs.py ao criar a imagem. Sem o ficheiro, o erro
+// diz exatamente isso e o HCI basico continua a funcionar.
+// Sequencia Broadcom: Download Minidriver (0xFC2E), registos
+// Write RAM (0xFC4C) do .hcd um a um esperando Command
+// Complete com status 0, Launch RAM (0xFC4E, ultimo registo),
+// espera, HCI Reset, reler BD_ADDR, nome local + descobrivel.
+// Baud fica 115200 (lento mas simples; sem flow control por
+// hardware provado). Provado em Unicorn com HCI falso
+// (tools/test_bluetooth.py); NAO testado em Pi real.
 // ------------------------------------------------------------
-bt_patchram_stub:
-    stp     x29, x30, [sp, #-16]!
-    ldr     x0, =msg_bt_patchram_stub
+
+// bt_hci_cmd_ok: como bt_hci_cmd mas exige status 0 no
+// Command Complete. -> w0=0 ok, 1 timeout, 2 status != 0
+bt_hci_cmd_ok:
+    stp     x19, x30, [sp, #-16]!
+    bl      bt_hci_cmd
+    cbnz    w0, 9f
+    ldr     x0, =bt_evt_buf
+    ldrb    w0, [x0, #5]            // status
+    cbz     w0, 8f
+    mov     w0, #2
+    b       9f
+8:  mov     w0, #0
+9:  ldp     x19, x30, [sp], #16
+    ret
+
+// bt_read_bdaddr -> w0=0 ok (bt_bdaddr atualizado)
+bt_read_bdaddr:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x0, =bt_cmd_bdaddr
+    mov     w1, #4
+    mov     w2, #0x1009
+    mov     w3, #2000
+    bl      bt_hci_cmd_ok
+    cbnz    w0, 9f
+    ldr     x0, =bt_evt_len
+    ldr     w0, [x0]
+    cmp     w0, #12
+    b.lt    9f
+    mov     w19, #0
+1:  ldr     x0, =bt_evt_buf
+    mov     w1, #11
+    sub     w1, w1, w19
+    ldrb    w0, [x0, x1]
+    ldr     x1, =bt_bdaddr
+    strb    w0, [x1, x19]
+    add     w19, w19, #1
+    cmp     w19, #6
+    b.lt    1b
+    mov     w0, #0
+    b       8f
+9:  mov     w0, #1
+8:  ldp     x19, x30, [sp], #16
+    ret
+
+// bt_hcd_validate: x0=buf w1=len -> w0=0 ok/-1 invalido.
+// Registos: opcode LE16 + len8 + params; so 0xFC4C (Write
+// RAM) e um 0xFC4E (Launch RAM) final com 4 bytes.
+bt_hcd_validate:
+    mov     x2, #0                  // offset
+    mov     w3, #0                  // registos
+    mov     w4, #0                  // ultimo opcode
+1:  add     x5, x2, #3
+    cmp     x5, x1
+    b.gt    9f
+    ldrb    w5, [x0, x2]
+    add     x6, x2, #1
+    ldrb    w6, [x0, x6]
+    orr     w5, w5, w6, lsl #8
+    mov     w4, w5
+    add     x6, x2, #2
+    ldrb    w6, [x0, x6]           // param len
+    mov     w7, #0xFC4C
+    cmp     w5, w7
+    b.eq    2f
+    mov     w7, #0xFC4E
+    cmp     w5, w7
+    b.ne    9f
+    cmp     w6, #4
+    b.ne    9f
+2:  add     x2, x2, #3
+    add     x2, x2, x6
+    cmp     x2, x1
+    b.gt    9f
+    add     w3, w3, #1
+    cmp     x2, x1
+    b.lt    1b
+    mov     w7, #0xFC4E
+    cmp     w4, w7
+    b.ne    9f
+    cmp     w3, #2
+    b.lt    9f
+    ldr     x0, =bt_hcd_records
+    str     w3, [x0]
+    mov     w0, #0
+    ret
+9:  mov     w0, #-1
+    ret
+
+// bt_patchram_load: x0=buf w1=len -> w0=0 ok, 1 invalido,
+// 2 minidriver, 3 registo (bt_patchram_fail_record), 4 reset
+bt_patchram_load:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0
+    mov     w20, w1
+    ldr     x0, =bt_patchram_loaded
+    ldr     w0, [x0]
+    cbnz    w0, 80f                 // ja carregado
+    mov     x0, x19
+    mov     w1, w20
+    bl      bt_hcd_validate
+    cbnz    w0, 81f
+    // Download Minidriver: 01 2E FC 00
+    ldr     x0, =bt_cmd_minidriver
+    mov     w1, #4
+    mov     w2, #0xFC2E
+    mov     w3, #2000
+    bl      bt_hci_cmd_ok
+    cbnz    w0, 82f
+    mov     x0, #50
+    bl      delay_ms
+    mov     x21, #0                 // offset
+    mov     w22, #0                 // indice do registo
+1:  cmp     x21, x20
+    b.ge    2f
+    ldrb    w2, [x19, x21]
+    add     x0, x21, #1
+    ldrb    w3, [x19, x0]
+    orr     w23, w2, w3, lsl #8     // opcode
+    add     x0, x21, #2
+    ldrb    w2, [x19, x0]           // param len
+    // montar H4: 01 + registo (3+len)
+    ldr     x0, =bt_cmd_buf
+    mov     w1, #1
+    strb    w1, [x0]
+    add     w1, w2, #3
+    str     w1, [sp, #88]           // len total H4
+    mov     w3, #0
+11: cmp     w3, w1
+    b.ge    12f
+    add     x4, x21, x3
+    ldrb    w4, [x19, x4]
+    add     x5, x0, #1
+    strb    w4, [x5, x3]
+    add     w3, w3, #1
+    b       11b
+12: mov     x0, x0
+    ldr     x0, =bt_cmd_buf
+    ldr     w1, [sp, #88]
+    mov     w2, w23
+    mov     w3, #2000
+    bl      bt_hci_cmd_ok
+    cbnz    w0, 83f
+    ldr     w1, [sp, #88]
+    sub     w1, w1, #1
+    add     x21, x21, x1
+    add     w22, w22, #1
+    b       1b
+2:  mov     x0, #250                // arranque do patchram
+    bl      delay_ms
+    ldr     x0, =bt_cmd_reset
+    mov     w1, #4
+    mov     w2, #0x0C03
+    mov     w3, #2000
+    bl      bt_hci_cmd_ok
+    cbnz    w0, 84f
+    bl      bt_read_bdaddr          // endereco publico real
+    mov     w1, #1
+    ldr     x0, =bt_patchram_loaded
+    str     w1, [x0]
+    bl      bt_set_name_discoverable
+80: mov     w0, #0
+    b       8f
+81: mov     w0, #1
+    b       8f
+82: mov     w0, #2
+    b       8f
+83: ldr     x0, =bt_patchram_fail_record
+    str     w22, [x0]
+    mov     w0, #3
+    b       8f
+84: mov     w0, #4
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_set_name_discoverable: nome "PiOS-ASM" + scan enable.
+// Falha aqui nao e fatal (devolve w0!=0, quem chama ignora).
+bt_set_name_discoverable:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x19, =bt_cmd_buf
+    mov     x0, x19
+    mov     w1, #0
+    mov     x2, #252
+    bl      net_memset
+    mov     w0, #1
+    strb    w0, [x19]
+    mov     w0, #0x13
+    strb    w0, [x19, #1]
+    mov     w0, #0x0C
+    strb    w0, [x19, #2]
+    mov     w0, #248
+    strb    w0, [x19, #3]
+    ldr     x0, =str_bt_name
+    add     x1, x19, #4
+    mov     w2, #0
+1:  ldrb    w3, [x0, x2]
+    cbz     w3, 2f
+    strb    w3, [x1, x2]
+    add     w2, w2, #1
+    b       1b
+2:  mov     x0, x19
+    mov     w1, #252
+    mov     w2, #0x0C13
+    mov     w3, #2000
+    bl      bt_hci_cmd_ok
+    // Write Scan Enable = 3 (inquiry+page scan)
+    ldr     x0, =bt_cmd_scan_enable
+    mov     w1, #5
+    mov     w2, #0x0C1A
+    mov     w3, #2000
+    bl      bt_hci_cmd_ok
+    ldp     x19, x30, [sp], #16
+    ret
+
+// bt_load_patchram_file: le BCM43430A1.hcd do PiOSFS e carrega.
+// -> w0=0 ok, 1 ficheiro em falta, outro=erro do load
+bt_load_patchram_file:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    ldr     x0, =bt_patchram_loaded
+    ldr     w0, [x0]
+    cbnz    w0, 80f
+    ldr     x0, =str_bt_hcd_name
+    ldr     x1, =bt_hcd_buf
+    ldr     w2, =40960
+    bl      fs_read_file
+    cmp     w0, #0
+    b.le    81f
+    mov     w19, w0
+    ldr     x0, =msg_bt_patch_start
+    bl      print_string
+    mov     w0, w19
+    bl      print_dec
+    ldr     x0, =msg_bt_patch_start2
+    bl      print_string
+    ldr     x0, =bt_hcd_buf
+    mov     w1, w19
+    bl      bt_patchram_load
+    mov     w20, w0
+    cbnz    w0, 82f
+    ldr     x0, =msg_bt_patch_ok
+    bl      print_string
+    ldr     x0, =bt_bdaddr
+    bl      net_print_mac
+    mov     w0, #'\n'
+    bl      putc
+80: mov     w0, #0
+    b       8f
+81: ldr     x0, =msg_bt_hcd_missing
     bl      print_string
     mov     w0, #1
-    ldp     x29, x30, [sp], #16
+    b       8f
+82: ldr     x0, =msg_bt_patch_fail
+    bl      print_string
+    mov     w0, w20
+    bl      print_dec
+    ldr     x0, =msg_bt_patch_fail2
+    bl      print_string
+    ldr     x0, =bt_patchram_fail_record
+    ldr     w0, [x0]
+    bl      print_dec
+    mov     w0, #'\n'
+    bl      putc
+    mov     w0, w20
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
     ret
+
+// bt_read_event: x0=prazo ms -> w0=codigo evento ou -1.
+// Evento em bt_evt_buf/bt_evt_len (como bt_hci_cmd).
+bt_read_event:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0                 // prazo
+1:  mov     x0, x19
+    bl      bt_getc_deadline
+    cmp     w0, #0
+    b.lt    9f
+    cmp     w0, #0x04
+    b.eq    2f
+    cmp     w0, #0x02               // ACL: saltar
+    b.eq    3f
+    cmp     w0, #0x03               // SCO: saltar
+    b.eq    4f
+    b       1b
+3:  mov     w20, #4
+    b       5f
+4:  mov     w20, #3
+5:  mov     w21, #0
+    str     wzr, [sp, #88]          // len dados
+51: cmp     w21, w20
+    b.ge    52f
+    mov     x0, x19
+    bl      bt_getc_deadline
+    cmp     w0, #0
+    b.lt    9f
+    cmp     w20, #4
+    b.ne    53f
+    cmp     w21, #2
+    b.ne    54f
+    str     w0, [sp, #88]
+    b       53f
+54: cmp     w21, #3
+    b.ne    53f
+    ldr     w1, [sp, #88]
+    orr     w1, w1, w0, lsl #8
+    str     w1, [sp, #88]
+53: cmp     w20, #3
+    b.ne    55f
+    cmp     w21, #2
+    b.ne    55f
+    str     w0, [sp, #88]
+55: add     w21, w21, #1
+    b       51b
+52: ldr     w20, [sp, #88]
+56: cbz     w20, 1b
+    mov     x0, x19
+    bl      bt_getc_deadline
+    cmp     w0, #0
+    b.lt    9f
+    sub     w20, w20, #1
+    b       56b
+2:  ldr     x20, =bt_evt_buf
+    mov     x0, x19
+    bl      bt_getc_deadline
+    cmp     w0, #0
+    b.lt    9f
+    strb    w0, [x20]
+    mov     w21, w0                 // codigo
+    mov     x0, x19
+    bl      bt_getc_deadline
+    cmp     w0, #0
+    b.lt    9f
+    strb    w0, [x20, #1]
+    mov     w20, w0                 // len params (reuso)
+    cmp     w20, #255
+    b.gt    9f
+    mov     w1, #0
+    str     w21, [sp, #88]
+21: cmp     w1, w20
+    b.ge    22f
+    str     w1, [sp, #92]
+    mov     x0, x19
+    bl      bt_getc_deadline
+    cmp     w0, #0
+    b.lt    9f
+    ldr     w1, [sp, #92]
+    ldr     x2, =bt_evt_buf
+    add     x2, x2, #2
+    strb    w0, [x2, x1]
+    add     w1, w1, #1
+    b       21b
+22: add     w0, w20, #2
+    ldr     x1, =bt_evt_len
+    str     w0, [x1]
+    ldr     w0, [sp, #88]
+    b       8f
+9:  mov     w0, #-1
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_scan_record: regista/imprime um resultado.
+// x0=addr LE, w1=classe, w2=rssi, w3=psrm, w4=clock offset
+bt_scan_record:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0
+    mov     w20, w1
+    mov     w21, w2
+    mov     w23, w3
+    mov     w24, w4
+    mov     x0, x19
+    bl      bt_scan_find
+    cbnz    x0, 2f                  // duplicado: atualizar
+    ldr     x0, =bt_scan_count
+    ldr     w22, [x0]
+    cmp     w22, #8
+    b.ge    9f
+    mov     w0, #80
+    mul     w0, w22, w0
+    ldr     x25, =bt_scan_table
+    add     x25, x25, x0
+    mov     x0, x25
+    mov     w1, #0
+    mov     x2, #80
+    bl      net_memset
+    mov     x0, x25
+    mov     x1, x19
+    mov     x2, #6
+    bl      net_memcpy
+    add     w22, w22, #1
+    ldr     x0, =bt_scan_count
+    str     w22, [x0]
+    b       3f
+2:  mov     x25, x0
+    b       4f
+3:  // imprimir so na primeira vez
+    ldr     x0, =msg_bt_found
+    bl      print_string
+    mov     w1, #5
+31: ldrb    w0, [x19, x1]
+    str     w1, [sp, #88]
+    bl      net_print_hex8
+    ldr     w1, [sp, #88]
+    cbz     w1, 32f
+    mov     w0, #':'
+    bl      putc
+    ldr     w1, [sp, #88]
+    sub     w1, w1, #1
+    b       31b
+32: ldr     x0, =msg_bt_class
+    bl      print_string
+    mov     w0, w20
+    bl      net_print_hex16
+    mov     w0, #' '
+    bl      putc
+    mov     w0, w20
+    bl      bt_class_type_name
+    bl      print_string
+    cmp     w21, #0
+    b.eq    33f
+    ldr     x0, =msg_bt_rssi
+    bl      print_string
+    mov     w0, w21
+    sxtw    x0, w0
+    cmp     x0, #0
+    b.ge    34f
+    mov     w0, #'-'
+    bl      putc
+    neg     w0, w21
+34: bl      print_dec
+33: mov     w0, #'
+'
+    bl      putc
+4:  str     w20, [x25, #8]
+    cmp     w21, #0
+    b.eq    41f
+    str     w21, [x25, #12]
+41: strb    w23, [x25, #7]
+    strh    w24, [x25, #68]
+    // pareado?
+    mov     x0, x19
+    bl      bt_bond_find
+    cbz     x0, 9f
+    ldrb    w0, [x25, #6]
+    orr     w0, w0, #1
+    strb    w0, [x25, #6]
+9:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_scan: inquiry HCI (~8 s), imprime dispositivos.
+// -> w0=n encontrados ou -1 erro
+bt_scan:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    ldr     x0, =bt_scan_count
+    str     wzr, [x0]
+    bl      bt_drain_rx
+    // Inquiry: 01 01 04 05 33 8B 9E 06 00 (LAP GIAC, 7.68 s)
+    ldr     x19, =bt_cmd_inquiry
+    mov     w20, #0
+1:  cmp     w20, #9
+    b.ge    2f
+    ldrb    w0, [x19, x20]
+    str     w20, [sp, #88]
+    bl      bt_putc
+    ldr     w20, [sp, #88]
+    cbnz    w0, 91f
+    add     w20, w20, #1
+    b       1b
+2:  bl      net_now_ms
+    ldr     x1, =12000
+    add     x21, x0, x1         // prazo total
+3:  bl      uart_try_getc
+    cmp     w0, #'q'
+    b.eq    4f
+    cmp     w0, #27
+    b.ne    5f
+4:  ldr     x0, =bt_cmd_inquiry_cancel
+    mov     w1, #4
+    mov     w2, #0x0402
+    mov     w3, #2000
+    bl      bt_hci_cmd
+    b       8f
+5:  mov     x0, x21
+    bl      bt_read_event
+    cmp     w0, #0
+    b.lt    8f                      // timeout: fim
+    cmp     w0, #0x01               // Inquiry Complete
+    b.eq    8f
+    cmp     w0, #0x02               // Inquiry Result
+    b.eq    6f
+    cmp     w0, #0x22               // Result with RSSI
+    b.eq    6f
+    cmp     w0, #0x2F               // Extended Inquiry Result
+    b.eq    7f
+    b       3b                       // Command Status etc: ignorar
+6:  // params: [2]=num, cada 14B a partir de [3].
+    // 0x02: addr6 psrm1 reservado2 classe3 clock2
+    // 0x22: addr6 psrm1 reservado1 classe3 clock2 rssi1
+    ldr     x19, =bt_evt_buf
+    ldrb    w20, [x19, #2]
+    mov     w1, #0
+    str     w20, [sp, #88]
+61: ldr     w20, [sp, #88]
+    cmp     w1, w20
+    b.ge    3b
+    str     w1, [sp, #92]
+    mov     w2, #14
+    mul     w2, w1, w2
+    add     x0, x19, #3
+    add     x0, x0, x2              // addr
+    ldrb    w3, [x0, #6]           // psrm
+    ldrb    w4, [x19]
+    cmp     w4, #0x22
+    b.eq    63f
+    add     x5, x0, #9              // classe 0x02
+    ldrh    w4, [x0, #12]          // clock
+    mov     w2, #0                  // sem RSSI
+    b       65f
+63: add     x5, x0, #8              // classe 0x22
+    ldrh    w4, [x0, #11]
+    ldrsb   w2, [x0, #13]           // RSSI
+65: ldrb    w1, [x5]
+    ldrb    w6, [x5, #1]
+    orr     w1, w1, w6, lsl #8
+    ldrb    w6, [x5, #2]
+    orr     w1, w1, w6, lsl #16
+    bl      bt_scan_record
+    ldr     w1, [sp, #92]
+    add     w1, w1, #1
+    b       61b
+7:  // Extended: addr[3] psrm+6 classe+8 clock+11 rssi+13
+    // EIR em +14 (estruturas AD: len,tipo,dados)
+    ldr     x19, =bt_evt_buf
+    add     x0, x19, #3
+    ldrb    w3, [x0, #6]
+    ldrh    w4, [x0, #11]
+    ldrsb   w2, [x0, #13]
+    add     x2, x0, #8
+    ldrb    w1, [x2]
+    ldrb    w5, [x2, #1]
+    orr     w1, w1, w5, lsl #8
+    ldrb    w5, [x2, #2]
+    orr     w1, w1, w5, lsl #16
+    str     x0, [sp, #88]
+    bl      bt_scan_record
+    // nome no EIR (tipo 0x08 curto / 0x09 completo)
+    ldr     x19, [sp, #88]
+    mov     x0, x19
+    bl      bt_scan_find
+    cbz     x0, 3b
+    mov     x20, x0                 // entrada
+    add     x26, x19, #14           // EIR (x21 = prazo)
+    mov     w22, #0                 // offset EIR
+71: cmp     w22, #240
+    b.ge    3b
+    ldrb    w0, [x26, x22]          // len
+    cbz     w0, 3b
+    add     w1, w22, #1
+    cmp     w1, #240
+    b.ge    3b
+    ldrb    w1, [x26, x1]           // tipo
+    cmp     w1, #0x09
+    b.eq    72f
+    cmp     w1, #0x08
+    b.ne    73f
+72: sub     w23, w0, #1             // len do nome
+    cmp     w23, #31
+    b.le    74f
+    mov     w23, #31
+74: mov     w24, #0
+75: cmp     w24, w23
+    b.ge    76f
+    add     w1, w22, #2
+    add     w1, w1, w24
+    ldrb    w0, [x26, x1]
+    add     x1, x20, #16
+    strb    w0, [x1, x24]
+    add     w24, w24, #1
+    b       75b
+76: add     x0, x20, #16
+    strb    wzr, [x0, x23]
+    ldrb    w0, [x20, #6]
+    orr     w0, w0, #4
+    strb    w0, [x20, #6]
+    b       3b
+73: add     w22, w22, w0
+    add     w22, w22, #1
+    b       71b
+8:  ldr     x0, =bt_scan_count
+    ldr     w0, [x0]
+    b       9f
+91: mov     w0, #-1
+9:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+cmd_bt_patch:
+    stp     x29, x30, [sp, #-16]!
+    ldr     x0, =bt_present
+    ldr     w0, [x0]
+    cbnz    w0, 1f
+    bl      bt_probe
+    cbnz    w0, 2f
+1:  bl      bt_load_patchram_file
+    bl      bt_status_print
+    b       3f
+2:  ldr     x0, =msg_bt_none
+    bl      print_string
+3:  ldp     x29, x30, [sp], #16
+    ret
+
+cmd_bt_scan:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x0, =bt_present
+    ldr     w0, [x0]
+    cbnz    w0, 1f
+    bl      bt_probe
+    cbnz    w0, 3f
+1:  bl      bt_load_patchram_file   // melhor esforco
+    ldr     x0, =msg_bt_scanning
+    bl      print_string
+    bl      bt_scan
+    mov     w19, w0
+    bl      bt_scan_names           // nome remoto de cada um
+    ldr     x0, =msg_bt_scan_done
+    bl      print_string
+    mov     w0, w19
+    bl      print_dec
+    mov     w0, #'\n'
+    bl      putc
+    b       4f
+3:  ldr     x0, =msg_bt_none
+    bl      print_string
+4:  ldp     x19, x30, [sp], #16
+    ret
+
+// ------------------------------------------------------------
+// Bluetooth pareamento/perfis (v0.8), por cima do HCI acima.
+//
+// API para a tela de Configuracoes (settings.S) e shell:
+//   bt_power_on() -> 0 ok / 1 sem resposta HCI
+//     probe + patchram (melhor esforco) + controlador pronto
+//     p/ parear: SSP ligado, autenticacao ligada, nome
+//     PiOS-ASM, descobrivel/conectavel, classe computador.
+//   bt_power_off() -> 0; scan off, desconecta, BT_ON=0.
+//   bt_set_discoverable(w0=0/1) -> 0 ok / !=0 erro HCI
+//   bt_scan() -> n ou -1 (tabela bt_scan_table, ver abaixo)
+//   bt_scan_names() -> pede o nome remoto de cada achado
+//   bt_pair(x0=addr LE 6B, x1=PIN ASCII ou 0) -> codigos BT_*
+//     Create Connection + autenticacao + encriptacao,
+//     tratando PIN legado, SSP (Just Works; passkey fica em
+//     bt_pair_passkey), Link Key Request/Notification.
+//     PIN 0 = "0000" (fone/caixa legados). Confirmacao SSP:
+//     se existir bt_pair_confirm(addr,passkey)->1/0 (weak,
+//     definido por settings.S), e ele que decide; sem ele,
+//     aceita (Just Works, sem MITM: conferir o aparelho).
+//   bt_connect(x0=addr) -> BT_* (reconecta pareado c/ chave)
+//   bt_disconnect(x0=addr) -> 0 ok / 1 nao ligado
+//   bt_unpair(x0=addr) -> 0 (apaga chave local+controlador)
+//   bt_service(w0=timeout ms) -> codigo do evento ou -1
+//     Processa 1 evento assincrono: aceita ligacoes/pareamento
+//     de entrada (telefone a parear com o Pi), guarda chaves.
+//     Chamar em ciclo na tela de Bluetooth enquanto visivel.
+//   bt_bond_count, bt_bond_table (pareados), bt_scan_count,
+//     bt_scan_table (achados): entradas de 80 bytes:
+//       +0  addr LE (6B; apresentar invertido)
+//       +6  flags: bit0 pareado, bit1 ligado, bit2 nome valido
+//       +7  page scan repetition mode
+//       +8  classe do dispositivo (u32, 3B uteis)
+//       +12 RSSI (i32; 0 = desconhecido)
+//       +16 nome (32B, ASCII, terminado em 0)
+//       +48 link key (16B; so na tabela de pareados)
+//       +64 handle ACL (u16), +66 tipo da chave,
+//       +68 clock offset (u16), +70 autenticado, +71 encriptado
+//   bt_class_type_name(w0=classe) -> x0=texto do tipo
+//   Persistencia: bt_bonds_export(x0=buf,w1=max) -> bytes;
+//     bt_bonds_import(x0=buf,w1=len) -> 0/-1. Formato proprio
+//     com magic/versao/checksum. Apos parear/desparear chama
+//     bt_bonds_changed() se settings.S o definir (weak):
+//     e ai que a frente de preferencias grava o export.
+//   Perfis: bt_hid_connect(x0=addr) L2CAP PSM 0x11/0x13 +
+//     bt_hid_poll(w0=timeout ms) -> bytes do relatorio em
+//     bt_hid_report (teclado/rato/controle HID).
+//     bt_a2dp_connect(x0=addr) L2CAP PSM 0x19 + AVDTP
+//     Discover/GetCapabilities: devolve 3 = sinalizacao OK
+//     mas SEM audio (falta codec SBC; nao fingir som).
+//
+// Codigos BT_*: 0 ok, 1 sem controlador, 2 timeout,
+// 3 recusado/erro HCI (bt_pair_error = status HCI),
+// 4 desconectado durante, 5 sem chave guardada (connect).
+// Provado em Unicorn com HCI falso (tools/test_bluetooth.py):
+// sequencias de comandos/eventos, nao o radio. NAO testado
+// em Pi real nem com fone/caixa/telefone fisicos.
+// ------------------------------------------------------------
+
+.equ BT_OK, 0
+.equ BT_ERR_NOCTRL, 1
+.equ BT_ERR_TIMEOUT, 2
+.equ BT_ERR_HCI, 3
+.equ BT_ERR_DISCONN, 4
+.equ BT_ERR_NOKEY, 5
+.equ BT_MAX_DEV, 8
+.equ BT_DEV_SIZE, 80
+
+.weak bt_bonds_changed
+.weak bt_pair_confirm
+
+// bt_send_h4: x0=buf w1=len -> w0=0 ok/1 timeout UART
+bt_send_h4:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0
+    mov     w20, w1
+    mov     w21, #0
+1:  cmp     w21, w20
+    b.ge    8f
+    ldrb    w0, [x19, x21]
+    bl      bt_putc
+    cbnz    w0, 9f
+    add     w21, w21, #1
+    b       1b
+8:  mov     w0, #0
+    b       7f
+9:  mov     w0, #1
+7:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_cmd_build: w0=opcode w1=param len -> x0=bt_cmd_buf
+// (cabecalho H4 pronto; params em bt_cmd_buf+4)
+bt_cmd_build:
+    ldr     x2, =bt_cmd_buf
+    mov     w3, #1
+    strb    w3, [x2]
+    strb    w0, [x2, #1]
+    lsr     w3, w0, #8
+    strb    w3, [x2, #2]
+    strb    w1, [x2, #3]
+    mov     x0, x2
+    ret
+
+// bt_simple_cmd: w0=opcode w1=param byte -> bt_hci_cmd_ok
+bt_simple_cmd:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     w19, w0
+    mov     w20, w1
+    mov     w1, #1
+    bl      bt_cmd_build
+    strb    w20, [x0, #4]
+    mov     w1, #5
+    mov     w2, w19
+    mov     w3, #2000
+    bl      bt_hci_cmd_ok
+    ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_dev_find: x0=tabela w1=count x2=addr -> x0=entrada ou 0
+bt_dev_find:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0
+    mov     w20, w1
+    mov     x21, x2
+    mov     w22, #0
+1:  cmp     w22, w20
+    b.ge    9f
+    mov     w0, #BT_DEV_SIZE
+    mul     w0, w22, w0
+    add     x23, x19, x0
+    mov     x0, x23
+    mov     x1, x21
+    mov     x2, #6
+    bl      net_mem_eq
+    cbnz    w0, 8f
+    add     w22, w22, #1
+    b       1b
+8:  mov     x0, x23
+    b       7f
+9:  mov     x0, #0
+7:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_bond_find: x0=addr -> x0=entrada ou 0
+bt_bond_find:
+    stp     x19, x30, [sp, #-16]!
+    mov     x2, x0
+    ldr     x0, =bt_bond_table
+    ldr     x1, =bt_bond_count
+    ldr     w1, [x1]
+    bl      bt_dev_find
+    ldp     x19, x30, [sp], #16
+    ret
+
+// bt_scan_find: x0=addr -> x0=entrada ou 0
+bt_scan_find:
+    stp     x19, x30, [sp, #-16]!
+    mov     x2, x0
+    ldr     x0, =bt_scan_table
+    ldr     x1, =bt_scan_count
+    ldr     w1, [x1]
+    bl      bt_dev_find
+    ldp     x19, x30, [sp], #16
+    ret
+
+// bt_bond_upsert: x0=addr -> x0=entrada (cria se preciso,
+// copiando classe/nome do scan) ou 0 se tabela cheia
+bt_bond_upsert:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0
+    bl      bt_bond_find
+    cbnz    x0, 8f
+    ldr     x0, =bt_bond_count
+    ldr     w20, [x0]
+    cmp     w20, #BT_MAX_DEV
+    b.ge    9f
+    mov     w0, #BT_DEV_SIZE
+    mul     w0, w20, w0
+    ldr     x21, =bt_bond_table
+    add     x21, x21, x0
+    mov     x0, x21
+    mov     w1, #0
+    mov     x2, #BT_DEV_SIZE
+    bl      net_memset
+    mov     x0, x21
+    mov     x1, x19
+    mov     x2, #6
+    bl      net_memcpy
+    mov     w0, #1
+    strb    w0, [x21, #6]           // pareado
+    add     w20, w20, #1
+    ldr     x0, =bt_bond_count
+    str     w20, [x0]
+    // classe/nome/RSSI do scan, se la estiver
+    mov     x0, x19
+    bl      bt_scan_find
+    cbz     x0, 1f
+    mov     x22, x0
+    ldr     w0, [x22, #8]
+    str     w0, [x21, #8]
+    ldr     w0, [x22, #12]
+    str     w0, [x21, #12]
+    add     x0, x21, #16
+    add     x1, x22, #16
+    mov     x2, #32
+    bl      net_memcpy
+    ldrb    w0, [x22, #6]
+    and     w0, w0, #4
+    ldrb    w1, [x21, #6]
+    orr     w1, w1, w0
+    strb    w1, [x21, #6]
+    ldrb    w0, [x22, #7]
+    strb    w0, [x21, #7]
+    ldrh    w0, [x22, #68]
+    strh    w0, [x21, #68]
+1:  mov     x0, x21
+    b       7f
+8:  b       7f
+9:  mov     x0, #0
+7:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_bonds_notify: avisa a persistencia (weak, se existir)
+bt_bonds_notify:
+    ldr     x0, =bt_bonds_changed
+    cbz     x0, 9f
+    b       bt_bonds_changed
+9:  ret
+
+// bt_bonds_export: x0=buf w1=max -> w0=bytes ou 0
+bt_bonds_export:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0
+    mov     w20, w1
+    ldr     x0, =bt_bond_count
+    ldr     w21, [x0]
+    mov     w0, #72
+    mul     w0, w21, w0
+    add     w22, w0, #16            // header12 + checksum4
+    cmp     w20, w22
+    b.lt    9f
+    mov     x0, x19
+    mov     w1, #0
+    mov     x2, x22
+    bl      net_memset
+    ldr     x0, =str_bt_bonds_magic
+    mov     x1, x19
+    mov     w2, #0
+1:  cmp     w2, #8
+    b.ge    2f
+    ldrb    w3, [x0, x2]
+    strb    w3, [x1, x2]
+    add     w2, w2, #1
+    b       1b
+2:  strb    w21, [x19, #8]
+    mov     w23, #0                 // i
+3:  cmp     w23, w21
+    b.ge    4f
+    mov     w0, #BT_DEV_SIZE
+    mul     w0, w23, w0
+    ldr     x24, =bt_bond_table
+    add     x24, x24, x0            // origem
+    mov     w0, #72
+    mul     w0, w23, w0
+    add     x25, x19, #12
+    add     x25, x25, x0            // destino
+    mov     x0, x25
+    mov     x1, x24
+    mov     x2, #6
+    bl      net_memcpy              // addr
+    ldr     w0, [x24, #8]
+    str     w0, [x25, #8]           // classe (+6..7 zero)
+    add     x0, x25, #12
+    add     x1, x24, #16
+    mov     x2, #32
+    bl      net_memcpy              // nome
+    add     x0, x25, #44
+    add     x1, x24, #48
+    mov     x2, #16
+    bl      net_memcpy              // link key
+    ldrb    w0, [x24, #66]
+    strb    w0, [x25, #60]          // tipo da chave
+    add     w23, w23, #1
+    b       3b
+4:  // checksum: soma de bytes antes dos ultimos 4
+    mov     w0, #0
+    mov     w1, #0
+    sub     w2, w22, #4
+5:  cmp     w1, w2
+    b.ge    6f
+    ldrb    w3, [x19, x1]
+    add     w0, w0, w3
+    add     w1, w1, #1
+    b       5b
+6:  sub     w2, w22, #4
+    str     w0, [x19, x2]
+    mov     w0, w22
+    b       7f
+9:  mov     w0, #0
+7:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_bonds_import: x0=buf w1=len -> w0=0 ok/-1 invalido
+bt_bonds_import:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0
+    mov     w20, w1
+    cmp     w20, #16
+    b.lt    9f
+    ldr     x0, =str_bt_bonds_magic
+    mov     x1, x19
+    mov     x2, #8
+    bl      net_mem_eq
+    cbz     w0, 9f
+    ldrb    w21, [x19, #8]
+    cmp     w21, #BT_MAX_DEV
+    b.gt    9f
+    mov     w0, #72
+    mul     w0, w21, w0
+    add     w0, w0, #16
+    cmp     w0, w20
+    b.ne    9f
+    mov     w0, #0
+    mov     w1, #0
+    sub     w2, w20, #4
+1:  cmp     w1, w2
+    b.ge    2f
+    ldrb    w3, [x19, x1]
+    add     w0, w0, w3
+    add     w1, w1, #1
+    b       1b
+2:  sub     w2, w20, #4
+    ldr     w3, [x19, x2]
+    cmp     w0, w3
+    b.ne    9f
+    ldr     x0, =bt_bond_table
+    mov     w1, #0
+    mov     x2, #(BT_MAX_DEV * BT_DEV_SIZE)
+    bl      net_memset
+    mov     w23, #0
+3:  cmp     w23, w21
+    b.ge    4f
+    mov     w0, #72
+    mul     w0, w23, w0
+    add     x24, x19, #12
+    add     x24, x24, x0
+    mov     w0, #BT_DEV_SIZE
+    mul     w0, w23, w0
+    ldr     x25, =bt_bond_table
+    add     x25, x25, x0
+    mov     x0, x25
+    mov     x1, x24
+    mov     x2, #6
+    bl      net_memcpy
+    mov     w0, #1
+    strb    w0, [x25, #6]
+    ldr     w0, [x24, #8]
+    str     w0, [x25, #8]
+    add     x0, x25, #16
+    add     x1, x24, #12
+    mov     x2, #32
+    bl      net_memcpy
+    ldrb    w0, [x25, #16]
+    cbz     w0, 31f
+    mov     w0, #5
+    strb    w0, [x25, #6]
+31: add     x0, x25, #48
+    add     x1, x24, #44
+    mov     x2, #16
+    bl      net_memcpy
+    ldrb    w0, [x24, #60]
+    strb    w0, [x25, #66]
+    add     w23, w23, #1
+    b       3b
+4:  ldr     x0, =bt_bond_count
+    str     w21, [x0]
+    mov     w0, #0
+    b       7f
+9:  mov     w0, #-1
+7:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_class_type_name: w0=classe -> x0=texto (tipo principal)
+bt_class_type_name:
+    lsr     w0, w0, #8
+    and     w0, w0, #0x1F
+    cmp     w0, #1
+    b.eq    1f
+    cmp     w0, #2
+    b.eq    2f
+    cmp     w0, #3
+    b.eq    3f
+    cmp     w0, #4
+    b.eq    4f
+    cmp     w0, #5
+    b.eq    5f
+    cmp     w0, #6
+    b.eq    6f
+    cmp     w0, #7
+    b.eq    7f
+    cmp     w0, #8
+    b.eq    8f
+    cmp     w0, #9
+    b.eq    9f
+    ldr     x0, =str_bt_type_unknown
+    ret
+1:  ldr     x0, =str_bt_type_computer
+    ret
+2:  ldr     x0, =str_bt_type_phone
+    ret
+3:  ldr     x0, =str_bt_type_network
+    ret
+4:  ldr     x0, =str_bt_type_audio
+    ret
+5:  ldr     x0, =str_bt_type_peripheral
+    ret
+6:  ldr     x0, =str_bt_type_imaging
+    ret
+7:  ldr     x0, =str_bt_type_wearable
+    ret
+8:  ldr     x0, =str_bt_type_toy
+    ret
+9:  ldr     x0, =str_bt_type_health
+    ret
+
+// bt_set_discoverable: w0=0/1
+bt_set_discoverable:
+    stp     x19, x30, [sp, #-16]!
+    cbz     w0, 1f
+    mov     w1, #3
+    b       2f
+1:  mov     w1, #0
+2:  mov     w0, #0x0C1A
+    bl      bt_simple_cmd
+    ldp     x19, x30, [sp], #16
+    ret
+
+// bt_controller_init: SSP+auth+classe+nome+descobrivel
+bt_controller_init:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     w19, #0                 // erros
+    // Set Event Mask: tudo ligado (8 bytes FF)
+    mov     w0, #0x0C01
+    mov     w1, #8
+    bl      bt_cmd_build
+    mov     w1, #0xFF
+    mov     w2, #0
+1:  cmp     w2, #8
+    b.ge    2f
+    add     x3, x0, #4
+    strb    w1, [x3, x2]
+    add     w2, w2, #1
+    b       1b
+2:  mov     w1, #12
+    mov     w2, #0x0C01
+    mov     w3, #2000
+    bl      bt_hci_cmd_ok
+    add     w19, w19, w0
+    mov     w0, #0x0C56             // Write Simple Pairing Mode=1
+    mov     w1, #1
+    bl      bt_simple_cmd
+    add     w19, w19, w0
+    mov     w0, #0x0C20             // Write Authentication Enable=1
+    mov     w1, #1
+    bl      bt_simple_cmd
+    add     w19, w19, w0
+    // Write Class of Device: computador (0x0C0104 LE)
+    mov     w0, #0x0C24
+    mov     w1, #3
+    bl      bt_cmd_build
+    mov     w1, #0x04
+    strb    w1, [x0, #4]
+    mov     w1, #0x01
+    strb    w1, [x0, #5]
+    mov     w1, #0x0C
+    strb    w1, [x0, #6]
+    mov     w1, #7
+    mov     w2, #0x0C24
+    mov     w3, #2000
+    bl      bt_hci_cmd_ok
+    add     w19, w19, w0
+    bl      bt_set_name_discoverable
+    add     w19, w19, w0
+    // Read Buffer Size (ACL MTU p/ L2CAP)
+    mov     w0, #0x1005
+    mov     w1, #0
+    bl      bt_cmd_build
+    mov     w1, #4
+    mov     w2, #0x1005
+    mov     w3, #2000
+    bl      bt_hci_cmd_ok
+    cbnz    w0, 3f
+    ldr     x0, =bt_evt_buf
+    ldrh    w1, [x0, #6]
+    ldr     x2, =bt_acl_mtu
+    str     w1, [x2]
+3:  mov     w0, w19
+    ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_power_on / bt_power_off
+bt_power_on:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x0, =bt_enabled
+    ldr     w0, [x0]
+    cbnz    w0, 8f
+    bl      bt_probe
+    cbnz    w0, 9f
+    bl      bt_load_patchram_file   // melhor esforco
+    bl      bt_controller_init
+    mov     w0, #1
+    ldr     x1, =bt_enabled
+    str     w0, [x1]
+8:  mov     w0, #0
+    b       7f
+9:  mov     w0, #1
+7:  ldp     x19, x30, [sp], #16
+    ret
+
+bt_power_off:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    ldr     x0, =bt_present
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    mov     w0, #0
+    bl      bt_set_discoverable
+    // desconectar pareados ligados
+    mov     w19, #0
+2:  ldr     x0, =bt_bond_count
+    ldr     w0, [x0]
+    cmp     w19, w0
+    b.ge    1f
+    mov     w0, #BT_DEV_SIZE
+    mul     w0, w19, w0
+    ldr     x20, =bt_bond_table
+    add     x20, x20, x0
+    ldrb    w0, [x20, #6]
+    tst     w0, #2
+    b.eq    3f
+    mov     x0, x20
+    bl      bt_disconnect
+3:  add     w19, w19, #1
+    b       2b
+1:  mov     w0, #128                // BT_ON=0
+    mov     w1, #0
+    bl      net_mbox_set_expander_gpio
+    ldr     x0, =bt_enabled
+    str     wzr, [x0]
+    ldr     x0, =bt_present
+    str     wzr, [x0]
+    ldr     x0, =bt_patchram_loaded
+    str     wzr, [x0]
+    mov     w0, #0
+    ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_addr_reply_cmd: w0=opcode, x1=addr, w2=extra len
+// (params extra ja em bt_cmd_buf+10) -> envia e espera CC
+bt_addr_reply_cmd:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     w19, w0
+    mov     x20, x1
+    mov     w21, w2
+    add     w1, w21, #6
+    bl      bt_cmd_build
+    add     x0, x0, #4
+    mov     x1, x20
+    mov     x2, #6
+    bl      net_memcpy
+    ldr     x0, =bt_cmd_buf
+    add     w1, w21, #10
+    mov     w2, w19
+    mov     w3, #3000
+    bl      bt_hci_cmd_ok
+    ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_handle_event: processa bt_evt_buf (evento ja lido).
+// -> w0=codigo. Respostas sobrescrevem bt_evt_buf, por isso
+// os parametros sao copiados p/ a pilha primeiro.
+bt_handle_event:
+    stp     x19, x20, [sp, #-160]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    // copiar evento p/ sp+96 (max 64B uteis)
+    ldr     x0, =bt_evt_buf
+    add     x1, sp, #96
+    mov     w2, #0
+1:  cmp     w2, #64
+    b.ge    2f
+    ldrb    w3, [x0, x2]
+    strb    w3, [x1, x2]
+    add     w2, w2, #1
+    b       1b
+2:  add     x19, sp, #96            // copia
+    ldrb    w20, [x19]              // codigo
+    ldr     x0, =bt_last_event
+    str     w20, [x0]
+    cmp     w20, #0x0F              // Command Status
+    b.ne    10f
+    ldrb    w0, [x19, #2]
+    ldr     x1, =bt_last_cmd_status
+    str     w0, [x1]
+    ldrh    w0, [x19, #5]
+    ldr     x1, =bt_last_cmd_opcode
+    str     w0, [x1]
+    b       99f
+10: cmp     w20, #0x03              // Connection Complete
+    b.ne    11f
+    ldrb    w0, [x19, #2]           // status
+    ldr     x1, =bt_pair_error
+    str     w0, [x1]
+    cbnz    w0, 99f
+    add     x0, x19, #5             // addr
+    bl      bt_bond_upsert
+    cbz     x0, 99f
+    mov     x21, x0
+    ldrh    w0, [x19, #3]           // handle
+    strh    w0, [x21, #64]
+    ldrb    w0, [x21, #6]
+    orr     w0, w0, #3
+    strb    w0, [x21, #6]
+    ldrb    w0, [x19, #12]          // encryption enabled
+    strb    w0, [x21, #71]
+    b       99f
+11: cmp     w20, #0x05              // Disconnection Complete
+    b.ne    12f
+    ldrh    w21, [x19, #3]          // handle
+    mov     w22, #0
+111:ldr     x0, =bt_bond_count
+    ldr     w0, [x0]
+    cmp     w22, w0
+    b.ge    99f
+    mov     w0, #BT_DEV_SIZE
+    mul     w0, w22, w0
+    ldr     x23, =bt_bond_table
+    add     x23, x23, x0
+    ldrh    w0, [x23, #64]
+    cmp     w0, w21
+    b.ne    112f
+    ldrb    w0, [x23, #6]
+    bic     w0, w0, #2
+    strb    w0, [x23, #6]
+    strh    wzr, [x23, #64]
+    strb    wzr, [x23, #70]
+    strb    wzr, [x23, #71]
+112:add     w22, w22, #1
+    b       111b
+12: cmp     w20, #0x18              // Link Key Notification
+    b.ne    13f
+    add     x0, x19, #2             // addr
+    bl      bt_bond_upsert
+    cbz     x0, 99f
+    mov     x21, x0
+    add     x0, x21, #48
+    add     x1, x19, #8
+    mov     x2, #16
+    bl      net_memcpy
+    ldrb    w0, [x19, #24]          // key type
+    strb    w0, [x21, #66]
+    ldrb    w0, [x21, #6]
+    orr     w0, w0, #1
+    strb    w0, [x21, #6]
+    bl      bt_bonds_notify
+    b       99f
+13: cmp     w20, #0x16              // PIN Code Request
+    b.ne    14f
+    // params extra: pin_len + pin[16]
+    ldr     x0, =bt_cmd_buf
+    add     x0, x0, #10
+    mov     w1, #0
+    mov     x2, #17
+    bl      net_memset
+    ldr     x0, =bt_pair_pin_len
+    ldr     w21, [x0]
+    ldr     x0, =bt_cmd_buf
+    strb    w21, [x0, #10]
+    add     x0, x0, #11
+    ldr     x1, =bt_pair_pin
+    mov     x2, x21
+    bl      net_memcpy
+    mov     w0, #0x040D             // PIN Code Request Reply
+    add     x1, x19, #2
+    mov     w2, #17
+    bl      bt_addr_reply_cmd
+    b       99f
+14: cmp     w20, #0x17              // Link Key Request
+    b.ne    15f
+    add     x0, x19, #2
+    bl      bt_bond_find
+    cbz     x0, 141f
+    mov     x21, x0
+    ldr     x0, =bt_cmd_buf
+    add     x0, x0, #10
+    add     x1, x21, #48
+    mov     x2, #16
+    bl      net_memcpy
+    // chave toda zero = sem chave
+    mov     w0, #0
+    mov     w1, #0
+142:cmp     w1, #16
+    b.ge    143f
+    add     x2, x21, #48
+    ldrb    w3, [x2, x1]
+    orr     w0, w0, w3
+    add     w1, w1, #1
+    b       142b
+143:cbz     w0, 141f
+    mov     w0, #0x040B             // Link Key Request Reply
+    add     x1, x19, #2
+    mov     w2, #16
+    bl      bt_addr_reply_cmd
+    b       99f
+141:mov     w0, #0x040C            // Negative Reply
+    add     x1, x19, #2
+    mov     w2, #0
+    bl      bt_addr_reply_cmd
+    b       99f
+15: cmp     w20, #0x31              // IO Capability Request
+    b.ne    16f
+    ldr     x0, =bt_cmd_buf
+    mov     w1, #3                  // NoInputNoOutput
+    strb    w1, [x0, #10]
+    strb    wzr, [x0, #11]          // OOB nao
+    mov     w1, #4                  // general bonding, sem MITM
+    strb    w1, [x0, #12]
+    mov     w0, #0x042B
+    add     x1, x19, #2
+    mov     w2, #3
+    bl      bt_addr_reply_cmd
+    b       99f
+16: cmp     w20, #0x33              // User Confirmation Request
+    b.ne    17f
+    ldr     w21, [x19, #8]          // passkey numerico
+    ldr     x0, =bt_pair_passkey
+    str     w21, [x0]
+    ldr     x0, =bt_pair_confirm
+    cbz     x0, 161f                // sem UI: Just Works aceita
+    add     x0, x19, #2
+    mov     w1, w21
+    bl      bt_pair_confirm
+    cbz     w0, 162f
+161:mov     w0, #0x042C            // Confirmation Reply
+    b       163f
+162:mov     w0, #0x042D            // Negative Reply
+163:add     x1, x19, #2
+    mov     w2, #0
+    bl      bt_addr_reply_cmd
+    b       99f
+17: cmp     w20, #0x34              // User Passkey Request
+    b.ne    18f
+    ldr     x0, =bt_pair_passkey_input
+    ldr     w21, [x0]
+    cmp     w21, #0
+    b.lt    171f
+    ldr     x0, =bt_cmd_buf
+    str     w21, [x0, #10]
+    mov     w0, #0x042E
+    add     x1, x19, #2
+    mov     w2, #4
+    bl      bt_addr_reply_cmd
+    b       99f
+171:mov     w0, #0x042F
+    add     x1, x19, #2
+    mov     w2, #0
+    bl      bt_addr_reply_cmd
+    b       99f
+18: cmp     w20, #0x36              // Simple Pairing Complete
+    b.ne    19f
+    ldrb    w0, [x19, #2]
+    ldr     x1, =bt_pair_ssp_status
+    str     w0, [x1]
+    ldr     x1, =bt_pair_error
+    str     w0, [x1]
+    b       99f
+19: cmp     w20, #0x06              // Authentication Complete
+    b.ne    20f
+    ldrb    w21, [x19, #2]           // status
+    ldr     x0, =bt_pair_error
+    str     w21, [x0]
+    ldrh    w22, [x19, #3]          // handle
+    mov     w23, #0
+191:ldr     x0, =bt_bond_count
+    ldr     w0, [x0]
+    cmp     w23, w0
+    b.ge    99f
+    mov     w0, #BT_DEV_SIZE
+    mul     w0, w23, w0
+    ldr     x24, =bt_bond_table
+    add     x24, x24, x0
+    ldrh    w0, [x24, #64]
+    cmp     w0, w22
+    b.ne    192f
+    cbz     w21, 193f
+    strb    wzr, [x24, #70]
+    b       99f
+193:mov     w0, #1
+    strb    w0, [x24, #70]
+    b       99f
+192:add     w23, w23, #1
+    b       191b
+20: cmp     w20, #0x08              // Encryption Change
+    b.ne    21f
+    ldrb    w21, [x19, #2]
+    ldr     x0, =bt_pair_error
+    str     w21, [x0]
+    ldrh    w22, [x19, #3]
+    mov     w23, #0
+201:ldr     x0, =bt_bond_count
+    ldr     w0, [x0]
+    cmp     w23, w0
+    b.ge    99f
+    mov     w0, #BT_DEV_SIZE
+    mul     w0, w23, w0
+    ldr     x24, =bt_bond_table
+    add     x24, x24, x0
+    ldrh    w0, [x24, #64]
+    cmp     w0, w22
+    b.ne    202f
+    ldrb    w0, [x19, #5]
+    strb    w0, [x24, #71]
+    b       99f
+202:add     w23, w23, #1
+    b       201b
+21: cmp     w20, #0x07              // Remote Name Complete
+    b.ne    22f
+    ldrb    w0, [x19, #2]
+    cbnz    w0, 99f
+    add     x0, x19, #3             // addr
+    bl      bt_scan_find
+    mov     x21, x0
+    add     x0, x19, #3
+    bl      bt_bond_find
+    mov     x22, x0
+    // nome em +9 (248B); copiar ate 31 p/ scan e bond
+    mov     w23, #0
+211:cmp     w23, #31
+    b.ge    212f
+    add     x0, x19, #9
+    ldrb    w0, [x0, x23]
+    cbz     w0, 212f
+    cbz     x21, 213f
+    add     x1, x21, #16
+    strb    w0, [x1, x23]
+213:cbz     x22, 214f
+    add     x1, x22, #16
+    strb    w0, [x1, x23]
+214:add     w23, w23, #1
+    b       211b
+212:cbz     x21, 215f
+    add     x0, x21, #16
+    strb    wzr, [x0, x23]
+    ldrb    w0, [x21, #6]
+    orr     w0, w0, #4
+    strb    w0, [x21, #6]
+215:cbz     x22, 99f
+    add     x0, x22, #16
+    strb    wzr, [x0, x23]
+    ldrb    w0, [x22, #6]
+    orr     w0, w0, #4
+    strb    w0, [x22, #6]
+    b       99f
+22: cmp     w20, #0x04              // Connection Request (entrada)
+    b.ne    99f
+    ldr     x0, =bt_accept_incoming
+    ldr     w0, [x0]
+    cbz     w0, 221f
+    ldr     x0, =bt_cmd_buf
+    strb    wzr, [x0, #10]          // role: remain slave
+    mov     w0, #0x0409             // Accept Connection Request
+    add     x1, x19, #2
+    mov     w2, #1
+    bl      bt_addr_reply_cmd
+    b       99f
+221:ldr     x0, =bt_cmd_buf
+    mov     w1, #0x0F               // reason: unacceptable BD_ADDR
+    strb    w1, [x0, #10]
+    mov     w0, #0x040A             // Reject Connection Request
+    add     x1, x19, #2
+    mov     w2, #1
+    bl      bt_addr_reply_cmd
+99: mov     w0, w20
+    ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #160
+    ret
+
+// bt_service: w0=timeout ms -> codigo do evento ou -1
+bt_service:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     w19, w0
+    bl      net_now_ms
+    add     x0, x0, w19, uxtw
+    bl      bt_read_event
+    cmp     w0, #0
+    b.lt    9f
+    bl      bt_handle_event
+    b       8f
+9:  mov     w0, #-1
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_remote_name: x0=addr -> 0 ok / !=0
+bt_remote_name:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0
+    mov     w0, #0x0419
+    mov     w1, #10
+    bl      bt_cmd_build
+    add     x0, x0, #4
+    mov     x1, x19
+    mov     x2, #6
+    bl      net_memcpy
+    mov     x0, x19
+    bl      bt_scan_find
+    mov     w21, #0                  // psrm
+    mov     w22, #0                  // clock offset
+    cbz     x0, 1f
+    ldrb    w21, [x0, #7]
+    ldrh    w22, [x0, #68]
+1:  ldr     x0, =bt_cmd_buf
+    strb    w21, [x0, #10]
+    strb    wzr, [x0, #11]
+    orr     w22, w22, #0x8000
+    strh    w22, [x0, #12]
+    mov     x0, x0
+    mov     w1, #14
+    bl      bt_send_h4
+    cbnz    w0, 9f
+    bl      net_now_ms
+    ldr     x1, =10000
+    add     x20, x0, x1
+2:  mov     x0, x20
+    bl      bt_read_event
+    cmp     w0, #0
+    b.lt    9f
+    mov     w21, w0
+    bl      bt_handle_event
+    cmp     w21, #0x07
+    b.ne    2b
+    ldr     x0, =bt_pair_error
+    // status guardado? remote name usa bt_last_event; reler:
+    mov     w0, #0
+    b       8f
+9:  mov     w0, #1
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_scan_names: nome remoto de cada achado sem nome
+bt_scan_names:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     w19, #0
+1:  ldr     x0, =bt_scan_count
+    ldr     w0, [x0]
+    cmp     w19, w0
+    b.ge    8f
+    mov     w0, #BT_DEV_SIZE
+    mul     w0, w19, w0
+    ldr     x20, =bt_scan_table
+    add     x20, x20, x0
+    ldrb    w0, [x20, #6]
+    tst     w0, #4
+    b.ne    2f
+    mov     x0, x20
+    bl      bt_remote_name
+2:  add     w19, w19, #1
+    b       1b
+8:  mov     w0, #0
+    ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_pair_common: x0=addr x1=pin ou 0 w2=exigir chave
+bt_pair_common:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0                 // addr
+    mov     x20, x1                 // pin
+    mov     w21, w2                 // exigir chave
+    // PIN guardado p/ o handler (default 0000)
+    ldr     x0, =bt_pair_pin
+    mov     w1, #0
+    mov     x2, #16
+    bl      net_memset
+    cbz     x20, 1f
+    mov     w22, #0
+11: cmp     w22, #16
+    b.ge    12f
+    ldrb    w0, [x20, x22]
+    cbz     w0, 12f
+    ldr     x1, =bt_pair_pin
+    strb    w0, [x1, x22]
+    add     w22, w22, #1
+    b       11b
+12: b       2f
+1:  ldr     x0, =str_bt_default_pin
+    ldr     x1, =bt_pair_pin
+    mov     w22, #4
+    mov     w0, #0
+13: cmp     w0, #4
+    b.ge    2f
+    ldr     x2, =str_bt_default_pin
+    ldrb    w3, [x2, x0]
+    strb    w3, [x1, x0]
+    add     w0, w0, #1
+    b       13b
+2:  ldr     x0, =bt_pair_pin_len
+    str     w22, [x0]
+    // passkey numerico do PIN, se so digitos
+    mov     w23, #0
+    mov     w24, #0
+21: cmp     w24, w22
+    b.ge    22f
+    ldr     x0, =bt_pair_pin
+    ldrb    w0, [x0, x24]
+    cmp     w0, #'0'
+    b.lt    23f
+    cmp     w0, #'9'
+    b.gt    23f
+    sub     w0, w0, #'0'
+    mov     w1, #10
+    mul     w23, w23, w1
+    add     w23, w23, w0
+    add     w24, w24, #1
+    b       21b
+23: mov     w23, #-1
+22: ldr     x0, =bt_pair_passkey_input
+    str     w23, [x0]
+    bl      bt_power_on
+    cbnz    w0, 91f
+    mov     x0, x19
+    bl      bt_bond_find
+    mov     x25, x0                 // bond ou 0
+    cbz     w21, 3f
+    cbz     x25, 95f
+    // exigir chave nao-zero
+    mov     w0, #0
+    mov     w1, #0
+31: cmp     w1, #16
+    b.ge    32f
+    add     x2, x25, #48
+    ldrb    w3, [x2, x1]
+    orr     w0, w0, w3
+    add     w1, w1, #1
+    b       31b
+32: cbz     w0, 95f
+3:  cbz     x25, 33f
+    ldrb    w0, [x25, #6]
+    tst     w0, #2
+    b.ne    80f                     // ja ligado
+33: ldr     x0, =bt_pair_error
+    str     wzr, [x0]
+    ldr     x0, =bt_pair_ssp_status
+    mov     w1, #-1
+    str     w1, [x0]
+    // Create Connection 0x0405: addr, packet type 0xCC18,
+    // psrm, reserved, clock offset|0x8000, role switch=1
+    mov     w0, #0x0405
+    mov     w1, #13
+    bl      bt_cmd_build
+    add     x0, x0, #4
+    mov     x1, x19
+    mov     x2, #6
+    bl      net_memcpy
+    mov     x0, x19
+    bl      bt_scan_find
+    mov     w26, #0
+    mov     w27, #0
+    cbz     x0, 34f
+    ldrb    w26, [x0, #7]
+    ldrh    w27, [x0, #68]
+34: ldr     x0, =bt_cmd_buf
+    mov     w1, #0x18
+    strb    w1, [x0, #10]
+    mov     w1, #0xCC
+    strb    w1, [x0, #11]
+    strb    w26, [x0, #12]
+    strb    wzr, [x0, #13]
+    orr     w27, w27, #0x8000
+    strh    w27, [x0, #14]
+    mov     w1, #1
+    strb    w1, [x0, #16]
+    bl      bt_drain_rx
+    ldr     x0, =bt_cmd_buf
+    mov     w1, #17
+    bl      bt_send_h4
+    cbnz    w0, 91f
+    bl      net_now_ms
+    ldr     x1, =45000
+    add     x28, x0, x1             // prazo total
+    mov     w26, #0                 // fase: 0 ligar 1 auth 2 enc
+4:  // eventos podem ter sido tratados dentro de bt_hci_cmd
+    // (respostas a IO cap/confirmacao): conferir o estado
+    mov     x0, x19
+    bl      bt_bond_find
+    mov     x25, x0
+    cbz     x25, 47f
+    ldrb    w0, [x25, #71]
+    cbnz    w0, 80f                 // encriptado: feito
+    ldrb    w0, [x25, #70]
+    cbz     w0, 48f
+    cmp     w26, #2
+    b.ge    47f
+    mov     w26, #2
+    ldrh    w0, [x25, #64]
+    bl      bt_encrypt_request
+    b       47f
+48: ldrb    w0, [x25, #6]
+    tst     w0, #2
+    b.eq    47f
+    cbnz    w26, 47f
+    mov     w26, #1
+    ldrh    w0, [x25, #64]
+    bl      bt_auth_request
+47: mov     x0, x28
+    bl      bt_read_event
+    cmp     w0, #0
+    b.lt    92f
+    mov     w27, w0
+    bl      bt_handle_event
+    cmp     w27, #0x0F              // Command Status
+    b.ne    41f
+    ldr     x0, =bt_last_cmd_status
+    ldr     w0, [x0]
+    cbz     w0, 4b
+    ldr     x1, =bt_pair_error
+    str     w0, [x1]
+    b       93f
+41: cmp     w27, #0x03              // Connection Complete
+    b.ne    42f
+    ldr     x0, =bt_pair_error
+    ldr     w0, [x0]
+    cbnz    w0, 93f
+    mov     x0, x19
+    bl      bt_bond_find
+    mov     x25, x0
+    cbz     x25, 93f
+    // autenticar
+    mov     w26, #1
+    ldrh    w0, [x25, #64]
+    bl      bt_auth_request
+    b       4b
+42: cmp     w27, #0x06              // Authentication Complete
+    b.ne    43f
+    ldr     x0, =bt_pair_error
+    ldr     w0, [x0]
+    cbnz    w0, 93f
+    cbz     x25, 44f
+    ldrb    w0, [x25, #71]
+    cbnz    w0, 80f                 // ja encriptado
+44: mov     w26, #2
+    ldrh    w0, [x25, #64]
+    bl      bt_encrypt_request
+    b       4b
+43: cmp     w27, #0x08              // Encryption Change
+    b.ne    45f
+    ldr     x0, =bt_pair_error
+    ldr     w0, [x0]
+    cbnz    w0, 93f
+    b       80f
+45: cmp     w27, #0x36              // SSP Complete
+    b.ne    46f
+    ldr     x0, =bt_pair_ssp_status
+    ldr     w0, [x0]
+    cbnz    w0, 93f
+    b       4b
+46: cmp     w27, #0x05              // Disconnection Complete
+    b.ne    4b
+    b       94f
+80: mov     w0, #BT_OK
+    b       7f
+91: mov     w0, #BT_ERR_NOCTRL
+    b       7f
+92: mov     w0, #BT_ERR_TIMEOUT
+    b       7f
+93: mov     w0, #BT_ERR_HCI
+    b       7f
+94: mov     w0, #BT_ERR_DISCONN
+    b       7f
+95: mov     w0, #BT_ERR_NOKEY
+7:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_auth_request: w0=handle (envia, nao espera: o loop trata)
+bt_auth_request:
+    stp     x19, x30, [sp, #-16]!
+    mov     w19, w0
+    mov     w0, #0x0411
+    mov     w1, #2
+    bl      bt_cmd_build
+    strh    w19, [x0, #4]
+    mov     w1, #6
+    bl      bt_send_h4
+    ldp     x19, x30, [sp], #16
+    ret
+
+// bt_encrypt_request: w0=handle
+bt_encrypt_request:
+    stp     x19, x30, [sp, #-16]!
+    mov     w19, w0
+    mov     w0, #0x0413
+    mov     w1, #3
+    bl      bt_cmd_build
+    strh    w19, [x0, #4]
+    mov     w1, #1
+    strb    w1, [x0, #6]
+    mov     w1, #7
+    bl      bt_send_h4
+    ldp     x19, x30, [sp], #16
+    ret
+
+bt_pair:
+    mov     w2, #0
+    b       bt_pair_common
+
+bt_connect:
+    mov     x1, #0
+    mov     w2, #1
+    b       bt_pair_common
+
+// bt_disconnect: x0=addr
+bt_disconnect:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    bl      bt_bond_find
+    cbz     x0, 9f
+    mov     x19, x0
+    ldrb    w0, [x19, #6]
+    tst     w0, #2
+    b.eq    9f
+    mov     w0, #0x0406
+    mov     w1, #3
+    bl      bt_cmd_build
+    ldrh    w1, [x19, #64]
+    strh    w1, [x0, #4]
+    mov     w1, #0x13               // remote user terminated
+    strb    w1, [x0, #6]
+    mov     w1, #7
+    bl      bt_send_h4
+    // esperar Disconnection Complete ate 5 s (best effort)
+    bl      net_now_ms
+    ldr     x1, =5000
+    add     x20, x0, x1
+1:  mov     x0, x20
+    bl      bt_read_event
+    cmp     w0, #0
+    b.lt    8f
+    mov     w21, w0
+    bl      bt_handle_event
+    cmp     w21, #0x05
+    b.ne    1b
+8:  mov     w0, #0
+    b       7f
+9:  mov     w0, #1
+7:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_unpair: x0=addr -> 0
+bt_unpair:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0
+    mov     x0, x19
+    bl      bt_disconnect
+    // Delete Stored Link Key no controlador (best effort)
+    ldr     x0, =bt_present
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    ldr     x0, =bt_cmd_buf
+    strb    wzr, [x0, #10]          // delete so este
+    mov     w0, #0x0C12
+    mov     x1, x19
+    mov     w2, #1
+    bl      bt_addr_reply_cmd
+1:  mov     x0, x19
+    bl      bt_bond_find
+    cbz     x0, 8f
+    mov     x20, x0
+    // compactar a tabela
+    ldr     x0, =bt_bond_table
+    sub     x0, x20, x0
+    mov     w1, #BT_DEV_SIZE
+    udiv    w21, w0, w1             // indice
+    ldr     x0, =bt_bond_count
+    ldr     w22, [x0]
+2:  add     w0, w21, #1
+    cmp     w0, w22
+    b.ge    3f
+    mov     w0, #BT_DEV_SIZE
+    mul     w0, w21, w0
+    ldr     x23, =bt_bond_table
+    add     x23, x23, x0
+    add     x24, x23, #BT_DEV_SIZE
+    mov     x0, x23
+    mov     x1, x24
+    mov     x2, #BT_DEV_SIZE
+    bl      net_memcpy
+    add     w21, w21, #1
+    b       2b
+3:  sub     w22, w22, #1
+    ldr     x0, =bt_bond_count
+    str     w22, [x0]
+    bl      bt_bonds_notify
+8:  mov     w0, #0
+    ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// ---------- L2CAP minimo (sinalizacao) ----------
+// bt_read_packet: x0=prazo -> w0=tipo H4 (2 ACL) ou -1.
+// Eventos sao tratados pelo handler e a espera continua.
+// ACL em bt_pkt_buf: handle u16, len u16, dados L2CAP.
+bt_read_packet:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0
+1:  mov     x0, x19
+    bl      bt_getc_deadline
+    cmp     w0, #0
+    b.lt    9f
+    cmp     w0, #0x04
+    b.ne    2f
+    // evento: ler via bt_read_event nao da (ja consumimos o
+    // 0x04); ler codigo+len+params a mao p/ bt_evt_buf
+    ldr     x20, =bt_evt_buf
+    mov     x0, x19
+    bl      bt_getc_deadline
+    cmp     w0, #0
+    b.lt    9f
+    strb    w0, [x20]
+    mov     x0, x19
+    bl      bt_getc_deadline
+    cmp     w0, #0
+    b.lt    9f
+    strb    w0, [x20, #1]
+    mov     w21, w0
+    mov     w22, #0
+11: cmp     w22, w21
+    b.ge    12f
+    mov     x0, x19
+    bl      bt_getc_deadline
+    cmp     w0, #0
+    b.lt    9f
+    add     x1, x20, #2
+    strb    w0, [x1, x22]
+    add     w22, w22, #1
+    b       11b
+12: add     w0, w21, #2
+    ldr     x1, =bt_evt_len
+    str     w0, [x1]
+    bl      bt_handle_event
+    b       1b
+2:  cmp     w0, #0x02
+    b.ne    1b                      // SCO/lixo: ressincronizar
+    ldr     x20, =bt_pkt_buf
+    mov     w21, #0
+21: cmp     w21, #4
+    b.ge    22f
+    mov     x0, x19
+    bl      bt_getc_deadline
+    cmp     w0, #0
+    b.lt    9f
+    strb    w0, [x20, x21]
+    add     w21, w21, #1
+    b       21b
+22: ldrh    w22, [x20, #2]          // len dados
+    cmp     w22, #1000
+    b.gt    9f
+    mov     w21, #0
+23: cmp     w21, w22
+    b.ge    24f
+    mov     x0, x19
+    bl      bt_getc_deadline
+    cmp     w0, #0
+    b.lt    9f
+    add     x1, x20, #4
+    strb    w0, [x1, x21]
+    add     w21, w21, #1
+    b       23b
+24: add     w0, w22, #4
+    ldr     x1, =bt_pkt_len
+    str     w0, [x1]
+    mov     w0, #2
+    b       8f
+9:  mov     w0, #-1
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_acl_send: w0=handle w1=cid x2=dados w3=len
+bt_acl_send:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     w19, w0
+    mov     w20, w1
+    mov     x21, x2
+    mov     w22, w3
+    ldr     x23, =bt_acl_buf
+    mov     w0, #2
+    strb    w0, [x23]
+    orr     w0, w19, #0x2000        // PB=10 (primeiro/nao flush)
+    strh    w0, [x23, #1]
+    add     w0, w22, #4
+    strh    w0, [x23, #3]           // len ACL
+    strh    w22, [x23, #5]          // len L2CAP
+    strh    w20, [x23, #7]          // CID
+    add     x0, x23, #9
+    mov     x1, x21
+    mov     x2, x22
+    bl      net_memcpy
+    mov     x0, x23
+    add     w1, w22, #9
+    bl      bt_send_h4
+    ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_l2cap_signal: w0=handle w1=codigo w2=id x3=params w4=len
+bt_l2cap_signal:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     w19, w0
+    ldr     x20, =bt_sig_buf
+    strb    w1, [x20]
+    strb    w2, [x20, #1]
+    strh    w4, [x20, #2]
+    add     x0, x20, #4
+    mov     x1, x3
+    mov     x2, x4
+    str     w4, [sp, #88]
+    bl      net_memcpy
+    mov     w0, w19
+    mov     w1, #1                  // CID sinalizacao
+    mov     x2, x20
+    ldr     w3, [sp, #88]
+    add     w3, w3, #4
+    bl      bt_acl_send
+    ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_l2cap_connect: w0=handle w1=psm w2=scid -> w0=dcid/-1
+bt_l2cap_connect:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     w19, w0                 // handle
+    mov     w20, w1                 // psm
+    mov     w21, w2                 // scid
+    ldr     x0, =bt_l2cap_id
+    ldr     w22, [x0]
+    add     w22, w22, #1
+    and     w22, w22, #0xFF
+    cbnz    w22, 1f
+    mov     w22, #1
+1:  str     w22, [x0]
+    ldr     x0, =bt_sig_params
+    strh    w20, [x0]
+    strh    w21, [x0, #2]
+    mov     w0, w19
+    mov     w1, #0x02               // Connection Request
+    mov     w2, w22
+    ldr     x3, =bt_sig_params
+    mov     w4, #4
+    bl      bt_l2cap_signal
+    bl      net_now_ms
+    ldr     x1, =10000
+    add     x23, x0, x1
+    mov     w24, #0                 // dcid
+    mov     w25, #0                 // config nosso feito
+2:  mov     x0, x23
+    bl      bt_read_packet
+    cmp     w0, #0
+    b.lt    9f
+    ldr     x0, =bt_pkt_buf
+    ldrh    w1, [x0, #6]            // CID (dados em +8)
+    cmp     w1, #1
+    b.ne    2b
+    ldrb    w1, [x0, #8]            // codigo sinalizacao
+    cmp     w1, #0x03               // Connection Response
+    b.ne    3f
+    ldrh    w24, [x0, #12]          // dcid
+    ldrh    w1, [x0, #16]           // result
+    cbnz    w1, 9f
+    // Configuration Request: MTU 672
+    ldr     x0, =bt_sig_params
+    strh    w24, [x0]
+    strh    wzr, [x0, #2]
+    mov     w1, #1                  // opcao MTU
+    strb    w1, [x0, #4]
+    mov     w1, #2
+    strb    w1, [x0, #5]
+    mov     w1, #672
+    strh    w1, [x0, #6]
+    add     w22, w22, #1
+    mov     w0, w19
+    mov     w1, #0x04
+    mov     w2, w22
+    ldr     x3, =bt_sig_params
+    mov     w4, #8
+    bl      bt_l2cap_signal
+    b       2b
+3:  cmp     w1, #0x05               // Configuration Response
+    b.ne    4f
+    ldrh    w1, [x0, #14]           // result (dcid+flags+result)
+    cbnz    w1, 9f
+    mov     w25, #1
+    cbnz    w24, 8f
+    b       2b
+4:  cmp     w1, #0x04               // Config Request do par
+    b.ne    2b
+    ldrb    w26, [x0, #9]           // id do par
+    ldrh    w27, [x0, #12]          // scid do par (=nosso dcid
+                                    // na perspetiva dele)
+    ldr     x0, =bt_sig_params
+    strh    w27, [x0]
+    strh    wzr, [x0, #2]
+    strh    wzr, [x0, #4]           // result success
+    mov     w0, w19
+    mov     w1, #0x05
+    mov     w2, w26
+    ldr     x3, =bt_sig_params
+    mov     w4, #6
+    bl      bt_l2cap_signal
+    b       2b
+8:  mov     w0, w24
+    b       7f
+9:  mov     w0, #-1
+7:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_profile_handle: x0=addr -> w0=handle ACL ou -1
+// (liga/parea se preciso: bt_connect, senao bt_pair)
+bt_profile_handle:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0
+    bl      bt_bond_find
+    cbz     x0, 1f
+    ldrb    w1, [x0, #6]
+    tst     w1, #2
+    b.eq    1f
+    ldrh    w0, [x0, #64]
+    b       8f
+1:  mov     x0, x19
+    bl      bt_connect
+    cbz     w0, 2f
+    mov     x0, x19
+    mov     x1, #0
+    bl      bt_pair
+    cbnz    w0, 9f
+2:  mov     x0, x19
+    bl      bt_bond_find
+    cbz     x0, 9f
+    ldrh    w0, [x0, #64]
+    b       8f
+9:  mov     w0, #-1
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_hid_connect: x0=addr -> 0 ok / 1 falha
+bt_hid_connect:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    bl      bt_profile_handle
+    cmp     w0, #0
+    b.lt    9f
+    mov     w19, w0
+    ldr     x0, =bt_hid_handle
+    str     w19, [x0]
+    mov     w0, w19
+    mov     w1, #0x11               // HID control
+    mov     w2, #0x40
+    bl      bt_l2cap_connect
+    cmp     w0, #0
+    b.lt    9f
+    ldr     x1, =bt_hid_ctrl_cid
+    str     w0, [x1]
+    mov     w0, w19
+    mov     w1, #0x13               // HID interrupt
+    mov     w2, #0x41
+    bl      bt_l2cap_connect
+    cmp     w0, #0
+    b.lt    9f
+    ldr     x1, =bt_hid_int_cid
+    str     w0, [x1]
+    mov     w0, #0
+    b       8f
+9:  mov     w0, #1
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_hid_poll: w0=timeout ms -> bytes em bt_hid_report ou -1
+bt_hid_poll:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     w19, w0
+    bl      net_now_ms
+    add     x20, x0, w19, uxtw
+1:  mov     x0, x20
+    bl      bt_read_packet
+    cmp     w0, #0
+    b.lt    9f
+    ldr     x0, =bt_pkt_buf
+    ldrh    w1, [x0, #6]            // CID
+    cmp     w1, #0x41               // nosso SCID interrupt
+    b.ne    1b
+    ldrh    w21, [x0, #4]           // len L2CAP
+    cmp     w21, #64
+    b.le    2f
+    mov     w21, #64
+2:  ldr     x0, =bt_hid_report
+    ldr     x1, =bt_pkt_buf
+    add     x1, x1, #8
+    mov     x2, x21
+    bl      net_memcpy
+    ldr     x0, =bt_hid_report_len
+    str     w21, [x0]
+    mov     w0, w21
+    b       8f
+9:  mov     w0, #-1
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// bt_a2dp_connect: x0=addr -> 0 impossivel aqui (sem SBC),
+// 1 falha, 3 sinalizacao AVDTP OK sem audio (ver cabecalho)
+bt_a2dp_connect:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    bl      bt_profile_handle
+    cmp     w0, #0
+    b.lt    9f
+    mov     w19, w0
+    ldr     x0, =bt_a2dp_handle
+    str     w19, [x0]
+    mov     w0, w19
+    mov     w1, #0x19               // A2DP PSM
+    mov     w2, #0x42
+    bl      bt_l2cap_connect
+    cmp     w0, #0
+    b.lt    9f
+    mov     w20, w0                 // dcid sinalizacao
+    ldr     x0, =bt_a2dp_cid
+    str     w20, [x0]
+    // AVDTP Discover: label1, cmd, signal 0x01
+    ldr     x0, =bt_sig_buf
+    mov     w1, #0x10
+    strb    w1, [x0]
+    mov     w1, #0x01
+    strb    w1, [x0, #1]
+    mov     w0, w19
+    mov     w1, w20
+    ldr     x2, =bt_sig_buf
+    mov     w3, #2
+    bl      bt_acl_send
+    bl      net_now_ms
+    ldr     x1, =8000
+    add     x21, x0, x1
+1:  mov     x0, x21
+    bl      bt_read_packet
+    cmp     w0, #0
+    b.lt    9f
+    ldr     x0, =bt_pkt_buf
+    ldrh    w1, [x0, #6]
+    cmp     w1, #0x42
+    b.ne    1b
+    ldrb    w1, [x0, #8]            // header AVDTP
+    and     w2, w1, #3
+    cmp     w2, #2                  // accept
+    b.ne    9f
+    ldrb    w1, [x0, #9]            // signal
+    cmp     w1, #0x01
+    b.ne    1b
+    // endpoints a partir de +10, 2B cada; procurar sink
+    ldrh    w22, [x0, #4]           // len L2CAP
+    mov     w23, #10
+    mov     w24, #0                 // seid sink
+2:  add     w1, w23, #2
+    sub     w2, w22, #0
+    add     w2, w2, #8              // fim em bt_pkt_buf
+    cmp     w1, w2
+    b.gt    3f
+    ldr     x0, =bt_pkt_buf
+    ldrb    w1, [x0, x23]
+    add     w3, w23, #1
+    ldrb    w3, [x0, x3]
+    and     w4, w3, #8              // tsep: 1=sink
+    cbz     w4, 21f
+    lsr     w24, w1, #2
+    and     w24, w24, #0x3F
+    b       3f
+21: add     w23, w23, #2
+    b       2b
+3:  cbz     w24, 9f
+    ldr     x0, =bt_a2dp_seid
+    str     w24, [x0]
+    // Get Capabilities do endpoint sink
+    ldr     x0, =bt_sig_buf
+    mov     w1, #0x20
+    strb    w1, [x0]
+    mov     w1, #0x02
+    strb    w1, [x0, #1]
+    lsl     w1, w24, #2
+    strb    w1, [x0, #2]
+    mov     w0, w19
+    mov     w1, w20
+    ldr     x2, =bt_sig_buf
+    mov     w3, #3
+    bl      bt_acl_send
+    bl      net_now_ms
+    ldr     x1, =8000
+    add     x21, x0, x1
+4:  mov     x0, x21
+    bl      bt_read_packet
+    cmp     w0, #0
+    b.lt    9f
+    ldr     x0, =bt_pkt_buf
+    ldrh    w1, [x0, #6]
+    cmp     w1, #0x42
+    b.ne    4b
+    ldrb    w1, [x0, #8]
+    and     w2, w1, #3
+    cmp     w2, #2
+    b.ne    9f
+    ldrb    w1, [x0, #9]
+    cmp     w1, #0x02
+    b.ne    4b
+    // capacidades guardadas p/ a frente de audio (SBC)
+    ldrh    w22, [x0, #4]
+    sub     w22, w22, #2
+    cmp     w22, #64
+    b.le    5f
+    mov     w22, #64
+5:  ldr     x0, =bt_a2dp_caps
+    ldr     x1, =bt_pkt_buf
+    add     x1, x1, #10
+    mov     x2, x22
+    bl      net_memcpy
+    ldr     x0, =bt_a2dp_caps_len
+    str     w22, [x0]
+    mov     w0, #1
+    ldr     x1, =bt_a2dp_state
+    str     w0, [x1]                // 1 = sinalizacao, sem audio
+    mov     w0, #3
+    b       8f
+9:  mov     w0, #1
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// cmd_bt_list: pareados + achados (shell/Settings reutiliza)
+cmd_bt_list:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    ldr     x0, =msg_bt_bonds
+    bl      print_string
+    mov     w19, #0
+1:  ldr     x0, =bt_bond_count
+    ldr     w0, [x0]
+    cmp     w19, w0
+    b.ge    2f
+    mov     w0, #BT_DEV_SIZE
+    mul     w0, w19, w0
+    ldr     x20, =bt_bond_table
+    add     x20, x20, x0
+    mov     w0, w19
+    bl      print_dec
+    ldr     x0, =msg_bt_colon
+    bl      print_string
+    add     x0, x20, #16
+    bl      print_string
+    mov     w0, #' '
+    bl      putc
+    ldr     w0, [x20, #8]
+    bl      bt_class_type_name
+    bl      print_string
+    ldrb    w0, [x20, #6]
+    tst     w0, #2
+    b.eq    11f
+    ldr     x0, =msg_bt_connected
+    bl      print_string
+11: mov     w0, #'\n'
+    bl      putc
+    add     w19, w19, #1
+    b       1b
+2:  ldr     x0, =msg_bt_found_list
+    bl      print_string
+    mov     w19, #0
+3:  ldr     x0, =bt_scan_count
+    ldr     w0, [x0]
+    cmp     w19, w0
+    b.ge    8f
+    mov     w0, #BT_DEV_SIZE
+    mul     w0, w19, w0
+    ldr     x20, =bt_scan_table
+    add     x20, x20, x0
+    mov     w0, w19
+    bl      print_dec
+    ldr     x0, =msg_bt_colon
+    bl      print_string
+    add     x0, x20, #16
+    bl      print_string
+    mov     w0, #' '
+    bl      putc
+    ldr     w0, [x20, #8]
+    bl      bt_class_type_name
+    bl      print_string
+    ldr     x0, =msg_bt_rssi
+    bl      print_string
+    ldr     w0, [x20, #12]
+    sxtw    x0, w0
+    cmp     x0, #0
+    b.ge    31f
+    mov     w0, #'-'
+    bl      putc
+    ldr     w0, [x20, #12]
+    neg     w0, w0
+31: bl      print_dec
+    mov     w0, #'\n'
+    bl      putc
+    add     w19, w19, #1
+    b       3b
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// cmd_bt_pair_index: w0=indice no scan, x1=pin ou 0
+cmd_bt_pair_index:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     w19, w0
+    mov     x20, x1
+    ldr     x0, =bt_scan_count
+    ldr     w0, [x0]
+    cmp     w19, w0
+    b.ge    9f
+    mov     w0, #BT_DEV_SIZE
+    mul     w0, w19, w0
+    ldr     x21, =bt_scan_table
+    add     x21, x21, x0
+    ldr     x0, =msg_bt_pairing
+    bl      print_string
+    add     x0, x21, #16
+    bl      print_string
+    mov     w0, #'\n'
+    bl      putc
+    mov     x0, x21
+    mov     x1, x20
+    bl      bt_pair
+    mov     w19, w0
+    cbnz    w0, 1f
+    ldr     x0, =msg_bt_paired
+    bl      print_string
+    b       8f
+1:  ldr     x0, =msg_bt_pair_fail
+    bl      print_string
+    mov     w0, w19
+    bl      print_dec
+    ldr     x0, =msg_bt_pair_fail2
+    bl      print_string
+    ldr     x0, =bt_pair_error
+    ldr     w0, [x0]
+    bl      print_dec
+    mov     w0, #'\n'
+    bl      putc
+    b       8f
+9:  ldr     x0, =msg_bt_no_index
+    bl      print_string
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+
+// cmd_bt_pair_line: "bt pair N [PIN]" em line_buffer
+cmd_bt_pair_line:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    ldr     x19, =line_buffer
+    add     x19, x19, #8            // apos "bt pair "
+    ldrb    w0, [x19]
+    sub     w0, w0, #'0'
+    cmp     w0, #9
+    b.gt    9f
+    mov     w20, w0
+    add     x19, x19, #1
+    ldrb    w0, [x19]
+    cmp     w0, #' '
+    b.ne    1f
+    add     x19, x19, #1            // PIN
+    b       2f
+1:  mov     x19, #0
+2:  mov     w0, w20
+    mov     x1, x19
+    bl      cmd_bt_pair_index
+    b       8f
+9:  ldr     x0, =msg_bt_no_index
+    bl      print_string
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// cmd_bt_unpair_line: "bt unpair N" (indice nos pareados)
+cmd_bt_unpair_line:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    ldr     x0, =line_buffer
+    ldrb    w0, [x0, #10]           // apos "bt unpair "
+    sub     w0, w0, #'0'
+    cmp     w0, #9
+    b.gt    9f
+    mov     w19, w0
+    ldr     x0, =bt_bond_count
+    ldr     w0, [x0]
+    cmp     w19, w0
+    b.ge    9f
+    mov     w0, #80
+    mul     w0, w19, w0
+    ldr     x20, =bt_bond_table
+    add     x20, x20, x0
+    mov     x0, x20
+    bl      bt_unpair
+    ldr     x0, =msg_bt_unpaired
+    bl      print_string
+    b       8f
+9:  ldr     x0, =msg_bt_no_index
+    bl      print_string
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+.section .rodata,"a",@progbits
+bt_cmd_minidriver: .byte 0x01, 0x2E, 0xFC, 0x00
+bt_cmd_scan_enable: .byte 0x01, 0x1A, 0x0C, 0x01, 0x03
+bt_cmd_inquiry: .byte 0x01, 0x01, 0x04, 0x05, 0x33, 0x8B, 0x9E, 0x06, 0x00
+bt_cmd_inquiry_cancel: .byte 0x01, 0x02, 0x04, 0x00
+str_bt_name:    .asciz "PiOS-ASM"
+str_bt_hcd_name:.asciz "BCM43430A1.hcd"
+msg_bt_patch_start: .asciz "BT: a carregar patchram ("
+msg_bt_patch_start2:.asciz " bytes)...\n"
+msg_bt_patch_ok:.asciz "BT: patchram carregado, endereco "
+msg_bt_patch_fail:.asciz "BT: patchram falhou (codigo "
+msg_bt_patch_fail2:.asciz ", registo "
+msg_bt_hcd_missing:.asciz "BT: BCM43430A1.hcd nao esta no PiOSFS. Copia-o para a raiz da particao 2 (vai na particao 1 da imagem SD; o kernel nao le FAT32). HCI basico continua.\n"
+msg_bt_scanning:.asciz "BT: a procurar dispositivos (~8 s, q cancela)...\n"
+msg_bt_found:   .asciz "BT: encontrado "
+msg_bt_class:   .asciz " classe 0x"
+msg_bt_rssi:    .asciz " RSSI "
+msg_bt_scan_done:.asciz "BT: procura terminada, dispositivos: "
+str_bt_bonds_magic:.asciz "PIOSBT01"
+str_bt_default_pin:.asciz "0000"
+str_bt_type_unknown:.asciz "desconhecido"
+str_bt_type_computer:.asciz "computador"
+str_bt_type_phone:.asciz "telefone"
+str_bt_type_network:.asciz "rede"
+str_bt_type_audio:.asciz "audio/video"
+str_bt_type_peripheral:.asciz "periferico"
+str_bt_type_imaging:.asciz "imagem"
+str_bt_type_wearable:.asciz "vestivel"
+str_bt_type_toy:.asciz "brinquedo"
+str_bt_type_health:.asciz "saude"
+msg_bt_bonds:.asciz "BT pareados:\n"
+msg_bt_found_list:.asciz "BT encontrados (bt scan):\n"
+msg_bt_colon:.asciz ": "
+msg_bt_connected:.asciz " [ligado]"
+msg_bt_pairing:.asciz "BT: a parear com "
+msg_bt_paired:.asciz "BT: pareado e ligado.\n"
+msg_bt_pair_fail:.asciz "BT: pareamento falhou (codigo "
+msg_bt_pair_fail2:.asciz ", status HCI "
+msg_bt_no_index:.asciz "BT: indice invalido (faz bt scan primeiro).\n"
+msg_bt_unpaired:.asciz "BT: despareado.\n"
+.section .bss,"aw",@nobits
+.align 3
+bt_patchram_loaded: .word 0
+bt_patchram_fail_record: .word 0
+bt_hcd_records: .word 0
+bt_scan_count:  .word 0
+bt_scan_table:  .space 640
+bt_bond_count:  .word 0
+bt_bond_table:  .space 640
+bt_enabled:     .word 0
+.section .data,"aw",@progbits
+bt_accept_incoming:.word 1
+.section .bss,"aw",@nobits
+bt_last_event:  .word 0
+bt_last_cmd_status:.word 0
+bt_last_cmd_opcode:.word 0
+bt_pair_error:  .word 0
+bt_pair_ssp_status:.word 0
+bt_pair_passkey:.word 0
+bt_pair_passkey_input:.word 0
+bt_pair_pin_len:.word 0
+bt_pair_pin:    .space 16
+bt_acl_mtu:     .word 0
+bt_l2cap_id:    .word 0
+bt_pkt_len:     .word 0
+bt_pkt_buf:     .space 1024
+bt_acl_buf:     .space 1032
+bt_sig_buf:     .space 64
+bt_sig_params:  .space 32
+bt_hid_handle:  .word 0
+bt_hid_ctrl_cid:.word 0
+bt_hid_int_cid: .word 0
+bt_hid_report_len:.word 0
+bt_hid_report:  .space 64
+bt_a2dp_handle: .word 0
+bt_a2dp_cid:    .word 0
+bt_a2dp_seid:   .word 0
+bt_a2dp_state:  .word 0
+bt_a2dp_caps_len:.word 0
+bt_a2dp_caps:   .space 64
+bt_cmd_buf:     .space 264
+bt_hcd_buf:     .space 40960
+.section .text,"ax",@progbits
 
 bt_status_print:
     stp     x19, x20, [sp, #-32]!
@@ -5945,7 +11694,13 @@ bt_status_print:
     bl      print_string
     ldr     x0, =bt_bdaddr
     bl      net_print_mac
-    ldr     x0, =msg_bt_nopatch
+    ldr     x0, =bt_patchram_loaded
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    ldr     x0, =msg_bt_patched
+    bl      print_string
+    b       bt_status_ret
+1:  ldr     x0, =msg_bt_nopatch
     bl      print_string
     b       bt_status_ret
 bt_status_none:
@@ -5960,8 +11715,8 @@ cmd_bt:
     stp     x29, x30, [sp, #-16]!
     ldr     x0, =msg_bt_start
     bl      print_string
-    bl      bt_probe
-    bl      bt_status_print
+    bl      bt_power_on
+1:  bl      bt_status_print
     ldp     x29, x30, [sp], #16
     ret
 
@@ -5996,6 +11751,9 @@ msg_net_ip:     .asciz "NET IP: "
 msg_net_mask:   .asciz " mascara "
 msg_net_gw:     .asciz " gateway "
 msg_net_dns:    .asciz " DNS "
+msg_net_dns2:   .asciz " DNS2 "
+msg_net_mode_dhcp:.asciz " (DHCP)"
+msg_net_mode_static:.asciz " (estatico)"
 msg_net_noip:   .asciz "sem IP (DHCP estado "
 msg_net_noip2:  .asciz ": 1=discover 2=request 3=ok)\n"
 msg_net_counters: .asciz "NET frames RX="
@@ -6016,7 +11774,8 @@ msg_bt_rev:     .asciz " rev 0x"
 msg_bt_lmp:     .asciz " LMP "
 msg_bt_manuf:   .asciz " fabricante "
 msg_bt_addr:    .asciz " endereco "
-msg_bt_nopatch: .asciz " (sem patchram .hcd: funcionalidade limitada)\n"
+msg_bt_nopatch: .asciz " (sem patchram: copia BCM43430A1.hcd p/ o PiOSFS e corre 'bt patch')\n"
+msg_bt_patched: .asciz " (patchram carregado, nome PiOS-ASM, descobrivel)\n"
 msg_bt_none:    .asciz "BT: sem resposta HCI (BT_ON/baud/core clock?).\n"
 msg_bt_patchram_stub: .asciz "BT: falta BCM43430A1.hcd do usuario (ver net.S).\n"
 
@@ -6067,6 +11826,8 @@ net_dhcp_server:  .space 4
 net_dhcp_mask:    .space 4
 net_dhcp_gw:      .space 4
 net_dhcp_dns:     .space 4
+net_dhcp_dns2:    .space 4
+net_dhcp_ntp:     .space 4
 .align 4
 smsc_reg_buf:   .space 64
 net_frame_buf:  .space 1600

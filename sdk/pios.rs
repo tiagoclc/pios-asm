@@ -9,6 +9,7 @@
 //! Uso:
 //! ```ignore
 //! #![no_std]
+//! #![no_main]
 //! #[path = "../sdk/pios.rs"] mod pios;
 //! use pios::*;
 //! extern "C" fn desenhar(api: &Api, w: i32, h: i32) -> i32 {
@@ -26,14 +27,20 @@
 //! }
 //! #[panic_handler] fn panic(_: &core::panic::PanicInfo) -> ! { loop {} }
 //! ```
-//! Compilar (freestanding):
+//! Compilar (freestanding; #![no_main] e obrigatorio -
+//! sem ele o rustc pede uma funcao main):
 //!   rustup target add aarch64-unknown-none
 //!   rustc --edition 2021 --target aarch64-unknown-none \
 //!     -C panic=abort -C opt-level=2 \
 //!     -C link-arg=-T -C link-arg=sdk/pia.ld app.rs -o app.elf
 //!   python3 tools/make_pia.py --elf app.elf --nome "Meu App" \
 //!     --versao 1.0 --autor "Eu" --saida meu-app.pia
-//! Textos desenhados: Latin-1 com NUL final (b"...\0").
+//! Nao precisa de linker do sistema: o rustc liga com o
+//! rust-lld que vem com o toolchain. Receita completa e
+//! provada (compilar + empacotar + abrir): sdk/COMPILAR.md
+//! e tools/test_sdk.py. Textos desenhados: Latin-1 com
+//! NUL final (b"...\0").
+//! Desenvolvido por tiagoclc
 
 #![allow(dead_code)]
 
@@ -71,6 +78,9 @@ pub type Tecla = extern "C" fn(&Api, i32) -> i32;
 pub type Redimensionar = extern "C" fn(&Api, i32, i32) -> i32;
 pub type Fechar = extern "C" fn(&Api) -> i32;
 pub type Tick = extern "C" fn(&Api, i32) -> i32;
+/// Roda do mouse: x/y no conteudo, delta>0 = p/ cima.
+/// Sem callback, a roda chega como setas cima/baixo.
+pub type Roda = extern "C" fn(&Api, i32, i32, i32) -> i32;
 
 #[repr(C)]
 pub struct Desc {
@@ -87,7 +97,8 @@ pub struct Desc {
     pub redimensionar: Option<Redimensionar>,
     pub fechar: Option<Fechar>,
     pub tick: Option<Tick>,
-    pub reservado2: [u64; 6],
+    pub roda: Option<Roda>, // @80 (v0.8)
+    pub reservado2: [u64; 5],
 }
 
 #[repr(C)]
@@ -186,8 +197,17 @@ type FnBtEstado = extern "C" fn(*mut BluetoothEstado) -> i32;
 type FnBtSondar = extern "C" fn() -> i32;
 type FnBtProcurar = extern "C" fn(*mut u8, i32) -> i32;
 type FnNotificacao = extern "C" fn(*const u8) -> i32;
+type FnJanelaOrigem = extern "C" fn(*mut i32);
+type FnRelogioAjustar = extern "C" fn(i32);
+type FnDataObter = extern "C" fn(*mut i32);
+type FnDataBase = extern "C" fn(i32, i32, i32);
+type FnMenuContextual = extern "C" fn(*const u8, i32) -> i32;
+type FnCopiar = extern "C" fn(*const u8);
+type FnColar = extern "C" fn(*mut u8, i32) -> i32;
+type FnBarraMenus = extern "C" fn(i32, i32, *const u8, i32);
+type FnRetI32 = extern "C" fn() -> i32;
 
-/// Tabela API v1 (360 bytes), layout identico a pios.h.
+/// Tabela API v1 (448 bytes na v0.8), layout identico a pios.h.
 #[repr(C)]
 pub struct Api {
     pub api_versao: u32,
@@ -237,6 +257,17 @@ pub struct Api {
     bluetooth_sondar_: FnBtSondar,
     bluetooth_procurar_: FnBtProcurar,
     notificacao_: FnNotificacao,
+    janela_origem_: FnJanelaOrigem,   // @360
+    relogio_ajustar_: FnRelogioAjustar, // @368
+    data_obter_: FnDataObter,         // @376
+    data_definir_base_: FnDataBase,   // @384
+    menu_contextual_: FnMenuContextual, // @392
+    copiar_texto_: FnCopiar,          // @400
+    colar_texto_: FnColar,            // @408
+    barra_menus_: FnBarraMenus,       // @416
+    idioma_: FnRetI32,                // @424
+    hora12_: FnRetI32,                // @432
+    ler_roda_: FnRetI32,              // @440
 }
 
 impl Api {
@@ -360,4 +391,42 @@ impl Api {
     pub fn notificacao(&self, texto: &[u8]) -> i32 {
         (self.notificacao_)(texto.as_ptr())
     }
+    pub fn janela_origem(&self) -> (i32, i32) {
+        let mut out = [0i32; 2];
+        (self.janela_origem_)(out.as_mut_ptr());
+        (out[0], out[1])
+    }
+    pub fn relogio_ajustar(&self, segundos: i32) {
+        (self.relogio_ajustar_)(segundos)
+    }
+    /// ano, mes, dia, hora, minuto, segundo (sem RTC: base+NTP).
+    pub fn data_obter(&self) -> [i32; 6] {
+        let mut out = [0i32; 6];
+        (self.data_obter_)(out.as_mut_ptr());
+        out
+    }
+    pub fn data_definir_base(&self, ano: i32, mes: i32, dia: i32) {
+        (self.data_definir_base_)(ano, mes, dia)
+    }
+    /// itens: registos de 16B {rotulo, id, flags}; a escolha
+    /// chega ao clique com x=id, y=-2.
+    pub fn menu_contextual(&self, itens: *const u8, n: i32) -> i32 {
+        (self.menu_contextual_)(itens, n)
+    }
+    pub fn copiar_texto(&self, s: &[u8]) {
+        (self.copiar_texto_)(s.as_ptr())
+    }
+    pub fn colar_texto(&self, buf: &mut [u8]) -> i32 {
+        (self.colar_texto_)(buf.as_mut_ptr(), buf.len() as i32)
+    }
+    /// menus: registos de 24B {rotulo, itens, n_itens}.
+    pub fn barra_menus(&self, x: i32, y: i32, menus: *const u8, n: i32) {
+        (self.barra_menus_)(x, y, menus, n)
+    }
+    /// 0 = pt-BR, 1 = English.
+    pub fn idioma(&self) -> i32 { (self.idioma_)() }
+    /// 0 = 24h, 1 = 12h.
+    pub fn hora12(&self) -> i32 { (self.hora12_)() }
+    /// Delta acumulado da roda do mouse desde a ultima leitura.
+    pub fn ler_roda(&self) -> i32 { (self.ler_roda_)() }
 }
