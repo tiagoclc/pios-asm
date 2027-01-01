@@ -194,9 +194,9 @@ formato v5 com GPT e extents u64 (plano dito, não feito);
 ~18,9 MB) mesmo em cartões de 64/128 GB — espaço cresce,
 número máximo de arquivos/pastas não; (c) a expansão em
 cartão real ainda não foi provada em hardware (sem Pi real,
-como o resto; a pedido do utilizador não se fez teste
-dedicado de expansão nesta frente — só compilação e
-verificações normais, incluindo gerar imagem de 64 GiB).
+como o resto; não se fez teste dedicado de expansão —
+só compilação e verificações normais, incluindo gerar
+imagem de 64 GiB).
 
 ## Permissões
 
@@ -300,5 +300,4 @@ idêntico em seq/layout; (5) preferências por sessão no
 hardware; (7) lixeira por usuário; (8) expansão para o cartão
 inteiro implementada (CSD + MBR + metadados novos na área
 acrescentada) mas sem prova em cartão/Pi real nem teste
-dedicado nesta frente, a pedido do utilizador — ver
-Expansão; teto de 2 TiB e de 65536 entradas dito lá.
+dedicado — ver Expansão; teto de 2 TiB e de 65536 entradas dito lá.

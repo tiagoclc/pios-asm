@@ -183,7 +183,7 @@ o que ainda não funciona), capturas reais e nada fingido.
    `.pia` e no navegador.
 3. **Navegador N1→N5** (seção 3), um lançamento por fase ou mais.
 4. Limitações restantes e melhoria do Editor/Planilha/Apresentações
-   seguem na ordem já combinada.
+   seguem na ordem do roadmap.
 
 Pré-requisitos do sistema que ajudam e já estão na fila: heap/alocador,
 interrupções e escalonador (rede e JavaScript agradecem), hora certa por

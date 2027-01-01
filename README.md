@@ -382,17 +382,12 @@ firmware/pi3|pi4|pi5/  firmware oficial por placa + licenças
 licences/          MIT do projeto, OFL das fontes, Broadcom, DejaVu
 screenshots/       capturas de todas as interfaces (origem no nome)
 docs/              PIA, PLACAS, DEPURACAO-USB, PIOSFS-V4-E-USUARIOS,
-                   planos de H.264 e TLS/navegador, lotes de publicação
+                   planos de H.264 e TLS/navegador
 tools/             ferramentas de PC: mkfs, make_pia, make_sd_image,
                    piosfs4 (modelo v4), geradores e testes test_*.py
 README.md          este arquivo
-RELEASE-v0.8.md    notas da versão, prontas para colar
+RELEASE-v0.8.md    notas da versão
 ```
-
-O repositório guarda só o que a versão atual usa: capturas
-antigas, código morto, exemplos substituídos e documentos
-obsoletos são apagados na publicação (ver processo de
-lançamento abaixo).
 
 ## Compilar e testar no PC
 
@@ -513,7 +508,7 @@ reporte a saída do primeiro passo que parar:
 
 ## Roadmap, nesta fila
 
-Ordem combinada, uma frente de cada vez:
+Ordem prevista:
 
 1. **H.264** — decodificador por software próprio, baseline
    primeiro (plano em `docs/plano-h264.md`), com caminho
