@@ -355,6 +355,11 @@ ls_loop:
     cbz     w0, ls_next
     ldr     w0, [x19, #40]
     cbnz    w0, ls_next
+    mov     x0, x19
+    bl      fs_entry_id
+    mov     w1, #0
+    bl      fs_perm_id              // pasta alheia nem aparece
+    cbz     w0, ls_next
     add     w21, w21, #1
     mov     x0, x19
     bl      print_string
@@ -399,6 +404,10 @@ cmd_cat:
     cbnz    w0, cat_err
     ldr     x19, =line_buffer
     add     x19, x19, #4
+    mov     x0, x19
+    mov     w1, #0
+    bl      users_perm_path
+    cbz     w0, cat_notfound
     mov     x0, x19
     bl      fs_resolve_impl
     cmp     w0, #0
@@ -469,7 +478,28 @@ msg_fs_bytes:   .asciz " bytes\n"
 msg_fs_notfound: .asciz "FS: arquivo nao encontrado.\n"
 msg_fs_readerr: .asciz "FS: erro de leitura do SD.\n"
 str_fs_lixo:    .asciz ".lixo"
+str_fs_sistema: .asciz "Sistema"
+str_fs_usuario: .asciz "Usu\303\241rio"
+str_fs_lixeira: .asciz "Lixeira"
+str_fs_config:  .asciz "Configura\303\247\303\265es"
+str_fs_fontes:  .asciz "Fontes"
+str_fs_apps:    .asciz "Aplicativos"
+str_fs_dados:   .asciz "Dados"
+str_fs_recup:   .asciz "Recupera\303\247\303\243o"
+str_fs_docs:    .asciz "Documentos"
+str_fs_imgs:    .asciz "Imagens"
+str_fs_mus:     .asciz "M\303\272sicas"
+str_fs_vids:    .asciz "V\303\255deos"
+str_fs_down:    .asciz "Downloads"
+.align 3
+fs_prot_names:
+    .quad str_fs_sistema, str_fs_usuario, str_fs_lixeira
+    .quad str_fs_config, str_fs_fontes, str_fs_apps
+    .quad str_fs_dados, str_fs_recup, str_fs_docs
+    .quad str_fs_imgs, str_fs_mus, str_fs_vids
+    .quad str_fs_down, 0
 str_fs_lixo_slash: .asciz ".lixo/"
+str_fs_root:    .asciz "/"
 
 .section .bss,"aw",@nobits
 .align 3
@@ -490,6 +520,7 @@ fs_fat:         .space FS_MAX_FAT_BLOCKS*512
 fs_fat_dirty_lo: .word 0
 fs_fat_dirty_hi: .word 0
 fs_last_error:  .word 0
+fs_perm_buf:    .space 128
 fs_scratch:     .space 512
 
 .section .text,"ax",@progbits
@@ -704,6 +735,11 @@ fs_in_trash:
     bl      fs_entry_ptr
     cbz     x0, 9f
     mov     x20, x0
+    mov     x0, x20
+    ldr     x1, =str_fs_lixeira
+    mov     w2, #7
+    bl      fs_name_eq
+    cbnz    w0, 8f
     ldr     w0, [x20, #40]
     cbnz    w0, 2f
     mov     x0, x20
@@ -1607,6 +1643,11 @@ fr_scan_next:
     sub     w26, w26, #1
     b       fr_scan
 fr_have_id:
+    str     w0, [sp, #80]
+    mov     w1, #0
+    bl      fs_perm_id
+    cbz     w0, fr_notfound
+    ldr     w0, [sp, #80]
     bl      fs_entry_ptr
     cbz     x0, fr_notfound
     mov     x25, x0
@@ -1866,29 +1907,103 @@ mk_done:
     ldp     x19, x20, [sp], #64
     ret
 
-// fs_ensure_lixo -> w0=id da pasta .lixo ou -1 (montado, v3)
+// fs_is_protected_id: w0=id -> w0=1 se pasta da estrutura
+// v0.8 (/Sistema, /Usuario e subpastas proprias). Montado.
+fs_is_protected_id:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, w0
+    cbz     w19, 9f
+    bl      fs_entry_ptr
+    cbz     x0, 9f
+    mov     x20, x0
+    ldr     w0, [x20, #44]
+    cmp     w0, #1
+    b.ne    9f                      // so pastas
+    // nome na lista protegida?
+    ldr     x21, =fs_prot_names
+1:  ldr     x0, [x21], #8
+    cbz     x0, 9f
+    mov     x22, x0
+    bl      fs_strlen
+    mov     w2, w0
+    mov     x0, x20
+    mov     x1, x22
+    bl      fs_name_eq
+    cbz     w0, 1b
+    // ancestral raiz tem de ser Sistema ou Usuario
+    mov     w19, w19
+2:  mov     w0, w19
+    bl      fs_entry_ptr
+    cbz     x0, 9f
+    ldr     w1, [x0, #40]
+    cbz     w1, 3f                  // este e da raiz
+    mov     w19, w1
+    b       2b
+3:  mov     x20, x0
+    mov     x0, x20
+    ldr     x1, =str_fs_sistema
+    mov     w2, #7
+    bl      fs_name_eq
+    cbnz    w0, 8f
+    mov     x0, x20
+    ldr     x1, =str_fs_usuario
+    mov     w2, #8
+    bl      fs_name_eq
+    cbnz    w0, 8f
+9:  mov     w0, #0
+    b       7f
+8:  mov     w0, #1
+7:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// fs_ensure_lixo -> w0=id de /Sistema/Lixeira ou -1
+// (montado, v3). Cria /Sistema se preciso.
 fs_ensure_lixo:
     stp     x19, x30, [sp, #-16]!
     mov     w0, #0
-    ldr     x1, =str_fs_lixo
-    mov     w2, #5
+    ldr     x1, =str_fs_sistema
+    mov     w2, #7
     bl      fs_find_child
-    cbz     x0, 1f
+    cbnz    x0, 1f
+    mov     w0, #0
+    ldr     x1, =str_fs_sistema
+    mov     w2, #7
+    bl      fs_mkdir_impl_id
+    cmp     w0, #0
+    b.lt    9f
+    mov     w19, w0
+    b       2f
+1:  mov     x19, x0
+    ldr     w0, [x19, #44]
+    cmp     w0, #1
+    b.ne    8f
+    mov     x0, x19
+    bl      fs_entry_id
+    mov     w19, w0
+2:  mov     w0, w19
+    ldr     x1, =str_fs_lixeira
+    mov     w2, #7
+    bl      fs_find_child
+    cbz     x0, 3f
     mov     x19, x0
     ldr     w0, [x19, #44]
     cmp     w0, #1
-    b.eq    2f
-    mov     w0, #3                  // .lixo e ficheiro: nao mexer
-    bl      fs_fail
-    b       3f
-2:  mov     x0, x19
+    b.ne    8f
+    mov     x0, x19
     bl      fs_entry_id
-    b       3f
-1:  mov     w0, #0
-    ldr     x1, =str_fs_lixo
-    mov     w2, #5
+    b       9f
+3:  mov     w0, w19
+    ldr     x1, =str_fs_lixeira
+    mov     w2, #7
     bl      fs_mkdir_impl_id
-3:  ldp     x19, x30, [sp], #16
+    b       9f
+8:  mov     w0, #3
+    bl      fs_fail
+9:  ldp     x19, x30, [sp], #16
     ret
 
 // fs_move_impl: x0=origem x1=destino w2=auto_lixo -> w0=0/-1
@@ -2147,6 +2262,9 @@ fs_delete_tree_impl:
     bl      fs_flush_fat_bitmap
     b       dt_done
 dt_v3:
+    mov     w0, w19
+    bl      fs_is_protected_id
+    cbnz    w0, dt_bad
     // recusar a propria .lixo (esvaziar = apagar os filhos)
     ldr     w0, [x20, #40]
     cbnz    w0, dt_loop_init
@@ -2301,6 +2419,9 @@ tr_v3:
     b.lt    tr_done
     b.eq    tr_bad                  // raiz
     mov     w20, w0                 // id origem
+    bl      fs_is_protected_id
+    cbnz    w0, tr_bad
+    mov     w0, w20
     bl      fs_entry_ptr
     mov     x21, x0
     // recusar a propria .lixo
@@ -2471,14 +2592,130 @@ fs_fill_done:
     str     wzr, [x9]
 .endm
 
+// Permissoes de utilizador (users.S users_perm_path) aplicadas
+// em todos os wrappers publicos: leitura negada parece "nao
+// encontrado" (pasta alheia nem aparece), escrita negada e
+// fs_last_error=10. fs_perm_id decide pelos 3 primeiros
+// componentes do caminho do id (chega p/ as regras: Sistema,
+// usuarios.db, Usuario/<login>); tabela tem de estar montada.
+fs_perm_id:                         // w0=id w1=escrita -> w0=1/0
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    mov     w19, w0
+    mov     w20, w1
+    cbz     w19, fperm_root
+    mov     x21, #0                 // comp1
+    mov     x22, #0                 // comp2
+    mov     x23, #0                 // comp3
+    mov     w24, #0                 // profundidade
+fperm_walk:
+    cbz     w19, fperm_build
+    mov     w0, w19
+    bl      fs_entry_ptr
+    cbz     x0, fperm_no
+    mov     x23, x22
+    mov     x22, x21
+    mov     x21, x0
+    add     w24, w24, #1
+    ldr     w19, [x0, #40]          // pai
+    b       fperm_walk
+fperm_build:
+    ldr     x19, =fs_perm_buf
+    mov     x0, x19
+    mov     x1, x21
+    bl      fperm_append
+    cbz     x22, fperm_check
+    mov     w1, #'/'
+    strb    w1, [x0], #1
+    mov     x1, x22
+    bl      fperm_append
+    cbz     x23, fperm_check
+    mov     w1, #'/'
+    strb    w1, [x0], #1
+    mov     x1, x23
+    bl      fperm_append
+    cmp     w24, #3
+    b.le    fperm_check
+    mov     w1, #'/'
+    strb    w1, [x0], #1
+    mov     w1, #'x'
+    strb    w1, [x0], #1
+fperm_check:
+    strb    wzr, [x0]
+    mov     x0, x19
+    mov     w1, w20
+    bl      users_perm_path
+    b       fperm_ret
+fperm_root:
+    ldr     x0, =str_fs_root
+    mov     w1, w20
+    bl      users_perm_path
+    b       fperm_ret
+fperm_no:
+    mov     w0, #0
+fperm_ret:
+    ldr     x30, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+fperm_append:                         // x0=dst x1=entrada -> x0=fim
+    mov     w2, #0
+1:  cmp     w2, #32
+    b.ge    2f
+    ldrb    w3, [x1, x2]
+    cbz     w3, 2f
+    strb    w3, [x0], #1
+    add     w2, w2, #1
+    b       1b
+2:  ret
+
+// fs_perm_dst: destino de mover; ".lixo/..." e permitido a
+// quem pode escrever a origem (lixeira partilhada, escondida
+// do comum nas listas; restaurar e do admin/guard).
+fs_perm_dst:                        // x0=destino -> w0=1/0
+    stp     x19, x30, [sp, #-16]!
+    mov     x19, x0
+    ldrb    w0, [x19]
+    cmp     w0, #'/'
+    b.ne    1f
+    add     x19, x19, #1
+1:  mov     x0, x19
+    ldr     x1, =str_fs_lixo_slash
+    mov     w2, #0
+2:  cmp     w2, #6
+    b.ge    3f
+    ldrb    w3, [x0, x2]
+    ldrb    w4, [x1, x2]
+    cmp     w3, w4
+    b.ne    4f
+    add     w2, w2, #1
+    b       2b
+3:  mov     w0, #1
+    b       9f
+4:  mov     x0, x19
+    mov     w1, #1
+    bl      users_perm_path
+9:  ldp     x19, x30, [sp], #16
+    ret
+
 fs_resolve_path:
     stp     x19, x30, [sp, #-16]!
     mov     x19, x0
     FS_PUBLIC_BEGIN
+    mov     x0, x19
+    mov     w1, #0
+    bl      users_perm_path
+    cbz     w0, 3f
     bl      fs_mount
     cbnz    w0, 1f
     mov     x0, x19
     bl      fs_resolve_impl
+    b       2f
+3:  mov     w0, #2
+    bl      fs_fail
     b       2f
 1:  mov     w0, #-1
 2:  ldp     x19, x30, [sp], #16
@@ -2493,8 +2730,15 @@ fs_stat_id:
     bl      fs_mount
     cbnz    w0, 1f
     mov     w0, w19
+    mov     w1, #0
+    bl      fs_perm_id
+    cbz     w0, 3f
+    mov     w0, w19
     mov     x1, x20
     bl      fs_fill_dirent
+    b       2f
+3:  mov     w0, #2
+    bl      fs_fail
     b       2f
 1:  mov     w0, #-1
 2:  ldr     x30, [sp, #16]
@@ -2507,6 +2751,10 @@ fs_stat_path:
     mov     x19, x0
     mov     x20, x1
     FS_PUBLIC_BEGIN
+    mov     x0, x19
+    mov     w1, #0
+    bl      users_perm_path
+    cbz     w0, 3f
     bl      fs_mount
     cbnz    w0, 1f
     mov     x0, x19
@@ -2515,6 +2763,9 @@ fs_stat_path:
     b.lt    2f
     mov     x1, x20
     bl      fs_fill_dirent
+    b       2f
+3:  mov     w0, #2
+    bl      fs_fail
     b       2f
 1:  mov     w0, #-1
 2:  ldr     x30, [sp, #16]
@@ -2560,6 +2811,11 @@ list_loop:
     ldr     w0, [x22, #40]
     cmp     w0, w19
     b.ne    list_next
+    mov     x0, x22
+    bl      fs_entry_id
+    mov     w1, #0
+    bl      fs_perm_id              // esconder alheio/sistema
+    cbz     w0, list_next
     cmp     w21, #0
     b.le    4f                      // max=0: so contar
     cmp     w24, w21
@@ -2595,9 +2851,16 @@ fs_list_dir:
     bl      fs_mount
     cbnz    w0, 1f
     mov     w0, w19
+    mov     w1, #0
+    bl      fs_perm_id
+    cbz     w0, 3f
+    mov     w0, w19
     mov     x1, x20
     mov     w2, w21
     bl      fs_list_dir_impl
+    b       2f
+3:  mov     w0, #2
+    bl      fs_fail
     b       2f
 1:  mov     w0, #-1
 2:  ldr     x30, [sp, #32]
@@ -2613,6 +2876,10 @@ fs_list_path:
     mov     x20, x1
     mov     w21, w2
     FS_PUBLIC_BEGIN
+    mov     x0, x19
+    mov     w1, #0
+    bl      users_perm_path
+    cbz     w0, 3f
     bl      fs_mount
     cbnz    w0, 1f
     mov     x0, x19
@@ -2622,6 +2889,9 @@ fs_list_path:
     mov     x1, x20
     mov     w2, w21
     bl      fs_list_dir_impl
+    b       2f
+3:  mov     w0, #2
+    bl      fs_fail
     b       2f
 1:  mov     w0, #-1
 2:  ldr     x30, [sp, #32]
@@ -2635,6 +2905,10 @@ fs_mkdir:
     // basename em sp+32 (32B)
     mov     x19, x0
     FS_PUBLIC_BEGIN
+    mov     x0, x19
+    mov     w1, #1
+    bl      users_perm_path
+    cbz     w0, 3f
     bl      fs_mount
     cbnz    w0, 1f
     mov     x0, x19
@@ -2650,6 +2924,9 @@ fs_mkdir:
     add     x1, sp, #32
     bl      fs_mkdir_impl_id
     b       2f
+3:  mov     w0, #10
+    bl      fs_fail
+    b       2f
 1:  mov     w0, #-1
 2:  ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #96
@@ -2663,6 +2940,10 @@ fs_mkdir_id:
     FS_PUBLIC_BEGIN
     bl      fs_mount
     cbnz    w0, 1f
+    mov     w0, w19
+    mov     w1, #1
+    bl      fs_perm_id
+    cbz     w0, 4f
     cbz     x20, 3f
     mov     x0, x20
     bl      fs_strlen
@@ -2670,6 +2951,9 @@ fs_mkdir_id:
     mov     w0, w19
     mov     x1, x20
     bl      fs_mkdir_impl_id
+    b       2f
+4:  mov     w0, #10
+    bl      fs_fail
     b       2f
 3:  mov     w0, #4
     bl      fs_fail
@@ -2684,6 +2968,13 @@ fs_create_file:
     str     x30, [sp, #16]
     mov     x19, x0
     FS_PUBLIC_BEGIN
+    mov     x0, x19
+    mov     w1, #1
+    bl      users_perm_path
+    cbz     w0, 4f
+    mov     x0, x19
+    bl      fs_immutable_path
+    cbnz    w0, 4f
     bl      fs_mount
     cbnz    w0, 1f
     mov     x0, x19
@@ -2697,6 +2988,9 @@ fs_create_file:
     cbnz    w0, 2f
     mov     x0, x19
     bl      fs_resolve_impl
+    b       2f
+4:  mov     w0, #10
+    bl      fs_fail
     b       2f
 3:  mov     w0, #3
     bl      fs_fail
@@ -2714,6 +3008,10 @@ fs_read_path:
     mov     x20, x1
     mov     w21, w2
     FS_PUBLIC_BEGIN
+        mov     x0, x19
+    mov     w1, #0
+    bl      users_perm_path
+    cbz     w0, 3f
     bl      fs_mount
     cbnz    w0, 1f
     mov     x0, x19
@@ -2722,6 +3020,9 @@ fs_read_path:
     mov     w3, #0
     mov     w4, #1
     bl      fs_read_impl
+    b       2f
+3:  mov     w0, #2
+    bl      fs_fail
     b       2f
 1:  mov     w0, #-1
 2:  ldr     x30, [sp, #32]
@@ -2738,6 +3039,10 @@ fs_read_at:
     mov     w21, w2
     mov     w22, w3
     FS_PUBLIC_BEGIN
+        mov     x0, x19
+    mov     w1, #0
+    bl      users_perm_path
+    cbz     w0, 3f
     bl      fs_mount
     cbnz    w0, 1f
     mov     x0, x19
@@ -2746,6 +3051,9 @@ fs_read_at:
     mov     w3, w22
     mov     w4, #1
     bl      fs_read_impl
+    b       2f
+3:  mov     w0, #2
+    bl      fs_fail
     b       2f
 1:  mov     w0, #-1
 2:  ldr     x30, [sp, #32]
@@ -2761,7 +3069,16 @@ fs_read_file:
     mov     x20, x1
     mov     w21, w2
     FS_PUBLIC_BEGIN
-    bl      fs_mount
+    mov     x0, x19                 // nome simples: fallback
+4:  ldrb    w1, [x0], #1           // decide no fr_have_id
+    cbz     w1, 5f
+    cmp     w1, #'/'
+    b.ne    4b
+    mov     x0, x19
+    mov     w1, #0
+    bl      users_perm_path
+    cbz     w0, 3f
+5:  bl      fs_mount
     cbnz    w0, 1f
     mov     x0, x19
     mov     x1, x20
@@ -2769,6 +3086,9 @@ fs_read_file:
     mov     w3, #0
     mov     w4, #0                  // fallback nome base
     bl      fs_read_impl
+    b       2f
+3:  mov     w0, #2
+    bl      fs_fail
     b       2f
 1:  mov     w0, #-1
 2:  ldr     x30, [sp, #32]
@@ -2785,6 +3105,13 @@ fs_write_file:
     mov     x20, x1
     mov     w21, w2
     FS_PUBLIC_BEGIN
+    mov     x0, x19
+    mov     w1, #1
+    bl      users_perm_path
+    cbz     w0, 4f
+    mov     x0, x19
+    bl      fs_immutable_path
+    cbnz    w0, 4f
     bl      fs_mount
     cbnz    w0, 1f
     mov     x0, x19
@@ -2798,6 +3125,11 @@ fs_write_file:
     b.eq    3f
 1:  mov     w0, #1
     b       2f
+4:  mov     w0, #10
+    ldr     x1, =fs_last_error
+    str     w0, [x1]
+    mov     w0, #1
+    b       2f
 3:  mov     w0, #5                  // legado: v1 so leitura
 2:  ldr     x30, [sp, #32]
     ldr     x21, [sp, #16]
@@ -2808,6 +3140,13 @@ fs_delete_file:
     stp     x19, x30, [sp, #-16]!
     mov     x19, x0
     FS_PUBLIC_BEGIN
+    mov     x0, x19
+    mov     w1, #1
+    bl      users_perm_path
+    cbz     w0, 1f
+    mov     x0, x19
+    bl      fs_immutable_path
+    cbnz    w0, 1f
     bl      fs_mount
     cbnz    w0, 1f
     mov     x0, x19
@@ -2826,12 +3165,25 @@ fs_rename_path:
     mov     x19, x0
     mov     x20, x1
     FS_PUBLIC_BEGIN
+    mov     x0, x19
+    mov     w1, #1
+    bl      users_perm_path
+    cbz     w0, 3f
+    mov     x0, x19
+    bl      fs_immutable_path
+    cbnz    w0, 3f
+    mov     x0, x20
+    bl      fs_perm_dst
+    cbz     w0, 3f
     bl      fs_mount
     cbnz    w0, 1f
     mov     x0, x19
     mov     x1, x20
     mov     w2, #0
     bl      fs_move_impl
+    b       2f
+3:  mov     w0, #10
+    bl      fs_fail
     b       2f
 1:  mov     w0, #-1
 2:  ldr     x30, [sp, #16]
@@ -2844,6 +3196,16 @@ fs_rename_file:
     mov     x19, x0
     mov     x20, x1
     FS_PUBLIC_BEGIN
+    mov     x0, x19
+    mov     w1, #1
+    bl      users_perm_path
+    cbz     w0, 1f
+    mov     x0, x19
+    bl      fs_immutable_path
+    cbnz    w0, 1f
+    mov     x0, x20
+    bl      fs_perm_dst
+    cbz     w0, 1f
     bl      fs_mount
     cbnz    w0, 1f
     mov     x0, x19
@@ -2862,6 +3224,13 @@ fs_delete_tree:
     stp     x19, x30, [sp, #-16]!
     mov     x19, x0
     FS_PUBLIC_BEGIN
+    mov     x0, x19
+    mov     w1, #1
+    bl      users_perm_path
+    cbz     w0, 3f
+    mov     x0, x19
+    bl      fs_immutable_path
+    cbnz    w0, 3f
     bl      fs_mount
     cbnz    w0, 1f
     mov     x0, x19
@@ -2869,6 +3238,9 @@ fs_delete_tree:
     cmp     w0, #0
     b.lt    2f
     bl      fs_delete_tree_impl
+    b       2f
+3:  mov     w0, #10
+    bl      fs_fail
     b       2f
 1:  mov     w0, #-1
 2:  ldp     x19, x30, [sp], #16
@@ -2881,7 +3253,24 @@ fs_delete_tree_id:
     bl      fs_mount
     cbnz    w0, 1f
     mov     w0, w19
+    mov     w1, #1
+    bl      fs_perm_id
+    cbz     w0, 3f
+    mov     w0, w19
+    ldr     x1, =fs_scratch
+    mov     w2, #512
+    bl      fs_path_of              // w0=comprimento
+    ldr     x0, =fs_last_error
+    ldr     w0, [x0]
+    cbnz    w0, 3f
+    ldr     x0, =fs_scratch
+    bl      fs_immutable_path
+    cbnz    w0, 3f
+    mov     w0, w19
     bl      fs_delete_tree_impl
+    b       2f
+3:  mov     w0, #10
+    bl      fs_fail
     b       2f
 1:  mov     w0, #-1
 2:  ldp     x19, x30, [sp], #16
@@ -2891,10 +3280,20 @@ fs_trash_path:
     stp     x19, x30, [sp, #-16]!
     mov     x19, x0
     FS_PUBLIC_BEGIN
+    mov     x0, x19
+    mov     w1, #1
+    bl      users_perm_path
+    cbz     w0, 3f
+    mov     x0, x19
+    bl      fs_immutable_path
+    cbnz    w0, 3f
     bl      fs_mount
     cbnz    w0, 1f
     mov     x0, x19
     bl      fs_trash_impl
+    b       2f
+3:  mov     w0, #10
+    bl      fs_fail
     b       2f
 1:  mov     w0, #-1
 2:  ldp     x19, x30, [sp], #16
@@ -2995,6 +3394,10 @@ fs_parent_of:
     FS_PUBLIC_BEGIN
     bl      fs_mount
     cbnz    w0, 1f
+    mov     w0, w19
+    mov     w1, #0
+    bl      fs_perm_id
+    cbz     w0, 1f
     cbz     w19, 1f                 // raiz: pai -1 (sem erro)
     mov     w0, w19
     bl      fs_entry_ptr
@@ -3020,6 +3423,10 @@ fs_path_of:
     FS_PUBLIC_BEGIN
     bl      fs_mount
     cbnz    w0, path_fail
+    mov     w0, w19
+    mov     w1, #0
+    bl      fs_perm_id
+    cbz     w0, path_notfound
     cbz     x20, path_bad
     cmp     w21, #2
     b.lt    path_bad
@@ -3278,6 +3685,14 @@ fs_copy_path:
     mov     x19, x0                // origem
     mov     x20, x1                // destino
     FS_PUBLIC_BEGIN
+    mov     x0, x19
+    mov     w1, #0
+    bl      users_perm_path
+    cbz     w0, fcp_perm
+    mov     x0, x20
+    mov     w1, #1
+    bl      users_perm_path
+    cbz     w0, fcp_perm
     bl      fs_mount
     cbnz    w0, fcp_fail
     ldr     x0, =fs_version
@@ -3450,6 +3865,10 @@ fcp_nospace:
     mov     w0, #6
     bl      fs_fail
     b       fcp_done
+fcp_perm:
+    mov     w0, #10
+    bl      fs_fail
+    b       fcp_done
 fcp_fail:
     mov     w0, #-1
 fcp_done:
@@ -3459,4 +3878,133 @@ fcp_done:
     ldp     x23, x24, [sp, #32]
     ldp     x21, x22, [sp, #16]
     ldp     x19, x20, [sp], #160
+    ret
+
+// fs_stats: x0=out[8] palavras: arquivos, pastas, bytes,
+// bytes .pia, bytes imagens, bytes audio, bytes video,
+// bytes documentos. Contagem real da tabela PiOSFS.
+fs_stats:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0
+    mov     w0, #0
+1:  cmp     w0, #32
+    b.ge    2f
+    strb    wzr, [x19, x0]
+    add     w0, w0, #1
+    b       1b
+2:  FS_PUBLIC_BEGIN
+    bl      fs_mount
+    cbnz    w0, 9f
+    ldr     x20, =fs_table
+    ldr     x0, =fs_slots
+    ldr     w21, [x0]
+    mov     w22, #0
+1:  cmp     w22, w21
+    b.ge    9f
+    mov     w0, #64
+    mul     w0, w22, w0
+    add     x0, x20, w0, uxtw       // entrada
+    ldrb    w1, [x0]
+    cbz     w1, 8f
+    ldr     w1, [x0, #44]           // tipo
+    cmp     w1, #1
+    b.ne    2f
+    ldr     w1, [x19, #4]
+    add     w1, w1, #1
+    str     w1, [x19, #4]
+    b       8f
+2:  ldr     w1, [x19]
+    add     w1, w1, #1
+    str     w1, [x19]
+    ldr     w2, [x0, #32]           // tamanho
+    ldr     w1, [x19, #8]
+    add     w1, w1, w2
+    str     w1, [x19, #8]
+    str     x0, [sp, #40]
+    str     w2, [sp, #48]
+    bl      fs_stats_cat            // x0=nome -> w0=cat 0..4
+    ldr     w2, [sp, #48]
+    cmp     w0, #0
+    b.lt    8f
+    mov     w1, #12
+    add     w1, w1, w0, lsl #2
+    ldr     w3, [x19, x1]
+    add     w3, w3, w2
+    str     w3, [x19, x1]
+8:  add     w22, w22, #1
+    b       1b
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// fs_stats_cat: x0=nome -> 0 pia 1 imagem 2 audio 3 video
+// 4 documento, -1 outro (extensao, maiusculas ignoradas)
+fs_stats_cat:
+    mov     x1, #0
+1:  ldrb    w2, [x0, x1]
+    cbz     w2, 2f
+    add     x1, x1, #1
+    b       1b
+2:  cmp     x1, #4
+    b.lt    9f
+    add     x0, x0, x1
+    sub     x0, x0, #4              // ultimos 4
+    ldrb    w2, [x0]
+    cmp     w2, #'.'
+    b.ne    3f
+    ldrb    w2, [x0, #1]
+    orr     w2, w2, #32
+    cmp     w2, #'p'
+    b.ne    3f
+    mov     w0, #0
+    ret
+3:  // .png .jpg .bmp .gif -> imagem (testa 2a letra)
+    ldrb    w2, [x0]
+    cmp     w2, #'.'
+    b.ne    9f
+    ldrb    w2, [x0, #1]
+    orr     w2, w2, #32
+    cmp     w2, #'p'
+    b.eq    4f
+    cmp     w2, #'j'
+    b.eq    4f
+    cmp     w2, #'b'
+    b.eq    4f
+    cmp     w2, #'g'
+    b.eq    4f
+    cmp     w2, #'m'
+    b.eq    5f
+    cmp     w2, #'w'
+    b.eq    5f
+    cmp     w2, #'f'
+    b.eq    5f
+    cmp     w2, #'a'
+    b.eq    6f
+    cmp     w2, #'t'
+    b.eq    7f
+    cmp     w2, #'e'
+    b.eq    7f
+    cmp     w2, #'c'
+    b.eq    7f
+    b       9f
+4:  mov     w0, #1
+    ret
+5:  // mp3/wav/flac audio; mp4/mov video: 3a letra
+    ldrb    w2, [x0, #2]
+    orr     w2, w2, #32
+    cmp     w2, #'p'
+    b.ne    8f
+    ldrb    w2, [x0, #3]
+    cmp     w2, #'4'
+    b.eq    6f
+8:  mov     w0, #2
+    ret
+6:  mov     w0, #3
+    ret
+7:  mov     w0, #4
+    ret
+9:  mov     w0, #-1
     ret

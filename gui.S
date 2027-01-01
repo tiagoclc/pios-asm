@@ -44,6 +44,28 @@
 .equ GUI_MUTED, 0x009FB8BE
 .equ GUI_TEAL_L, 0x0017708A
 
+// Resolucao real do framebuffer (fb_width/fb_height, hal.S):
+// as primitivas recortam por ela, nao pela constante do
+// pedido inicial - caminho pronto p/ 1920x1080 e 3840x2160
+// (hal_layout da as metricas escaladas). x16/x17 = scratch
+// livres neste ficheiro e em apps.S.
+.macro SCR_W r
+    ldr     x16, =fb_width
+    ldr     \r, [x16]
+.endm
+.macro SCR_H r
+    ldr     x16, =fb_height
+    ldr     \r, [x16]
+.endm
+.macro CMP_SCR_W r
+    SCR_W   w17
+    cmp     \r, w17
+.endm
+.macro CMP_SCR_H r
+    SCR_H   w17
+    cmp     \r, w17
+.endm
+
 // Offset/clip globais de desenho (conteudo das janelas):
 // draw_off_x/y somam-se a todas as coordenadas das primitivas
 // (fill_rect/fill_circle/texto/linhas/blend); clip_* recorta
@@ -106,9 +128,9 @@ fill_rect:
     // limites: ecra, intersectado com clip se ativo
     mov     w24, #0                 // lim x0
     mov     w25, #0                 // lim y0
-    mov     w26, #FB_WIDTH          // lim x1
+    SCR_W     w26          // lim x1
     // y1 em pilha
-    mov     w0, #FB_HEIGHT
+    SCR_H     w0
     str     w0, [sp, #72]
     ldr     x0, =clip_on
     ldr     w0, [x0]
@@ -128,13 +150,13 @@ fill_rect:
 1:  cmp     w25, #0
     b.ge    1f
     mov     w25, #0
-1:  cmp     w26, #FB_WIDTH
+1:  CMP_SCR_W     w26
     b.le    1f
-    mov     w26, #FB_WIDTH
+    SCR_W     w26
 1:  ldr     w0, [sp, #72]
-    cmp     w0, #FB_HEIGHT
+    CMP_SCR_H     w0
     b.le    1f
-    mov     w0, #FB_HEIGHT
+    SCR_H     w0
     str     w0, [sp, #72]
 1:  // recortar esquerda/cima
     cmp     w19, w24
@@ -207,11 +229,11 @@ blend_pixel:
     add     w1, w1, w4
     cmp     w0, #0
     b.lt    9f
-    cmp     w0, #FB_WIDTH
+    CMP_SCR_W     w0
     b.ge    9f
     cmp     w1, #0
     b.lt    9f
-    cmp     w1, #FB_HEIGHT
+    CMP_SCR_H     w1
     b.ge    9f
     ldr     x4, =clip_on
     ldr     w4, [x4]
@@ -493,8 +515,8 @@ blend_rect:
     b.le    9f
     mov     w25, #0
     mov     w26, #0
-    mov     w27, #FB_WIDTH
-    mov     w28, #FB_HEIGHT
+    SCR_W     w27
+    SCR_H     w28
     ldr     x0, =clip_on
     ldr     w0, [x0]
     cbz     w0, 2f
@@ -510,11 +532,11 @@ blend_rect:
     csel    w25, wzr, w25, lt
     cmp     w26, #0
     csel    w26, wzr, w26, lt
-    cmp     w27, #FB_WIDTH
-    mov     w0, #FB_WIDTH
+    CMP_SCR_W     w27
+    SCR_W     w0
     csel    w27, w0, w27, gt
-    cmp     w28, #FB_HEIGHT
-    mov     w0, #FB_HEIGHT
+    CMP_SCR_H     w28
+    SCR_H     w0
     csel    w28, w0, w28, gt
     cmp     w19, w25
     b.ge    3f
@@ -1195,10 +1217,10 @@ grad_row_fill:
     b.le    9f
     cmp     w20, #0
     b.lt    9f
-    cmp     w20, #FB_HEIGHT
+    CMP_SCR_H     w20
     b.ge    9f
     mov     w25, #0                 // lim x0
-    mov     w26, #FB_WIDTH          // lim x1
+    SCR_W     w26          // lim x1
     ldr     x0, =clip_on
     ldr     w0, [x0]
     cbz     w0, 1f
@@ -1216,8 +1238,8 @@ grad_row_fill:
     ldr     w26, [x0]
 1:  cmp     w25, #0
     csel    w25, wzr, w25, lt
-    cmp     w26, #FB_WIDTH
-    mov     w0, #FB_WIDTH
+    CMP_SCR_W     w26
+    SCR_W     w0
     csel    w26, w0, w26, gt
     cmp     w19, w25
     b.ge    2f
@@ -1968,9 +1990,9 @@ ssaa_blit:
     mov     w27, #0                 // lim x0
     mov     w28, #0                 // lim y0
     str     wzr, [sp, #80]
-    mov     w0, #FB_WIDTH
+    SCR_W     w0
     str     w0, [sp, #84]           // lim x1
-    mov     w0, #FB_HEIGHT
+    SCR_H     w0
     str     w0, [sp, #88]           // lim y1
     ldr     x0, =clip_on
     ldr     w0, [x0]
@@ -1990,14 +2012,14 @@ ssaa_blit:
     cmp     w28, #0
     csel    w28, wzr, w28, lt
     ldr     w0, [sp, #84]
-    cmp     w0, #FB_WIDTH
+    CMP_SCR_W     w0
     b.le    1f
-    mov     w0, #FB_WIDTH
+    SCR_W     w0
     str     w0, [sp, #84]
 1:  ldr     w0, [sp, #88]
-    cmp     w0, #FB_HEIGHT
+    CMP_SCR_H     w0
     b.le    1f
-    mov     w0, #FB_HEIGHT
+    SCR_H     w0
     str     w0, [sp, #88]
 1:  ldr     x0, =fb_ptr
     ldr     x0, [x0]
@@ -3118,8 +3140,10 @@ btn_label:
 2:  cmp     w23, #24
     b.gt    1f
     mov     w24, #0
-1:  str     w24, [sp, #80]          // fonte (reutiliza)
-    // largura do rotulo
+1:  // largura do rotulo; se nao couber com respiro (8+8),
+    // encolher a fonte ate caber (nunca transbordar)
+btn_label_fit:
+    str     w24, [sp, #80]          // fonte (reutiliza)
     ldr     x0, [x19, #16]
     cbz     x0, 1f
     mov     w1, w24
@@ -3128,15 +3152,25 @@ btn_label:
 1:  mov     w0, #0
 2:  mov     w25, w0                 // largura texto
     ldr     w26, [x19, #36]         // icone
-    mov     w28, w25                // largura do grupo
+    mov     w28, w25
     cmp     w26, #0
-    b.lt    1f
+    b.lt    3f
     add     w28, w28, #18
-    cbz     w25, 1f
+    cbz     w25, 3f
     add     w28, w28, #7
-1:  sub     w0, w22, w28
+3:  sub     w0, w22, #16            // largura util
+    cmp     w28, w0
+    b.le    btn_label_ok
+    cbz     w24, btn_label_ok       // fonte minima: recorta
+    sub     w24, w24, #1
+    b       btn_label_fit
+btn_label_ok:
+    sub     w0, w22, w28
     asr     w0, w0, #1
-    add     w27, w20, w0            // x do grupo (w27 livre)
+    cmp     w0, #8
+    b.ge    1f
+    mov     w0, #8                  // respiro minimo a esquerda
+1:  add     w27, w20, w0            // x do grupo (w27 livre)
     ldr     w0, [sp, #92]
     add     w0, w0, w21
     lsr     w1, w23, #1
@@ -3167,11 +3201,66 @@ btn_label:
     add     w1, w1, w21
     ldr     w0, [sp, #92]
     add     w1, w1, w0
+    // recortar o rotulo ao interior do botao (respiro 8),
+    // intersectando com o clip atual e repondo-o no fim
+    str     w1, [sp, #72]           // y do texto
+    ldr     x0, =clip_x0
+    ldr     w0, [x0]
+    str     w0, [sp, #56]
+    ldr     x0, =clip_y0
+    ldr     w0, [x0]
+    str     w0, [sp, #60]
+    ldr     x0, =clip_x1
+    ldr     w0, [x0]
+    str     w0, [sp, #64]
+    ldr     x0, =clip_y1
+    ldr     w0, [x0]
+    str     w0, [sp, #68]
+    add     w0, w20, #8
+    ldr     x1, =draw_off_x         // clip e absoluto; botao
+    ldr     w1, [x1]                // pode ser relativo (.pia)
+    add     w0, w0, w1
+    ldr     w1, [sp, #56]
+    cmp     w0, w1
+    b.ge    1f
+    mov     w0, w1
+1:  mov     w1, w21
+    ldr     x2, =draw_off_y
+    ldr     w2, [x2]
+    add     w1, w1, w2
+    ldr     w2, [sp, #60]
+    cmp     w1, w2
+    b.ge    1f
+    mov     w1, w2
+1:  add     w2, w20, w22
+    sub     w2, w2, #8
+    ldr     x3, =draw_off_x
+    ldr     w3, [x3]
+    add     w2, w2, w3
+    ldr     w3, [sp, #64]
+    cmp     w2, w3
+    b.le    1f
+    mov     w2, w3
+1:  add     w3, w21, w23
+    ldr     x4, =draw_off_y
+    ldr     w4, [x4]
+    add     w3, w3, w4
+    ldr     w4, [sp, #68]
+    cmp     w3, w4
+    b.le    1f
+    mov     w3, w4
+1:  bl      clip_set
     mov     w0, w27
+    ldr     w1, [sp, #72]
     ldr     x2, [x19, #16]
     ldr     w3, [x19, #32]
     mov     w4, w24
     bl      draw_text_p
+    ldr     w0, [sp, #56]
+    ldr     w1, [sp, #60]
+    ldr     w2, [sp, #64]
+    ldr     w3, [sp, #68]
+    bl      clip_set
 btn_done:
     ldr     x30, [sp, #96]
     ldp     x27, x28, [sp, #64]
@@ -3589,8 +3678,16 @@ utf8_next_index:
     mov     x1, #0
     ret
 
-// text_width_p: x0=str w1=tamanho -> w0=largura px
+// text_width_p: x0=str w1=tamanho (0/1/2) -> w0=largura px
+// v0.8: mede na fonte da interface (fonts.S, familia/tamanho
+// das Configuracoes); o legado proporcional fica de reserva.
 text_width_p:
+    cmp     w1, #0
+    b.eq    font_width_ui_small
+    cmp     w1, #2
+    b.ge    font_width_ui_title
+    b       font_width_ui_body
+text_width_p_legado:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
@@ -3621,8 +3718,15 @@ text_width:
     b       text_width_p
 
 // draw_text_p: w0=x w1=y x2=str w3=cor w4=tamanho (0/1/2)
-// y = topo da caixa de ascendente. Alfa por pixel (blend).
+// y = topo da caixa de ascendente. v0.8: desenha na fonte
+// da interface (fonts.S); legado proporcional de reserva.
 draw_text_p:
+    cmp     w4, #0
+    b.eq    font_draw_ui_small
+    cmp     w4, #2
+    b.ge    font_draw_ui_title
+    b       font_draw_ui_body
+draw_text_p_legado:
     stp     x19, x20, [sp, #-112]!
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
@@ -3683,7 +3787,7 @@ dtp_col:
     add     w0, w0, w4
     cmp     w0, #0
     b.lt    dtp_skip
-    cmp     w0, #FB_WIDTH
+    CMP_SCR_W     w0
     b.ge    dtp_skip
     ldr     w1, [sp, #88]
     add     w1, w20, w1
@@ -3692,7 +3796,7 @@ dtp_col:
     add     w1, w1, w4
     cmp     w1, #0
     b.lt    dtp_skip
-    cmp     w1, #FB_HEIGHT
+    CMP_SCR_H     w1
     b.ge    dtp_skip
     ldr     x4, =clip_on
     ldr     w4, [x4]
@@ -3878,12 +3982,12 @@ draw_glyph_col:
     add     w7, w19, w1
     cmp     w7, #0
     b.lt    3f
-    cmp     w7, #FB_WIDTH
+    CMP_SCR_W     w7
     b.ge    3f
     add     w7, w20, w26
     cmp     w7, #0
     b.lt    3f
-    cmp     w7, #FB_HEIGHT
+    CMP_SCR_H     w7
     b.ge    3f
     ldr     x5, =clip_on
     ldr     w5, [x5]
@@ -4096,6 +4200,8 @@ draw_win_button:
     b.eq    dwb_min
     cmp     w21, #2
     b.eq    dwb_close
+    cmp     w21, #3
+    b.eq    dwb_default
     ldr     x0, =win_draw_max
     ldr     w0, [x0]
     cbnz    w0, dwb_restore
@@ -4143,6 +4249,23 @@ dwb_restore:
     mov     w3, #3
     mov     w5, w22
     bl      fill_rect
+    b       dwb_done
+dwb_default:                        // tamanho padrao: anel+ponto
+    mov     w0, w19
+    mov     w1, w20
+    mov     w2, #6
+    ldr     w3, =GUI_WHITE
+    bl      fill_circle
+    mov     w0, w19
+    mov     w1, w20
+    mov     w2, #4
+    mov     w3, w22
+    bl      fill_circle
+    mov     w0, w19
+    mov     w1, w20
+    mov     w2, #2
+    ldr     w3, =GUI_WHITE
+    bl      fill_circle
     b       dwb_done
 dwb_min:
     sub     w0, w19, #5
@@ -4253,7 +4376,7 @@ draw_window:
     ldr     w4, =GUI_ACCENT2
     bl      fill_rect
     // titulo (win_title_dx: deslocamento p/ icone .pia)
-    add     w0, w19, #17
+    add     w0, w19, #93
     ldr     x1, =win_title_dx
     ldr     w1, [x1]
     add     w0, w0, w1
@@ -4265,7 +4388,7 @@ draw_window:
     // se aplica a texto; cor escura translucida aproximada)
     ldr     w3, =0x000B2E3A
     bl      draw_text_t
-    add     w0, w19, #16
+    add     w0, w19, #92
     ldr     x1, =win_title_dx
     ldr     w1, [x1]
     add     w0, w0, w1
@@ -4278,24 +4401,28 @@ draw_window:
     b       2f
 1:  ldr     w3, =0x00D8E2E4
 2:  bl      draw_text_t
-    // botoes: min / max-restaurar / fechar (hit 28x28)
+    // botoes: esquerda min/padrao/max, direita fechar
     add     w27, w20, #14
-    add     w0, w19, w21
-    sub     w0, w0, #70
+    add     w0, w19, #18
     mov     w1, w27
     mov     w2, #0
     ldr     w3, =GUI_ACCENT2
     ldr     w4, =0x00B96A1E
     bl      draw_win_button
-    add     w0, w19, w21
-    sub     w0, w0, #42
+    add     w0, w19, #46
+    mov     w1, w27
+    mov     w2, #3
+    ldr     w3, =0x0035A4BC
+    ldr     w4, =0x001E6E7A
+    bl      draw_win_button
+    add     w0, w19, #74
     mov     w1, w27
     mov     w2, #1
     ldr     w3, =0x001E7A4F
     ldr     w4, =0x00145A3A
     bl      draw_win_button
     add     w0, w19, w21
-    sub     w0, w0, #14
+    sub     w0, w0, #18
     mov     w1, w27
     mov     w2, #2
     ldr     w3, =GUI_CLOSE
@@ -4768,6 +4895,18 @@ wp_render_builtin:
     ldr     x0, =clip_on
     ldr     w0, [x0]
     str     w0, [sp, #92]
+    ldr     x0, =fb_width
+    ldr     w0, [x0]
+    str     w0, [sp, #96]
+    ldr     x0, =fb_height
+    ldr     w0, [x0]
+    str     w0, [sp, #100]
+    mov     w0, #1024               // cache desenhada a 1024x768
+    ldr     x1, =fb_width           // (buffer ja dimensionado 4K)
+    str     w0, [x1]
+    mov     w0, #768
+    ldr     x1, =fb_height
+    str     w0, [x1]
     ldr     x0, =wp_cache
     ldr     x1, =fb_ptr
     str     x0, [x1]
@@ -4940,6 +5079,12 @@ wp_rb_vinheta:
     str     w0, [x1]
     ldr     w0, [sp, #92]
     ldr     x1, =clip_on
+    str     w0, [x1]
+    ldr     w0, [sp, #96]
+    ldr     x1, =fb_width
+    str     w0, [x1]
+    ldr     w0, [sp, #100]
+    ldr     x1, =fb_height
     str     w0, [x1]
     mov     w0, #0
 wp_rb_ret:
@@ -5168,8 +5313,8 @@ gui_draw_desktop:
     ldr     w22, [x1, #12]          // disco
     mov     w0, #0
     mov     w1, #0
-    mov     w2, #FB_WIDTH
-    mov     w3, #FB_HEIGHT
+    SCR_W     w2
+    SCR_H     w3
     mov     w4, w19
     mov     w5, w20
     bl      gradient_rect
@@ -5223,7 +5368,7 @@ gui_draw_desktop:
     // vinheta suave em baixo (profundidade sem bandas)
     mov     w0, #0
     mov     w1, #560
-    mov     w2, #FB_WIDTH
+    SCR_W     w2
     mov     w3, #208
     ldr     w4, =0x00000000
     mov     w5, #26
@@ -5589,8 +5734,14 @@ gui_main:
     mov     w1, #384
     ldr     x0, =mouse_y
     str     w1, [x0]
-    bl      gui_draw_desktop
-    bl      cursor_draw
+    ldr     x0, =session_uid
+    ldr     w0, [x0]
+    cmp     w0, #0
+    b.ge    1f
+    bl      login_begin             // sem sessao: so o ecra dela
+    b       2f
+1:  bl      gui_draw_desktop
+2:  bl      cursor_draw
     ldr     x0, =gui_ready
     mov     w1, #1
     str     w1, [x0]
@@ -5601,6 +5752,9 @@ gui_loop:
     ldr     x1, [x0]
     add     x1, x1, #1
     str     x1, [x0]
+    ldr     x0, =login_active
+    ldr     w0, [x0]
+    cbnz    w0, gui_input           // login: nada por cima/baixo
     bl      wm_periodic_tick        // media/mail tick + animacao
     bl      uptime_seconds
     ldr     x1, =gui_last_clock
@@ -5679,7 +5833,7 @@ gui_exit:
 .section .rodata,"a",@progbits
 gui_str_x:      .asciz "X"
 gui_str_win1:   .asciz "Terminal"
-gui_str_win1a:  .asciz "PiOS-ASM v0.7 - GUI em assembly"
+gui_str_win1a:  .asciz "PiOS-ASM v0.8 - GUI em assembly"
 gui_str_win1b:  .asciz "m mover janela - r redimensionar - z min - x max"
 gui_str_win1c:  .asciz "Ctrl-T ou ` : alternar apps (alt+tab serie)"
 gui_str_win1d:  .asciz "Dock embaixo; l gaveta; espaco: clique; q sai."
@@ -5789,5 +5943,370 @@ wp_last_save_ok: .word 0
 wp_path:        .space 256
 wp_tmp_path:    .space 256
 .align 3
-wp_cache:       .space 1024*768*4
+wp_cache:       .space FB_MAX_W*FB_MAX_H*4  // ate 4K no Pi4/Pi5
 .section .text,"ax",@progbits
+
+// ---------- menu contextual (botao direito) v0.8 ----------
+// Item: 16 bytes {x0 rotulo, w8 id, w12 flags(1=desativado)}
+// menu_ctx_open: w0=x w1=y x2=itens w3=contagem w4=contexto
+//   w5=argumento do contexto. Largura pelo texto real,
+//   dentro da tela (1024x768), sombra, cantos redondos.
+// menu_ctx_click: w0=px w1=py -> w0=id escolhido, -2 fora/
+//   desativado (fecha), -1 sem menu. Contexto em menu_ctx_ctx.
+menu_ctx_open:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    str     x30, [sp, #64]
+    mov     w19, w0
+    mov     w20, w1
+    mov     x21, x2
+    mov     w22, w3
+    cmp     w22, #12
+    b.le    1f
+    mov     w22, #12
+1:  cmp     w22, #1
+    b.ge    1f
+    mov     w22, #1
+1:  ldr     x0, =menu_ctx_items
+    str     x21, [x0]
+    ldr     x0, =menu_ctx_n
+    str     w22, [x0]
+    ldr     x0, =menu_ctx_ctx
+    str     w4, [x0]
+    ldr     x0, =menu_ctx_arg
+    str     w5, [x0]
+    mov     w25, #180               // largura minima
+    mov     w26, #0
+1:  cmp     w26, w22
+    b.ge    2f
+    mov     w0, #16
+    mul     w0, w26, w0
+    ldr     x0, [x21, x0]
+    bl      text_width
+    add     w0, w0, #40
+    cmp     w0, w25
+    b.le    3f
+    mov     w25, w0
+3:  add     w26, w26, #1
+    b       1b
+2:  cmp     w25, #340
+    b.le    1f
+    mov     w25, #340
+1:  mov     w0, #30
+    mul     w0, w22, w0
+    add     w0, w0, #12             // altura
+    ldr     x1, =menu_ctx_h
+    str     w0, [x1]
+    add     w1, w19, w25
+    cmp     w1, #1016
+    b.le    1f
+    mov     w1, #1016
+    sub     w19, w1, w25
+1:  cmp     w19, #8
+    b.ge    1f
+    mov     w19, #8
+1:  add     w1, w20, w0
+    cmp     w1, #760
+    b.le    1f
+    mov     w1, #760
+    sub     w20, w1, w0
+1:  cmp     w20, #8
+    b.ge    1f
+    mov     w20, #8
+1:  ldr     x0, =menu_ctx_x
+    str     w19, [x0]
+    ldr     x0, =menu_ctx_y
+    str     w20, [x0]
+    ldr     x0, =menu_ctx_w
+    str     w25, [x0]
+    ldr     x0, =menu_ctx_open_flag
+    mov     w1, #1
+    str     w1, [x0]
+    ldr     x30, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+menu_ctx_close:
+    ldr     x0, =menu_ctx_open_flag
+    str     wzr, [x0]
+    ret
+
+menu_ctx_is_open:
+    ldr     x0, =menu_ctx_open_flag
+    ldr     w0, [x0]
+    ret
+
+menu_ctx_click:                     // w0=px w1=py -> id/-2/-1
+    ldr     x2, =menu_ctx_open_flag
+    ldr     w2, [x2]
+    cbz     w2, 9f
+    ldr     x2, =menu_ctx_x
+    ldr     w2, [x2]
+    sub     w0, w0, w2
+    cmp     w0, #0
+    b.lt    8f
+    ldr     x2, =menu_ctx_w
+    ldr     w2, [x2]
+    cmp     w0, w2
+    b.ge    8f
+    ldr     x2, =menu_ctx_y
+    ldr     w2, [x2]
+    sub     w1, w1, w2
+    sub     w1, w1, #6
+    cmp     w1, #0
+    b.lt    8f
+    mov     w2, #30
+    udiv    w1, w1, w2
+    ldr     x2, =menu_ctx_n
+    ldr     w2, [x2]
+    cmp     w1, w2
+    b.ge    8f
+    mov     w2, #16
+    mul     w2, w1, w2
+    ldr     x3, =menu_ctx_items
+    ldr     x3, [x3]
+    add     x3, x3, w2, uxtw
+    ldr     w2, [x3, #12]           // desativado?
+    cbnz    w2, 8f
+    ldr     w0, [x3, #8]
+    b       7f
+8:  mov     w0, #-2
+7:  ldr     x2, =menu_ctx_open_flag
+    str     wzr, [x2]
+    ret
+9:  mov     w0, #-1
+    ret
+
+menu_ctx_draw:
+    ldr     x0, =menu_ctx_open_flag
+    ldr     w0, [x0]
+    cbz     w0, 9f
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    str     x30, [sp, #64]
+    ldr     x0, =menu_ctx_open_flag
+    ldr     w0, [x0]
+    cbz     w0, 9f
+    // offset zero (coordenadas absolutas)
+    ldr     x0, =draw_off_x
+    ldr     w25, [x0]
+    str     wzr, [x0]
+    ldr     x0, =draw_off_y
+    ldr     w26, [x0]
+    str     wzr, [x0]
+    str     w25, [sp, #80]
+    str     w26, [sp, #84]
+    ldr     x0, =menu_ctx_x
+    ldr     w19, [x0]
+    ldr     x0, =menu_ctx_y
+    ldr     w20, [x0]
+    ldr     x0, =menu_ctx_w
+    ldr     w21, [x0]
+    ldr     x0, =menu_ctx_h
+    ldr     w22, [x0]
+    // sombra + cartao
+    add     w0, w19, #4
+    add     w1, w20, #6
+    mov     w2, w21
+    mov     w3, w22
+    mov     w4, #14
+    ldr     w5, =GUI_WIN_SHADOW
+    bl      fill_rounded_rect
+    mov     w0, w19
+    mov     w1, w20
+    mov     w2, w21
+    mov     w3, w22
+    mov     w4, #14
+    ldr     w5, =GUI_WIN_BODY
+    bl      fill_rounded_rect
+    ldr     x0, =menu_ctx_items
+    ldr     x23, [x0]
+    ldr     x0, =menu_ctx_n
+    ldr     w24, [x0]
+    mov     w25, #0                 // i
+1:  cmp     w25, w24
+    b.ge    8f
+    mov     w0, #16
+    mul     w0, w25, w0
+    add     x0, x23, w0, uxtw
+    str     x0, [sp, #72]
+    // realce sob o rato
+    ldr     x1, =mouse_x
+    ldr     w1, [x1]
+    sub     w1, w1, w19
+    cmp     w1, #0
+    b.lt    2f
+    cmp     w1, w21
+    b.ge    2f
+    ldr     x1, =mouse_y
+    ldr     w1, [x1]
+    sub     w1, w1, w20
+    sub     w1, w1, #6
+    mov     w2, #30
+    mul     w2, w25, w2
+    cmp     w1, w2
+    b.lt    2f
+    add     w2, w2, #30
+    cmp     w1, w2
+    b.ge    2f
+    ldr     x0, [sp, #72]
+    ldr     w0, [x0, #12]
+    cbnz    w0, 2f
+    add     w0, w19, #6
+    mov     w1, #30
+    mul     w1, w25, w1
+    add     w1, w1, w20
+    add     w1, w1, #6
+    sub     w2, w21, #12
+    mov     w3, #30
+    mov     w4, #9
+    ldr     w5, =0x00F6D9B8
+    bl      fill_rounded_rect
+2:  ldr     x0, [sp, #72]
+    ldr     w3, [x0, #12]
+    cbz     w3, 3f
+    ldr     w3, =0x009AA5A8
+    b       4f
+3:  ldr     w3, =0x0017323B
+4:  add     w0, w19, #18
+    mov     w1, #30
+    mul     w1, w25, w1
+    add     w1, w1, w20
+    add     w1, w1, #12
+    ldr     x2, [sp, #72]
+    ldr     x2, [x2]
+    mov     w4, #1
+    bl      draw_text_p
+    add     w25, w25, #1
+    b       1b
+8:  ldr     w0, [sp, #80]
+    ldr     x1, =draw_off_x
+    str     w0, [x1]
+    ldr     w0, [sp, #84]
+    ldr     x1, =draw_off_y
+    str     w0, [x1]
+    ldr     x30, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+9:  ret
+
+.section .bss,"aw",@nobits
+.align 3
+menu_ctx_items: .quad 0
+menu_ctx_x: .word 0
+menu_ctx_y: .word 0
+menu_ctx_w: .word 0
+menu_ctx_h: .word 0
+menu_ctx_n: .word 0
+menu_ctx_ctx: .word 0
+menu_ctx_arg: .word 0
+menu_ctx_open_flag: .word 0
+// area de transferencia de texto (copiar/colar)
+clipboard_buf: .space 8192
+clipboard_len: .word 0
+.section .text,"ax",@progbits
+
+// ---------- barra de menus do sistema ----------
+// menubar_draw: w0=x w1=y x2=menus w3=n; menu={rotulo,itens,
+//   n_itens} 24B. Altura 30. Rotulos medidos, respiro 12+12.
+menubar_draw:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    mov     w19, w0
+    mov     w20, w1
+    mov     x21, x2
+    mov     w22, w3
+    mov     w23, #0
+    add     w24, w19, #6
+1:  cmp     w23, w22
+    b.ge    9f
+    mov     w0, #24
+    mul     w0, w23, w0
+    ldr     x0, [x21, x0]
+    str     x0, [sp, #56]
+    bl      text_width
+    add     w0, w0, #24
+    str     w0, [sp, #64]
+    add     w0, w24, #12
+    add     w1, w20, #7
+    ldr     x2, [sp, #56]
+    ldr     w3, =GUI_WHITE
+    bl      draw_text_t
+    ldr     w0, [sp, #64]
+    add     w24, w24, w0
+    add     w23, w23, #1
+    b       1b
+9:  ldr     x30, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// menubar_click: w0=lx w1=ly x2=menus w3=n w4=ctx w5=arg
+//   -> w0=1 se abriu dropdown (itens via menu_ctx)
+menubar_click:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    str     x30, [sp, #64]
+    cmp     w1, #30
+    b.ge    9f
+    mov     w19, w0
+    mov     x21, x2
+    mov     w22, w3
+    mov     w25, w4
+    mov     w26, w5
+    mov     w23, #6                 // x acumulado
+    mov     w24, #0
+1:  cmp     w24, w22
+    b.ge    9f
+    mov     w0, #24
+    mul     w0, w24, w0
+    ldr     x0, [x21, x0]
+    bl      text_width
+    add     w0, w0, #24
+    add     w1, w23, w0
+    cmp     w19, w23
+    b.lt    2f
+    cmp     w19, w1
+    b.ge    2f
+    // abrir dropdown sob o rotulo (coords absolutas rato)
+    mov     w0, #24
+    mul     w0, w24, w0
+    add     x0, x21, w0, uxtw
+    ldr     x2, [x0, #8]
+    ldr     w3, [x0, #16]
+    ldr     x0, =mouse_x
+    ldr     w0, [x0]
+    sub     w0, w0, w19
+    add     w0, w0, w23
+    ldr     x1, =mouse_y
+    ldr     w1, [x1]
+    add     w1, w1, #24
+    mov     w4, w25
+    mov     w5, w26
+    bl      menu_ctx_open
+    mov     w0, #1
+    b       8f
+2:  mov     w23, w1
+    add     w24, w24, #1
+    b       1b
+9:  mov     w0, #0
+8:  ldr     x30, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
