@@ -451,101 +451,24 @@ Criar/verificar no PC e gravar na partição 2:
 
 (Confirme bem o dispositivo `/dev/sdX2` antes do `dd`.)
 
-## Imagens das interfaces (`screenshots/`)
+## Imagens das interfaces
 
-Regra do projeto: cada versão nova mostra a cara de todas
-as interfaces. As capturas desta versão estão em
-`screenshots/` com nomes estáveis; a origem de cada uma
-(QEMU ou Unicorn) está indicada na legenda. Nenhuma é
-fotografia de hardware real. `screens/` guarda as
-capturas da v0.6.2 como histórico.
+Quatro telas de exemplo abaixo. **As capturas de todas as
+interfaces (43 imagens) estão na pasta
+[`screenshots/`](screenshots/)** — ambiente, dock, gaveta,
+Alt+Tab, cada aplicativo, cada seção das Configurações,
+gerenciador com pastas e aplicativo `.pia` em janela do
+sistema. A origem de cada uma está no nome do arquivo
+(QEMU real, ou disco em memória rotulado `unicorn`).
 
-- ![ambiente, dock padrão (gaveta+Calendário+Calculadora+Terminal | relógio | Lixeira)](screenshots/01-ambiente.png)
-  ambiente, dock padrão (gaveta+Calendário+Calculadora+Terminal | relógio | Lixeira) — **captura QEMU**
-- ![dock com hover/magnificação e rótulo](screenshots/02-dock-hover.png)
-  dock com hover/magnificação e rótulo — **captura QEMU**
-- ![gaveta página 1 — ícones squircle SSAA, distintivos de fixado](screenshots/03-gaveta-pagina1.png)
-  gaveta página 1 — ícones squircle SSAA, distintivos de fixado — **captura QEMU**
-- ![gaveta página 2](screenshots/04-gaveta-pagina2.png)
-  gaveta página 2 — **captura QEMU**
-- ![gaveta página 3](screenshots/05-gaveta-pagina3.png)
-  gaveta página 3 — **captura QEMU**
-- ![detalhe ampliado 3× do dock (sem serrilha)](screenshots/06-detalhe-dock-ampliado.png)
-  detalhe ampliado 3× do dock (sem serrilha) — **captura QEMU**
-- ![detalhe ampliado 3× da gaveta (raio 22,4%)](screenshots/07-detalhe-gaveta-ampliado.png)
-  detalhe ampliado 3× da gaveta (raio 22,4%) — **captura QEMU**
-- ![Alt+Tab](screenshots/08-alt-tab.png)
-  Alt+Tab — **captura QEMU**
-- ![janela maximizada](screenshots/09-janela-maximizada.png)
-  janela maximizada — **captura QEMU**
-- ![janela minimizada](screenshots/10-janela-minimizada.png)
-  janela minimizada — **captura QEMU**
-- ![app Terminal](screenshots/11-app-terminal.png)
-  app Terminal — **captura QEMU**
-- ![app Sobre v0.7](screenshots/12-app-sobre.png)
-  app Sobre v0.7 — **captura QEMU**
-- ![app Editor de Texto](screenshots/13-app-editor.png)
-  app Editor de Texto — **captura QEMU**
-- ![app Calendário](screenshots/14-app-calendario.png)
-  app Calendário — **captura QEMU**
-- ![app Calculadora (botões novos)](screenshots/15-app-calculadora.png)
-  app Calculadora (botões novos) — **captura QEMU**
-- ![app Relógio](screenshots/16-app-relogio.png)
-  app Relógio — **captura QEMU**
-- ![app Campo Minado](screenshots/17-app-campo-minado.png)
-  app Campo Minado — **captura QEMU**
-- ![app Monitor de Recursos](screenshots/18-app-monitor.png)
-  app Monitor de Recursos — **captura QEMU**
-- ![app MIDI](screenshots/19-app-midi.png)
-  app MIDI — **captura QEMU**
-- ![app Imagens](screenshots/20-app-imagens.png)
-  app Imagens — **captura QEMU**
-- ![app Música (WAV)](screenshots/21-app-musica.png)
-  app Música (WAV) — **captura QEMU**
-- ![app Música tocando MP3 (bitrate mostrado)](screenshots/22-app-musica-mp3-a-tocar.png)
-  app Música tocando MP3 (bitrate mostrado) — **captura QEMU**
-- ![app E-mail](screenshots/23-app-email.png)
-  app E-mail — **captura QEMU**
-- ![app Mensagens](screenshots/24-app-mensagens.png)
-  app Mensagens — **captura QEMU**
-- ![app Vídeo (MJPEG)](screenshots/25-app-video.png)
-  app Vídeo (MJPEG) — **captura QEMU**
-- ![app Áudio (editor WAV)](screenshots/26-app-audio.png)
-  app Áudio (editor WAV) — **captura QEMU**
-- ![app Planilha](screenshots/27-app-planilha.png)
-  app Planilha — **captura QEMU**
-- ![app Apresentações](screenshots/28-app-apresentacoes.png)
-  app Apresentações — **captura QEMU**
-- ![app 3D](screenshots/29-app-3d.png)
-  app 3D — **captura QEMU**
-- ![Gerenciador de arquivos (Sem PiOSFS no QEMU — estado honesto)](screenshots/30-app-arquivos.png)
-  Gerenciador de arquivos (Sem PiOSFS no QEMU — estado honesto) — **captura QEMU**
-- ![Lixeira (idem)](screenshots/31-app-lixeira.png)
-  Lixeira (idem) — **captura QEMU**
-- ![Configurações > Rede (toggle pílula)](screenshots/32-configuracoes-rede.png)
-  Configurações > Rede (toggle pílula) — **captura QEMU**
-- ![Configurações > Wi-Fi (não implementado, honesto)](screenshots/33-configuracoes-wifi.png)
-  Configurações > Wi-Fi (não implementado, honesto) — **captura QEMU**
-- ![Configurações > Bluetooth](screenshots/34-configuracoes-bluetooth.png)
-  Configurações > Bluetooth — **captura QEMU**
-- ![Configurações > Som](screenshots/35-configuracoes-som.png)
-  Configurações > Som — **captura QEMU**
-- ![Configurações > Aparência (plano de fundo)](screenshots/36-configuracoes-aparencia.png)
-  Configurações > Aparência (plano de fundo) — **captura QEMU**
-- ![ambiente com fundo Foto exemplo aplicado](screenshots/37-ambiente-fundo-foto-exemplo.png)
-  ambiente com fundo Foto exemplo aplicado — **captura QEMU**
-- ![Configurações > Data e hora](screenshots/38-configuracoes-data-e-hora.png)
-  Configurações > Data e hora — **captura QEMU**
-- ![Configurações > Armazenamento (MB/GB; sem PiOSFS no QEMU)](screenshots/39-configuracoes-armazenamento.png)
-  Configurações > Armazenamento (MB/GB; sem PiOSFS no QEMU) — **captura QEMU**
-- ![Configurações > Aplicativos](screenshots/40-configuracoes-aplicativos.png)
-  Configurações > Aplicativos — **captura QEMU**
-- ![Configurações > Sobre — Desenvolvido por tiagoclc](screenshots/41-configuracoes-sobre.png)
-  Configurações > Sobre — Desenvolvido por tiagoclc — **captura QEMU**
-- ![Gerenciador com pastas reais e usado/livre em MB (disco em memória)](screenshots/42-unicorn-arquivos-pastas.png)
-  Gerenciador com pastas reais e usado/livre em MB (disco em memória) — **captura Unicorn**
-- ![app .pia aberto em janela do sistema (disco em memória)](screenshots/43-unicorn-janela-pia.png)
-  app .pia aberto em janela do sistema (disco em memória) — **captura Unicorn**
+- ![ambiente, dock padrão](screenshots/01-ambiente.png)
+  ambiente, dock padrão (gaveta+Calendário+Calculadora+Terminal | relógio | Lixeira)
+- ![app Música tocando MP3](screenshots/22-app-musica-mp3-a-tocar.png)
+  Música tocando MP3, com bitrate mostrado
+- ![Gerenciador com pastas reais](screenshots/42-unicorn-arquivos-pastas.png)
+  Gerenciador de arquivos com pastas e árvore (disco em memória)
+- ![app .pia em janela do sistema](screenshots/43-unicorn-janela-pia.png)
+  aplicativo `.pia` instalado, em janela do sistema (disco em memória)
 
 ## Instalar num cartão SD
 
