@@ -1,0 +1,29 @@
+From: Equipa Pag&Lev <loja@exemplo.pt>
+To: cliente@exemplo.pt
+Subject: =?utf-8?B?Qm9sZXRpbSDigJQgY2Fmw6kgYSAwLDcw4oKs?=
+Date: Thu, 01 Jan 2027 10:00:00 +0000
+Message-ID: <boletim1@pios.local>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="ALT1"
+
+--ALT1
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: base64
+
+T2zDoSBkZSBQb21iYWwhIENhZsOpIGEgMCw3MOKCrCBuYSBSdWEgZGUgQW5zacOjbywgMzcu
+
+--ALT1
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<html><head><title>Boletim Pag&amp;Lev</title></head>
+<body bgcolor="#fff8e6"><h1>Ol=C3=A1 de Pombal!</h1>
+<p>Caf=C3=A9 a <b>0,70=E2=82=AC</b> na <i>Rua de Ansi=C3=A3o, 37</i>. Veja
+<a href="https://exemplo.pt/paglev">a nossa p=C3=A1gina</a>.</p>
+<ul><li>Caf=C3=A9</li><li>Snacks</li></ul>
+<ol><li>Abrir</li><li>Pagar</li><li>Levar</li></ol>
+<table border="1"><tr><th>Produto</th><th>Pre=C3=A7o</th></tr>
+<tr><td>Caf=C3=A9</td><td>0,70=E2=82=AC</td></tr><tr><td colspan="2">Aberto 24 horas</td></tr></table>
+<p style="color:#c00000;font-weight:bold">Promo=C3=A7=C3=A3o da semana</p>
+</body></html>
+--ALT1--

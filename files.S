@@ -28,7 +28,30 @@ trash_refresh:
     stp     x19, x20, [sp, #-80]!
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
-    str     x30, [sp, #48]
+    str     x30, [sp, #48]       // antes de qualquer bl
+    // primeira abertura da sessao: pasta do utilizador
+    ldr     x0, =fm_home_done
+    ldr     w0, [x0]
+    cbnz    w0, 1f
+    ldr     x0, =session_uid
+    ldr     w0, [x0]
+    cmp     w0, #0
+    b.lt    1f
+    ldr     x0, =fm_home_done
+    mov     w1, #1
+    str     w1, [x0]
+    ldr     x0, =fm_home_buf
+    mov     w1, #128
+    bl      users_home_path
+    cmp     w0, #0
+    b.lt    1f
+    ldr     x0, =fm_home_buf
+    bl      fs_resolve_path
+    cmp     w0, #0
+    b.le    1f
+    ldr     x1, =fm_cur_id
+    str     w0, [x1]
+1:
     ldr     x0, =fm_count
     str     wzr, [x0]
     ldr     x0, =tr_count
@@ -85,7 +108,7 @@ trash_refresh:
     ldr     w0, [x0]
     cbnz    w0, 4f
     mov     x0, x22
-    ldr     x1, =str_lixo_name
+    ldr     x1, =str_lixo_legado
     bl      strcmp
     cbz     w0, 5f
 4:  ldr     x23, =fm_entries
@@ -369,7 +392,7 @@ fm_tree_walk:
     cbz     w19, 4f
     b       5f
 4:  mov     x0, x24
-    ldr     x1, =str_lixo_name
+    ldr     x1, =str_lixo_legado
     bl      strcmp
     cbz     w0, 7f                  // esconder .lixo
 5:  ldr     x0, =fm_tree_count
@@ -537,10 +560,22 @@ tr_set_status:
 // fm_kind: x0=nome -> w0=tipo p/ icone (0 desc. 1 texto
 // 2 imagem 3 audio 4 midi 5 video 6 folha 7 slides 8 config)
 fm_kind:
-    stp     x19, x30, [sp, #-16]!
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
     mov     x19, x0
     bl      fm_is_folder
-    cbnz    w0, 10f
+    cbz     w0, 13f
+    ldr     x20, =fm_folder_kinds
+14: ldr     x1, [x20]
+    cbz     x1, 10f
+    mov     x0, x19
+    bl      strcmp
+    cbz     w0, 15f
+    add     x20, x20, #16
+    b       14b
+15: ldr     w0, [x20, #8]
+    b       9f
+13:
     mov     x0, x19
     ldr     x1, =ext_cfg
     bl      fm_ext_is
@@ -565,6 +600,8 @@ fm_kind:
     b.eq    11f
     cmp     w0, #21
     b.eq    12f
+    cmp     w0, #22
+    b.eq    16f
     mov     w0, #0
     b       9f
 1:  mov     w0, #1
@@ -587,8 +624,11 @@ fm_kind:
     b       9f
 11: mov     w0, #10
     b       9f
+16: mov     w0, #19
+    b       9f
 12: mov     w0, #11
-9:  ldp     x19, x30, [sp], #16
+9:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
     ret
 
 // fm_type_icon: w0=x w1=y w2=tipo (22x22)
@@ -681,7 +721,7 @@ fm_type_icon_cb:
     str     w0, [x1]
     ldr     x0, =fm_kind_colors
     ldr     w4, [x0, w21, uxtw #2]
-    add     x0, x0, #48
+    add     x0, x0, #100
     ldr     w5, [x0, w21, uxtw #2]
     mov     w0, w19
     mov     w1, w20
@@ -710,6 +750,32 @@ fm_type_icon_cb:
     b.eq    ft_email
     cmp     w21, #11
     b.eq    ft_pia
+    cmp     w21, #12
+    b.eq    ft_sistema
+    cmp     w21, #13
+    b.eq    ft_usuario
+    cmp     w21, #14
+    b.eq    ft_text
+    cmp     w21, #15
+    b.eq    ft_image
+    cmp     w21, #16
+    b.eq    ft_audio
+    cmp     w21, #17
+    b.eq    ft_video
+    cmp     w21, #18
+    b.eq    ft_downloads
+    cmp     w21, #19
+    b.eq    ft_fontes
+    cmp     w21, #20
+    b.eq    ft_pia
+    cmp     w21, #21
+    b.eq    ft_config
+    cmp     w21, #22
+    b.eq    ft_lixeira
+    cmp     w21, #23
+    b.eq    ft_dados
+    cmp     w21, #24
+    b.eq    ft_recup
     // desconhecido: "?" vetorial (arco de pontos + haste)
     FMCIRC 8, 7, 2, GUI_WHITE
     FMCIRC 11, 5, 2, GUI_WHITE
@@ -770,12 +836,13 @@ ft_config:
     FMY     w1, 11
     FMS     w2, 3
     ldr     x3, =fm_kind_colors
-    ldr     w3, [x3, #80]
+    ldr     w3, [x3, #132]
     bl      fill_circle
     FMRECT 10, 2, 2, 4, GUI_WHITE
     FMRECT 10, 16, 2, 4, GUI_WHITE
     FMRECT 2, 10, 4, 2, GUI_WHITE
     FMRECT 16, 10, 4, 2, GUI_WHITE
+    b       ft_done
 ft_folder:
     FMRRECT 3, 5, 8, 4, 1, GUI_WHITE
     FMRRECT 3, 8, 16, 10, 2, GUI_WHITE
@@ -791,6 +858,49 @@ ft_pia:
     FMRRECT 12, 4, 6, 6, 2, COL_AMBER_L
     FMRRECT 4, 12, 6, 6, 2, COL_AMBER_L
     FMRRECT 12, 12, 6, 6, 2, GUI_WHITE
+    b       ft_done
+ft_sistema:
+    FMCIRC 11, 11, 7, GUI_WHITE
+    FMCIRC 11, 11, 3, COL_TEAL
+    FMRECT 10, 2, 2, 4, GUI_WHITE
+    FMRECT 10, 16, 2, 4, GUI_WHITE
+    FMRECT 2, 10, 4, 2, GUI_WHITE
+    FMRECT 16, 10, 4, 2, GUI_WHITE
+    b       ft_done
+ft_usuario:
+    FMCIRC 11, 8, 4, GUI_WHITE
+    FMRRECT 4, 14, 14, 6, 3, GUI_WHITE
+    b       ft_done
+ft_downloads:
+    FMRECT 9, 3, 4, 9, GUI_WHITE
+    FMX     w0, 11
+    FMY     w1, 12
+    FMS     w2, 6
+    FMS     w3, 6
+    ldr     w4, =GUI_WHITE
+    bl      fill_tri_down
+    FMRECT 4, 19, 14, 2, COL_AMBER_L
+    b       ft_done
+ft_fontes:
+    FMLINE 6, 18, 11, 4, GUI_WHITE
+    FMLINE 16, 18, 11, 4, GUI_WHITE
+    FMRECT 8, 13, 6, 2, COL_AMBER_L
+    b       ft_done
+ft_lixeira:
+    FMRRECT 5, 6, 12, 13, 2, GUI_WHITE
+    FMRECT 4, 4, 14, 2, COL_AMBER_L
+    FMRECT 8, 9, 2, 7, COL_GREY
+    FMRECT 12, 9, 2, 7, COL_GREY
+    b       ft_done
+ft_dados:
+    FMRRECT 4, 4, 14, 5, 2, GUI_WHITE
+    FMRRECT 4, 10, 14, 5, 2, COL_AMBER_L
+    FMRRECT 4, 16, 14, 4, 2, GUI_WHITE
+    b       ft_done
+ft_recup:
+    FMCIRC 11, 11, 7, GUI_WHITE
+    FMCIRC 11, 11, 4, COL_TEAL
+    FMRECT 10, 4, 3, 3, COL_AMBER_L
     b       ft_done
 ft_done:
     ldr     x0, =line_thickness
@@ -1131,60 +1241,22 @@ fm_draw_list:
     bl      fm_toolbar_btn
     b       4f
 1:  add     w0, w20, #4
+    add     w1, w21, #6
+    ldr     x2, =fm_menus
+    mov     w3, #5
+    bl      menubar_draw
+    add     w0, w20, #470
     add     w1, w21, #4
-    mov     w2, #84
+    mov     w2, #104
     ldr     x3, =str_btn_open
     mov     w4, #0
     mov     w5, #1
     bl      fm_toolbar_btn
-    add     w0, w20, #92
+    add     w0, w20, #582
     add     w1, w21, #4
-    mov     w2, #84
+    mov     w2, #104
     ldr     x3, =str_btn_trash
     mov     w4, #1
-    mov     w5, #0
-    bl      fm_toolbar_btn
-    add     w0, w20, #180
-    add     w1, w21, #4
-    mov     w2, #96
-    ldr     x3, =str_btn_dup
-    mov     w4, #2
-    mov     w5, #0
-    bl      fm_toolbar_btn
-    add     w0, w20, #280
-    add     w1, w21, #4
-    mov     w2, #104
-    ldr     x3, =str_btn_newfolder
-    mov     w4, #11
-    mov     w5, #0
-    bl      fm_toolbar_btn
-    add     w0, w20, #388
-    add     w1, w21, #4
-    mov     w2, #104
-    ldr     x3, =str_btn_rename
-    mov     w4, #15
-    mov     w5, #0
-    bl      fm_toolbar_btn
-    add     w0, w20, #496
-    add     w1, w21, #4
-    mov     w2, #104
-    ldr     x0, =fm_cut_active
-    ldr     w0, [x0]
-    cbz     w0, 5f
-    ldr     x3, =str_btn_paste
-    b       6f
-5:  ldr     x3, =str_btn_cut
-6:  add     w0, w20, #496
-    add     w1, w21, #4
-    mov     w2, #104
-    mov     w4, #14
-    mov     w5, #0
-    bl      fm_toolbar_btn
-    add     w0, w20, #604
-    add     w1, w21, #4
-    mov     w2, #104
-    ldr     x3, =str_btn_refresh
-    mov     w4, #3
     mov     w5, #0
     bl      fm_toolbar_btn
 4:  // breadcrumb / entrada de texto (so Arquivos)
@@ -1793,17 +1865,33 @@ files_open_selected:
     cmp     w0, #0
     b.lt    8f
     mov     w20, w0
-    cmp     w20, #21
+    cmp     w20, #22
+    b.ne    1f
+    ldr     x0, =fm_pick_font
+    str     wzr, [x0]
+    ldr     x0, =fm_path_buf
+    bl      settings_font_open
+    b       9f
+1:  cmp     w20, #21
     b.ne    1f
     mov     x0, x19
     bl      fm_pia_open_dialog
     b       9f
+1:  mov     w0, w20
+    bl      pia_wm_factory_installed
+    cbnz    w0, 1f
+    ldr     x0, =str_fm_app_nao_instalado
+    bl      fm_set_status
+    b       9f
 1:  cmp     w20, #APP_EDITOR
     b.ne    1f
-    ldr     x0, =ed_filename
-    mov     x1, x19
-    bl      fm_strcpy
-    bl      editor_load
+    // Editor .pia: deixar o caminho no pedido de abertura
+    ldr     x0, =fm_path_buf
+    bl      fm_strlen
+    mov     w2, w0
+    ldr     x0, =str_editor_pedido
+    ldr     x1, =fm_path_buf
+    bl      fs_write_path
     b       fm_open_raise
 1:  cmp     w20, #APP_EMAIL
     b.ne    1f
@@ -1928,6 +2016,32 @@ md_open_loaded:
 9:  ldp     x19, x30, [sp], #16
     ret
 
+
+// fm_is_protected_entry: x0=entrada -> w0=1 se pasta da
+// estrutura v0.8 (caminho completo protegido)
+fm_is_protected_entry:
+    stp     x19, x30, [sp, #-16]!
+    mov     x19, x0
+    mov     x0, x19
+    ldr     x1, =fm_path_buf2
+    bl      fm_entry_path
+    ldr     x0, =fm_path_buf2       // app Configuracoes e
+    bl      fs_immutable_path       // dados de configuracao:
+    cbnz    w0, 7f                  // imutaveis p/ todos
+    ldr     w0, [x19, #40]
+    cbz     w0, 8f
+    ldr     x19, =fm_prot_paths
+1:  ldr     x1, [x19], #8
+    cbz     x1, 8f
+    ldr     x0, =fm_path_buf2
+    bl      strcmp
+    cbnz    w0, 1b
+7:  mov     w0, #1
+    b       9f
+8:  mov     w0, #0
+9:  ldp     x19, x30, [sp], #16
+    ret
+
 files_delete_selected:
     stp     x19, x30, [sp, #-32]!
     str     x30, [sp, #16]
@@ -1935,6 +2049,13 @@ files_delete_selected:
     bl      fm_selected_name
     cbz     x0, 9f
     mov     x19, x0
+    mov     x0, x19
+    bl      fm_is_protected_entry
+    cbz     w0, 1f
+    ldr     x0, =str_fm_protegida
+    bl      fm_set_status
+    b       9f
+1:
     ldr     w0, [x19, #40]
     cbz     w0, 1f
     // pasta: confirmacao (conteudo vai p/ Lixeira)
@@ -2023,6 +2144,13 @@ files_rename_start:
     bl      fm_selected_name
     cbz     x0, 9f
     mov     x19, x0
+    mov     x0, x19
+    bl      fm_is_protected_entry
+    cbz     w0, 1f
+    ldr     x0, =str_fm_protegida
+    bl      fm_set_status
+    b       9f
+1:
     ldr     x0, =fm_input_mode
     mov     w1, #2
     str     w1, [x0]
@@ -2138,11 +2266,14 @@ trash_restore_selected:
     mov     x0, x19
     ldr     x1, =fm_path_buf
     bl      fm_entry_path
-    // destino: raiz/<nome>
+    // destino: /Usuario/Documentos/<nome> (ou raiz)
     ldr     x0, =fm_path_buf2
-    mov     w1, #'/'
-    strb    w1, [x0]
-    add     x0, x0, #1
+    ldr     x1, =str_restore_dir
+    bl      fm_strcpy
+    ldr     x0, =fm_path_buf2
+    bl      fm_strlen
+    ldr     x1, =fm_path_buf2
+    add     x0, x1, w0, uxtw
     mov     x1, x19
     bl      fm_strcpy
     ldr     x0, =fm_path_buf
@@ -2456,34 +2587,21 @@ fm_click_common:
     b.lt    1f
     cmp     w19, #600
     b.lt    9f
-1:  cmp     w19, #88
-    b.lt    2f
-    cmp     w19, #176
-    b.lt    3f
-    cmp     w19, #276
-    b.lt    4f
-    cmp     w19, #384
-    b.lt    5f
-    cmp     w19, #492
-    b.lt    6f
-    cmp     w19, #600
-    b.lt    7f
-    cmp     w19, #708
-    b.lt    8f
+1:  cmp     w19, #466
+    b.ge    2f
+    mov     w0, w19
+    mov     w1, w20
+    ldr     x2, =fm_menus
+    mov     w3, #5
+    mov     w4, #1
+    mov     w5, #0
+    bl      menubar_click
     b       9f
-2:  bl      files_open_selected
+2:  cmp     w19, #578
+    b.ge    3f
+    bl      files_open_selected
     b       9f
 3:  bl      files_delete_selected
-    b       9f
-4:  bl      files_duplicate_selected
-    b       9f
-5:  bl      files_new_folder
-    b       9f
-6:  bl      files_rename_start
-    b       9f
-7:  bl      files_cut_paste
-    b       9f
-8:  bl      files_refresh
     b       9f
 fm_click_below:
     cbnz    w21, fm_click_rows
@@ -2549,6 +2667,10 @@ fm_click_rows:
     b.ge    9f
     ldr     x1, =tr_sel
     str     w0, [x1]
+    ldr     x1, =fm_click_direito
+    ldr     w1, [x1]
+    cbz     w1, 9f
+    bl      fm_open_menu_trash
     b       9f
 1:  ldr     x1, =fm_scroll
     ldr     w1, [x1]
@@ -2560,7 +2682,12 @@ fm_click_rows:
     str     w0, [sp, #40]
     ldr     x1, =fm_sel
     str     w0, [x1]
-    // duplo clique: mesmo id em <600ms abre
+    ldr     x1, =fm_click_direito
+    ldr     w1, [x1]
+    cbz     w1, 3f
+    bl      fm_open_menu
+    b       9f
+3:  // duplo clique: mesmo id em <600ms abre
     mov     w1, #0
     bl      fm_entry
     cbz     x0, 9f
@@ -2594,16 +2721,22 @@ fm_click_rows:
 
 
 files_click:                        // w0=lx w1=ly w2=direito
+    ldr     x3, =fm_click_direito
+    str     w2, [x3]
     mov     w3, #0
     b       fm_click_common
 trash_click:
+    ldr     x3, =fm_click_direito
+    str     w2, [x3]
     mov     w3, #1
     b       fm_click_common
 
 .ltorg
 .section .rodata,"a",@progbits
-str_trash_prefix: .asciz ".lixo/"
-str_lixo_name:    .asciz ".lixo"
+str_trash_prefix: .asciz "/Sistema/Lixeira/"
+str_trash_prefix_legado: .asciz ".lixo/"
+str_lixo_name:    .asciz "/Sistema/Lixeira"
+str_lixo_legado:  .asciz ".lixo"
 str_copy_prefix:  .asciz "copia-"
 str_btn_open:     .asciz "Abrir"
 str_btn_newfolder: .asciz "Nova"
@@ -2623,13 +2756,84 @@ str_btn_empty:    .asciz "Esvaziar"
 str_btn_confirm:  .asciz "Confirmar?"
 str_fm_q: .asciz "?"
 .align 2
-fm_kind_colors:  // topo 12 + fundo 12
+fm_str_sistema: .asciz "Sistema"
+fm_str_usuario: .asciz "Usu\303\241rio"
+fm_str_docs: .asciz "Documentos"
+fm_str_imgs: .asciz "Imagens"
+fm_str_mus: .asciz "M\303\272sicas"
+fm_str_vids: .asciz "V\303\255deos"
+fm_str_down: .asciz "Downloads"
+fm_str_fontes: .asciz "Fontes"
+fm_str_apps: .asciz "Aplicativos"
+fm_str_config: .asciz "Configura\303\247\303\265es"
+fm_str_lixeira: .asciz "Lixeira"
+fm_str_dados: .asciz "Dados"
+fm_str_recup: .asciz "Recupera\303\247\303\243o"
+.align 3
+fm_folder_kinds:
+    .quad fm_str_sistema
+    .word 12, 0
+    .quad fm_str_usuario
+    .word 13, 0
+    .quad fm_str_docs
+    .word 14, 0
+    .quad fm_str_imgs
+    .word 15, 0
+    .quad fm_str_mus
+    .word 16, 0
+    .quad fm_str_vids
+    .word 17, 0
+    .quad fm_str_down
+    .word 18, 0
+    .quad fm_str_fontes
+    .word 19, 0
+    .quad fm_str_apps
+    .word 20, 0
+    .quad fm_str_config
+    .word 21, 0
+    .quad fm_str_lixeira
+    .word 22, 0
+    .quad fm_str_dados
+    .word 23, 0
+    .quad fm_str_recup
+    .word 24, 0
+    .quad 0
+    .word 9, 0
+fm_prot_p1: .asciz "/Sistema"
+fm_prot_p2: .asciz "/Usu\303\241rio"
+fm_prot_p3: .asciz "/Sistema/Configura\303\247\303\265es"
+fm_prot_p4: .asciz "/Sistema/Fontes"
+fm_prot_p5: .asciz "/Sistema/Aplicativos"
+fm_prot_p6: .asciz "/Sistema/Dados"
+fm_prot_p7: .asciz "/Sistema/Recupera\303\247\303\243o"
+fm_prot_p8: .asciz "/Sistema/Lixeira"
+fm_prot_p9: .asciz "/Usu\303\241rio/Documentos"
+fm_prot_p10: .asciz "/Usu\303\241rio/Imagens"
+fm_prot_p11: .asciz "/Usu\303\241rio/M\303\272sicas"
+fm_prot_p12: .asciz "/Usu\303\241rio/V\303\255deos"
+fm_prot_p13: .asciz "/Usu\303\241rio/Downloads"
+str_fm_protegida: .asciz "Protegido do sistema: n\343o apaga, renomeia nem move."
+.align 3
+fm_prot_paths:
+    .quad fm_prot_p1, fm_prot_p2, fm_prot_p3, fm_prot_p4
+    .quad fm_prot_p5, fm_prot_p6, fm_prot_p7, fm_prot_p8
+    .quad fm_prot_p9, fm_prot_p10, fm_prot_p11, fm_prot_p12
+    .quad fm_prot_p13, 0
+fm_kind_colors:  // topo 25 + fundo 25
     .word 0x009FB0B4, 0x0035A468, 0x0035A4BC, 0x00D95E8E
     .word 0x008E5AA3, 0x00E86A55, 0x0035A468, 0x003A74B8
     .word 0x005F7A8A, 0x00FFB35C, 0x0035A4BC, 0x0035A468
+    .word 0x002E8A8E, 0x0035A4BC, 0x0035A468, 0x0035A4BC
+    .word 0x00D95E8E, 0x00E86A55, 0x003A74B8, 0x008E5AA3
+    .word 0x0035A468, 0x005F7A8A, 0x008A8A8A, 0x0035A4BC
+    .word 0x002E8A8E
     .word 0x005A5A5A, 0x001E7A4F, 0x001E6E7A, 0x00A32E5E
     .word 0x005A2E7A, 0x007A1E2E, 0x001E7A4F, 0x0020508A
     .word 0x00334A52, 0x00E88B3A, 0x001E6E7A, 0x001E7A4F
+    .word 0x00145A5E, 0x001E6E7A, 0x001E7A4F, 0x001E6E7A
+    .word 0x00A32E5E, 0x007A1E2E, 0x0020508A, 0x005A2E7A
+    .word 0x001E7A4F, 0x00334A52, 0x005A5A5A, 0x001E6E7A
+    .word 0x00145A5E
 str_col_name:     .asciz "Nome"
 str_col_type:     .asciz "Tipo"
 str_col_size:     .asciz "Tamanho"
@@ -2682,6 +2886,8 @@ str_btn_no:       .asciz "Nao"
 str_fm_eml:       .asciz "Arquivo .eml: leitor de e-mail ainda nao implementado"
 str_fm_folder_del: .asciz "Pasta: exclua os arquivos dentro dela"
 str_fm_open_err:  .asciz "Nao foi possivel abrir o arquivo"
+str_fm_app_nao_instalado: .asciz "Aplicativo nao instalado: restaure em Configuracoes > Aplicativos"
+str_editor_pedido: .asciz "/Sistema/Dados/editor-abrir.txt"
 .align 3
 // tabela: extensao, tipo, app (24 bytes/entrada)
 fm_ext_table:
@@ -2703,6 +2909,7 @@ fm_ext_table:
     .quad ext_mp3, str_type_audio, APP_MUSIC
     .quad ext_flac, str_type_audio, APP_MUSIC
     .quad ext_aac, str_type_audio, APP_MUSIC
+    .quad ext_m4a, str_type_audio, APP_MUSIC
     .quad ext_mid, str_type_midi, APP_MIDI
     .quad ext_midi, str_type_midi, APP_MIDI
     .quad ext_avi, str_type_video, APP_VIDEO
@@ -2713,6 +2920,8 @@ fm_ext_table:
     .quad ext_ppt, str_type_slides, APP_SLIDES
     .quad ext_eml, str_type_email, APP_EMAIL
     .quad ext_pia, str_type_pia, 21
+    .quad ext_ttf, str_type_font, 22
+    .quad ext_otf, str_type_font, 22
     .quad 0, 0, 0
 ext_txt: .asciz "txt"
 ext_md: .asciz "md"
@@ -2732,6 +2941,7 @@ ext_wav: .asciz "wav"
 ext_mp3: .asciz "mp3"
 ext_flac: .asciz "flac"
 ext_aac: .asciz "aac"
+ext_m4a: .asciz "m4a"
 ext_mid: .asciz "mid"
 ext_midi: .asciz "midi"
 ext_avi: .asciz "avi"
@@ -2742,6 +2952,9 @@ ext_odp: .asciz "odp"
 ext_ppt: .asciz "ppt"
 ext_eml: .asciz "eml"
 ext_pia: .asciz "pia"
+ext_ttf: .asciz "ttf"
+ext_otf: .asciz "otf"
+str_type_font: .asciz "Fonte"
 
 .section .data,"aw",@progbits
 .align 3
@@ -2765,8 +2978,8 @@ tr_entries: .space FM_MAX*FM_ENT
 fm_name_buf: .space 64
 fm_prefix:   .space 32
 fm_prefix_len: .word 0
-fm_tmp_entry: .space 40
-fm_tmp_entry2: .space 40
+fm_tmp_entry: .space 48
+fm_tmp_entry2: .space 48
 fm_entries2: .space FM_MAX*FM_ENT
 fm_dirents:  .space FM_MAX*48
 tr_dirents:  .space FM_MAX*48
@@ -2774,6 +2987,8 @@ fm_tree_dirents: .space FM_MAX*48
 fm_tree:     .space FM_MAX*48
 fm_tree_count: .word 0
 fm_cur_id:   .word 0
+fm_home_done: .word 0
+fm_home_buf: .space 128
 fm_exp_ids:  .space 32*4
 fm_space_buf: .space 32
 fm_path_buf: .space 256
@@ -2788,6 +3003,7 @@ fm_last_click_id: .word 0
 fm_last_click_ms: .quad 0
 fm_pia_dialog: .word 0
 fm_pick_wallpaper: .word 0
+fm_pick_font: .word 0
 fm_pia_size:   .word 0
 fm_pia_path:   .space 256
 fm_pia_name:   .space 64
@@ -2795,4 +3011,279 @@ fm_pia_version: .space 64
 fm_num_buf:  .space 32
 fm_copy_buf: .space 524288
 
+.section .text,"ax",@progbits
+
+.section .text,"ax",@progbits
+// ---------- menu contextual do Gerenciador/Lixeira ----------
+fm_open_menu:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    // protegido? desativa renomear/excluir
+    ldr     x0, =fm_sel
+    ldr     w0, [x0]
+    mov     w1, #0
+    bl      fm_entry
+    cbz     x0, 1f
+    bl      fm_is_protected_entry
+    mov     w21, w0
+    b       2f
+1:  mov     w21, #0
+2:  ldr     x22, =fm_menu_items
+    str     w21, [x22, #44]         // renomear (item 2)
+    str     w21, [x22, #92]        // excluir (item 5)
+    ldr     x0, =mouse_x
+    ldr     w0, [x0]
+    ldr     x1, =mouse_y
+    ldr     w1, [x1]
+    mov     x2, x22
+    mov     w3, #8
+    mov     w4, #1
+    mov     w5, #0
+    bl      menu_ctx_open
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+fm_open_menu_trash:
+    stp     x29, x30, [sp, #-16]!
+    ldr     x0, =mouse_x
+    ldr     w0, [x0]
+    ldr     x1, =mouse_y
+    ldr     w1, [x1]
+    ldr     x2, =fm_menu_trash_items
+    mov     w3, #3
+    mov     w4, #1
+    mov     w5, #1
+    bl      menu_ctx_open
+    ldp     x29, x30, [sp], #16
+    ret
+
+// fm_menu_action: w0=id
+fm_menu_action:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     w19, w0
+    cmp     w19, #1
+    b.ne    1f
+    bl      files_open_selected
+    b       9f
+1:  cmp     w19, #3
+    b.ne    1f
+    bl      files_rename_start
+    b       9f
+1:  cmp     w19, #4
+    b.ne    1f
+    bl      files_duplicate_selected
+    b       9f
+1:  cmp     w19, #5
+    b.ne    1f
+    bl      files_cut_paste
+    b       9f
+1:  cmp     w19, #6
+    b.ne    1f
+    bl      files_delete_selected
+    b       9f
+1:  cmp     w19, #7
+    b.ne    1f
+    bl      files_new_folder
+    b       9f
+1:  cmp     w19, #8
+    b.ne    1f
+    bl      fm_properties
+    b       9f
+1:  cmp     w19, #11
+    b.ne    1f
+    bl      trash_restore_selected
+    b       9f
+1:  cmp     w19, #12
+    b.ne    1f
+    bl      trash_empty
+    b       9f
+1:  cmp     w19, #13
+    b.ne    1f
+    bl      trash_refresh
+    b       9f
+1:  cmp     w19, #14
+    b.ne    1f
+    bl      files_refresh
+    b       9f
+1:  cmp     w19, #15
+    b.ne    1f
+    bl      files_back
+    b       9f
+1:  cmp     w19, #16
+    b.ne    9f
+    ldr     x0, =fm_str_ajuda
+    bl      fm_set_status
+9:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// fm_properties: estado com nome e tamanho do selecionado
+fm_properties:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    ldr     x0, =fm_sel
+    ldr     w0, [x0]
+    mov     w1, #0
+    bl      fm_entry
+    cbz     x0, 9f
+    mov     x19, x0
+    ldr     x20, =fm_prop_buf
+    mov     x21, x20
+    ldr     x0, =fm_str_prop
+    bl      fm_prop_cat
+    mov     x0, x19                 // nome na entrada @0
+    bl      fm_prop_cat
+    ldr     w0, [x19, #32]          // tamanho (ver fm_entry)
+    cbz     w0, 1f
+    ldr     x0, =fm_str_prop_size
+    bl      fm_prop_cat
+    ldr     w0, [x19, #32]
+    bl      fm_prop_num
+    ldr     x0, =fm_str_prop_bytes
+    bl      fm_prop_cat
+1:  strb    wzr, [x21]
+    ldr     x0, =fm_status
+    str     x20, [x0]
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+fm_prop_num:                        // w0=numero; anexa em x21
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    sub     sp, sp, #16
+    mov     x19, sp
+    mov     w20, #0
+    cbnz    w0, 1f
+    mov     w1, #'0'
+    strb    w1, [x21], #1
+    b       3f
+1:  cbz     w0, 2f
+    mov     w1, #10
+    udiv    w2, w0, w1
+    msub    w3, w2, w1, w0
+    add     w3, w3, #'0'
+    strb    w3, [x19, x20]
+    add     w20, w20, #1
+    mov     w0, w2
+    b       1b
+2:  cbz     w20, 3f
+    sub     w20, w20, #1
+    ldrb    w1, [x19, x20]
+    strb    w1, [x21], #1
+    b       2b
+3:  add     sp, sp, #16
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+fm_prop_cat:                        // x0=str; anexa em x21
+    ldrb    w1, [x0], #1
+    cbz     w1, 1f
+    strb    w1, [x21], #1
+    b       fm_prop_cat
+1:  ret
+
+.section .rodata,"a",@progbits
+fm_str_prop: .asciz "Propriedades: "
+fm_str_prop_size: .asciz " - "
+fm_str_prop_bytes: .asciz " bytes"
+fm_m_abrir: .asciz "Abrir"
+fm_m_abrir_com: .asciz "Abrir com..."
+fm_m_renomear: .asciz "Renomear"
+fm_m_duplicar: .asciz "Duplicar"
+fm_m_mover: .asciz "Mover (recortar)"
+fm_m_excluir: .asciz "Excluir"
+fm_m_nova: .asciz "Nova pasta"
+fm_m_prop: .asciz "Propriedades"
+fm_m_restaurar: .asciz "Restaurar"
+fm_m_esvaziar: .asciz "Esvaziar lixeira"
+fm_m_atualizar: .asciz "Atualizar"
+.align 3
+fm_menu_items:
+    .quad fm_m_abrir
+    .word 1, 0
+    .quad fm_m_abrir_com
+    .word 2, 1
+    .quad fm_m_renomear
+    .word 3, 0
+    .quad fm_m_duplicar
+    .word 4, 0
+    .quad fm_m_mover
+    .word 5, 0
+    .quad fm_m_excluir
+    .word 6, 0
+    .quad fm_m_nova
+    .word 7, 0
+    .quad fm_m_prop
+    .word 8, 0
+fm_menu_trash_items:
+    .quad fm_m_restaurar
+    .word 11, 0
+    .quad fm_m_esvaziar
+    .word 12, 0
+    .quad fm_m_atualizar
+    .word 13, 0
+.section .bss,"aw",@nobits
+fm_click_direito: .word 0
+fm_prop_buf: .space 160
+.section .text,"ax",@progbits
+.section .rodata,"a",@progbits
+fm_m_arquivo: .asciz "Arquivo"
+fm_m_editar: .asciz "Editar"
+fm_m_ver: .asciz "Ver"
+fm_m_ir: .asciz "Ir"
+fm_m_ajuda: .asciz "Ajuda"
+fm_m_atualizar2: .asciz "Atualizar"
+fm_m_voltar: .asciz "Voltar"
+fm_m_sobre: .asciz "Sobre o Gerenciador"
+.align 3
+fm_menu_arquivo:
+    .quad fm_m_abrir
+    .word 1, 0
+    .quad fm_m_nova
+    .word 7, 0
+    .quad fm_m_prop
+    .word 8, 0
+fm_menu_editar:
+    .quad fm_m_renomear
+    .word 3, 0
+    .quad fm_m_duplicar
+    .word 4, 0
+    .quad fm_m_mover
+    .word 5, 0
+    .quad fm_m_excluir
+    .word 6, 0
+fm_menu_ver:
+    .quad fm_m_atualizar2
+    .word 14, 0
+fm_menu_ir:
+    .quad fm_m_voltar
+    .word 15, 0
+fm_menu_ajuda:
+    .quad fm_m_sobre
+    .word 16, 0
+fm_menus:
+    .quad fm_m_arquivo, fm_menu_arquivo
+    .word 3, 0
+    .quad fm_m_editar, fm_menu_editar
+    .word 4, 0
+    .quad fm_m_ver, fm_menu_ver
+    .word 1, 0
+    .quad fm_m_ir, fm_menu_ir
+    .word 1, 0
+    .quad fm_m_ajuda, fm_menu_ajuda
+    .word 1, 0
+.section .text,"ax",@progbits
+.section .rodata,"a",@progbits
+fm_str_ajuda: .asciz "Gerenciador de arquivos - Desenvolvido por tiagoclc"
+.section .text,"ax",@progbits
+.section .rodata,"a",@progbits
+str_restore_dir: .asciz "/Usu\303\241rio/Documentos/"
 .section .text,"ax",@progbits

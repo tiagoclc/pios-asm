@@ -1,20 +1,39 @@
-PiOS-ASM v0.6 - Raspberry Pi 3, 100% assembly AArch64
+PiOS-ASM v0.8 - Raspberry Pi 3/4/5, 100% assembly AArch64
+Desenvolvido por tiagoclc.
 
-Consola serie (GPIO 14/15, 115200) ou teclado USB (comando usb).
-Comandos: help, info, uptime, echo, clear, gui,
-sdinfo, mbr, ls, cat, write, rm, sdtest, usb,
-net (Ethernet DHCP/ARP/ping), tcp IP PORTA [texto],
-bt (Bluetooth HCI), beep, som, reboot, halt.
+Primeiro início de sessão: usuário guard, senha inicial
+1234. Troque a senha quando o sistema pedir (ou depois em
+Configurações > Usuários). Administrador tem os mesmos
+poderes do guard; usuário comum só mexe na pasta dele e
+nos aplicativos dele.
 
-Na GUI (comando gui): 18 apps - Terminal, Sobre, Editor,
-Calendario, Calculadora, Relogio, Minesweeper, Monitor,
-MIDI, Imagens, Musica, Email, Mensagens, Video, Audio,
-Folha de Calculo, Apresentacoes e 3D.
-Janelas: m mover, r redimensionar, z min, x max,
-Ctrl-T alt+tab, l gaveta de apps, q sai.
-O editor abre/guarda nota.txt neste sistema de ficheiros.
-Exemplos de media nesta particao: tema.mid, escala.mid,
-teste.wav/flac/mp3/bmp/png/gif/jpg/svg/psd, video.avi,
-folha.csv, slides.prs.
-Email e texto simples sem TLS (rede local); Mensagens e
-chat LAN proprio, nao e WhatsApp.
+Console serial (GPIO 14/15, 115200) ou teclado/mouse USB.
+Comandos: help, info, placa, uptime, echo, clear, gui,
+sdinfo, mbr, ls, cat, write, rm, sdtest, usb, net, bt,
+nucleo, heap, tarefas, ntp, eco, tcp, beep, som, reboot,
+halt. Sem RTC no Pi 3: a hora acerta por NTP (comando ntp)
+ou em Configurações > Data e hora.
+
+Na GUI: 18 aplicativos de fábrica - Terminal, Editor,
+Calendário, Calculadora, Relógio, Campo Minado, Monitor,
+MIDI, Imagens, Música, E-mail, Vídeo, Planilha,
+Apresentações, 3D, Gerenciador de Arquivos, Lixeira e
+Configurações. Janelas: minimizar/maximizar à esquerda,
+fechar à direita; Ctrl-T Alt+Tab, l gaveta de aplicativos,
+roda do mouse rola a janela sob o cursor, q sai para a
+console (Ctrl-Q sai sempre).
+
+Pastas: /Sistema (aplicativos, fontes, configurações,
+dados, recuperação, lixeira, sons) e /Usuário, com pasta
+própria por usuário. Exemplos em Documentos, Imagens,
+Músicas (teste.mp3, exemplo.aac, exemplo.m4a), Vídeos e
+Downloads (aplicativos .pia de teste em assembly/C/Rust,
+e-mails .eml para importar e Caladea-Regular.ttf para
+instalar a fonte). E-mail é POP3/SMTP sem TLS por enquanto
+(rede local); não há WhatsApp. SSH ainda não tem servidor:
+fica para depois da fase TLS, só guard/administradores com
+usuário e senha, desligado por padrão em Configurações >
+SSH.
+
+Nada foi testado num Raspberry Pi real ainda: só QEMU
+raspi3b (Pi 3) e Unicorn. Pi 4/Pi 5 estão por provar.

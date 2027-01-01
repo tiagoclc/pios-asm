@@ -1,0 +1,36 @@
+From: relatorios@exemplo.pt
+To: eu@exemplo.pt
+Subject: Relatorio com anexos
+Date: Thu, 01 Jan 2027 11:00:00 +0000
+Message-ID: <relatorio2@pios.local>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="MIX2"
+
+--MIX2
+Content-Type: multipart/alternative; boundary="ALT2"
+
+--ALT2
+Content-Type: text/plain; charset=utf-8
+
+Segue o relatorio em anexo.
+--ALT2
+Content-Type: text/html; charset=utf-8
+
+<html><body><h2>Relatório</h2><p>Segue o <b>relatório</b> em anexo.</p></body></html>
+--ALT2--
+--MIX2
+Content-Type: text/plain; name="relatorio.txt"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="relatorio.txt"
+
+UmVsYXRvcmlvIGRlIHZlbmRhcwpDYWZlOiA0MiB1bmlkYWRlcwpUb3RhbDogMjksNDAgRVVSCg==
+
+--MIX2
+Content-Type: image/png; name="logo.png"
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="logo.png"
+
+iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGN40W1FEmIY1TCqYfhq
+AAC/j60Q63UFGQAAAABJRU5ErkJggg==
+
+--MIX2--

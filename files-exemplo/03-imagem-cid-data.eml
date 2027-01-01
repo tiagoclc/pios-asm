@@ -1,0 +1,22 @@
+From: design@exemplo.pt
+To: eu@exemplo.pt
+Subject: Imagem embutida
+Date: Thu, 01 Jan 2027 12:00:00 +0000
+Message-ID: <imagem3@pios.local>
+MIME-Version: 1.0
+Content-Type: multipart/related; boundary="REL3"
+
+--REL3
+Content-Type: text/html; charset=utf-8
+
+<html><body><h1>Logotipo</h1><img src="cid:logo@pios" alt="Logotipo PagLev" width="64" height="64"><p>Imagem data:</p><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGN40W1FEmIY1TCqYfhqAAC/j60Q63UFGQAAAABJRU5ErkJggg==" alt="Quadrado laranja" width="32" height="32"><img src="https://exemplo.pt/foto.png" alt="Foto remota HTTPS"></body></html>
+--REL3
+Content-Type: image/png
+Content-Transfer-Encoding: base64
+Content-ID: <logo@pios>
+Content-Disposition: inline; filename="logo.png"
+
+iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGN40W1FEmIY1TCqYfhq
+AAC/j60Q63UFGQAAAABJRU5ErkJggg==
+
+--REL3--
