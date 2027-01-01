@@ -29,6 +29,27 @@ STUBS = r"""
 .globl fs_mount, fs_read_file, fs_write_file, strcmp
 .globl print_string, putc, print_dec, print_hex
 .globl fb_ptr, fb_pitch, fs_slots, fs_table, font_data
+.globl soft_shadow_rounded, gradient_rounded_rect, blend_rounded_rect
+.globl text_width, fill_rounded_rect, fill_circle, fill_tri_right
+.globl fill_tri_left, icon_tile, draw_app_icon_glyph, draw_text_title
+.globl mouse_x, mouse_y, icon_sc256, wp_set_current_image
+wp_set_current_image:
+    mov w0, #-1
+    ret
+soft_shadow_rounded:
+gradient_rounded_rect:
+blend_rounded_rect:
+fill_rounded_rect:
+fill_circle:
+fill_tri_right:
+fill_tri_left:
+icon_tile:
+draw_app_icon_glyph:
+draw_text_title:
+    ret
+text_width:
+    mov w0, #0
+    ret
 app_geom:
     mov w0, #100
     mov w1, #50
@@ -73,6 +94,9 @@ print_hex:
 fb_ptr: .quad stub_fb
 fb_pitch: .word 4096
 fs_slots: .word 0
+mouse_x: .word 0
+mouse_y: .word 0
+icon_sc256: .word 256
 .section .bss,"aw",@nobits
 .align 3
 fs_table: .space 4096
@@ -138,6 +162,9 @@ class VM:
         # MMIO do Pi (PWM/GPIO/clock) a zero: FIFO nunca cheia
         self.uc.mem_map(0x3F000000, 0x400000)
         self.syms = syms
+        # Ligar FP/NEON como o boot.S faz (CPACR_EL1.FPEN=3)
+        from unicorn.arm64_const import UC_ARM64_REG_CPACR_EL1
+        self.uc.reg_write(UC_ARM64_REG_CPACR_EL1, 3 << 20)
         self.sp_reg = UC_ARM64_REG_SP
         self.lr_reg = UC_ARM64_REG_LR
 

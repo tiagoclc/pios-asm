@@ -2671,11 +2671,11 @@ mail_str_cursor:    .asciz "_"
 mail_str_crlf:      .asciz "\r\n"
 mail_str_crlf2:     .asciz "\r\n\r\n"
 mail_str_cfg_loaded:.asciz "Configuracao carregada de mail.cfg."
-mail_str_cfg_none:  .asciz "Sem mail.cfg: preenche Config e Guardar."
+mail_str_cfg_none:  .asciz "Sem mail.cfg: preenche Config e Salvar."
 mail_str_cfg_saved: .asciz "mail.cfg guardado no PiOSFS."
-mail_str_cfg_save_err:.asciz "Erro ao guardar mail.cfg (SD/PiOSFS?)."
+mail_str_cfg_save_err:.asciz "Erro ao salvar mail.cfg (SD/PiOSFS?)."
 mail_str_cfg_note:  .asciz "Sem TLS: so servidor local. Senha em texto simples no cartao!"
-mail_str_cfg_bad_pop:.asciz "Config POP3 incompleta (IP/utilizador) - ve Config."
+mail_str_cfg_bad_pop:.asciz "Config POP3 incompleta (IP/usuario) - ve Config."
 mail_str_cfg_bad_smtp:.asciz "Config SMTP incompleta (IP/de) - ve Config."
 mail_str_cfg_bad_chat:.asciz "Config chat incompleta (IP) - ve Config."
 mail_str_no_net:    .asciz "Sem rede/IP: corre 'net' na shell primeiro."
@@ -2723,7 +2723,7 @@ mail_str_btn_compose:.asciz "Escrever"
 mail_str_btn_config:.asciz "Config"
 mail_str_btn_back:  .asciz "Voltar"
 mail_str_btn_send:  .asciz "Enviar"
-mail_str_btn_save:  .asciz "Guardar"
+mail_str_btn_save:  .asciz "Salvar"
 mail_str_btn_load:  .asciz "Carregar"
 mail_str_btn_connect:.asciz "Ligar"
 mail_str_btn_disconnect:.asciz "Desligar"
@@ -2776,4 +2776,169 @@ mail_draw_scratch:.space 128
 mail_outq:      .space 8192
 mail_store:     .space MAIL_MAX_MSGS*MAIL_MSG_STRIDE
 
+.section .text,"ax",@progbits
+
+// ============================================================
+// mail_open_eml: x0=caminho .eml -> w0=0 ok / -1 erro
+// Le o arquivo do PiOSFS, extrai Subject:/From: e o corpo
+// (apos a linha em branco) para uma entrada da lista e abre
+// em modo leitura. Cabecalhos dobrados e MIME nao sao
+// descodificados (texto como esta, honesto).
+// ============================================================
+mail_open_eml:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    ldr     x1, =mail_eml_buf
+    mov     w2, #8191
+    bl      fs_read_path
+    cmp     w0, #0
+    b.le    mail_eml_fail
+    mov     w19, w0                // bytes lidos
+    ldr     x0, =mail_eml_buf
+    strb    wzr, [x0, x19]
+    // entrada destino: acrescenta ou reutiliza a ultima
+    ldr     x0, =mail_count
+    ldr     w20, [x0]
+    cmp     w20, #MAIL_MAX_MSGS
+    b.lt    1f
+    mov     w20, #(MAIL_MAX_MSGS - 1)
+    b       2f
+1:  add     w21, w20, #1
+    str     w21, [x0]
+2:  ldr     w1, =MAIL_MSG_STRIDE
+    mul     w1, w20, w1
+    ldr     x21, =mail_store
+    add     x21, x21, w1, uxtw     // entrada
+    // limpar entrada
+    mov     w1, #0
+3:  cmp     w1, #MAIL_MSG_STRIDE
+    b.ge    4f
+    strb    wzr, [x21, x1]
+    add     w1, w1, #1
+    b       3b
+4:  ldr     x22, =mail_eml_buf     // cursor
+    add     x23, x22, x19          // fim
+mail_eml_hdr:
+    cmp     x22, x23
+    b.ge    mail_eml_body
+    ldrb    w0, [x22]
+    cmp     w0, #'\n'
+    b.eq    mail_eml_body_start
+    cmp     w0, #'\r'
+    b.ne    5f
+    add     x22, x22, #1
+    b       mail_eml_hdr
+5:  // Subject: / From: (sem caixa no primeiro carater nao)
+    ldr     x0, =mail_str_subject_hdr
+    mov     x1, x22
+    bl      mail_eml_prefix
+    cbz     w0, 6f
+    add     x22, x22, #8
+    add     x0, x21, #MAIL_MSG_SUBJ
+    mov     w1, #79
+    bl      mail_eml_line
+    b       mail_eml_hdr
+6:  ldr     x0, =mail_str_from_hdr
+    mov     x1, x22
+    bl      mail_eml_prefix
+    cbz     w0, 7f
+    add     x22, x22, #5
+    add     x0, x21, #MAIL_MSG_FROM
+    mov     w1, #63
+    bl      mail_eml_line
+    b       mail_eml_hdr
+7:  // saltar linha
+    cmp     x22, x23
+    b.ge    mail_eml_body
+    ldrb    w0, [x22], #1
+    cmp     w0, #'\n'
+    b.ne    7b
+    b       mail_eml_hdr
+mail_eml_body_start:
+    add     x22, x22, #1
+mail_eml_body:
+    add     x0, x21, #MAIL_MSG_BODY
+    mov     w1, #0
+8:  cmp     x22, x23
+    b.ge    9f
+    cmp     w1, #1023
+    b.ge    9f
+    ldrb    w2, [x22], #1
+    cmp     w2, #'\r'
+    b.eq    8b
+    strb    w2, [x0, x1]
+    add     w1, w1, #1
+    b       8b
+9:  ldr     x0, =mail_sel
+    str     w20, [x0]
+    ldr     x0, =mail_mode
+    mov     w1, #MAIL_MODE_READ
+    str     w1, [x0]
+    ldr     x0, =mail_read_scroll
+    str     wzr, [x0]
+    ldr     x0, =mail_str_eml_ok
+    bl      mail_set_status
+    mov     w0, #0
+    b       mail_eml_done
+mail_eml_fail:
+    ldr     x0, =mail_str_eml_fail
+    bl      mail_set_status
+    mov     w0, #-1
+mail_eml_done:
+    ldr     x30, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// mail_eml_prefix: x0=prefixo x1=texto -> w0=1 se comeca assim
+mail_eml_prefix:
+    mov     w2, #0
+1:  ldrb    w3, [x0, x2]
+    cbz     w3, 2f
+    ldrb    w4, [x1, x2]
+    cmp     w3, w4
+    b.ne    3f
+    add     w2, w2, #1
+    b       1b
+2:  mov     w0, #1
+    ret
+3:  mov     w0, #0
+    ret
+
+// mail_eml_line: x0=dst w1=max; copia de x22 ate \n (salta
+// espacos iniciais), avanca x22 para depois do \n. Usa x23=fim.
+mail_eml_line:
+    mov     w2, #0
+1:  cmp     x22, x23
+    b.ge    4f
+    ldrb    w3, [x22]
+    cmp     w3, #' '
+    b.ne    2f
+    add     x22, x22, #1
+    b       1b
+2:  cmp     x22, x23
+    b.ge    4f
+    ldrb    w3, [x22], #1
+    cmp     w3, #'\n'
+    b.eq    4f
+    cmp     w3, #'\r'
+    b.eq    2b
+    cmp     w2, w1
+    b.ge    2b
+    strb    w3, [x0, x2]
+    add     w2, w2, #1
+    b       2b
+4:  strb    wzr, [x0, x2]
+    ret
+
+.section .rodata,"a",@progbits
+mail_str_subject_hdr: .asciz "Subject:"
+mail_str_from_hdr:    .asciz "From:"
+mail_str_eml_ok:      .asciz "Arquivo .eml aberto."
+mail_str_eml_fail:    .asciz "Nao foi possivel abrir o .eml."
+.section .bss,"aw",@nobits
+mail_eml_buf: .space 8192
 .section .text,"ax",@progbits

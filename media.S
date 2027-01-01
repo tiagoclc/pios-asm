@@ -76,11 +76,12 @@
 //     completo p/ 8/16/24bit, mono/estereo c/ decorrelacao,
 //     fixed/LPC/verbatim/constante, Rice c/ escape; decodifica
 //     p/ PCM em memoria, max 524288 frames estereo no buffer PCM);
-//     MP3 e AAC: SO parser de metadados (ID3v2, frames MPEG,
-//     Xing, ADTS) - descodificador NAO implementado (ver nota
-//     em md_mp3_parse). Ordem de viabilidade futura: MP3
-//     (tabelas Huffman/IMDCT/polyphase grandes mas conhecidas)
-//     antes de AAC (bancos de filtros + SBR/PS = muito maior).
+//     MP3 completo (mp3.S): MPEG-1/2/2.5 Layer III, Huffman,
+//     reservatorio, IMDCT, sintese polifasica, MS/intensidade,
+//     VBR, ID3/Xing ignorados; descodifica p/ PCM16 (teto
+//     4194304 frames estereo). AAC: SO parser de metadados
+//     (ADTS) - e o proximo codec na ordem do usuario, depois
+//     H.264.
 //   Video: MJPEG em AVI (parse RIFF, frames JPEG, play/pause,
 //     timeline, cortar inicio/fim, extrair frame .jpg, guardar
 //     corte e juntar dois clips no PiOSFS); frames JPEG soltos
@@ -5898,11 +5899,10 @@ flac_pred_ret:
     ldp     x19, x20, [sp], #48
     ret
 
-// ---------- MP3 / AAC: so metadados ----------
-// Descodificador MP3 (Huffman+IMDCT+polyphase) e AAC
-// (MDCT+SBR/PS) NAO implementados: tabelas e bancos de
-// filtros sao um projeto a parte. Aqui: ID3v2, frames,
-// bitrate/taxa/canais/duracao estimados com rigor.
+// ---------- MP3: metadados; AAC: so metadados ----------
+// Aqui: ID3v2, frames, bitrate/taxa/canais. O descodificador
+// MP3 completo esta em mp3.S (md_mp3_decode). AAC continua so
+// metadados ate a proxima versao de codec.
 md_mp3_parse:
     stp     x19, x20, [sp, #-80]!
     stp     x21, x22, [sp, #16]
@@ -5973,7 +5973,7 @@ mp3_loop:
     GP      x1, mp3_br_v2
     b       2f
 1:  GP      x1, mp3_br_v1
-2:  ldrb    w1, [x1, x0]
+2:  ldrh    w1, [x1, w0, uxtw #1]
     SV      md_mp3_bitrate, w1
     lsr     w0, w24, #2
     and     w0, w0, #3              // indice taxa
@@ -6127,6 +6127,8 @@ md_music_parse:
     bl      md_ext_is
     cbnz    w0, 3f
     bl      md_mp3_parse
+    cbnz    w0, 4f
+    bl      md_mp3_decode
     b       4f
 1:  bl      md_wav_parse
     b       4f
@@ -8634,7 +8636,7 @@ md_draw_music:
     GV      w1, md_wy
     add     w1, w1, #52
     mov     w2, #118
-    mov     w3, #18
+    mov     w3, #0                 // raio 0 = squircle 22,4%
     ldr     w4, =0x00D95E8E
     ldr     w5, =0x007A1E2E
     bl      icon_tile
@@ -8684,7 +8686,7 @@ md_draw_music:
     ldr     w3, =MD_INK
     bl      md_dec
     GV      w0, md_aud_fmt
-    cmp     w0, #3
+    cmp     w0, #4
     b.ge    md_music_meta
     // duracao
     GV      w0, md_aud_rate
@@ -8700,6 +8702,20 @@ md_draw_music:
     add     w0, w19, #248
     mov     w1, #140
     ldr     x2, [sp, #40]
+    ldr     w3, =MD_INK
+    bl      md_dec
+    GV      w0, md_aud_fmt
+    cmp     w0, #3
+    b.ne    1f
+    add     w0, w19, #134
+    mov     w1, #164
+    GP      x2, md_str_bitrate
+    ldr     w3, =MD_MUTED
+    bl      md_text
+    add     w0, w19, #248
+    mov     w1, #164
+    GV      w2, md_mp3_bitrate
+    mov     x2, x2
     ldr     w3, =MD_INK
     bl      md_dec
 1:  // forma de onda em cartao
@@ -9359,7 +9375,17 @@ act_img:
     eor     w0, w0, #1
     SV      md_img_grey, w0
     b       act_ret
-5:  mov     w0, #MD_APP_IMG
+5:  cmp     w20, #5
+    b.ne    6f
+    bl      wp_set_current_image
+    cbz     w0, 7f
+    GP      x0, md_str_wpfail
+    bl      md_set_status
+    b       act_ret
+7:  GP      x0, md_str_wpok
+    bl      md_set_status
+    b       act_ret
+6:  mov     w0, #MD_APP_IMG
     bl      md_scan
     mov     w0, #MD_APP_IMG
     bl      md_open_current
@@ -9531,7 +9557,7 @@ act_ret:
 md_music_play:
     stp     x29, x30, [sp, #-16]!
     GV      w0, md_aud_fmt
-    cmp     w0, #3
+    cmp     w0, #4
     b.ge    1f
     GV      x0, md_aud_ptr
     GV      w1, md_aud_frames
@@ -10453,8 +10479,8 @@ md_tick_ret:
 // ------------------------------------------------------------
 .section .rodata,"a",@progbits
 .align 3
-md_str_files:    .asciz "Ficheiros"
-md_str_nofiles:  .asciz "(sem ficheiros)"
+md_str_files:    .asciz "Arquivos"
+md_str_nofiles:  .asciz "(sem arquivos)"
 md_str_nofiles2: .asciz "no PiOSFS"
 md_str_embed:    .asciz "(exemplos embutidos)"
 md_str_midi_ok:  .asciz "MIDI pronto: Tocar ou piano."
@@ -10465,17 +10491,17 @@ md_str_mp4_ok:   .asciz "MP4: so metadados (H.264 nao)."
 md_str_audio_ok: .asciz "Audio pronto p/ editar."
 md_str_sheet_ok: .asciz "Escreve na celula; = formula."
 md_str_slides_ok:.asciz "Setas navegam; clica e escreve."
-md_str_badfmt:   .asciz "Formato nao suportado ou ficheiro invalido."
+md_str_badfmt:   .asciz "Formato nao suportado ou arquivo invalido."
 md_str_noimg:    .asciz "Sem imagem descodificada."
-md_str_nodecoder:.asciz "MP3/AAC: descodificador nao implementado."
-md_str_nodecoder2:.asciz "So metadados. WAV/FLAC tocam."
+md_str_nodecoder:.asciz "AAC: decodificador ainda nao implementado."
+md_str_nodecoder2:.asciz "So metadados. WAV, FLAC e MP3 tocam."
 md_str_jpegprog: .asciz "JPEG progressivo nao suportado."
 md_str_h264:     .asciz "H.264 nao descodificado (VCHIQ/GPU)."
 md_str_h264b:    .asciz "MJPEG em AVI toca e edita."
 md_str_playing:  .asciz "A tocar..."
 md_str_volset:   .asciz "Volume ajustado."
 md_str_saved:    .asciz "Guardado no PiOSFS."
-md_str_savefail: .asciz "Falhou guardar (PiOSFS v2/SD?)."
+md_str_savefail: .asciz "Falhou ao salvar (PiOSFS/SD?)."
 md_str_savedavi: .asciz "Corte guardado: corte.avi"
 md_str_savedjoin:.asciz "Junto guardado: junto.avi"
 md_str_savedframe:.asciz "Frame guardado: frame.jpg"
@@ -10610,12 +10636,15 @@ md_btn_img:
     .quad md_btn_img_l2
     .quad md_btn_img_l3
     .quad md_btn_img_l4
-    .quad 0
+    .quad md_btn_img_l5
 md_btn_img_l0: .asciz "Anterior"
-md_btn_img_l1: .asciz "Seguinte"
+md_btn_img_l1: .asciz "Proxima"
 md_btn_img_l2: .asciz "Zoom"
-md_btn_img_l3: .asciz "Cinzento"
+md_btn_img_l3: .asciz "Cinza"
 md_btn_img_l4: .asciz "Atualizar"
+md_btn_img_l5: .asciz "Fundo"
+md_str_wpok: .asciz "Plano de fundo definido."
+md_str_wpfail: .asciz "Nao foi possivel definir o fundo."
 .align 3
 md_btn_music:
     .quad md_btn_music_l0
@@ -10639,7 +10668,7 @@ md_btn_video:
 md_btn_video_l0: .asciz "Tocar"
 md_btn_video_l1: .asciz "Ini"
 md_btn_video_l2: .asciz "Fim"
-md_btn_video_l3: .asciz "Guardar"
+md_btn_video_l3: .asciz "Salvar"
 md_btn_video_l4: .asciz "Frame"
 md_btn_video_l5: .asciz "Juntar"
 .align 3
@@ -10655,7 +10684,7 @@ md_btn_audioed_l1: .asciz "Corte ini"
 md_btn_audioed_l2: .asciz "Corte fim"
 md_btn_audioed_l3: .asciz "Vol +"
 md_btn_audioed_l4: .asciz "Fade"
-md_btn_audioed_l5: .asciz "Guardar"
+md_btn_audioed_l5: .asciz "Salvar"
 .align 3
 md_btn_sheet:
     .quad md_btn_sheet_l0
@@ -10665,7 +10694,7 @@ md_btn_sheet:
     .quad md_btn_sheet_l4
     .quad 0
 md_btn_sheet_l0: .asciz "Abrir"
-md_btn_sheet_l1: .asciz "Guardar"
+md_btn_sheet_l1: .asciz "Salvar"
 md_btn_sheet_l2: .asciz "Exemplo"
 md_btn_sheet_l3: .asciz "Limpar"
 md_btn_sheet_l4: .asciz "Somar"
@@ -10678,9 +10707,9 @@ md_btn_slides:
     .quad md_btn_slides_l4
     .quad 0
 md_btn_slides_l0: .asciz "Anterior"
-md_btn_slides_l1: .asciz "Seguinte"
+md_btn_slides_l1: .asciz "Proximo"
 md_btn_slides_l2: .asciz "Nova"
-md_btn_slides_l3: .asciz "Guardar"
+md_btn_slides_l3: .asciz "Salvar"
 md_btn_slides_l4: .asciz "Abrir"
 .align 3
 md_ext_table:
@@ -11132,10 +11161,11 @@ sl_slides: .space 12*480
 md_file_buf: .space 2097152
 md_file2_buf: .space 2097152
 md_out_buf: .space 2097152
-md_pcm_buf: .space 2097152
+md_pcm_buf: .space 16777216
 md_scratch: .space 1048576
 md_raw_buf: .space 3145728
 md_img_buf: .space 1024*768*4
 
 .section .text,"ax",@progbits
+.include "mp3.S"
 

@@ -1,5 +1,5 @@
 // ============================================================
-// PiOS-ASM v0.6.2 - sistema operativo bare-metal para Raspberry Pi 3
+// PiOS-ASM v0.7 - sistema operacional bare-metal para Raspberry Pi 3
 // 100% assembly AArch64. Sem C, sem bibliotecas, sem Linux.
 //
 // Arranque: o firmware do Pi carrega kernel8.img em 0x80000 e
@@ -41,6 +41,12 @@ _start:
     ldr     x0, =0x80000
     mov     sp, x0
 
+    // Ligar FP/NEON (descodificador MP3 usa ponto flutuante)
+    mrs     x0, cpacr_el1
+    orr     x0, x0, #(3 << 20)
+    msr     cpacr_el1, x0
+    isb
+
     // Limpar BSS
     ldr     x0, =__bss_start
     ldr     x1, =__bss_end
@@ -57,6 +63,7 @@ _start:
     ldr     x0, =msg_help_hint
     bl      print_string
     bl      settings_load
+    bl      pia_init_hooks
     ldr     x0, =cfg_startup_snd
     ldr     w0, [x0]
     cbz     w0, 1f
@@ -191,6 +198,36 @@ fb_clear:
     str     wzr, [x0]
     ret
 
+
+// fb_scroll: desloca o framebuffer uma linha de texto para
+// cima e limpa a ultima linha; cursor_y = ROWS-1.
+fb_scroll:
+    ldr     x0, =fb_ptr
+    ldr     x0, [x0]               // dst
+    cbz     x0, 3f
+    ldr     x1, =fb_pitch
+    ldr     w1, [x1]
+    mov     w2, #CHAR_H
+    mul     w2, w1, w2             // bytes por linha de texto
+    add     x3, x0, x2             // src
+    mov     w4, #(ROWS - 1)
+    mul     x4, x4, x2             // bytes a copiar
+1:  cbz     x4, 2f
+    ldr     x5, [x3], #8
+    str     x5, [x0], #8
+    sub     x4, x4, #8
+    b       1b
+2:  ldr     w5, =COLOR_BG          // limpar ultima linha
+    mov     x4, x2
+21: cbz     x4, 3f
+    str     w5, [x0], #4
+    sub     x4, x4, #4
+    b       21b
+3:  ldr     x0, =cursor_y
+    mov     w1, #(ROWS - 1)
+    str     w1, [x0]
+    ret
+
 // fb_putc: w0 = carater ASCII; trata \n, \r, backspace
 fb_putc:
     stp     x19, x20, [sp, #-32]!
@@ -308,9 +345,10 @@ fb_newline:
     add     w1, w1, #1
     cmp     w1, #ROWS
     b.lt    1f
-    // Sem scroll nesta versao: limpa o ecra e recomeca
+    // Scroll: sobe o conteudo uma linha de texto e limpa a
+    // ultima; o cursor fica na ultima linha.
     stp     x29, x30, [sp, #-16]!
-    bl      fb_clear
+    bl      fb_scroll
     ldp     x29, x30, [sp], #16
     b       fb_putc_done
 1:  str     w1, [x0]
@@ -761,13 +799,14 @@ exec_done:
 .include "sound.S"
 .include "media.S"
 .include "settings.S"
+.include "pia.S"
 
 // ------------------------------------------------------------
 // Dados
 // ------------------------------------------------------------
 .section .rodata,"a",@progbits
 msg_banner:
-    .asciz "PiOS-ASM v0.6.2 - Raspberry Pi 3, 100% assembly AArch64\n"
+    .asciz "PiOS-ASM v0.7 - Raspberry Pi 3, 100% assembly AArch64\n"
 msg_help_hint:
     .asciz "Escreve 'help' na consola serie (UART 115200).\n"
 msg_prompt:
@@ -775,7 +814,7 @@ msg_prompt:
 msg_unknown:
     .asciz "Comando desconhecido: "
 msg_help:
-    .asciz "Comandos:\n  help    esta ajuda\n  info    CPU, nivel de excecao, framebuffer\n  uptime  segundos desde o arranque\n  echo X  imprime X\n  clear   limpa o ecra HDMI\n  gui     ambiente grafico (q sai)\n  sdinfo  inicializa/mostra o cartao SD\n  mbr     particoes do cartao\n  ls      ficheiros PiOSFS (particao 2)\n  cat X   mostra o ficheiro X\n  usb     inicializa USB/HID (experimental)\n  write N T  guarda texto T no ficheiro N (PiOSFS v2)\n  rm N    apaga o ficheiro N\n  sdtest  testa escrita SD em bloco reservado\n  net     Ethernet LAN9514: DHCP/ARP/ping\n  bt      Bluetooth HCI: reset/versao\n  tcp IP PORTA [texto]  cliente TCP (corre net antes)\n  beep [Hz]  tom no jack de auscultadores\n  som     estado do audio PWM (som teste/off)\n  reboot  reinicia o Pi\n  halt    para o CPU\n"
+    .asciz "Comandos:\n  help    esta ajuda\n  info    CPU, nivel de excecao, framebuffer\n  uptime  segundos desde a inicializacao\n  echo X  imprime X\n  clear   limpa a tela HDMI\n  gui     ambiente grafico (q sai)\n  sdinfo  inicializa/mostra o cartao SD\n  mbr     particoes do cartao\n  ls      arquivos PiOSFS (particao 2)\n  cat X   mostra o arquivo X\n  usb     inicializa USB/HID (experimental)\n  write N T  salva texto T no arquivo N (PiOSFS v3)\n  rm N    exclui o arquivo N\n  sdtest  testa escrita SD em bloco reservado\n  net     Ethernet LAN9514: DHCP/ARP/ping\n  bt      Bluetooth HCI: reset/versao\n  tcp IP/NOME PORTA [texto]  cliente TCP (execute net antes)\n  beep [Hz]  tom no jack de fones\n  som     estado do audio PWM (som teste/off)\n  reboot  reinicia o Pi\n  halt    para o CPU\n"
 msg_info1:
     .asciz "MIDR_EL1: 0x"
 msg_info2:

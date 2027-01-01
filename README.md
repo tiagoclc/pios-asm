@@ -1,25 +1,113 @@
-# PiOS-ASM v0.6.2 — Raspberry Pi 3, 100% assembly
+# PiOS-ASM v0.7 — Raspberry Pi 3, 100% assembly
 
-Sistema operativo bare-metal em assembly AArch64 para o
-Raspberry Pi 3 (BCM2837). Sem C, sem bibliotecas, sem Linux.
-(`font.inc` são dados de fonte; `tools/*.py` são ferramentas
-de PC, não correm no Pi; os exemplos embutidos em
-`tools/examples/embed/` são dados `.incbin`, não código.)
+Sistema operacional bare-metal em assembly AArch64 para o
+Raspberry Pi 3 (BCM2837). Sem C, sem bibliotecas, sem Linux
+no sistema em si. (`font.inc`/`font_prop.inc` são dados de
+fonte; `tools/*.py` são ferramentas de PC, não rodam no Pi;
+os exemplos embutidos em `tools/examples/embed/` são dados
+`.incbin`, não código. Aplicativos de terceiros `.pia`
+podem ser escritos em assembly, C ou Rust — ver abaixo.)
 
-Ficheiros: `boot.S` (arranque, UART, framebuffer, shell),
-`gui.S` (ambiente, primitivas de desenho, cursor),
-`apps.S` (gestor de janelas, dock/gaveta, apps 0–7 e 17),
-`files.S` (apps 18–19: Ficheiros e Lixeira),
-`settings.S` (app 20: Configurações),
-`media.S` (apps 8–10, 13–16), `mail.S` (apps 11–12),
-`net.S` (Ethernet/TCP/Bluetooth), `sound.S` (áudio PWM),
-`sd.S`, `fs.S` (PiOSFS), `usb.S` (USB/HID), `font.inc`
-(fonte mono do terminal/editor), `font_prop.inc` (dados
-tipográficos DejaVu Sans, gerados por `tools/make_font.py`),
-`linker.ld`, `config.txt`, `Makefile`, `screens/` (imagens
-de todas as interfaces), `files-exemplo/` (ficheiros de
-exemplo para a partição 2), `tools/` (mkfs, exemplos,
-testes, imagem SD), `licences/`.
+Desenvolvido por tiagoclc.
+
+Arquivos: `boot.S` (inicialização, UART, framebuffer, shell),
+`gui.S` (ambiente, primitivas de desenho, cursor, ícones
+SSAA, botões/toggles, plano de fundo), `apps.S` (gerenciador
+de janelas, dock/gaveta, apps 0–7 e 17, janela de apps
+`.pia`), `files.S` (apps 18–19: Gerenciador de arquivos e
+Lixeira), `settings.S` (app 20: Configurações), `media.S`
+(apps 8–10, 13–16; inclui `mp3.S` + `mp3_tables.inc`, o
+decodificador MP3), `mail.S` (apps 11–12, leitor `.eml`),
+`pia.S` (formato/carregador/instalador `.pia` e API),
+`net.S` (Ethernet/TCP/DNS/Bluetooth), `sound.S` (áudio PWM),
+`sd.S`, `fs.S` (PiOSFS v3), `usb.S` (USB/HID com repetição
+de tecla), `font.inc` (fonte mono do terminal/editor),
+`font_prop.inc` (dados tipográficos DejaVu Sans, gerados
+por `tools/make_font.py`), `linker.ld`, `config.txt`,
+`Makefile`, `screenshots/` (imagens de todas as
+interfaces), `screens/` (capturas da v0.6.2, histórico),
+`files-exemplo/` (arquivos de exemplo para a partição 2),
+`sdk/` (`pios.h`, `pios.rs`, `pia.ld`), `examples/`
+(exemplo `.pia` em assembly/C/Rust), `docs/PIA.md`
+(formato e API `.pia`), `tools/` (mkfs, exemplos, testes,
+imagem SD), `licences/`.
+
+## Novidades da v0.7
+
+- **MP3 completo** em assembly próprio (MPEG-1/2/2.5 Audio
+  Layer III): frames, bit reservoir, Huffman,
+  requantização, IMDCT, síntese polifásica, estéreo/mono,
+  joint stereo (MS/intensidade), blocos curtos/mistos,
+  todas as taxas de amostragem e bitrates, VBR, tags
+  ID3v2/Xing/Info/VBRI ignoradas. Toca de verdade no app
+  Música (anterior/próxima, play/pause, progresso/seek,
+  bitrate mostrado). Provado contra o ffmpeg:
+  `tools/test_mp3.py`, 13 arquivos variados, erro RMS
+  ≤ 0,13 LSB, máximo 1 LSB. AAC continua só metadados
+  (é o próximo codec; depois H.264, TLS e navegador,
+  nessa ordem).
+- **Interface sem serrilha**: ícones renderizados com
+  supersampling (4×/3× fora da tela, redução por média,
+  alpha derivado, cache LRU), cantos em squircle contínuo
+  com raio de 22,4% do lado (proporção dos ícones do
+  macOS), gradientes com dither (sem banding). Sistema de
+  botões único e moderno em todo o sistema (primário/
+  secundário/destrutivo/destaque/ghost, hover/pressionado/
+  desativado, ícone+texto) e interruptores em **pílula**
+  verdadeira (trilho totalmente arredondado, botão
+  circular, transição suave).
+- **Plano de fundo personalizável**: Configurações >
+  Aparência > Plano de fundo — fundos incluídos (Ondas,
+  Noite, Âmbar, Foto exemplo) ou imagem dos arquivos
+  (bmp/png/jpg/gif, seletor pelo Gerenciador), escalada
+  para preencher a tela com bilinear e cache; botão
+  «Fundo» no app Imagens; escolha guardada em
+  `settings.cfg` e restaurada na inicialização, com opção
+  de voltar ao padrão.
+- **Pastas de verdade (PiOSFS v3)**: criar/excluir/
+  renomear/mover pastas e arquivos, árvore de diretórios
+  com expandir/colapsar, breadcrumb, voltar, duplicar sem
+  limite de tamanho (cópia bloco a bloco), lixeira como
+  pasta real `.lixo/` sem limite de nome. Exemplos
+  organizados em `Documentos/`, `Músicas/`, `Imagens/`,
+  `Vídeos/`. Abrir cada arquivo abre o app certo pelo
+  tipo (mp3/wav/flac/aac → Música já tocando, mid → MIDI,
+  imagens → Imagens, vídeo → Vídeo, txt/md → Editor,
+  csv → Planilha, prs/odp/ppt → Apresentações,
+  eml → E-mail, pasta → entra; desconhecido avisa).
+- **Aplicativos instaláveis `.pia`**: duplo clique num
+  `.pia` no Gerenciador pergunta se quer instalar
+  (nome/versão/tamanho); instala em `/Aplicativos/` com
+  registro, aparece na gaveta (fixável no dock), abre em
+  **janela do sistema** (título/botões/sombra/arrastar/
+  redimensionar/Alt+Tab/dock do gerenciador — o app só
+  desenha no conteúdo e recebe eventos) e desinstala em
+  Configurações > Aplicativos. API completa para os apps:
+  desenho e widgets do sistema (botões, toggles pílula,
+  deslizantes), arquivos/pastas, som, teclado/mouse,
+  relógio, rede TCP/DNS/HTTP (HTTPS devolve erro claro
+  até existir TLS), Bluetooth esqueleto com erro claro,
+  notificações. SDK em três vias: assembly, **C**
+  (`sdk/pios.h`, exemplo compilado e provado) e **Rust**
+  (`sdk/pios.rs` no_std, receita documentada; sem rustc
+  no ambiente de desenvolvimento, não foi compilado
+  aqui). Formato e API em `docs/PIA.md`; `exemplo.pia`
+  («Olá») vai nos arquivos de exemplo.
+- **Limitações corrigidas nesta versão**: renomear livre
+  no Gerenciador, duplicar sem limite de 512 KB, lixeira
+  sem limite de 25 caracteres, acentos UTF-8 no Editor e
+  no texto do sistema (Latin-1 da DejaVu), rolagem
+  (scroll) no console de texto, repetição de tecla USB
+  (450 ms + ~25/s), DNS no TCP (`tcp nome porta`).
+- **Português do Brasil** em toda a interface, console,
+  README e notas de release. Configurações > Armazenamento
+  mostra MB/GB (não KB). Créditos: Desenvolvido por
+  tiagoclc.
+- **Preferências persistentes provadas**: volume, tema,
+  plano de fundo, ampliação/rótulos do dock, sons, rede/
+  Bluetooth, data/hora base — salvar → reiniciar → ler,
+  provado em Unicorn (`tools/test_settings.py`,
+  `tools/test_wallpaper.py`).
 
 ## Estado e honestidade sobre testes
 
@@ -29,740 +117,616 @@ Níveis de prova, por subsistema (compilação ≠ Unicorn ≠
 QEMU ≠ hardware):
 
 - **Compilação**: `make clean && make` (clang + ld.lld)
-  passa; `kernel8.img` com 374312 bytes; 38283 linhas de
+  passa; `kernel8.img` com 488520 bytes; 53597 linhas de
   assembly `.S`. (O tamanho pode variar ±poucos bytes se
-  recompilares com outra versão do clang.)
-- **QEMU raspi3b (capturas reais em `screens/`)**: arranque,
-  banner e prompt na série, `help` (inclui `tcp`), `info`
-  (MIDR 0x410fd034, EL2, framebuffer 0x3c100000), `uptime`,
-  comando `gui`, ambiente com o dock por omissão (gaveta +
-  Calendário + Calculadora + Terminal | relógio |
-  Lixeira sozinha na ponta direita), abrir a Lixeira pelo
-  ícone da ponta direita,
-  gaveta nas 3 páginas com distintivos de fixado (21 apps,
-  Lixeira sem distintivo), fixar/desafixar pela série
-  (`f` na gaveta e no dock, capturas 06–07 com o Editor),
-  abertura das 21 apps pela gaveta com cursor série,
-  Configurações nas 8 secções pela série (`1`–`8`),
-  tema Noite aplicado pela série (`5` + `d`, captura
-  37b; guardar mostra «Sem PiOSFS» porque o QEMU não tem
-  o PiOSFS acessível neste caminho),
-  (`w/a/s/d` + espaço), janela maximizada/minimizada,
-  mover/redimensionar pela série (`m`/`r`), Alt+Tab série
-  (Ctrl-T, Tab, Enter, Esc), relógio do dock a avançar e
-  saída com `q` para a shell. Todas as imagens de
-  `screens/` desta versão são **capturas QEMU** (screendump
-  do monitor do QEMU, convertidas de PPM para PNG sem
-  alteração de píxeis) — nenhuma é renderização. A lista
-  completa está na secção «Imagens das interfaces».
-  O QEMU **não** prova: USB/HID físico (rato/teclado),
-  arrastar/redimensionar/Alt+Tab por rato e teclado USB,
-  SD real (o cartão do QEMU raspi3b está no SDHOST; o
-  driver usa o EMMC, por isso Ficheiros/Lixeira mostram
-  «Sem PiOSFS» nas capturas 30/32/39 e a lista/apagar/
-  restaurar/esvaziar são provados em Unicorn, abaixo),
-  Ethernet LAN9514 (não emulada neste caminho — os
-  estados de Rede/Bluetooth nas capturas 33/35 são estados
-  do emulador, sem dispositivo), som no jack (o transporte
-  da Música muda de faixa e alterna play/pause na UI, mas
-  ninguém ouviu o áudio), temperatura real do SoC nem
-  tempos reais. A persistência de `settings.cfg`/`dock.cfg`
-  em PiOSFS real também não é provada no QEMU pelo mesmo
-  motivo do SD; a lógica de leitura/escrita PiOSFS é a
-  provada em Unicorn (abaixo) e o guardar sem PiOSFS
-  mostra aviso sem bloquear.
-  No Monitor, a temperatura por mailbox (tag 0x30006)
-  respondeu 25,0 °C no QEMU (captura 18) — é o valor do
-  emulador, não prova a leitura no SoC real.
-- **Unicorn (assembly real executado no PC, comparado com
-  PIL/ffmpeg)**: `tools/test_media.py` — descodificadores
-  de imagem (MAD=0 exceto JPEG ≈2–3), FLAC exato
-  (maxdiff=0), WAV, MIDI, AVI/MJPEG + corte verificado com
-  ffprobe, metadados MP3/AAC/MP4, folha de cálculo
-  (SUM), slides, volume/vozes/PCM do motor de áudio e
-  desenho/clique/teclas das apps de media sem crash.
-  `tools/test_tcp_host.py` — TCP com frames forjados
-  (ARP, handshake, dados nos dois sentidos, fora de ordem,
-  retransmissão por RTO, FIN, RST, checksum inválido) e
-  sessões POP3/SMTP/chat completas contra pares simulados,
-  mais desenho/clique/teclas de Email/Mensagens.
-  `tools/test_files.py` — fs.S+files.S com disco em
-  memória e PiOSFS v2 real: montar, listar 18 ficheiros,
-  espaço livre, apagar `ola.txt` para a lixeira
-  (`.lixo/ola.txt`), restaurar, duplicar, esvaziar com
-  confirmação em 2 passos — PASS. Este teste apanhou e
-  corrigiu dois bugs pré-existentes do `fs.S` que
-  impediriam o PiOSFS em hardware: `fs_mount` destruía o
-  ponteiro da entrada do MBR antes de ler o LBA, e vários
-  frames `stp x19,xNN` guardavam só dois registos
-  (callees destruíam x20–x26 dos chamadores).
-  `tools/mkfs.py --selftest` e
-  `tools/make_examples.py --check` também passam.
-  Unicorn prova a lógica, **não** o hardware: MMIO, USB,
-  SD, rede e som reais ficam por provar.
+  recompilar com outra versão do clang.)
+- **QEMU raspi3b (capturas reais em `screenshots/`)**:
+  inicialização, banner e prompt na serial, `help`,
+  `info`, `uptime`, comando `gui`, ambiente com dock,
+  gaveta nas 3 páginas, abertura das 21 apps, Música a
+  tocar MP3 embutido (transporte muda de faixa e alterna
+  play/pause na interface; ninguém ouviu o áudio),
+  Configurações nas 9 seções, plano de fundo aplicado,
+  Alt+Tab, janelas maximizada/minimizada/mover/
+  redimensionar pela serial e saída com `q`. O QEMU
+  **não** prova: USB/HID físico, SD real (o cartão do
+  QEMU raspi3b está no SDHOST; o driver usa o EMMC, por
+  isso Gerenciador/Lixeira mostram «Sem PiOSFS» no QEMU e
+  pastas/instalação `.pia`/persistência são provadas em
+  Unicorn), Ethernet LAN9514 (não emulada neste caminho),
+  som no jack, temperatura real nem tempos reais.
+- **Unicorn (assembly real executado no PC)**:
+  `tools/test_mp3.py` (MP3 vs ffmpeg, RMS ≤ 0,13 LSB);
+  `tools/test_media.py` (imagens vs PIL, FLAC exato, WAV,
+  MIDI, AVI/MJPEG, metadados AAC/MP4, planilha, slides);
+  `tools/test_fs.py` (PiOSFS v3: árvore, criar/renomear/
+  mover/excluir recursivo, lixeira, fragmentação FAT,
+  cópia de 700 KB bloco a bloco, compatibilidade v1/v2,
+  fsck do mkfs no fim); `tools/test_files.py`
+  (Gerenciador/Lixeira com disco em memória);
+  `tools/test_pia.py` (69 verificações: formato, instalar/
+  listar/desinstalar, janela/widgets/eventos, rede HTTP
+  com mock documentado, exemplo em C compilado e aberto);
+  `tools/test_piawm.py` (janela `.pia` no gerenciador,
+  gaveta com instaladas, dock, Alt+Tab);
+  `tools/test_wallpaper.py` e `tools/test_settings.py`
+  (plano de fundo e preferências: salvar/restaurar);
+  `tools/test_dns.py` e `tools/test_usb_repeat.py`
+  (DNS e repetição de tecla com pacotes/reports forjados);
+  `tools/test_tcp_host.py` (TCP e sessões POP3/SMTP/chat
+  contra pares simulados); `tools/mkfs.py --selftest`.
+  Unicorn prova a lógica, **não** o hardware.
 - **Hardware**: nada. USB, Ethernet, Bluetooth, SD, som
-  PWM e arrastar janelas com rato seguem especificações e
-  registos conhecidos, com timeouts em todas as esperas,
-  mas podem precisar de depuração no primeiro arranque
-  real. Ver «Ordem de teste no Pi real».
+  PWM e arrastar janelas com mouse seguem especificações
+  e registros conhecidos, com timeouts em todas as
+  esperas, mas podem precisar de depuração na primeira
+  inicialização real. Ver «Ordem de teste no Pi real».
 
 ## O que faz
 
-### Arranque e shell
+### Inicialização e shell
 
-- Arranque no núcleo 0; os outros três ficam em espera.
-  Som de arranque (4 notas) no jack de auscultadores.
-- Consola série UART0 (PL011) GPIO 14/15, 115200 8N1.
+- Inicialização no núcleo 0; os outros três ficam em
+  espera. Som de inicialização (4 notas) no jack de fones.
+- Console serial UART0 (PL011) GPIO 14/15, 115200 8N1,
+  com rolagem (scroll) no HDMI.
 - Framebuffer HDMI 1024×768×32 via mailbox da GPU.
 - Comandos: `help`, `info`, `uptime`, `echo X`, `clear`,
   `gui`, `sdinfo`, `mbr`, `ls`, `cat X`, `write N T`,
   `rm N`, `sdtest`, `usb`, `net`, `bt`,
-  `tcp IP PORTA [texto]`, `beep [Hz]`, `som [teste|off]`,
-  `reboot`, `halt`.
+  `tcp IP/NOME PORTA [texto]`, `beep [Hz]`,
+  `som [teste|off]`, `reboot`, `halt`.
 
-### GUI e gestor de janelas
+### GUI e gerenciador de janelas
 
-`gui` abre o ambiente: fundo azul-petróleo com gradiente e
-anéis (3 temas nas Configurações), **ambiente limpo sem
-ícones**, janelas com sombra suave em camadas, cantos
-arredondados consistentes, título em gradiente por app com
-brilho superior, faixa âmbar e botões
-minimizar/maximizar/fechar.
+`gui` abre o ambiente: plano de fundo personalizável
+(temas/gradientes/imagem), **ambiente limpo sem ícones**,
+janelas com sombra suave, cantos arredondados, título em
+gradiente por app e botões minimizar/maximizar/fechar.
 
-**Direção visual moderna (v0.6.2)**: tipografia
-proporcional com anti-aliasing — **DejaVu Sans** gerada
-como dados (`font_prop.inc`, por `tools/make_font.py`;
-12 px pequeno, 15 px corpo, 21 px negrito títulos; ASCII +
-Latin-1, acentos portugueses incluídos) e desenhada por
-assembly com alpha blending em janelas, dock, gaveta, apps
-e Configurações. A fonte mono 8×16 fica só onde a grelha
-manda: terminal e área de texto do editor. Licença da
-fonte em `licences/DejaVu-LICENSE.txt`. Ícones: sistema de
-desenho por código (azulejos com gradiente + sombra suave
-+ brilho, círculos/triângulos/linhas anti-serrilha,
-escaláveis dock→gaveta) — os 21 ícones das apps, gaveta,
-Lixeira e tipos de ficheiro são desenhados por primitivos
-em assembly, sem imagens externas nem bitmaps colados.
-Dock e gaveta com translucidez simulada (mistura com o
-fundo), botões e controlos com estados hover/pressionado,
-separadores finos e espaçamento generoso. Movimento:
-transições de abrir/minimizar com 6 fotogramas ease-out +
-fade simulado, gaveta a aparecer com fade, magnificação do
-dock com vizinhos. Sem double buffering: redesenho da cena
-inteira por fotograma de transição (sem lixo; no QEMU a
-transição é mais lenta que no Pi real). O que ainda tem
-cara mais antiga, honestamente: terminal/editor (mono por
-desenho), interiores de algumas apps (calculadora,
-minesweeper, folha) mantêm grelhas funcionais simples, e o
-cursor é uma seta clássica.
+**Visual moderno**: tipografia proporcional com
+anti-aliasing — **DejaVu Sans** gerada como dados
+(`font_prop.inc`, por `tools/make_font.py`; 12/15/21 px;
+ASCII + Latin-1, acentos incluídos; texto UTF-8 de
+2 bytes para acentos também é decodificado) desenhada
+por assembly com alpha blending. A fonte mono 8×16 fica
+só no terminal e na área de texto do editor. Licença da
+fonte em `licences/DejaVu-LICENSE.txt`. Ícones desenhados
+por código com **supersampling anti-serrilha e cantos
+squircle de raio 22,4%** (dock, gaveta, Alt+Tab,
+Configurações, tipos de arquivo), cache de ícones
+renderizados, gradientes com dither. Botões e toggles em
+pílula do sistema de widgets único, também exposto aos
+apps `.pia`.
 
-- **Gestor de janelas completo**: arrastar pela barra de
-  título, botões −/quadrado/X, redimensionar pelas bordas
-  direita/inferior e canto (com grip), tamanhos mínimos
-  por app, foco e z-order, transição ease-out de 6 fotogramas com fade ao
-  abrir/minimizar/restaurar. Maximizada ocupa a área útil
-  acima do dock (12,10 1000×662).
-- **Dock inferior estilo macOS, personalizável**: cápsula
-  flutuante que **encolhe/centra conforme o número de
-  ícones**, com a disposição **[gaveta + fixadas/abertas |
-  relógio | Lixeira]**. Por omissão (sem `dock.cfg`):
-  gaveta de apps + **Calendário + Calculadora + Terminal**,
-  separador, relógio de uptime, separador e a **Lixeira
-  sozinha na ponta direita, à direita do relógio**;
-  nenhuma app abre sozinha. A Lixeira tem **posição fixa
-  permanente** nessa extremidade: não entra no
-  fixar/desafixar (sem distintivo na gaveta; botão
-  direito/`f` sobre ela não fazem nada) nem no
-  `dock.cfg` — um `dock.cfg` antigo com o ID 19 é lido
-  sem partir e esse ID é simplesmente ignorado.
-  **Fixar/desafixar qualquer outro ícone** (incluindo os
-  três por omissão): na gaveta, botão direito sobre o
-  ícone, tecla `f` com o cursor sobre ele, ou clique no
-  distintivo do canto (âmbar `v` = fixado, escuro `+` =
-  não fixado); no dock, botão direito ou `f` sobre o
-  ícone (desafixar não fecha a app aberta). Apps abertas
-  não fixadas aparecem temporariamente no dock enquanto
-  abertas e desaparecem ao fechar (estilo macOS) — a
-  Lixeira aberta continua só na ponta direita.
-  Magnificação com etiqueta e ponto de app aberta
-  mantêm-se também na Lixeira; clique abre/restaura,
-  clique na app já focada minimiza. A escolha guarda-se
-  em **`dock.cfg`** no PiOSFS (IDs decimais separados por
-  espaços, ex. `3 4 0`), lido uma vez no arranque da GUI;
-  config existente — mesmo vazia — substitui o padrão
-  (vazia = só gaveta + relógio + Lixeira). Sem SD/PiOSFS
-  v2 a gravação falha em silêncio e os fixados ficam em
-  memória até desligar.
+- **Gerenciador de janelas completo**: arrastar pela barra
+  de título, botões −/quadrado/X, redimensionar pelas
+  bordas e canto, tamanhos mínimos por app, foco e
+  z-order, transições ease-out. Maximizada ocupa a área
+  útil acima do dock (12,10 1000×662).
+- **Dock inferior estilo macOS, personalizável**:
+  [gaveta + fixadas/abertas | relógio | Lixeira sozinha na
+  ponta direita]. Padrão: gaveta + Calendário +
+  Calculadora + Terminal. Fixar/desafixar qualquer outro
+  ícone (botão direito, tecla `f` ou distintivo na
+  gaveta), incluindo o slot genérico de apps `.pia`
+  instaladas; escolha guardada em `dock.cfg` no PiOSFS.
+  Magnificação com rótulo e ponto de app aberta; clique
+  abre/restaura, clique na focada minimiza.
 - **Gaveta de apps estilo Launchpad** (ícone do dock ou
-  tecla `l`): ecrã inteiro, grelha 4×2 em **3 páginas**
-  (21 apps), `,`/`.` ou setas mudam de página, pontos e
-  setas clicáveis; clique abre e fecha, clique fora/
-  `Esc`/`q`/`l` fecha. Linha de ajuda no topo e
-  distintivo de fixado em cada ícone exceto a Lixeira
-  (posição fixa no dock; a ajuda no topo diz isso).
-- **Alt+Tab**: com teclado USB, Alt+Tab mantendo Alt;
-  pela série, Ctrl-T ou crase (`` ` ``) abre o overlay,
+  tecla `l`): tela cheia, grade 4×2 paginada — 21 apps
+  do sistema + instaladas `.pia` a seguir —, `,`/`.`
+  mudam de página, distintivo de fixado (exceto Lixeira).
+- **Alt+Tab**: teclado USB ou, pela serial, Ctrl-T/crase,
   Tab/espaço avança, Enter confirma, Esc cancela.
-- **Controlos pela série** (sem USB): `w/a/s/d`/setas
+- **Controles pela serial** (sem USB): `w/a/s/d`/setas
   movem o cursor (maiúsculas = rápido), espaço/Enter =
-  clique. Com uma janela focada: `m` modo mover, `r` modo
-  redimensionar (setas/`w/a/s/d`, maiúsculas rápido,
-  Enter/Esc termina), `z` minimizar, `x` maximizar/
-  restaurar. Apps de texto (Editor, Email, Mensagens,
-  Folha, Slides) são isentas de `m/r/z/x` — as letras são
-  texto — e usam os universais Ctrl-G (mover), Ctrl-B
-  (redimensionar), Ctrl-N (minimizar), Ctrl-P (maximizar).
-  `Esc` larga o foco/fecha a gaveta; `q`/`Ctrl-Q` sai
-  para a shell (Ctrl-Q sai sempre, mesmo com app de texto
-  focada). Com USB: rato e teclado (por provar em
-  hardware; ver estado acima).
+  clique; `m` mover, `r` redimensionar, `z` minimizar,
+  `x` maximizar/restaurar (apps de texto usam Ctrl-G/B/
+  N/P); `Esc` larga o foco; `q`/`Ctrl-Q` sai para a shell.
 
-### As 21 apps
+### As 21 apps (+ instaladas `.pia`)
 
 | ID | App | O que faz |
 |---|---|---|
-| 0 | Terminal | Janela informativa com os controlos da GUI |
+| 0 | Terminal | Janela informativa com os controles da GUI |
 | 1 | Sobre | Versão e resumo do sistema |
-| 2 | Editor de Texto | 8 KB, Abrir/Guardar `nota.txt` no PiOSFS |
-| 3 | Calendário | Mensal; sem RTC: base 2026-12-31 + uptime, ajustável |
-| 4 | Calculadora | 4 operações, resto da divisão, erros explícitos |
-| 5 | Relógio | Analógico + digital; base 20:36 + uptime, ajustável |
-| 6 | Minesweeper | 9×9/10 minas, primeira casa segura, flood-fill, bandeiras |
-| 7 | Monitor de Recursos | CPU estimado (loop da GUI) + gráfico de 60 amostras, memória, uptime, temperatura SoC por mailbox 0x30006, estado SD/USB/rede + IP |
-| 8 | MIDI | Player SMF 0/1 polifónico (4 vozes) + piano clicável |
-| 9 | Imagens | BMP/PPM/GIF/PNG/JPEG/SVG/PSD (detalhe abaixo), escala bilinear |
-| 10 | Música | WAV + FLAC a tocar; transporte circular anterior/play-pause/próxima, progresso clicável (seek), capa gerada por código; MP3/AAC só metadados |
-| 11 | Email | SMTP + POP3 texto simples, **sem TLS** (ver abaixo) |
+| 2 | Editor de Texto | 8 KB, acentos UTF-8, abrir/salvar no PiOSFS |
+| 3 | Calendário | Mensal; sem RTC: base ajustável + uptime |
+| 4 | Calculadora | 4 operações, resto, erros explícitos |
+| 5 | Relógio | Analógico + digital; base ajustável + uptime |
+| 6 | Campo Minado | 9×9/10 minas, primeira casa segura, bandeiras |
+| 7 | Monitor de Recursos | CPU estimado + gráfico, memória, uptime, temperatura SoC, estado SD/USB/rede |
+| 8 | MIDI | Player SMF 0/1 polifônico (4 vozes) + piano clicável |
+| 9 | Imagens | BMP/PPM/GIF/PNG/JPEG/SVG/PSD, escala bilinear, botão Fundo |
+| 10 | Música | WAV + FLAC + **MP3** tocando; transporte anterior/play-pause/próxima, progresso/seek; AAC só metadados |
+| 11 | E-mail | SMTP + POP3 texto simples sem TLS; abre `.eml` |
 | 12 | Mensagens | Chat LAN por TCP porta 7777 (**não é WhatsApp**) |
-| 13 | Vídeo | MJPEG em AVI a tocar + editor; MP4 só metadados |
-| 14 | Áudio | Editor WAV: forma de onda, cortar, ganho, fade, guardar |
-| 15 | Folha de Cálculo | Grelha 8×12, fórmulas com SUM, CSV |
-| 16 | Apresentações | Slides `.prs` (12 slides máx.), navegar/editar |
-| 17 | 3D | Cubo rotativo em perspetiva, faces sombreadas, ~20 fps; espaço pausa, `+`/`-` velocidade |
-| 18 | Ficheiros | Gestor do PiOSFS redesenhado: barra de ferramentas com ícones, linhas alternadas, ícone por tipo, colunas nome/tipo/tamanho, rodapé usado/livre com barra de ocupação |
-| 19 | Lixeira | Restaurar ou esvaziar (com confirmação); ícone cheio/vazio conforme o conteúdo |
-| 20 | Configurações | Definições do Sistema estilo macOS: Rede, Wi-Fi, Bluetooth, Som, Aspeto, Data e hora, Armazenamento, Sobre; persiste em `settings.cfg` |
+| 13 | Vídeo | MJPEG em AVI tocando + editor; MP4 só metadados |
+| 14 | Áudio | Editor WAV: forma de onda, cortar, ganho, fade, salvar |
+| 15 | Planilha | Grade 8×12, fórmulas com SUM, CSV |
+| 16 | Apresentações | Slides `.prs` (12 máx.), navegar/editar |
+| 17 | 3D | Cubo rotativo em perspectiva, ~20 fps |
+| 18 | Gerenciador de arquivos | Pastas reais: árvore, breadcrumb, criar/renomear/mover/duplicar/excluir, abrir por tipo, instalar `.pia` |
+| 19 | Lixeira | Restaurar ou esvaziar (com confirmação) |
+| 20 | Configurações | Rede, Wi-Fi, Bluetooth, Som, Aparência, Data e hora, Armazenamento, Aplicativos, Sobre; persiste em `settings.cfg` |
+| 21 | (genérico) | Janela do sistema para o app `.pia` aberto |
 
-**Ficheiros (18) e Lixeira (19)**: a lista vem da tabela
-do PiOSFS (atualizada ao abrir e com **Atualizar**/`u`;
-sem SD mostra erro sem bloquear). Navegação por clique,
-setas ou `w`/`s`. **Abrir** (Enter/`o` ou botão) manda
-pela extensão: texto/config → Editor (carrega esse
-ficheiro), `.csv` → Folha, `.prs` → Apresentações,
-imagem → Imagens, áudio → Música, MIDI → MIDI, vídeo →
-Vídeo; tipo desconhecido mostra aviso. As apps de media
-abrem na sua própria lista (o ficheiro exato nem sempre
-fica selecionado nelas). **Duplicar** (`c`, máx. 512 KB)
-cria `copia-<nome>`. **Apagar** (`d`/Delete ou botão
-Lixo) move para a lixeira renomeando a entrada para
-**`.lixo/<nome original>`** no PiOSFS v2 — sem pastas
-novas, o nome original fica guardado no resto do nome
-(limite: nomes originais até 25 carateres; mais longos
-são recusados com aviso). A Lixeira lista só essas
-entradas (sem o prefixo), **Restaurar** (Enter/`r`)
-renomeia de volta (falha com aviso se o nome já existir)
-e **Esvaziar** (`e`) apaga de vez após confirmação
-(segundo clique/`e`). O ícone da Lixeira no dock/gaveta
-mostra papel dentro quando há ficheiros. Renomear livre
-não tem UI nesta versão (o mecanismo `fs_rename_file`
-existe e é o da lixeira). Rodapé com espaço usado/livre
-do PiOSFS (bitmap) e barra de ocupação. Interface
-redesenhada na v0.6.2 (barra de ferramentas teal com
-botões desenhados por código e hover, cartão da lista com
-linhas alternadas, seleção âmbar arredondada, ícone por
-tipo de ficheiro — texto/imagem/áudio/MIDI/vídeo/folha/
-slides/config/desconhecido —, estados vazio e «Sem PiOSFS»
-cuidados), mantendo todos os controlos e teclas.
+**Gerenciador de arquivos (18) e Lixeira (19)**: árvore de
+pastas à esquerda (expandir/colapsar, clique navega),
+lista à direita (pastas primeiro, ícone por tipo, tamanho
+em B/KB/MB/GB), breadcrumb + Voltar, duplo clique entra/
+abre. **Nova pasta**, **Renomear** livre, **Mover/Colar
+aqui**, **Duplicar** (`copia-<nome>`, sem limite de
+tamanho — cópia bloco a bloco), **Excluir** move para a
+pasta real `.lixo/` (pasta com conteúdo também, com
+confirmação; colisão ganha sufixo `-2`..`-9`), restaurar
+e esvaziar recursivo com confirmação. Abrir por tipo:
+`.mp3/.wav/.flac/.aac` → Música já tocando esse arquivo;
+`.mid` → MIDI; `.bmp/.png/.gif/.jpg/.jpeg/.ppm/.svg/.psd`
+→ Imagens; `.mjpeg/.avi/.mov/.mp4` → Vídeo (mp4 só
+metadados, honesto); `.txt/.md/.log/.cfg` → Editor;
+`.csv` → Planilha; `.prs/.odp/.ppt` → Apresentações
+(binários falham com status honesto); `.eml` → E-mail;
+`.pia` → diálogo de instalação; pasta → entra;
+desconhecido → aviso claro. Rodapé com usado/livre em
+MB/GB e barra de ocupação.
 
-**Música (10)**: transporte moderno — botões circulares
-grandes anterior/play-pause/próxima com ícones
-anti-serrilha e estados normal/hover/pressionado, capa
-gerada por código, nome da faixa, tempos, forma de onda e
-barra de progresso clicável (seek real via
-`sound_pcm_seek`; clicar sem tocar começa a tocar nesse
-ponto). Anterior/próxima (botões ou teclas `,`/`.`) mudam
-de verdade na lista, com volta ao início/fim, e continuam
-a tocar se estava a tocar. Play/pause alterna (botão ou
-espaço); Parar/Vol−/Vol+/Atualizar nos botões do fundo.
-MP3/AAC continuam só metadados, com aviso — não fingem
-tocar.
+**Música (10)**: transporte circular
+anterior/play-pause/próxima, capa gerada por código,
+nome da faixa, tempos, forma de onda, progresso clicável
+(seek real), bitrate do MP3. Anterior/próxima (botões ou
+`,`/`.`) mudam de verdade e continuam tocando se estava
+tocando. AAC continua só metadados, com aviso — não finge
+tocar. É o próximo codec da fila.
 
-**Configurações (20)**, estilo Definições do Sistema do
-macOS: barra lateral com 8 secções e ícones desenhados por
-código, painel de detalhe com cartões, interruptores,
-slider e botões no tema (teclas `1`–`8` ou `w`/`s` mudam
-de secção; `a`/`d` ajustam volume/tema). Secções:
-**Rede** (estado Ethernet/LAN9514, MAC, IP/máscara/
-gateway/DNS do DHCP, renovar DHCP, ligar/desligar a
-interface — desligar pára o `net_poll` da GUI),
-**Wi-Fi** (honesto: **não implementado/sem driver** — o
-Wi-Fi saiu do âmbito por decisão do utilizador; mostra a
-deteção SDIO dormente real do chip e avisa que detetar
-desliga o microSD até reiniciar; não finge redes),
-**Bluetooth** (estado HCI, endereço, ligar/desligar,
-nota do patchram por carregar), **Som** (volume geral com
-slider funcional ligado ao `sound.S`, som de arranque e
-cliques da GUI ligáveis/desligáveis, botão testar som),
-**Aspeto** (3 temas de fundo — Petróleo/Noite/Âmbar —,
-magnificação do dock e etiquetas ligáveis/desligáveis;
-só controlos que fazem mesmo alguma coisa, aplicados na
-hora), **Data e hora** (base ajustável ano/mês/dia/hora/
-minuto, sem RTC, ligada ao Calendário/Relógio),
-**Armazenamento** (PiOSFS usado/livre com barra, contagem
-de ficheiros e da lixeira, atalhos para Ficheiros/
-Lixeira) e **Sobre** (PiOS-ASM v0.6.2, BCM2837 Cortex-A53,
-AArch64 100% assembly, 1 GB, desenvolvido por PagLev e
-Muse, licença MIT do código do PiOS-ASM com nota de que
-firmware oficial/licenças de terceiros são separados e
-estão na partição de arranque). O que muda comportamento
-persiste em **`settings.cfg`** no PiOSFS (`chave=valor`:
-volume, arranque, cliques, magnificacao, etiquetas, tema,
-rede, bluetooth, ano, mes, dia, relogio_seg), lido no
-arranque; sem SD ficam as omissões sensatas (volume 70,
-sons ligados, magnificação/etiquetas ligadas, tema
-Petróleo, rede ligada, Bluetooth desligado) e guardar
-mostra aviso. Preferências de rede/Bluetooth guardadas não
-inicializam o hardware sozinhas no arranque: ligar na app
-(ou comandos da shell) é que inicializa.
+**Configurações (20)**, estilo macOS: barra lateral com
+9 seções e ícones, cartões, toggles em pílula com
+transição, deslizantes e botões do sistema. **Rede**
+(estado Ethernet/LAN9514, MAC, IP/máscara/gateway/DNS,
+renovar DHCP, ligar/desligar), **Wi-Fi** (honesto: **não
+implementado/sem driver** — fora de âmbito por decisão do
+usuário; internet é por cabo), **Bluetooth** (estado HCI,
+ligar/desligar, patchram por carregar), **Som** (volume,
+som de inicialização e cliques, testar), **Aparência**
+(temas, **plano de fundo** com miniaturas + escolher
+imagem dos arquivos + voltar ao padrão, ampliação e
+rótulos do dock), **Data e hora** (base ajustável, sem
+RTC), **Armazenamento** (usado/livre em **MB/GB** com
+barra proporcional, contagens, atalhos), **Aplicativos**
+(instaladas `.pia` com Abrir e Desinstalar) e **Sobre**
+(PiOS-ASM v0.7, BCM2837 Cortex-A53, AArch64 100%
+assembly, Desenvolvido por tiagoclc, licença MIT).
+Preferências persistem em **`settings.cfg`** no PiOSFS
+(`chave=valor`: volume, arranque, cliques, magnificacao,
+etiquetas, tema, fundo, rede, bluetooth, ano, mes, dia,
+relogio_seg), lido na inicialização; sem SD ficam os
+padrões e salvar mostra aviso. Rede/Bluetooth guardados
+não inicializam o hardware sozinhos: ligar na app (ou
+comandos da shell) é que inicializa.
 
-Sem SD ou sem ficheiros, as apps de media usam exemplos
-embutidos (`.incbin` de `tools/examples/embed/`) — a GUI
-nunca fica vazia por falta de cartão. Com SD, leem e
-guardam no PiOSFS; a imagem SD traz exemplos em
-`files-exemplo/` já na partição 2 (`tema.mid`,
-`escala.mid`, `teste.wav/.flac/.mp3/.bmp/.png/.gif/.jpg/
-.svg/.psd`, `video.avi`, `folha.csv`, `slides.prs` e
-textos).
+Sem SD ou sem arquivos, as apps de mídia usam exemplos
+embutidos — a GUI nunca fica vazia por falta de cartão.
+Com SD, leem e salvam no PiOSFS; a imagem SD traz
+exemplos organizados em pastas (`Documentos/`,
+`Músicas/` com `teste.mp3/.wav/.flac` e MIDIs, `Imagens/`,
+`Vídeos/`, `exemplo.pia` e textos na raiz).
+
+### Aplicativos `.pia` (instalar, abrir, desenvolver)
+
+Formato completo em `docs/PIA.md`. Resumo: pacote com
+cabeçalho de 256 B (magic `PIA1`, nome, versão, autor,
+descrição, ícone opcional, checksum) + código AArch64
+independente de posição, carregado em área reservada de
+4 MiB (`0x08000000`). Instalar copia para
+`/Aplicativos/<nome>.pia` + registro `<nome>.reg`.
+A entrada do app registra callbacks (desenhar/clique/
+tecla/redimensionar/fechar/tick); a **janela é do
+sistema** — título, botões, sombra, arrastar,
+redimensionar, Alt+Tab e dock geridos pelo gerenciador,
+sem código de janela no app. A API (tabela de ponteiros
+versionada) expõe: desenho (retângulo/pixel/texto),
+widgets do sistema (botão, alternador pílula,
+deslizante, progresso, painel), teclado/mouse,
+arquivos/pastas do PiOSFS, som (tom/clique/volume/notas
+MIDI/amostras PCM), relógio/data, rede (estado, DNS,
+TCP, HTTP GET — `https://` devolve erro -21 até existir
+TLS, pela mesma chamada depois), Bluetooth (estado/
+sondar; procurar devolve erro -20, esqueleto HCI honesto)
+e notificações (toast). Limites honestos: um app aberto
+de cada vez, sem proteção de memória (sem MMU — app com
+bug pode corromper o sistema), callback que nunca retorna
+bloqueia o ambiente (sem preempção).
+
+Desenvolver em três vias, receitas em `docs/PIA.md`:
+**assembly** (`examples/ola.S`), **C** (`sdk/pios.h` +
+`examples/ola_c.c`, compilado com clang freestanding,
+ligado com `sdk/pia.ld`, empacotado com
+`tools/make_pia.py` — provado aberto na janela do
+sistema) e **Rust** (`sdk/pios.rs` no_std +
+`examples/ola_rust.rs`; receita documentada, não
+compilado no ambiente atual por falta de rustc).
 
 ### Formatos: suportados e não suportados
 
-- **Imagens**: BMP 8/24/32 bpp sem compressão; PPM/PGM
-  P6/P5/P3/P2; GIF87a/89a (LZW, 1.º frame, interlace);
-  PNG completo (inflate stored/fixo/dinâmico, filtros,
-  tipos 0/2/3/4/6, 1/2/4/8/16 bit) **exceto interlace
-  Adam7**; JPEG **baseline** (Huffman, 4:4:4/4:2:2/4:2:0/
-  4:1:1, cinzento, restart markers) — **progressivo é
-  recusado com mensagem**; SVG subconjunto
-  (rect/circle/ellipse/line/text, fill/stroke
-  `#rgb`/`#rrggbb`/nomes básicos, viewBox); PSD
-  subconjunto (composto achatado, 8 bit, RGB/cinzento,
-  raw ou RLE PackBits). Escala bilinear. Limites: ficheiro
-  máx. 2 MB, imagem descodificada máx. 1024×768.
-- **Música**: WAV PCM 8/16/24 bit mono/estéreo a tocar;
-  FLAC completo (8/16/24 bit, mono/estéreo com
-  descorrelação, fixed/LPC/verbatim/constante, Rice com
-  escape; descodifica para PCM em memória, máx. 524288
-  frames estéreo) — provado exato contra ffmpeg
-  (maxdiff=0). **MP3 e AAC: só parser de metadados**
-  (ID3v2/frames MPEG/Xing, ADTS) — não tocam, e a UI
-  diz isso. Descodificador MP3 é o próximo passo viável;
-  AAC é muito maior (bancos de filtros + SBR/PS).
-- **MIDI**: SMF 0/1, VLQ, running status, mapa de tempo,
-  até 4 vozes (seno/quadrada/triângulo com envelope) no
-  motor de áudio PWM; piano clicável.
-- **Vídeo**: MJPEG em AVI (parse RIFF, frames JPEG,
-  play/pause, timeline) com editor: cortar início/fim,
-  juntar dois clips, extrair frame `.jpg`, guardar no
-  PiOSFS. Frames JPEG soltos também abrem. **MP4: só
-  metadados** (caixas, duração, faixas, codec, dimensões).
-  **H.264 não é descodificado**: por software é um projeto
-  enorme e a GPU só expõe decode via firmware VCHIQ não
-  documentado — a UI documenta o bloqueio em vez de fingir.
-- **Áudio (editor)**: WAV, forma de onda, cortar
-  início/fim, ganho, fade in/out, guardar WAV no PiOSFS.
-- **Folha de cálculo**: grelha 8×12, fórmulas
-  `=A1+B2` com `- * /` e parênteses, `SUM(A1:B3)`, abrir/
-  guardar CSV no PiOSFS. Office parcial: sem formatos
-  .xlsx/.ods, sem formatação rica.
-- **Apresentações**: formato próprio `.prs` simples
-  (título/linhas/imagem `img:nome`), navegar/editar,
-  máx. 12 slides. Sem .pptx/.odp.
+- **Imagens**: BMP 8/24/32 bpp; PPM/PGM; GIF (1.º frame,
+  interlace); PNG completo **exceto Adam7**; JPEG
+  **baseline** (progressivo recusado com mensagem); SVG
+  e PSD em subconjuntos documentados. Escala bilinear.
+  Limites: arquivo máx. 2 MB, imagem máx. 1024×768.
+- **Música**: WAV PCM 8/16/24 bit; FLAC completo provado
+  exato contra ffmpeg; **MP3 completo** (acima) provado
+  contra ffmpeg com RMS ≤ 0,13 LSB. **AAC: só metadados**
+  (ADTS) — próximo codec; bancos de filtros + SBR/PS
+  tornam-no muito maior que o MP3.
+- **MIDI**: SMF 0/1, até 4 vozes no motor PWM; piano.
+- **Vídeo**: MJPEG em AVI tocando + editor (cortar,
+  juntar, extrair frame, salvar). **MP4: só metadados.
+  H.264 não é decodificado** (depois do AAC na fila):
+  por software é um projeto enorme e a GPU só expõe
+  decode via VCHIQ não documentado — a interface
+  documenta em vez de fingir.
+- **Áudio (editor)**: WAV, cortar, ganho, fade, salvar.
+- **Planilha**: 8×12, fórmulas e `SUM`, CSV. Sem
+  .xlsx/.ods nem formatação rica.
+- **Apresentações**: `.prs` próprio, máx. 12 slides.
+  Sem .pptx/.odp binários.
 - **Som**: PWM GPIO40/41 para o jack de 3,5 mm, 48 kHz,
-  volume, 4 vozes sintetizadas e PCM fatiado não
-  bloqueante (bomba a cada iteração do loop da GUI).
-  Áudio HDMI não é viável sem VCHIQ do firmware —
-  documentado em `sound.S`.
+  volume, 4 vozes e PCM fatiado não bloqueante. Áudio
+  HDMI não é viável sem VCHIQ — documentado em `sound.S`.
 
-### Rede, Email e Mensagens
+### Rede, E-mail e Mensagens
 
 - **Ethernet cabeada** (`net`, LAN9514/SMSC95xx por USB
-  interno): deteção 0424:EC00, inicialização por vendor
-  control transfers, frames por bulk, ARP com cache,
-  IPv4, ICMP echo (ping) e DHCP completo; `net_poll` corre
-  na shell e na GUI. Só inicializa com o comando `net`;
-  falha reporta e a shell continua. **Wi-Fi fora de
-  âmbito por decisão do utilizador** — internet é por
-  cabo LAN.
-- **TCP cliente completo** (uma ligação de cada vez):
-  handshake, janela, retransmissão com RTO e backoff,
-  FIN/RST, checksums, cache ARP. Comando de shell
-  `tcp IP PORTA [texto]` (corre `net` antes). Provado em
-  Unicorn com frames forjados; **não provado em QEMU**
-  (não emula o LAN9514 neste caminho) **nem em hardware**.
-- **Email (app 11)**: POP3 (USER/PASS/STAT/RETR, até 10
-  mensagens) e SMTP (HELO/MAIL FROM/RCPT TO/DATA) em
-  **texto simples, sem TLS**. Configuração em `mail.cfg`
-  no PiOSFS (editável no ecrã Config), senha em texto
-  simples no cartão — **rede local apenas**. Servidores
-  reais (Gmail/Outlook/etc.) exigem TLS e recusam texto
-  simples; isto serve servidores locais/de teste. Para
-  testar no PC: `tools/mail_test_server.py` (SMTP 2525,
-  POP3 8110). O que falta para TLS, documentado em
-  `mail.S` sem fingir: handshake TLS 1.2/1.3, parsing
-  X.509 DER, ECDHE (X25519/P-256) e/ou RSA 2048+,
-  verificação de cadeia/validade/nome (sem RTC!), HKDF/
-  HMAC-SHA-256, SHA-256, AES-GCM ou ChaCha20-Poly1305 e
-  RNG a sério (o BCM2837 tem RNG por hardware, por ligar).
-- **Mensagens (app 12)**: chat LAN próprio, linhas de
-  texto sobre TCP porta 7777 (configurável em `mail.cfg`:
-  `chat_ip`, `chat_port`, `nick`). Servidor para PC:
-  `tools/chat_server.py`. **Não é WhatsApp nem se liga ao
-  WhatsApp**: não há cliente oficial nem protocolo aberto
-  para terceiros, as vias não oficiais violam os Termos
-  de Serviço e arriscam o banimento do número, além de
-  exigirem registo por telemóvel e cifragem Signal
-  completa. Uma ligação TCP de cada vez: começar email
-  desliga o chat (com aviso), e vice-versa com erro claro.
-- **Bluetooth** (`bt`, BCM43438 por mini-UART GPIO32/33,
-  sem mexer na consola PL011): transporte HCI H4, reset,
-  versão e endereço. O patchram `BCM43430A1.hcd` vai na
-  partição 1 da imagem SD, mas o carregamento ainda é
-  **esqueleto documentado** — sem ele, funcionalidade
-  limitada. Não afirmar que «funciona».
+  interno): ARP, IPv4, ICMP (ping), DHCP completo e
+  **DNS** (registro A, cadeias CNAME, cache com TTL,
+  servidor do DHCP ou 8.8.8.8 de reserva documentado).
+  **Wi-Fi fora de âmbito por decisão do usuário.**
+- **TCP cliente** (uma conexão de cada vez): handshake,
+  janela, retransmissão com RTO, FIN/RST, checksums.
+  Shell: `tcp IP/NOME PORTA [texto]` (execute `net`
+  antes; nome resolve por DNS). Provado em Unicorn; não
+  provado em QEMU nem em hardware.
+- **E-mail (app 11)**: POP3 e SMTP em **texto simples,
+  sem TLS**, configuração em `mail.cfg` (senha em texto
+  simples no cartão — **rede local apenas**; servidores
+  reais exigem TLS). Abre arquivos `.eml` do PiOSFS
+  (Subject/From/corpo; MIME não decodificado). Teste no
+  PC: `tools/mail_test_server.py`. TLS está na fila
+  depois dos codecs (handshake, X.509, ECDHE/RSA,
+  verificação sem RTC, HKDF/SHA-256, AES-GCM ou
+  ChaCha20-Poly1305, RNG).
+- **Mensagens (app 12)**: chat LAN próprio, TCP porta
+  7777 (`tools/chat_server.py` no PC). **Não é WhatsApp**
+  nem se liga ao WhatsApp (sem protocolo aberto para
+  terceiros; vias não oficiais violam os Termos e
+  arriscam banimento).
+- **Bluetooth** (`bt`, BCM43438 por mini-UART): HCI H4,
+  reset, versão, endereço. Patchram `BCM43430A1.hcd` vai
+  na partição 1, mas o carregamento é **esqueleto
+  documentado** — funcionalidade limitada, sem fingir.
 
 ### SD e PiOSFS
 
 - **SD/EMMC** (`sdinfo`, `mbr`, `sdtest`): polling,
   leitura CMD17/18, escrita CMD24/25, timeouts em tudo.
-  `sdtest` escreve/relê em bloco reservado da partição 2,
-  nunca no MBR/partição 1. O driver reencaminha GPIO48-53
-  para ALT3 (EMMC); o Wi-Fi SDIO (GPIO34-39) fica
-  desligado — irrelevante, Wi-Fi está fora de âmbito.
-- **PiOSFS** (`ls`, `cat`, `write`, `rm`): leitura e
-  escrita na segunda partição (v2 abaixo; v1 legível).
-  `dock.cfg` (fixados do dock) e `.lixo/*` (lixeira) são
-  entradas normais da tabela — visíveis em `ls`.
+  `sdtest` escreve/relê em bloco reservado da partição 2.
+- **PiOSFS v3** (`ls`, `cat`, `write`, `rm`): pastas,
+  leitura e escrita na segunda partição; lê v1/v2,
+  escreve v2/v3. `dock.cfg`, `settings.cfg` e `.lixo/`
+  são entradas normais.
 
-## PiOSFS — formato v2 (partição 2)
+## PiOSFS — formato v3 (partição 2)
 
 Blocos de 512 bytes, relativos ao início da partição:
 
 | Onde | Conteúdo |
 |---|---|
-| bloco 0 | superbloco: magic `PIOSFS02`, u32 versão=2 @8, n.º ficheiros @12, table_lba @16, table_blocks @20, data_start @24, total_blocks @28, bitmap_lba @32, bitmap_blocks @36 |
-| table_lba… | tabela 8 blocos: 64 entradas de 64 bytes — nome[32] NUL (vazio = livre), u32 tamanho @32, u32 start_lba @36 |
-| bitmap_lba… | bitmap de blocos usados, 1 bit/bloco (LSB primeiro), até 65536 blocos (32 MB geridos) |
-| data_start… | dados contíguos de cada ficheiro |
+| bloco 0 | superbloco: magic `PIOSFS03`, u32 versão=3 @8, n.º entradas @12, table_lba @16, table_blocks @20, data_start @24, total_blocks @28, bitmap_lba @32, bitmap_blocks @36, fat_lba @40, fat_blocks @44, entry_size=64 @48 |
+| table_lba… | tabela 32 blocos: 256 entradas de 64 bytes — nome[32] base (sem `/`), u32 tamanho @32, u32 primeiro bloco @36 (0 = pasta/vazio), u32 pai @40 (0 = raiz), u32 tipo @44 (0 arquivo, 1 pasta) |
+| bitmap_lba… | bitmap de blocos usados, 1 bit/bloco, até 65536 blocos (32 MB geridos) |
+| fat_lba… | FAT: u32/bloco — 0 livre, `0xFFFFFFFF` fim, senão próximo bloco (alocação encadeada, sem exigir contiguidade) |
+| data_start… | dados dos arquivos |
 
-Alocação contígua com bitmap. Limites: máx. 64 ficheiros,
-nomes até 31 bytes, sem diretórios. Imagens v1
-(`PIOSFS01`, sem bitmap) são lidas, mas escrita exige v2 —
-recria a imagem com o `mkfs.py` atual.
+Limites: máx. 256 entradas (arquivos+pastas), nome base
+até 31 bytes UTF-8, profundidade até 16, caminho até
+255 bytes, área gerida máx. 32 MB. Sem datas/permissões/
+links. Imagens v1/v2 continuam legíveis (v2 também
+gravável, plano); **para pastas é preciso recriar a
+imagem** (a imagem SD da v0.7 já vem em v3) ou converter:
+`python3 tools/mkfs.py --convert antiga.img nova.img`
+(preserva arquivos; `.lixo/<nome>` antigo vira pasta real).
 
-Ordem de escrita (minimizar corrupção se a energia cair):
-1) dados nos blocos novos, 2) tabela, 3) bitmap,
-4) superbloco. Blocos antigos só são libertados no bitmap
-depois de a tabela apontar para os novos; queda a meio
-pode vazar blocos, mas não deve partir ficheiros
-existentes.
+Ordem de escrita anti-corrupção: dados → FAT/bitmap →
+tabela → superbloco → liberar blocos antigos. Queda de
+energia no meio pode vazar blocos (o `--check` detecta),
+mas não deve quebrar arquivos existentes.
 
 Criar/verificar no PC e gravar na partição 2:
 
-    python3 tools/mkfs.py files-exemplo piosfs.img --size-mb 4
+    python3 tools/mkfs.py files-exemplo piosfs.img --size-mb 32
     python3 tools/mkfs.py --check piosfs.img
     python3 tools/mkfs.py --selftest
     sudo dd if=piosfs.img of=/dev/sdX2 bs=512 conv=notrunc
 
-(Confirma bem o dispositivo `/dev/sdX2` antes do `dd`.)
+(Confirme bem o dispositivo `/dev/sdX2` antes do `dd`.)
 
 ## Imagens das interfaces (`screenshots/`)
 
 Regra do projeto: cada versão nova mostra a cara de todas
-as interfaces. Nesta versão **todas são capturas reais do
-QEMU raspi3b** (screendump), com o kernel compilado desta
-versão, abertas pela série (gaveta + cursor `w/a/s/d` +
-espaço). Nenhuma é renderização nem fotografia de
-hardware. `tools/render_screens.py` é a ferramenta de
-renderização da v0.5 e **não** foi usada para estas
-imagens; está desatualizada face à GUI atual.
+as interfaces. As capturas desta versão estão em
+`screenshots/` com nomes estáveis; a origem de cada uma
+(QEMU ou Unicorn) está indicada na legenda. Nenhuma é
+fotografia de hardware real. `screens/` guarda as
+capturas da v0.6.2 como histórico.
 
-- ![ambiente, dock por omissão (gaveta+Calendário+Calculadora+Terminal | relógio | Lixeira sozinha na ponta direita), tipografia DejaVu Sans](screenshots/01-qemu-ambiente.png)
-  ambiente, dock por omissão (gaveta+Calendário+Calculadora+Terminal | relógio | Lixeira sozinha na ponta direita), tipografia DejaVu Sans — **captura QEMU**
-- ![hover/magnificação e etiqueta da Lixeira na ponta direita](screenshots/02-qemu-dock-lixeira-hover.png)
-  hover/magnificação e etiqueta da Lixeira na ponta direita — **captura QEMU**
-- ![gaveta página 1 (apps 0–7, ícones novos, distintivos de fixado)](screenshots/03-qemu-gaveta-pagina1.png)
-  gaveta página 1 (apps 0–7, ícones novos, distintivos de fixado) — **captura QEMU**
-- ![gaveta página 2 (apps 8–15)](screenshots/04-qemu-gaveta-pagina2.png)
-  gaveta página 2 (apps 8–15) — **captura QEMU**
-- ![gaveta página 3 (apps 16–20, Ficheiros/Lixeira/Configurações; Lixeira sem distintivo)](screenshots/05-qemu-gaveta-pagina3.png)
-  gaveta página 3 (apps 16–20, Ficheiros/Lixeira/Configurações; Lixeira sem distintivo) — **captura QEMU**
-- ![Editor fixado pelo utilizador (f na gaveta)](screenshots/06-qemu-dock-personalizado.png)
-  Editor fixado pelo utilizador (f na gaveta) — **captura QEMU**
-- ![Editor desafixado no dock (f sobre o ícone)](screenshots/07-qemu-dock-desafixado.png)
-  Editor desafixado no dock (f sobre o ícone) — **captura QEMU**
-- ![janela maximizada (x)](screenshots/08-qemu-janela-maximizada.png)
-  janela maximizada (x) — **captura QEMU**
-- ![modo mover (Ctrl-G/setas)](screenshots/09-qemu-mover-janela.png)
-  modo mover (Ctrl-G/setas) — **captura QEMU**
-- ![modo redimensionar (Ctrl-B/setas)](screenshots/10-qemu-redimensionar-janela.png)
-  modo redimensionar (Ctrl-B/setas) — **captura QEMU**
-- ![overlay Alt+Tab série (Ctrl-T) com ícones grandes](screenshots/11-qemu-alt-tab.png)
-  overlay Alt+Tab série (Ctrl-T) com ícones grandes — **captura QEMU**
-- ![janela minimizada (z)](screenshots/12-qemu-janela-minimizada.png)
-  janela minimizada (z) — **captura QEMU**
-- ![app 0 Terminal (mono, por desenho)](screenshots/13-qemu-app00-terminal.png)
-  app 0 Terminal (mono, por desenho) — **captura QEMU**
-- ![app 1 Sobre (v0.6.2)](screenshots/14-qemu-app01-sobre.png)
-  app 1 Sobre (v0.6.2) — **captura QEMU**
-- ![app 2 Editor de Texto](screenshots/15-qemu-app02-editor.png)
-  app 2 Editor de Texto — **captura QEMU**
-- ![app 3 Calendário](screenshots/16-qemu-app03-calendario.png)
-  app 3 Calendário — **captura QEMU**
-- ![app 4 Calculadora](screenshots/17-qemu-app04-calculadora.png)
-  app 4 Calculadora — **captura QEMU**
-- ![app 5 Relógio](screenshots/18-qemu-app05-relogio.png)
-  app 5 Relógio — **captura QEMU**
-- ![app 6 Minesweeper](screenshots/19-qemu-app06-minesweeper.png)
-  app 6 Minesweeper — **captura QEMU**
-- ![app 7 Monitor de Recursos](screenshots/20-qemu-app07-monitor.png)
-  app 7 Monitor de Recursos — **captura QEMU**
-- ![app 8 MIDI](screenshots/21-qemu-app08-midi.png)
-  app 8 MIDI — **captura QEMU**
-- ![app 9 Imagens](screenshots/22-qemu-app09-imagens.png)
-  app 9 Imagens — **captura QEMU**
-- ![app 10 Música redesenhada (capa, transporte circular, progresso)](screenshots/23-qemu-app10-musica.png)
-  app 10 Música redesenhada (capa, transporte circular, progresso) — **captura QEMU**
-- ![Música a tocar (play/pause)](screenshots/23b-qemu-musica-a-tocar.png)
-  Música a tocar (play/pause) — **captura QEMU**
-- ![Música após próxima faixa](screenshots/23c-qemu-musica-proxima.png)
-  Música após próxima faixa — **captura QEMU**
-- ![app 11 Email](screenshots/24-qemu-app11-email.png)
-  app 11 Email — **captura QEMU**
-- ![app 12 Mensagens](screenshots/25-qemu-app12-mensagens.png)
-  app 12 Mensagens — **captura QEMU**
-- ![app 13 Vídeo](screenshots/26-qemu-app13-video.png)
-  app 13 Vídeo — **captura QEMU**
-- ![app 14 Áudio](screenshots/27-qemu-app14-audio.png)
-  app 14 Áudio — **captura QEMU**
-- ![app 15 Folha de Cálculo](screenshots/28-qemu-app15-folha-calculo.png)
-  app 15 Folha de Cálculo — **captura QEMU**
-- ![app 16 Apresentações](screenshots/29-qemu-app16-apresentacoes.png)
-  app 16 Apresentações — **captura QEMU**
-- ![app 19 Lixeira aberta pelo ícone da ponta direita (sem PiOSFS no QEMU)](screenshots/30-qemu-app19-lixeira.png)
-  app 19 Lixeira aberta pelo ícone da ponta direita (sem PiOSFS no QEMU) — **captura QEMU**
-- ![app 17 3D](screenshots/31-qemu-app17-3d.png)
-  app 17 3D — **captura QEMU**
-- ![app 18 Ficheiros redesenhado (estado «Sem PiOSFS» no QEMU)](screenshots/32-qemu-app18-ficheiros.png)
-  app 18 Ficheiros redesenhado (estado «Sem PiOSFS» no QEMU) — **captura QEMU**
-- ![app 20 Configurações — Rede (estado do emulador: sem LAN9514)](screenshots/33-qemu-app20-configuracoes-rede.png)
-  app 20 Configurações — Rede (estado do emulador: sem LAN9514) — **captura QEMU**
-- ![Configurações — Wi-Fi (não implementado/sem driver, honesto)](screenshots/34-qemu-config-wifi.png)
-  Configurações — Wi-Fi (não implementado/sem driver, honesto) — **captura QEMU**
-- ![Configurações — Bluetooth (estado do emulador)](screenshots/35-qemu-config-bluetooth.png)
-  Configurações — Bluetooth (estado do emulador) — **captura QEMU**
-- ![Configurações — Som (slider de volume, interruptores)](screenshots/36-qemu-config-som.png)
-  Configurações — Som (slider de volume, interruptores) — **captura QEMU**
-- ![Configurações — Aspeto (temas, magnificação, etiquetas)](screenshots/37-qemu-config-aspeto.png)
-  Configurações — Aspeto (temas, magnificação, etiquetas) — **captura QEMU**
-- ![Configurações — tema Noite aplicado](screenshots/37b-qemu-config-tema-noite.png)
-  Configurações — tema Noite aplicado — **captura QEMU**
-- ![Configurações — Data e hora](screenshots/38-qemu-config-data-hora.png)
-  Configurações — Data e hora — **captura QEMU**
-- ![Configurações — Armazenamento (sem PiOSFS no QEMU)](screenshots/39-qemu-config-armazenamento.png)
-  Configurações — Armazenamento (sem PiOSFS no QEMU) — **captura QEMU**
-- ![Configurações — Sobre (versão, criadores, licença MIT)](screenshots/40-qemu-config-sobre.png)
-  Configurações — Sobre (versão, criadores, licença MIT) — **captura QEMU**
+- ![ambiente, dock padrão (gaveta+Calendário+Calculadora+Terminal | relógio | Lixeira)](screenshots/01-ambiente.png)
+  ambiente, dock padrão (gaveta+Calendário+Calculadora+Terminal | relógio | Lixeira) — **captura QEMU**
+- ![dock com hover/magnificação e rótulo](screenshots/02-dock-hover.png)
+  dock com hover/magnificação e rótulo — **captura QEMU**
+- ![gaveta página 1 — ícones squircle SSAA, distintivos de fixado](screenshots/03-gaveta-pagina1.png)
+  gaveta página 1 — ícones squircle SSAA, distintivos de fixado — **captura QEMU**
+- ![gaveta página 2](screenshots/04-gaveta-pagina2.png)
+  gaveta página 2 — **captura QEMU**
+- ![gaveta página 3](screenshots/05-gaveta-pagina3.png)
+  gaveta página 3 — **captura QEMU**
+- ![detalhe ampliado 3× do dock (sem serrilha)](screenshots/06-detalhe-dock-ampliado.png)
+  detalhe ampliado 3× do dock (sem serrilha) — **captura QEMU**
+- ![detalhe ampliado 3× da gaveta (raio 22,4%)](screenshots/07-detalhe-gaveta-ampliado.png)
+  detalhe ampliado 3× da gaveta (raio 22,4%) — **captura QEMU**
+- ![Alt+Tab](screenshots/08-alt-tab.png)
+  Alt+Tab — **captura QEMU**
+- ![janela maximizada](screenshots/09-janela-maximizada.png)
+  janela maximizada — **captura QEMU**
+- ![janela minimizada](screenshots/10-janela-minimizada.png)
+  janela minimizada — **captura QEMU**
+- ![app Terminal](screenshots/11-app-terminal.png)
+  app Terminal — **captura QEMU**
+- ![app Sobre v0.7](screenshots/12-app-sobre.png)
+  app Sobre v0.7 — **captura QEMU**
+- ![app Editor de Texto](screenshots/13-app-editor.png)
+  app Editor de Texto — **captura QEMU**
+- ![app Calendário](screenshots/14-app-calendario.png)
+  app Calendário — **captura QEMU**
+- ![app Calculadora (botões novos)](screenshots/15-app-calculadora.png)
+  app Calculadora (botões novos) — **captura QEMU**
+- ![app Relógio](screenshots/16-app-relogio.png)
+  app Relógio — **captura QEMU**
+- ![app Campo Minado](screenshots/17-app-campo-minado.png)
+  app Campo Minado — **captura QEMU**
+- ![app Monitor de Recursos](screenshots/18-app-monitor.png)
+  app Monitor de Recursos — **captura QEMU**
+- ![app MIDI](screenshots/19-app-midi.png)
+  app MIDI — **captura QEMU**
+- ![app Imagens](screenshots/20-app-imagens.png)
+  app Imagens — **captura QEMU**
+- ![app Música (WAV)](screenshots/21-app-musica.png)
+  app Música (WAV) — **captura QEMU**
+- ![app Música tocando MP3 (bitrate mostrado)](screenshots/22-app-musica-mp3-a-tocar.png)
+  app Música tocando MP3 (bitrate mostrado) — **captura QEMU**
+- ![app E-mail](screenshots/23-app-email.png)
+  app E-mail — **captura QEMU**
+- ![app Mensagens](screenshots/24-app-mensagens.png)
+  app Mensagens — **captura QEMU**
+- ![app Vídeo (MJPEG)](screenshots/25-app-video.png)
+  app Vídeo (MJPEG) — **captura QEMU**
+- ![app Áudio (editor WAV)](screenshots/26-app-audio.png)
+  app Áudio (editor WAV) — **captura QEMU**
+- ![app Planilha](screenshots/27-app-planilha.png)
+  app Planilha — **captura QEMU**
+- ![app Apresentações](screenshots/28-app-apresentacoes.png)
+  app Apresentações — **captura QEMU**
+- ![app 3D](screenshots/29-app-3d.png)
+  app 3D — **captura QEMU**
+- ![Gerenciador de arquivos (Sem PiOSFS no QEMU — estado honesto)](screenshots/30-app-arquivos.png)
+  Gerenciador de arquivos (Sem PiOSFS no QEMU — estado honesto) — **captura QEMU**
+- ![Lixeira (idem)](screenshots/31-app-lixeira.png)
+  Lixeira (idem) — **captura QEMU**
+- ![Configurações > Rede (toggle pílula)](screenshots/32-configuracoes-rede.png)
+  Configurações > Rede (toggle pílula) — **captura QEMU**
+- ![Configurações > Wi-Fi (não implementado, honesto)](screenshots/33-configuracoes-wifi.png)
+  Configurações > Wi-Fi (não implementado, honesto) — **captura QEMU**
+- ![Configurações > Bluetooth](screenshots/34-configuracoes-bluetooth.png)
+  Configurações > Bluetooth — **captura QEMU**
+- ![Configurações > Som](screenshots/35-configuracoes-som.png)
+  Configurações > Som — **captura QEMU**
+- ![Configurações > Aparência (plano de fundo)](screenshots/36-configuracoes-aparencia.png)
+  Configurações > Aparência (plano de fundo) — **captura QEMU**
+- ![ambiente com fundo Foto exemplo aplicado](screenshots/37-ambiente-fundo-foto-exemplo.png)
+  ambiente com fundo Foto exemplo aplicado — **captura QEMU**
+- ![Configurações > Data e hora](screenshots/38-configuracoes-data-e-hora.png)
+  Configurações > Data e hora — **captura QEMU**
+- ![Configurações > Armazenamento (MB/GB; sem PiOSFS no QEMU)](screenshots/39-configuracoes-armazenamento.png)
+  Configurações > Armazenamento (MB/GB; sem PiOSFS no QEMU) — **captura QEMU**
+- ![Configurações > Aplicativos](screenshots/40-configuracoes-aplicativos.png)
+  Configurações > Aplicativos — **captura QEMU**
+- ![Configurações > Sobre — Desenvolvido por tiagoclc](screenshots/41-configuracoes-sobre.png)
+  Configurações > Sobre — Desenvolvido por tiagoclc — **captura QEMU**
+- ![Gerenciador com pastas reais e usado/livre em MB (disco em memória)](screenshots/42-unicorn-arquivos-pastas.png)
+  Gerenciador com pastas reais e usado/livre em MB (disco em memória) — **captura Unicorn**
+- ![app .pia aberto em janela do sistema (disco em memória)](screenshots/43-unicorn-janela-pia.png)
+  app .pia aberto em janela do sistema (disco em memória) — **captura Unicorn**
 
 ## Instalar num cartão SD
 
-1. Partição 1 FAT32 pequena (arranque), partição 2 para o
-   PiOSFS (tipo qualquer, ex. 0x83; >70001 setores para
-   poderes correr `sdtest`).
-2. Na partição 1: arranque oficial (`bootcode.bin`,
+1. Partição 1 FAT32 pequena (inicialização), partição 2
+   para o PiOSFS (tipo qualquer, ex. 0x83; >70001 setores
+   para poder rodar `sdtest`).
+2. Na partição 1: inicialização oficial (`bootcode.bin`,
    `start.elf`, `fixup.dat`) + `kernel8.img` + `config.txt`.
    A ROM da GPU só lê FAT32 da primeira partição.
-3. Grava a imagem PiOSFS na partição 2 (acima).
+3. Grave a imagem PiOSFS na partição 2 (acima).
 4. Adaptador USB-serial 3,3 V nos GPIO 14/15 e GND, 115200.
-5. Liga o Pi: banner no HDMI, prompt `pios>` na consola.
+5. Ligue o Pi: banner no HDMI, prompt `pios>` no console.
 
-## Imagem completa de cartão SD (pronta a gravar)
+## Imagem completa de cartão SD (pronta para gravar)
 
-`pios-asm-pi3-v0.6.2-sd.img` (128 MiB; `.img.xz` comprimida
+`pios-asm-pi3-v0.7-sd.img` (128 MiB; `.img.xz` comprimida
 ao lado) traz as duas partições prontas:
 
-- **Partição 1** FAT32 64 MiB (tipo 0x0C, bootável):
+- **Partição 1** FAT32 64 MiB (tipo 0x0C, inicializável):
   `bootcode.bin`, `start.elf`, `fixup.dat` oficiais,
-  `config.txt`, `kernel8.img`, `BCM43430A1.hcd` (patchram
-  Bluetooth) e licenças (`LICENCE.broadcom`,
-  `BCM-LEGAL.txt`).
-- **Partição 2** 63 MiB (tipo 0x83): PiOSFS v2 de 32 MiB
-  com os ficheiros de `files-exemplo/` (textos + exemplos
-  de media). O `fs.S` localiza-a pela entrada 2 do MBR;
-  >70001 setores permite o `sdtest`.
+  `config.txt`, `kernel8.img`, `BCM43430A1.hcd` e
+  licenças (`LICENCE.broadcom`, `BCM-LEGAL.txt`).
+- **Partição 2** 63 MiB (tipo 0x83): **PiOSFS v3** de
+  32 MiB com os exemplos organizados em pastas
+  (`Documentos/`, `Músicas/`, `Imagens/`, `Vídeos/`,
+  `exemplo.pia`, textos). **Recriar o cartão é
+  necessário para ter pastas** — imagem antiga v2
+  continua funcionando plana, sem pastas.
 
 > **Aviso: gravar a imagem apaga todo o cartão.**
-> Confirma o dispositivo antes de gravar — um engano no
+> Confirme o dispositivo antes de gravar — um engano no
 > destino apaga o disco errado.
 
 Gravar: Raspberry Pi Imager ou balenaEtcher com o
 `.img`/`.img.xz`, ou em Linux
-`sudo dd if=pios-asm-pi3-v0.6.2-sd.img of=/dev/sdX bs=4M
+`sudo dd if=pios-asm-pi3-v0.7-sd.img of=/dev/sdX bs=4M
 conv=fsync status=progress` (sdX = cartão inteiro, sem
 número de partição).
 
 Regenerar do zero (FAT32 escrito em Python puro, sem
-root): `python3 tools/make_sd_image.py` — descarrega os
-ficheiros oficiais para `tools/firmware/` na primeira vez
-(se já lá estiverem, não descarrega nada).
+root): `python3 tools/make_sd_image.py` — baixa os
+arquivos oficiais para `tools/firmware/` na primeira vez
+(se já estiverem lá, não baixa nada).
 
 ### Licenças
 
-- **Código do PiOS-ASM** (`.S`, `tools/`, documentação):
-  **MIT**, Copyright (c) 2026 PagLev and Muse —
+- **Código do PiOS-ASM** (`.S`, `tools/`, documentação,
+  SDK e exemplos): **MIT**, Copyright (c) 2026 tiagoclc —
   texto completo em `licences/LICENSE-MIT-PiOS-ASM.txt`.
-- **DejaVu Sans** (dados tipográficos `font_prop.inc`
-  gerados por `tools/make_font.py`): licença livre da
-  fonte em `licences/DejaVu-LICENSE.txt`.
-- **Firmware oficial/terceiros** (abaixo): licenças
-  próprias, separadas, incluídas na partição de arranque
-  e em `licences/`.
+- **DejaVu Sans** (dados tipográficos `font_prop.inc`):
+  licença livre da fonte em `licences/DejaVu-LICENSE.txt`.
+- **Tabelas do MP3** (constantes padrão ISO — códigos
+  Huffman, bandas, janela de síntese): números de
+  referência pública (minimp3, CC0); o decodificador é
+  código próprio.
+- **Firmware oficial/terceiros**: licenças próprias,
+  separadas, incluídas na partição de inicialização e em
+  `licences/`.
 
-### Origem e licenças dos ficheiros oficiais
+### Origem e licenças dos arquivos oficiais
 
 - `bootcode.bin`, `start.elf`, `fixup.dat`,
   `LICENCE.broadcom`: repositório oficial
   `raspberrypi/firmware`, branch `stable`, pasta `boot/`.
-  Licença Broadcom/Raspberry Pi: redistribuição binária
-  permitida para uso em Raspberry Pi, com aviso — incluído
-  na imagem e em `licences/`.
+  Redistribuição binária permitida para uso em Raspberry
+  Pi, com aviso — incluído na imagem e em `licences/`.
 - `BCM43430A1.hcd`, `BCM-LEGAL.txt`:
-  `RPi-Distro/bluez-firmware` (firmware-nonfree da
-  Raspberry Pi OS). Permissão Broadcom de distribuição
-  acompanhada do aviso legal — incluído.
+  `RPi-Distro/bluez-firmware`. Permissão Broadcom de
+  distribuição acompanhada do aviso legal — incluído.
 - Firmware Wi-Fi **não** vai incluído: Wi-Fi fora de
-  âmbito por decisão do utilizador (internet cabeada).
+  âmbito por decisão do usuário (internet cabeada).
 
 ## Compilar e testar no PC
 
-Precisas de `clang` e `ld.lld`:
+Precisa de `clang` e `ld.lld` (testes Unicorn também de
+`unicorn` e, para o MP3/mídia, `ffmpeg`):
 
     make clean && make        # kernel8.img
     python3 tools/mkfs.py --selftest
-    python3 tools/make_examples.py --check
+    python3 tools/test_mp3.py        # MP3 vs ffmpeg
     python3 tools/test_media.py      # Unicorn vs PIL/ffmpeg
-    python3 tools/test_tcp_host.py   # Unicorn, frames forjados
-    python3 tools/test_files.py      # Unicorn, PiOSFS/lixeira
+    python3 tools/test_fs.py         # PiOSFS v3
+    python3 tools/test_files.py      # Gerenciador/Lixeira
+    python3 tools/test_pia.py        # formato/API .pia
+    python3 tools/test_piawm.py      # janela .pia/gaveta
+    python3 tools/test_wallpaper.py  # plano de fundo
+    python3 tools/test_settings.py   # preferências
+    python3 tools/test_dns.py        # DNS
+    python3 tools/test_usb_repeat.py # repetição de tecla
+    python3 tools/test_tcp_host.py   # TCP/e-mail/chat
 
 QEMU (raspi3b): `qemu-system-aarch64 -M raspi3b -kernel
-kernel8.img -serial stdio` e, noutra janela/monitor,
-`screendump` para capturar o framebuffer. Nota: o QEMU
-não emula o LAN9514 neste caminho, por isso rede/TCP/
-email/chat não se provam no emulador.
+kernel8.img -serial stdio` e, no monitor, `screendump`
+para capturar o framebuffer. Nota: o QEMU não emula o
+LAN9514 nem põe o SD no controlador EMMC neste caminho,
+por isso rede e PiOSFS não se provam no emulador.
 
 ## Ordem de teste no Pi real
 
-Nada foi testado em hardware; testa por esta ordem e
-reporta a saída do primeiro passo que parar:
+Nada foi testado em hardware; teste por esta ordem e
+reporte a saída do primeiro passo que parar:
 
-1. Grava o cartão (apaga o cartão — ver aviso), liga HDMI
-   e série 115200 nos GPIO 14/15. Espera banner v0.6.2 e
-   prompt `pios>`. Corre `help`, `info`, `uptime`.
-2. `beep` e `som teste` — som no jack de auscultadores.
+1. Grave o cartão (apaga o cartão — ver aviso), ligue
+   HDMI e serial 115200 nos GPIO 14/15. Espere banner
+   v0.7 e prompt `pios>`. Rode `help`, `info`, `uptime`.
+2. `beep` e `som teste` — som no jack de fones.
 3. `sdinfo`, `mbr`, `ls`, `cat leia-me.txt`, `sdtest`,
    `write teste.txt ola`, `cat teste.txt`, `rm teste.txt`.
-4. `gui` — ambiente com dock por omissão (gaveta +
-   Calendário + Calculadora + Terminal | relógio |
-   Lixeira sozinha na ponta direita), abrir a Lixeira
-   pelo ícone da ponta direita, gaveta (`l`, `,`/`.`),
-   fixar/desafixar com `f`, abrir Ficheiros, apagar um
-   exemplo para a Lixeira, restaurar, esvaziar;
-   reiniciar e confirmar
-   que o dock guardou a escolha (`dock.cfg`); `m`/`r`/
-   `z`/`x`, Ctrl-T, `q` sai.
-   Confirma cores e texto v0.6.2 no HDMI real.
-5. `usb` com teclado/rato ligados — depois `gui` e
-   arrastar/redimensionar janelas, Alt+Tab com teclado
-   USB, magnificação do dock. É a parte menos certa.
+4. `gui` — ambiente com dock, gaveta (`l`, `,`/`.`),
+   fixar/desafixar com `f`, Gerenciador de arquivos com
+   pastas (criar pasta, renomear, duplicar, excluir para
+   a Lixeira, restaurar), Música tocando
+   `Músicas/teste.mp3`, instalar `exemplo.pia` pelo
+   Gerenciador e abrir pela gaveta, mudar o plano de
+   fundo nas Configurações, reiniciar e confirmar que
+   dock/preferências/fundo voltaram; `m`/`r`/`z`/`x`,
+   Ctrl-T, `q` sai. Confirme cores e texto v0.7 no HDMI.
+5. `usb` com teclado/mouse ligados — depois `gui` e
+   arrastar/redimensionar janelas, Alt+Tab, magnificação
+   do dock, manter tecla pressionada (repetição). É a
+   parte menos certa.
 6. Cabo LAN ligado: `net` (DHCP), ping ao Pi a partir do
-   PC, `tcp` para um servidor de teste no PC
-   (`tools/mail_test_server.py`, `tools/chat_server.py`),
-   depois Email/Mensagens na GUI com `mail.cfg` a apontar
-   para o PC (sem TLS, rede local).
+   PC, `tcp` por nome para um servidor de teste no PC,
+   depois E-mail/Mensagens na GUI (sem TLS, rede local).
 7. `bt` — reset/versão/endereço HCI (patchram ainda é
    esqueleto; funcionalidade limitada é o esperado).
-8. Media com som: MIDI, Música (WAV/FLAC), Vídeo MJPEG —
-   ouve se o PWM aguenta sem falhas e se o vídeo acompanha.
+8. Mídia com som: MIDI, Música (WAV/FLAC/MP3), Vídeo
+   MJPEG — ouça se o PWM aguenta sem falhas.
 
-## Limitações conhecidas (v0.6.2)
+## Limitações conhecidas (v0.7)
 
 - Nada testado em hardware real (ver estado acima).
-- Sem scroll na consola de texto; sem interrupções nem
-  escalonador; um núcleo só; sem heap/alocador.
-- Ficheiros: sem renomear livre na UI; duplicar máx.
-  512 KB; lixeira só para nomes até 25 carateres.
-- Editor: ASCII sem acentos
-  (fonte do sistema é ASCII em todas as apps de texto).
-- Calendário/Relógio sem RTC: base fixa ajustável à mão;
-  datas/horas de email e certificados TLS sofreriam do
-  mesmo problema.
-- PiOSFS: sem diretórios, alocação contígua
-  (fragmentação), área gerida máx. 32 MB, escrita só em
-  v2, máx. 64 ficheiros, nomes até 31 bytes.
-- SD: assume SDHC/SDXC. USB: HID boot, sem hotplug, sem
-  repetição de tecla ao manter premida; split transactions
-  implementadas mas por validar em hardware.
-- TCP: uma ligação de cada vez, só cliente (sem listen),
-  sem DNS (IP literal), sem TLS.
-- Media: limites de 2 MB por ficheiro e 1024×768 por
-  imagem; FLAC descodifica inteiro para memória; vídeo
-  MJPEG limitado pela descodificação JPEG por software.
+- Sem interrupções nem escalonador; um núcleo só; sem
+  heap/alocador geral.
+- Calendário/Relógio sem RTC: base fixa ajustável à mão
+  (persistida); datas de e-mail e certificados TLS
+  sofreriam do mesmo problema.
+- PiOSFS: área gerida máx. 32 MB, máx. 256 entradas,
+  nomes base até 31 bytes, profundidade até 16, sem
+  datas/permissões/links; sobrescrever precisa de espaço
+  livre ≥ tamanho novo.
+- SD: assume SDHC/SDXC. USB: HID boot, sem hotplug
+  (ligar e rodar `usb` de novo); split transactions por
+  validar em hardware.
+- TCP: uma conexão de cada vez, só cliente (sem listen),
+  sem TLS. DNS só A/IPv4, bloqueante.
+- Mídia: arquivo máx. 2 MB em memória, imagem máx.
+  1024×768; FLAC/MP3 decodificam inteiros para memória
+  (MP3 trunca em ~95 s estéreo a 44,1 kHz); MJPEG
+  limitado pelo JPEG por software; AAC e H.264/MP4 só
+  metadados.
+- Apps `.pia`: um aberto de cada vez, máx. 16 listadas
+  na gaveta, pin do dock genérico (não por app), sem
+  proteção de memória, chamadas bloqueantes param a GUI.
 - Bluetooth: esqueleto HCI, patchram por carregar.
+- Editor: buffer de 8 KB; acentos UTF-8/Latin-1 sim,
+  outros scripts não.
 
-## Roadmap (pedido original, item a item)
+## Roadmap
 
-- **Gestor de janelas / dock / gaveta / Alt+Tab**: feito
-  na v0.6 (série provado em QEMU; rato/teclado USB por
-  provar em hardware). Próximo: validar HID real e
-  afinar arrastar/redimensionar com rato.
-- **Monitor de recursos**: feito; temperatura por mailbox
-  a confirmar em hardware (no QEMU foi inconsistente).
-- **Anti-aliasing / 3D**: feito (círculos alfa, linhas Wu,
-  cubo em perspetiva). Próximo: mais primitivas AA se
-  fizerem falta, sem partir o desenho atual.
-- **Imagens (BMP/PPM/GIF/PNG/JPEG/SVG/PSD)**: feito nos
-  subconjuntos documentados. Próximo: PNG Adam7 e JPEG
-  progressivo, se forem pedidos.
-- **MIDI / WAV / FLAC**: feito e provado em Unicorn;
-  som real por provar em hardware.
-- **MP3**: só metadados. Próximo passo: descodificador
-  MP3 completo (Huffman/IMDCT/polyphase) — grande mas
-  conhecido; validar contra ffmpeg como o FLAC.
-- **AAC**: só metadados. Depois do MP3; bancos de
-  filtros + SBR/PS tornam-no muito maior.
-- **Vídeo MJPEG + editor**: feito. **MP4/H.264**: só
-  metadados; H.264 bloqueado — software é um projeto
-  enorme e a GPU só via VCHIQ não documentado. Próximo
-  passo realista: manter MJPEG e documentar; H.264 só se
-  um dia houver caminho VCHIQ provado.
-- **Áudio (editor WAV)**: feito. Próximo: mais efeitos
-  apenas se pedidos.
-- **Office**: parcial — Folha 8×12 com fórmulas/SUM/CSV e
-  Slides `.prs` próprios. Sem .xlsx/.ods/.pptx/.odp nem
-  formatação rica; próximo passo seria alargar grelha/
-  fórmulas antes de formatos binários do Office.
-- **TCP + Email + Mensagens LAN**: feito sem TLS, provado
-  em Unicorn; rede real por provar em hardware.
-  **TLS**: em falta por inteiro (handshake, X.509, ECDHE/
-  RSA, SHA-256, AES-GCM/ChaCha20-Poly1305, RNG, RTC) —
-  projeto próprio com auditoria, ponto de extensão
-  preparado em `mail.S`. **WhatsApp: bloqueado** — sem
-  cliente oficial/protocolo aberto, termos de serviço e
-  cifragem Signal; a app é Mensagens LAN e assim fica.
-- **Bluetooth**: esqueleto HCI. Próximo: carregar o
-  patchram `BCM43430A1.hcd` e só depois perfis.
-- **USB/HID e Ethernet em hardware**: o próximo passo
-  que destrava quase tudo é o teste no Pi real pela ordem
-  acima; corrigir o que o hardware disser.
-- **Sistema**: interrupções do timer, escalonador e
-  multicore ficam para depois de o básico estar provado
-  no Pi.
+Ordem combinada dos próximos passos grandes: **AAC →
+H.264 → TLS → navegador**, junto com o programa de
+corrigir as limitações acima em várias versões:
+
+- **AAC**: decodificador completo (depois do MP3, feito
+  na v0.7). **H.264**: baseline por software primeiro;
+  GPU só via VCHIQ não documentado. **TLS**: handshake,
+  X.509, ECDHE/RSA, HKDF/SHA-256, AES-GCM ou
+  ChaCha20-Poly1305, RNG do BCM2837; a API `.pia` já
+  reserva a mesma chamada HTTP para HTTPS. **Navegador**:
+  básico HTTPS/HTML/CSS depois do TLS; moderno completo
+  não é realista neste hardware/âmbito.
+- **Núcleo**: interrupções, escalonador, multicore,
+  heap/alocador — versões próprias, sem fingir.
+- **PiOSFS**: área gerida maior que 32 MB, mais entradas,
+  datas; conversão v2→v3 já existe no mkfs.
+- **USB**: hotplug de verdade. **Bluetooth**: carregar
+  patchram e perfis. **Rede**: listen TCP, mais conexões.
+- **Mídia**: PNG Adam7, JPEG progressivo, streaming de
+  FLAC/MP3 sem decodificar tudo para memória.
+- **Office**: grade maior/fórmulas antes de formatos
+  binários .xlsx/.pptx.
+- **Hardware**: validar HID/SD/Ethernet/som no Pi real e
+  corrigir o que a primeira inicialização mostrar.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Constroi a imagem completa do cartao SD do PiOS-ASM (v0.6.2).
+"""Constroi a imagem completa do cartao SD do PiOS-ASM (v0.7).
 
 Layout (128 MiB):
   - MBR com 2 particoes
@@ -8,7 +8,7 @@ Layout (128 MiB):
       config.txt, kernel8.img (PiOS-ASM)
       BCM43430A1.hcd (patchram Bluetooth)
       LICENCE.broadcom, LICENCE.broadcom_bcm43xx, BCM-LEGAL.txt
-  - Particao 2: PiOSFS v2 (imagem de 32 MiB do tools/mkfs.py) em
+  - Particao 2: PiOSFS v3 (imagem de 32 MiB do tools/mkfs.py) em
       particao de 63 MiB tipo 0x83. O fs.S localiza-a pela entrada 2
       do MBR (qualquer tipo); >70001 setores permite o comando sdtest.
 
@@ -18,7 +18,7 @@ tools/firmware/ na primeira execucao (usa --no-download para falhar
 em vez de descarregar). Licencas: ver README.
 
 Uso:
-  python3 tools/make_sd_image.py [--output pios-asm-pi3-v0.6.2-sd.img]
+  python3 tools/make_sd_image.py [--output pios-asm-pi3-v0.7-sd.img]
 """
 import argparse
 import os
@@ -252,7 +252,7 @@ def build_mbr():
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--output", default=os.path.join(
-        os.path.dirname(ROOT), "pios-asm-pi3-v0.6.2-sd.img"))
+        os.path.dirname(ROOT), "pios-asm-pi3-v0.7-sd.img"))
     ap.add_argument("--no-download", action="store_true")
     args = ap.parse_args()
 
@@ -277,7 +277,7 @@ def main():
         files.append((name, open(os.path.join(
             ROOT, "licences", name), "rb").read()))
 
-    # PiOSFS v2 via mkfs.py (32 MiB geridos = maximo do bitmap)
+    # PiOSFS v3 via mkfs.py (32 MiB geridos = maximo do bitmap)
     with tempfile.TemporaryDirectory() as td:
         piosfs = os.path.join(td, "piosfs.img")
         subprocess.run([sys.executable, os.path.join(ROOT, "tools", "mkfs.py"),

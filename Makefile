@@ -5,7 +5,7 @@
 CLANG ?= clang
 LLD   ?= ld.lld
 
-kernel8.img: boot.S gui.S apps.S files.S sd.S fs.S usb.S net.S mail.S sound.S media.S font.inc $(wildcard tools/examples/embed/*) linker.ld
+kernel8.img: boot.S gui.S apps.S files.S sd.S fs.S usb.S net.S mail.S sound.S media.S mp3.S mp3_tables.inc settings.S pia.S font.inc font_prop.inc $(wildcard tools/examples/embed/*) linker.ld
 	$(CLANG) --target=aarch64-none-elf -c boot.S -o boot.o
 	$(LLD) --oformat=binary -T linker.ld boot.o -o kernel8.img
 

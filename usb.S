@@ -9,6 +9,19 @@
 // (LAN9514, high-speed). Teclado/rato sao full/low-speed,
 // logo precisam de split transactions via TT do hub -
 // implementado em usb_xfer (HCSPLT), mas por validar.
+//
+// v0.7: repeticao de tecla ao manter premida (delay inicial
+// 450 ms, depois a cada 40 ms = ~25/s; ver usb_poll_gui).
+// SEM hotplug de proposito: enumerar so acontece no comando
+// `usb`. Ligar/desligar em quente exigiria sondar o estado
+// das portas do hub e re-enumerar so a porta mudada, sem
+// perturbar o Ethernet LAN9514 nem o canal 0 partilhado do
+// DWC2 (HID + bulk da rede), libertar endereco/slots/toggles
+// do dispositivo que saiu e nao colidir enderecos com os que
+// ficam. Meia-implementacao aqui arriscava partir o caminho
+// HID/rede que ja existe; fica para depois do teste em
+// hardware. Por agora: ligar teclado/rato e correr `usb`
+// outra vez (e `net` a seguir, se a rede estava ativa).
 // ============================================================
 
 .equ USB_BASE, 0x3F980000
@@ -355,6 +368,17 @@ usb_core_init:
     str     wzr, [x0]
     ldr     x0, =usb_ready
     str     wzr, [x0]
+    // nova enumeracao: sem tecla premida nem repeticao antiga
+    ldr     x0, =usb_kb_last
+    str     wzr, [x0]
+    ldr     x0, =usb_kb_mods
+    str     wzr, [x0]
+    ldr     x0, =usb_kb_err_count
+    str     wzr, [x0]
+    ldr     x0, =usb_alt_prev
+    str     wzr, [x0]
+    ldr     x0, =usb_kb_repeat_at
+    str     xzr, [x0]
     bl      usb_power_on
     mov     x0, #100
     bl      delay_ms
@@ -977,6 +1001,111 @@ usb_set_boot:
     ldp     x19, x23, [sp], #48
     ret
 
+// usb_now_ms: -> x0 = milissegundos desde o arranque
+// (contador generico; o mesmo relogio do throttle do poll).
+usb_now_ms:
+    mrs     x0, cntpct_el0
+    mrs     x1, cntfrq_el0
+    mov     x2, #1000
+    udiv    x1, x1, x2              // ticks por ms
+    cbz     x1, 1f                  // sem frequencia: 0 (sem repeat)
+    udiv    x0, x0, x1
+    ret
+1:  mov     x0, #0
+    ret
+
+// ------------------------------------------------------------
+// Repeticao de tecla (v0.7): manter premida repete apos
+// 450 ms e depois a cada 40 ms (~25/s). O teclado HID boot
+// com SET_IDLE 0 so reporta mudancas: enquanto a tecla esta
+// premida, o interrupt IN responde NAK (sem dados). Por isso
+// a repeticao e gerada aqui, a partir do ultimo report
+// conhecido + relogio, tanto em reports repetidos (teclados
+// que reportam sempre) como em NAK. Erros que nao sejam NAK
+// (xacterr/stall/timeout: desligado?) nao repetem; 5 seguidos
+// limpam o estado p/ nao ficar tecla presa a repetir.
+// Nao repetem: Esc (41) nem Alt+Tab (nao ciclar janelas sem
+// querer); Tab sem Alt repete como tecla normal.
+// So a primeira tecla do report e seguida (como antes):
+// premir outra enquanto a primeira esta premida so conta
+// quando ela passa a ser a primeira do report.
+// ------------------------------------------------------------
+.equ USB_KB_REPEAT_DELAY_MS, 450
+.equ USB_KB_REPEAT_MS, 40
+
+// usb_kb_note_press: w0=usage w1=modifiers x2=agora_ms.
+// Arma a repeticao (ou desarma p/ Esc e Alt+Tab).
+usb_kb_note_press:
+    ldr     x3, =usb_kb_last
+    str     w0, [x3]
+    ldr     x3, =usb_kb_mods
+    str     w1, [x3]
+    ldr     x3, =usb_kb_err_count
+    str     wzr, [x3]
+    ldr     x3, =usb_kb_repeat_at
+    cmp     w0, #41                 // Esc nao repete
+    b.eq    1f
+    cmp     w0, #0x2B               // Tab com Alt nao repete
+    b.ne    2f
+    mov     w4, #0x44
+    tst     w1, w4
+    b.ne    1f
+2:  add     x2, x2, #USB_KB_REPEAT_DELAY_MS
+    str     x2, [x3]
+    ret
+1:  str     xzr, [x3]
+    ret
+
+// usb_kb_note_release: sem tecla premida; para a repeticao.
+usb_kb_note_release:
+    ldr     x0, =usb_kb_last
+    str     wzr, [x0]
+    ldr     x0, =usb_kb_repeat_at
+    str     xzr, [x0]
+    ldr     x0, =usb_kb_err_count
+    str     wzr, [x0]
+    ret
+
+// usb_kb_repeat_due: x0=agora_ms -> w0=1 se deve repetir ja
+// (e agenda a proxima daqui a 40 ms; sem rajada de atraso
+// se a GUI tiver estado parada: no maximo uma por poll).
+usb_kb_repeat_due:
+    ldr     x1, =usb_kb_last
+    ldr     w1, [x1]
+    cbz     w1, 1f
+    ldr     x1, =usb_kb_repeat_at
+    ldr     x2, [x1]
+    cbz     x2, 1f                  // desarmado (Esc/Alt+Tab)
+    cmp     x0, x2
+    b.lt    1f
+    add     x0, x0, #USB_KB_REPEAT_MS
+    str     x0, [x1]
+    mov     w0, #1
+    ret
+1:  mov     w0, #0
+    ret
+
+// usb_kb_emit: w0=usage w1=modifiers w2=1 se e premir novo
+// (Alt+Tab so no premir; na repeticao nao cicla janelas).
+usb_kb_emit:
+    stp     x19, x30, [sp, #-16]!
+    mov     w19, w1                 // modifiers
+    cmp     w0, #0x2B               // Tab
+    b.ne    1f
+    mov     w3, #0x44
+    tst     w19, w3                 // com Alt?
+    b.eq    1f                      // sem Alt: Tab normal
+    cbz     w2, 2f                  // repeticao: nao fazer nada
+    bl      gui_alttab_usb_tab
+    b       2f
+1:  mov     w3, #0x22
+    and     w1, w19, w3             // shift
+    bl      hid_to_ascii
+    cbz     w0, 2f
+    bl      gui_key
+2:  ldp     x19, x30, [sp], #16
+    ret
+
 // Polling HID dentro da GUI (max ~100Hz). No-op sem USB.
 usb_poll_gui:
     stp     x19, x20, [sp, #-48]!
@@ -984,16 +1113,16 @@ usb_poll_gui:
     ldr     x0, =usb_ready
     ldr     w0, [x0]
     cbz     w0, usb_poll_ret
-    mrs     x0, cntpct_el0
-    ldr     x1, =usb_last_poll
+    bl      usb_now_ms
+    str     x0, [sp, #32]           // agora_ms p/ a repeticao
+    cbz     x0, usb_poll_mouse      // sem relogio: sem throttle
+    ldr     x1, =usb_last_poll_ms
     ldr     x2, [x1]
-    mrs     x3, cntfrq_el0
-    mov     x4, #100
-    udiv    x3, x3, x4
-    sub     x4, x0, x2
-    cmp     x4, x3
+    sub     x3, x0, x2
+    cmp     x3, #10                 // max ~100Hz
     b.lt    usb_poll_ret
     str     x0, [x1]
+usb_poll_mouse:
     // rato
     ldr     x0, =usb_mouse_dev
     ldr     w0, [x0]
@@ -1070,18 +1199,22 @@ usb_poll_kb:
     ldr     x5, =usb_kb_port
     ldr     w5, [x5]
     bl      usb_hid_read
-    cbnz    w0, usb_poll_ret
+    cbnz    w0, usb_kb_read_fail
+    // report novo: erro consecutivo a zero
+    ldr     x0, =usb_kb_err_count
+    str     wzr, [x0]
     // modifier byte: bit2=LAlt bit6=RAlt (HID boot)
     ldr     x19, =usb_report_buf
-    ldrb    w20, [x19]
+    ldrb    w20, [x19]              // modifiers completos
+    ldr     x0, =usb_kb_mods
+    str     w20, [x0]               // p/ repeticao (shift atual)
     mov     w2, #0x44
-    and     w20, w20, w2
+    and     w2, w20, w2
     ldr     x0, =usb_alt_prev
     ldr     w1, [x0]
-    str     w20, [x0]
-    cbz     w20, 1f
-    b       2f
-1:  cbz     w1, 2f
+    str     w2, [x0]
+    cbnz    w2, 2f
+    cbz     w1, 2f
     bl      gui_alttab_usb_release  // largou o Alt: confirma
 2:  // primeira tecla premida (bytes 2..7)
     mov     w21, #2
@@ -1092,27 +1225,71 @@ usb_poll_kb:
     add     w21, w21, #1
     b       1b
 usb_kb_none:
-    ldr     x1, =usb_kb_last
-    str     wzr, [x1]
+    bl      usb_kb_note_release
     b       usb_poll_ret
 usb_kb_key:
     ldr     x1, =usb_kb_last
     ldr     w2, [x1]
-    str     w0, [x1]
     cmp     w0, w2
-    b.eq    usb_poll_ret
-    cmp     w0, #0x2B               // Tab
-    b.ne    1f
-    cbz     w20, 1f                 // sem Alt: Tab normal
-    bl      gui_alttab_usb_tab
+    b.eq    usb_kb_held             // mesma tecla: so repeticao
+    // tecla nova (ou mudanca): armar repeticao e emitir ja
+    mov     w1, w20
+    ldr     x2, [sp, #32]
+    str     w0, [sp, #40]           // usage (note_press mexe x0-x3)
+    bl      usb_kb_note_press
+    ldr     w0, [sp, #40]
+    mov     w1, w20
+    mov     w2, #1                  // premir novo
+    bl      usb_kb_emit
     b       usb_poll_ret
-1:  ldr     x1, =usb_report_buf
-    ldrb    w1, [x1]
-    mov     w2, #0x22
-    and     w1, w1, w2
-    bl      hid_to_ascii
+usb_kb_held:
+    // report repetido da mesma tecla: repetir se ja for tempo
+    // (modifiers ja atualizados acima: shift a meio conta)
+    ldr     x0, [sp, #32]
+    bl      usb_kb_repeat_due
     cbz     w0, usb_poll_ret
-    bl      gui_key
+    ldr     x0, =usb_kb_last
+    ldr     w0, [x0]
+    mov     w1, w20
+    mov     w2, #0                  // repeticao
+    bl      usb_kb_emit
+    b       usb_poll_ret
+usb_kb_read_fail:
+    // Sem report novo. NAK = teclado vivo, sem mudanca (e o
+    // caso normal com tecla premida): repetir pelo relogio.
+    ldr     x0, =usb_xfer_hcint
+    ldr     w0, [x0]
+    tst     w0, #(1 << 4)           // NAK?
+    b.eq    usb_kb_read_error
+    ldr     x0, =usb_kb_err_count
+    str     wzr, [x0]
+    ldr     x0, [sp, #32]
+    bl      usb_kb_repeat_due
+    cbz     w0, usb_poll_ret
+    ldr     x0, =usb_kb_last
+    ldr     w0, [x0]
+    ldr     x1, =usb_kb_mods
+    ldr     w1, [x1]
+    mov     w2, #0                  // repeticao
+    bl      usb_kb_emit
+    b       usb_poll_ret
+usb_kb_read_error:
+    // Erro a serio (xacterr/stall/timeout): nao repetir.
+    // 5 seguidos (~50 ms de polls) = provavelmente desligado:
+    // limpar estado p/ nao ficar tecla/Alt presos. O slot do
+    // dispositivo fica (sem hotplug; `usb` outra vez re-enumera).
+    ldr     x0, =usb_kb_err_count
+    ldr     w1, [x0]
+    add     w1, w1, #1
+    str     w1, [x0]
+    cmp     w1, #5
+    b.lt    usb_poll_ret
+    bl      usb_kb_note_release
+    ldr     x0, =usb_alt_prev
+    ldr     w1, [x0]
+    str     wzr, [x0]
+    cbz     w1, usb_poll_ret
+    bl      gui_alttab_usb_release
     b       usb_poll_ret
 
 // hid_to_ascii: w0=usage, w1=shift(!=0) -> w0=ASCII/256..259/0
@@ -1234,7 +1411,7 @@ msg_usb_start:  .asciz "USB: a inicializar DWC2 (pode demorar)...\n"
 msg_usb_root:   .asciz "USB: porta raiz ligada, velocidade="
 msg_usb_hub:    .asciz "USB: hub onboard detetado, a varrer portas...\n"
 msg_usb_kb:     .asciz "USB teclado: "
-msg_usb_mouse:  .asciz "USB rato: "
+msg_usb_mouse:  .asciz "USB mouse: "
 msg_usb_found:  .asciz "encontrado, endereco "
 msg_usb_notfound: .asciz "nao encontrado\n"
 msg_usb_done:   .asciz "USB: pronto. Entra na GUI com 'gui'.\n"
@@ -1265,8 +1442,12 @@ usb_xfer_done:  .word 0
 usb_hid_toggle: .word 0
 usb_mouse_btn:  .word 0
 usb_kb_last:    .word 0
+usb_kb_mods:    .word 0
+usb_kb_err_count: .word 0
 usb_alt_prev:   .word 0
-usb_last_poll:  .quad 0
+.align 3
+usb_last_poll_ms: .quad 0
+usb_kb_repeat_at: .quad 0
 usb_kb_dev:     .word 0
 usb_kb_ep:      .word 0
 usb_kb_mps:     .word 0

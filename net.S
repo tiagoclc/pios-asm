@@ -37,7 +37,13 @@
 //                     Devolve w0 = frames processados.
 //   TCP (seccao 1b): tcp_connect/tcp_send/tcp_recv/
 //     tcp_close/tcp_abort, uma ligacao, nao-bloqueante;
-//     cmd_tcp p/ shell ("tcp <ip> <porta> [texto]").
+//     cmd_tcp p/ shell ("tcp <IP ou nome> <porta> [texto]").
+//   DNS (seccao 1b, v0.7): net_resolve(x0=nome, x1=saida IP)
+//     -> w0=0 ok, 1 nome invalido, 2 sem rede, 3 tempo
+//     esgotado, 4 erro do servidor, 5 sem registo A/invalido,
+//     6 cancelado, 7 ocupado. Bloqueante (net_poll interno,
+//     max ~6 s); servidor = DNS do DHCP ou 8.8.8.8 de reserva;
+//     cache de 4 nomes com TTL. So A/IPv4, segue CNAME.
 //   net_status_print  MAC/IP/link/contadores via print_string.
 //   cmd_net           wrapper p/ shell (init + espera DHCP + estado)
 //   Variaveis: net_ready (1 = IP configurado), net_ip/net_mask/
@@ -1791,14 +1797,29 @@ net_disp_icmp:
     b       net_disp_ret
 
 net_disp_udp:
-    // so DHCP: dst port 68
+    // DHCP: dst port 68; DNS: dst port da consulta pendente
     add     x0, x19, #14
     add     x0, x0, x21             // UDP
     add     x0, x0, #2
     bl      net_load_be16
+    str     w0, [sp, #44]           // dst port
     cmp     w0, #68
-    b.ne    net_disp_ret
+    b.ne    net_disp_dns
     bl      net_dhcp_parse          // x19=frame w21=IHL [sp,#40]=total
+    b       net_disp_ret
+net_disp_dns:
+    ldr     x0, =dns_pending
+    ldr     w0, [x0]
+    cbz     w0, net_disp_ret
+    ldr     w0, [sp, #44]
+    ldr     x1, =dns_local_port
+    ldr     w1, [x1]
+    cmp     w0, w1
+    b.ne    net_disp_ret
+    mov     x0, x19                 // frame
+    mov     w1, w21                 // IHL
+    ldr     w2, [sp, #40]           // IP total length
+    bl      dns_input
     b       net_disp_ret
 
 net_disp_ret:
@@ -1970,6 +1991,7 @@ net_dhcp_ack:
     mov     w0, #1
     ldr     x1, =net_ready
     str     w0, [x1]
+    bl      dns_cache_clear         // rede nova: cache DNS antiga fora
     ldr     x0, =msg_net_dhcp_ok
     bl      print_string
     ldr     x0, =net_ip
@@ -2310,8 +2332,16 @@ cmd_net_ret:
 //   tcp_eof      .word 1 quando o par fechou (FIN recebido)
 //   tcp_err      .word 0 ok 1 timeout 2 RST/recusado
 //                3 sem MAC (ARP sem resposta)
-//   cmd_tcp      shell: "tcp <ip> <porta> [texto...]"
+//   cmd_tcp      shell: "tcp <IP ou nome> <porta> [texto...]"
 //                (dispatch em boot.S: starts_with "tcp ")
+//   net_resolve  x0=nome (ASCII, \0) x1=saida(4B) -> w0=0 ok
+//                ou 1..7 (ver seccao DNS abaixo). Bloqueante;
+//                aceita IP literal sem tocar na rede. E a
+//                funcao a ligar de outros sitios (ex.: mail.S
+//                aceitar hostname nos campos *_ip: chamar
+//                net_resolve(campo, ip4) em vez de net_parse_ip
+//                e tratar w0!=0 como erro de configuracao/rede;
+//                atencao: bloqueia a GUI ate ~6 s no pior caso)
 //   net_parse_ip x0=texto x1=saida(4B) -> x0=ptr apos o IP
 //                ou 0 se invalido (usado tambem por mail.S)
 //   net_send_ipv4 x0=dst w1=proto x2=payload w3=len
@@ -3473,11 +3503,916 @@ parse_ip_ret:
     ldp     x19, x20, [sp], #32
     ret
 
+// ---------- DNS (v0.7): resolver nome -> IPv4 ----------
+// net_resolve: x0=nome ASCII terminado em \0, x1=saida (4 bytes,
+// ordem de rede) -> w0:
+//   0 ok (IP gravado na saida; nome pode ser IP literal)
+//   1 nome invalido   2 sem rede/IP (corre 'net' antes)
+//   3 tempo esgotado sem resposta (3 tentativas x 2 s)
+//   4 servidor respondeu erro (NXDOMAIN ou outro RCODE;
+//     codigo em dns_rcode)
+//   5 resposta invalida, truncada (TC) ou sem registo A
+//   6 cancelado com q/Esc na consola serie
+//   7 ja ha uma resolucao em curso (nao reentrante)
+// Bloqueante: chama net_poll a espera da resposta (a GUI fica
+// parada durante a resolucao; max ~6 s). Servidor: o DNS do
+// DHCP (net_dns); se o DHCP nao deu DNS, 8.8.8.8 de reserva
+// (precisa de gateway; sem gateway da tempo esgotado, nao
+// finge sucesso). Cache de 4 nomes (<=63 carateres) com o TTL
+// do registo A, teto 3600 s; limpa a cada DHCP ACK novo.
+// So registo A/IPv4: sem AAAA/IPv6, sem dominios de pesquisa
+// (nome de uma so etiqueta vai tal como esta), sem DNS sobre
+// TCP (resposta TC = erro 5), sem DoH/DoT/DNSSEC. A resposta
+// so e aceite se vier do servidor consultado, porta 53 -> a
+// nossa porta efemera, ID igual e pergunta igual (nome/tipo/
+// classe); o resto e ignorado e conta para o tempo esgotado.
+// Segue cadeias CNAME (ate 8) dentro da mesma resposta,
+// incluindo A na seccao adicional.
+
+.equ DNS_TIMEOUT_MS, 2000
+.equ DNS_ATTEMPTS, 3
+
+// dns_strlen: x0=texto -> w0=comprimento (mexe x1,x2)
+dns_strlen:
+    mov     x2, #0
+1:  ldrb    w1, [x0, x2]
+    cbz     w1, 2f
+    add     x2, x2, #1
+    b       1b
+2:  mov     w0, w2
+    ret
+
+// dns_strcpy: x0=dst x1=src (mexe x2,x3)
+dns_strcpy:
+    mov     x2, #0
+1:  ldrb    w3, [x1, x2]
+    strb    w3, [x0, x2]
+    cbz     w3, 2f
+    add     x2, x2, #1
+    b       1b
+2:  ret
+
+// dns_name_eq_ci: x0=a x1=b -> w0=1 se iguais sem caixa
+dns_name_eq_ci:
+    mov     x2, #0
+1:  ldrb    w3, [x0, x2]
+    ldrb    w4, [x1, x2]
+    cmp     w3, #'A'
+    b.lt    2f
+    cmp     w3, #'Z'
+    b.gt    2f
+    add     w3, w3, #32
+2:  cmp     w4, #'A'
+    b.lt    3f
+    cmp     w4, #'Z'
+    b.gt    3f
+    add     w4, w4, #32
+3:  cmp     w3, w4
+    b.ne    9f
+    cbz     w3, 8f
+    add     x2, x2, #1
+    b       1b
+8:  mov     w0, #1
+    ret
+9:  mov     w0, #0
+    ret
+
+// dns_encode_name: x0=nome x1=saida QNAME (255 bytes) ->
+// w0=comprimento do QNAME ou 0 se invalido. Valida etiquetas
+// (1-63, [A-Za-z0-9-], sem '-' nas pontas, total <=253, um
+// ponto final opcional) e rejeita nomes so numericos que nao
+// sejam IPv4 valido (ex.: 999.1.1.1). Deixa o nome sem ponto
+// final em dns_query_name. Preserva x19-x28.
+dns_encode_name:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    str     x30, [sp, #64]
+    mov     x19, x0                 // nome
+    mov     x20, x1                 // saida
+    mov     w21, #0                 // indice na origem
+    mov     w22, #0                 // indice na saida
+    mov     w25, #1                 // todas as etiquetas numericas?
+dns_enc_label:
+    mov     w23, #0                 // comprimento da etiqueta
+    mov     w24, w21                // inicio da etiqueta
+    mov     w26, #1                 // etiqueta so digitos?
+dns_enc_scan:
+    add     w0, w21, w23
+    ldrb    w0, [x19, x0]
+    cbz     w0, dns_enc_label_end
+    cmp     w0, #'.'
+    b.eq    dns_enc_label_end
+    cmp     w0, #'0'
+    b.lt    dns_enc_char
+    cmp     w0, #'9'
+    b.le    dns_enc_ok
+dns_enc_char:
+    mov     w26, #0                 // nao e so digitos
+    cmp     w0, #'a'
+    b.lt    1f
+    cmp     w0, #'z'
+    b.le    dns_enc_ok
+1:  cmp     w0, #'A'
+    b.lt    2f
+    cmp     w0, #'Z'
+    b.le    dns_enc_ok
+2:  cmp     w0, #'-'
+    b.ne    dns_enc_bad
+dns_enc_ok:
+    add     w23, w23, #1
+    cmp     w23, #63
+    b.gt    dns_enc_bad
+    b       dns_enc_scan
+dns_enc_label_end:
+    cbz     w23, dns_enc_bad        // etiqueta vazia (.. ou inicial)
+    ldrb    w0, [x19, x24]
+    cmp     w0, #'-'
+    b.eq    dns_enc_bad
+    add     w0, w24, w23
+    sub     w0, w0, #1
+    ldrb    w0, [x19, x0]
+    cmp     w0, #'-'
+    b.eq    dns_enc_bad
+    cbz     w26, 1f
+    b       2f
+1:  mov     w25, #0                 // ha etiqueta nao numerica
+2:  // gravar etiqueta: comprimento + carateres
+    add     w0, w22, w23
+    add     w0, w0, #2              // +comprimento +raiz final
+    cmp     w0, #255
+    b.gt    dns_enc_bad
+    strb    w23, [x20, x22]
+    mov     w1, #0
+3:  cmp     w1, w23
+    b.ge    4f
+    add     w0, w24, w1
+    ldrb    w0, [x19, x0]
+    add     w2, w22, w1
+    add     w2, w2, #1
+    strb    w0, [x20, x2]
+    add     w1, w1, #1
+    b       3b
+4:  add     w22, w22, w23
+    add     w22, w22, #1
+    add     w21, w21, w23           // origem no '.' ou no \0
+    ldrb    w0, [x19, x21]
+    cbz     w0, dns_enc_done        // fim sem ponto final
+    add     w21, w21, #1            // saltar '.'
+    ldrb    w0, [x19, x21]
+    cbz     w0, dns_enc_trailing    // ponto final unico: ok
+    b       dns_enc_label
+dns_enc_trailing:
+    sub     w21, w21, #1            // comprimento sem o ponto
+dns_enc_done:
+    cbnz    w25, dns_enc_bad        // so numeros e nao e IPv4
+    strb    wzr, [x20, x22]         // raiz
+    add     w22, w22, #1
+    // dns_query_name = nome[0..w21)
+    ldr     x0, =dns_query_name
+    mov     w1, #0
+1:  cmp     w1, w21
+    b.ge    2f
+    ldrb    w2, [x19, x1]
+    strb    w2, [x0, x1]
+    add     w1, w1, #1
+    b       1b
+2:  strb    wzr, [x0, x21]
+    mov     w0, w22
+    b       dns_enc_ret
+dns_enc_bad:
+    mov     w0, #0
+dns_enc_ret:
+    ldr     x30, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// dns_decode_name: x0=mensagem w1=comprimento w2=offset
+// x3=saida (256 bytes, nome com pontos, sem ponto final) ->
+// w0=offset seguinte ao nome na mensagem (depois do ponteiro
+// de compressao, se houve) ou -1 se invalido. Segue ponteiros
+// com limite de saltos; valida limites e tamanho total.
+dns_decode_name:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x25, [sp, #48]
+    mov     x19, x0                 // mensagem
+    mov     w20, w1                 // comprimento
+    mov     w21, w2                 // posicao atual
+    mov     x23, x3                 // saida
+    mov     w22, #0                 // comprimento na saida
+    mov     w24, #0                 // offset seguinte (0=por fixar)
+    mov     w25, #0                 // saltos de ponteiro
+    cmp     w21, w20
+    b.ge    dns_dec_bad
+dns_dec_loop:
+    cmp     w21, w20
+    b.ge    dns_dec_bad
+    ldrb    w0, [x19, x21]
+    cbz     w0, dns_dec_root
+    and     w1, w0, #0xC0
+    cmp     w1, #0xC0
+    b.eq    dns_dec_ptr
+    cbnz    w1, dns_dec_bad         // bits reservados 01/10
+    // etiqueta de w0 bytes em w21+1
+    add     w1, w21, #1
+    add     w1, w1, w0
+    cmp     w1, w20
+    b.gt    dns_dec_bad
+    cbz     w22, 1f
+    add     w1, w22, #1             // ponto separador
+    cmp     w1, #253
+    b.gt    dns_dec_bad
+    mov     w2, #'.'
+    strb    w2, [x23, x22]
+    mov     w22, w1
+1:  add     w1, w22, w0
+    cmp     w1, #253
+    b.gt    dns_dec_bad
+    mov     w2, #0
+2:  cmp     w2, w0
+    b.ge    3f
+    add     w3, w21, w2
+    add     w3, w3, #1
+    ldrb    w3, [x19, x3]
+    cbz     w3, dns_dec_bad
+    cmp     w3, #'.'
+    b.eq    dns_dec_bad
+    add     w4, w22, w2
+    strb    w3, [x23, x4]
+    add     w2, w2, #1
+    b       2b
+3:  add     w22, w22, w0
+    add     w21, w21, w0
+    add     w21, w21, #1
+    b       dns_dec_loop
+dns_dec_ptr:
+    add     w1, w21, #1
+    cmp     w1, w20
+    b.ge    dns_dec_bad
+    and     w0, w0, #0x3F
+    lsl     w0, w0, #8
+    ldrb    w1, [x19, x1]
+    orr     w0, w0, w1              // alvo do ponteiro
+    cmp     w0, w20
+    b.ge    dns_dec_bad
+    cbnz    w24, 1f
+    add     w24, w21, #2            // seguinte = depois do ponteiro
+1:  add     w25, w25, #1
+    cmp     w25, #16
+    b.gt    dns_dec_bad             // ciclo de ponteiros
+    mov     w21, w0
+    b       dns_dec_loop
+dns_dec_root:
+    cbnz    w24, 1f
+    add     w24, w21, #1
+1:  strb    wzr, [x23, x22]
+    mov     w0, w24
+    b       dns_dec_ret
+dns_dec_bad:
+    mov     w0, #-1
+dns_dec_ret:
+    ldr     x25, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// ---------- cache DNS: 4 entradas de 80 bytes ----------
+// +0 valido +4 IP +8 expira_ms (.quad) +16 nome[64]
+dns_cache_clear:
+    ldr     x0, =dns_cache
+    mov     w1, #0
+1:  cmp     w1, #4
+    b.ge    2f
+    mov     w2, #80
+    mul     w2, w1, w2
+    str     wzr, [x0, x2]
+    add     w1, w1, #1
+    b       1b
+2:  ret
+
+// dns_cache_lookup: x0=nome x1=saida IP -> w0=1 se hit valido
+dns_cache_lookup:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+    bl      dns_strlen
+    cmp     w0, #63
+    b.gt    dns_cache_miss
+    bl      net_now_ms
+    mov     x21, x0                 // agora
+    mov     w22, #0                 // i
+1:  cmp     w22, #4
+    b.ge    dns_cache_miss
+    mov     w0, #80
+    mul     w0, w22, w0
+    ldr     x1, =dns_cache
+    add     x1, x1, x0              // entrada
+    ldr     w0, [x1]
+    cbz     w0, 2f
+    ldr     x0, [x1, #8]
+    cmp     x21, x0
+    b.ge    2f                      // expirado
+    str     x1, [sp, #40]
+    mov     x0, x19
+    add     x1, x1, #16
+    bl      dns_name_eq_ci
+    cbz     w0, 2f
+    ldr     x1, [sp, #40]
+    mov     x0, x20
+    add     x1, x1, #4
+    mov     x2, #4
+    bl      net_memcpy
+    mov     w0, #1
+    b       dns_cache_ret
+2:  add     w22, w22, #1
+    b       1b
+dns_cache_miss:
+    mov     w0, #0
+dns_cache_ret:
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// dns_cache_store: x0=nome x1=IP w2=TTL segundos
+dns_cache_store:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+    mov     w21, w2
+    cbz     w21, dns_cache_store_ret // TTL 0: nao guardar
+    cmp     w21, #3600
+    b.le    1f
+    mov     w21, #3600              // teto de 1 hora
+1:  mov     x0, x19
+    bl      dns_strlen
+    cmp     w0, #63
+    b.gt    dns_cache_store_ret
+    // entrada rotativa
+    ldr     x0, =dns_cache_victim
+    ldr     w1, [x0]
+    add     w2, w1, #1
+    and     w2, w2, #3
+    str     w2, [x0]
+    mov     w0, #80
+    mul     w0, w1, w0
+    ldr     x22, =dns_cache
+    add     x22, x22, x0            // entrada
+    add     x0, x22, #16
+    mov     x1, x19
+    bl      dns_strcpy
+    add     x0, x22, #4
+    mov     x1, x20
+    mov     x2, #4
+    bl      net_memcpy
+    bl      net_now_ms
+    mov     x1, #1000
+    mul     x1, x21, x1
+    add     x0, x0, x1
+    str     x0, [x22, #8]
+    mov     w0, #1
+    str     w0, [x22]
+dns_cache_store_ret:
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// dns_build_query: w0=comprimento do QNAME ja em
+// dns_query_buf+20 -> w0=comprimento total UDP (cabecalho
+// UDP+DNS+pergunta), checksum UDP calculado.
+dns_build_query:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     w19, w0                 // qname len
+    ldr     x20, =dns_query_buf
+    // UDP: porta local -> 53, comprimento, checksum depois
+    ldr     x0, =dns_local_port
+    ldr     w1, [x0]
+    mov     x0, x20
+    bl      net_store_be16
+    mov     w1, #53
+    add     x0, x20, #2
+    bl      net_store_be16
+    add     w1, w19, #24            // UDP8+DNS12+qname+4
+    add     x0, x20, #4             // comprimento UDP
+    bl      net_store_be16
+    strh    wzr, [x20, #6]          // checksum a zero p/ calcular
+    // DNS: ID, RD, QDCOUNT=1, resto zero
+    ldr     x0, =dns_id
+    ldr     w1, [x0]
+    add     x0, x20, #8
+    bl      net_store_be16
+    mov     w1, #0x0100             // RD
+    add     x0, x20, #10
+    bl      net_store_be16
+    mov     w1, #1
+    add     x0, x20, #12
+    bl      net_store_be16
+    strh    wzr, [x20, #14]
+    strh    wzr, [x20, #16]
+    strh    wzr, [x20, #18]
+    // QTYPE=A QCLASS=IN depois do QNAME
+    add     x0, x20, #20
+    add     x0, x0, x19
+    mov     w1, #1
+    str     w0, [sp, #24]
+    bl      net_store_be16
+    ldr     x0, [sp, #24]
+    add     x0, x0, #2
+    mov     w1, #1
+    bl      net_store_be16
+    // checksum UDP com pseudo-cabecalho
+    ldr     x0, =dns_pseudo
+    ldr     x1, =net_ip
+    mov     x2, #4
+    bl      net_memcpy
+    ldr     x0, =dns_pseudo
+    add     x0, x0, #4
+    ldr     x1, =dns_server_ip
+    mov     x2, #4
+    bl      net_memcpy
+    ldr     x0, =dns_pseudo
+    strb    wzr, [x0, #8]
+    mov     w1, #17
+    strb    w1, [x0, #9]
+    add     w1, w19, #24            // comprimento UDP total
+    add     x0, x0, #10
+    bl      net_store_be16
+    ldr     x0, =dns_pseudo
+    mov     w1, #12
+    bl      net_csum16
+    str     w0, [sp, #24]
+    mov     x0, x20
+    add     w1, w19, #24            // total UDP: 8+12+qname+4
+    bl      net_csum16
+    ldr     w1, [sp, #24]
+    add     w0, w0, w1
+    lsr     w1, w0, #16
+    and     w0, w0, #0xFFFF
+    add     w0, w0, w1
+    lsr     w1, w0, #16
+    add     w0, w0, w1
+    and     w0, w0, #0xFFFF
+    mvn     w0, w0
+    and     w0, w0, #0xFFFF
+    cbnz    w0, 1f
+    mov     w0, #0xFFFF             // zero calculado envia-se FFFF
+1:  lsr     w1, w0, #8
+    strb    w1, [x20, #6]
+    strb    w0, [x20, #7]
+    add     w0, w19, #24
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// dns_input: x0=frame w1=IHL w2=IP total length. Chamado do
+// dispatch UDP quando a porta destino e a da consulta.
+// Pacotes que nao casam (servidor/ID/pergunta) sao ignorados;
+// resposta valida mas com erro/sem A fixa dns_done_code 4/5;
+// sucesso fixa 1 + dns_result_ip/dns_result_ttl.
+dns_input:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    str     x30, [sp, #64]
+    mov     x19, x0                 // frame
+    mov     w20, w1                 // IHL
+    mov     w21, w2                 // IP total
+    ldr     x0, =dns_pending
+    ldr     w0, [x0]
+    cbz     w0, dns_in_ret
+    ldr     x0, =dns_done_code
+    ldr     w0, [x0]
+    cbnz    w0, dns_in_ret          // primeira resposta valida ganha
+    cmp     w20, #20
+    b.lt    dns_in_ret
+    add     w0, w20, #20            // IHL+UDP8+DNS12
+    cmp     w21, w0
+    b.lt    dns_in_ret
+    add     x22, x19, #14
+    add     x22, x22, x20           // UDP
+    mov     x0, x22
+    bl      net_load_be16           // porta origem
+    cmp     w0, #53
+    b.ne    dns_in_ret
+    add     x0, x22, #2
+    bl      net_load_be16           // porta destino
+    ldr     x1, =dns_local_port
+    ldr     w1, [x1]
+    cmp     w0, w1
+    b.ne    dns_in_ret
+    add     x0, x22, #4
+    bl      net_load_be16           // comprimento UDP
+    cmp     w0, #20
+    b.lt    dns_in_ret
+    sub     w23, w0, #8             // comprimento DNS
+    sub     w1, w21, w20
+    sub     w1, w1, #8              // disponivel no IP
+    cmp     w23, w1
+    b.gt    dns_in_ret              // truncado: ignorar
+    add     x0, x19, #26            // IP origem
+    ldr     x1, =dns_server_ip
+    mov     x2, #4
+    bl      net_mem_eq
+    cbz     w0, dns_in_ret
+    add     x24, x22, #8            // mensagem DNS
+    mov     x0, x24
+    bl      net_load_be16           // ID
+    ldr     x1, =dns_id
+    ldr     w1, [x1]
+    cmp     w0, w1
+    b.ne    dns_in_ret
+    add     x0, x24, #2
+    bl      net_load_be16           // flags
+    mov     w25, w0
+    tst     w25, #0x8000            // QR = resposta?
+    b.eq    dns_in_ret
+    and     w0, w25, #0x7800        // opcode
+    cbnz    w0, dns_in_ret
+    and     w0, w25, #0xF           // RCODE
+    cbz     w0, 1f
+    ldr     x1, =dns_rcode
+    str     w0, [x1]
+    mov     w0, #4                  // NXDOMAIN ou outro erro
+    b       dns_in_done
+1:  tst     w25, #0x0200            // TC: truncada, sem fallback TCP
+    b.eq    2f
+    mov     w0, #5
+    b       dns_in_done
+2:  add     x0, x24, #4
+    bl      net_load_be16           // QDCOUNT
+    cmp     w0, #1
+    b.ne    dns_in_ret
+    // pergunta: nome tem de casar com o consultado
+    mov     x0, x24
+    mov     w1, w23
+    mov     w2, #12
+    ldr     x3, =dns_scratch_name
+    bl      dns_decode_name
+    cmp     w0, #0
+    b.lt    dns_in_ret
+    mov     w26, w0                 // pos depois da pergunta-nome
+    add     w0, w26, #4
+    cmp     w0, w23
+    b.gt    dns_in_ret
+    add     x0, x24, x26
+    bl      net_load_be16           // QTYPE
+    cmp     w0, #1
+    b.ne    dns_in_ret
+    add     x0, x24, x26
+    add     x0, x0, #2
+    bl      net_load_be16           // QCLASS
+    cmp     w0, #1
+    b.ne    dns_in_ret
+    ldr     x0, =dns_scratch_name
+    ldr     x1, =dns_query_name
+    bl      dns_name_eq_ci
+    cbz     w0, dns_in_ret
+    add     w26, w26, #4            // inicio dos registos
+    // total de registos AN+NS+AR (A pode vir no adicional)
+    add     x0, x24, #6
+    bl      net_load_be16
+    ldr     x1, =dns_rr_total
+    str     w0, [x1]
+    add     x0, x24, #8
+    bl      net_load_be16
+    ldr     x1, =dns_rr_total
+    ldr     w2, [x1]
+    add     w0, w0, w2
+    str     w0, [x1]
+    add     x0, x24, #10
+    bl      net_load_be16
+    ldr     x1, =dns_rr_total
+    ldr     w2, [x1]
+    add     w0, w0, w2
+    str     w0, [x1]
+    // esperado = nome consultado; seguir CNAME ate 8 saltos
+    ldr     x0, =dns_expect_name
+    ldr     x1, =dns_query_name
+    bl      dns_strcpy
+    mov     w25, #0                 // saltos CNAME
+dns_in_chain:
+    cmp     w25, #8
+    b.gt    dns_in_no_a
+    ldr     x0, =dns_cname_found
+    str     wzr, [x0]
+    ldr     x0, =dns_rr_i
+    str     wzr, [x0]
+    mov     w21, w26                // posicao de varrimento
+dns_in_rr:
+    ldr     x0, =dns_rr_i
+    ldr     w0, [x0]
+    ldr     x1, =dns_rr_total
+    ldr     w1, [x1]
+    cmp     w0, w1
+    b.ge    dns_in_rr_done
+    mov     x0, x24
+    mov     w1, w23
+    mov     w2, w21
+    ldr     x3, =dns_owner_name
+    bl      dns_decode_name
+    cmp     w0, #0
+    b.lt    dns_in_bad
+    mov     w21, w0                 // cabecalho do registo
+    add     w0, w21, #10
+    cmp     w0, w23
+    b.gt    dns_in_bad
+    add     x0, x24, x21
+    bl      net_load_be16           // tipo
+    ldr     x1, =dns_rr_type
+    str     w0, [x1]
+    add     x0, x24, x21
+    add     x0, x0, #2
+    bl      net_load_be16           // classe
+    ldr     x1, =dns_rr_class
+    str     w0, [x1]
+    // TTL big-endian
+    add     x0, x24, x21
+    ldrb    w3, [x0, #4]
+    lsl     w3, w3, #8
+    ldrb    w4, [x0, #5]
+    orr     w3, w3, w4
+    lsl     w3, w3, #8
+    ldrb    w4, [x0, #6]
+    orr     w3, w3, w4
+    lsl     w3, w3, #8
+    ldrb    w4, [x0, #7]
+    orr     w3, w3, w4
+    ldr     x1, =dns_rr_ttl
+    str     w3, [x1]
+    add     x0, x24, x21
+    add     x0, x0, #8
+    bl      net_load_be16           // RDLEN
+    str     w0, [sp, #72]           // rdlen
+    add     w21, w21, #10           // rdata
+    add     w0, w21, w0
+    cmp     w0, w23
+    b.gt    dns_in_bad
+    // dono casa com o esperado e classe IN?
+    ldr     x0, =dns_owner_name
+    ldr     x1, =dns_expect_name
+    bl      dns_name_eq_ci
+    cbz     w0, dns_in_rr_next
+    ldr     x0, =dns_rr_class
+    ldr     w0, [x0]
+    cmp     w0, #1
+    b.ne    dns_in_rr_next
+    ldr     x0, =dns_rr_type
+    ldr     w0, [x0]
+    cmp     w0, #1
+    b.eq    dns_in_maybe_a
+    cmp     w0, #5
+    b.eq    dns_in_maybe_cname
+    b       dns_in_rr_next
+dns_in_maybe_a:
+    ldr     w0, [sp, #72]           // rdlen
+    cmp     w0, #4
+    b.ne    dns_in_rr_next
+    ldr     x0, =dns_result_ip
+    add     x1, x24, x21
+    mov     x2, #4
+    bl      net_memcpy
+    ldr     x0, =dns_rr_ttl
+    ldr     w0, [x0]
+    ldr     x1, =dns_result_ttl
+    str     w0, [x1]
+    mov     w0, #1
+    b       dns_in_done
+dns_in_maybe_cname:
+    mov     x0, x24
+    mov     w1, w23
+    mov     w2, w21
+    ldr     x3, =dns_cname_name
+    bl      dns_decode_name
+    cmp     w0, #0
+    b.lt    dns_in_bad
+    sub     w0, w0, w21
+    ldr     w1, [sp, #72]           // rdlen
+    cmp     w0, w1
+    b.gt    dns_in_bad
+    ldr     x0, =dns_cname_found
+    mov     w1, #1
+    str     w1, [x0]
+    // continuar a varrer: pode haver A do nome atual mais a frente
+dns_in_rr_next:
+    ldr     w0, [sp, #72]           // rdlen
+    add     w21, w21, w0
+    ldr     x0, =dns_rr_i
+    ldr     w0, [x0]
+    add     w0, w0, #1
+    ldr     x1, =dns_rr_i
+    str     w0, [x1]
+    b       dns_in_rr
+dns_in_rr_done:
+    ldr     x0, =dns_cname_found
+    ldr     w0, [x0]
+    cbz     w0, dns_in_no_a
+    ldr     x0, =dns_cname_name
+    ldr     x1, =dns_expect_name
+    bl      dns_name_eq_ci
+    cbnz    w0, dns_in_no_a         // CNAME para si proprio: ciclo
+    ldr     x0, =dns_expect_name
+    ldr     x1, =dns_cname_name
+    bl      dns_strcpy
+    add     w25, w25, #1
+    b       dns_in_chain
+dns_in_no_a:
+dns_in_bad:
+    mov     w0, #5
+dns_in_done:
+    ldr     x1, =dns_done_code
+    str     w0, [x1]
+dns_in_ret:
+    ldr     x30, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// net_resolve: ver assinatura/codigos no cabecalho da seccao.
+net_resolve:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    mov     x19, x0                 // nome
+    mov     x20, x1                 // saida
+    cbz     x19, dns_res_badname
+    ldrb    w0, [x19]
+    cbz     w0, dns_res_badname
+    // IP literal: nao precisa de rede nem de DNS
+    mov     x0, x19
+    ldr     x1, =dns_tmp_ip
+    bl      net_parse_ip
+    cbz     x0, dns_res_not_ip
+    ldrb    w0, [x0]
+    cbnz    w0, dns_res_not_ip      // sobra texto: nao e IP puro
+    mov     x0, x20
+    ldr     x1, =dns_tmp_ip
+    mov     x2, #4
+    bl      net_memcpy
+    mov     w0, #0
+    b       dns_res_ret
+dns_res_not_ip:
+    ldr     x0, =dns_pending
+    ldr     w0, [x0]
+    cbnz    w0, dns_res_busy
+    // validar/codificar (preenche dns_query_name)
+    mov     x0, x19
+    ldr     x1, =dns_query_buf
+    add     x1, x1, #20
+    bl      dns_encode_name
+    cbz     w0, dns_res_badname
+    mov     w23, w0                 // qname len
+    // cache (chave: nome normalizado sem ponto final)
+    ldr     x0, =dns_query_name
+    mov     x1, x20
+    bl      dns_cache_lookup
+    cbz     w0, dns_res_nocache
+    mov     w0, #0
+    b       dns_res_ret
+dns_res_nocache:
+    ldr     x0, =net_ready
+    ldr     w0, [x0]
+    cbz     w0, dns_res_nonet
+    // servidor: DNS do DHCP ou 8.8.8.8 de reserva
+    ldr     x0, =net_dns
+    ldr     w0, [x0]
+    cbnz    w0, 1f
+    ldr     w0, =0x08080808         // 8.8.8.8 em ordem de rede
+1:  ldr     x1, =dns_server_ip
+    str     w0, [x1]
+    // ID e porta efemera variam por resolucao
+    ldr     x0, =dns_id_ctr
+    ldr     w1, [x0]
+    add     w1, w1, #1
+    str     w1, [x0]
+    mov     w24, w1
+    bl      net_now_ms
+    mov     w1, #0x9E37
+    mul     w1, w24, w1
+    eor     w1, w1, w0
+    and     w1, w1, #0xFFFF
+    cbnz    w1, 2f
+    mov     w1, #1
+2:  ldr     x0, =dns_id
+    str     w1, [x0]
+    bl      net_now_ms
+    lsr     x0, x0, #4
+    mov     w1, #257
+    mul     w1, w24, w1
+    eor     x0, x0, x1
+    and     w0, w0, #0x3FFF
+    add     w0, w0, #49152
+    ldr     x1, =dns_local_port
+    str     w0, [x1]
+    ldr     x0, =dns_done_code
+    str     wzr, [x0]
+    ldr     x0, =dns_rcode
+    str     wzr, [x0]
+    mov     w0, #1
+    ldr     x1, =dns_pending
+    str     w0, [x1]
+    mov     w0, w23
+    bl      dns_build_query
+    mov     w23, w0                 // comprimento UDP total
+    mov     w21, #0                 // tentativa
+dns_res_attempt:
+    cmp     w21, #DNS_ATTEMPTS
+    b.ge    dns_res_timeout
+    ldr     x0, =dns_server_ip
+    mov     w1, #17                 // UDP
+    ldr     x2, =dns_query_buf
+    mov     w3, w23
+    bl      net_send_ipv4           // 1=ARP pedido: esperar na mesma
+    bl      net_now_ms
+    add     x22, x0, #DNS_TIMEOUT_MS
+dns_res_wait:
+    ldr     x0, =dns_done_code
+    ldr     w0, [x0]
+    cbnz    w0, dns_res_finish
+    bl      net_poll
+    ldr     x0, =dns_done_code
+    ldr     w0, [x0]
+    cbnz    w0, dns_res_finish
+    bl      uart_try_getc
+    cmp     w0, #'q'
+    b.eq    dns_res_cancel
+    cmp     w0, #27
+    b.eq    dns_res_cancel
+    bl      net_now_ms
+    cmp     x0, x22
+    b.ge    dns_res_next
+    mov     x0, #5
+    bl      delay_ms
+    b       dns_res_wait
+dns_res_next:
+    add     w21, w21, #1
+    b       dns_res_attempt
+dns_res_finish:
+    mov     w24, w0                 // codigo (1 ok, 4/5 erro)
+    ldr     x0, =dns_pending
+    str     wzr, [x0]
+    cmp     w24, #1
+    b.ne    1f
+    mov     x0, x20
+    ldr     x1, =dns_result_ip
+    mov     x2, #4
+    bl      net_memcpy
+    ldr     x0, =dns_query_name
+    mov     x1, x20
+    ldr     x2, =dns_result_ttl
+    ldr     w2, [x2]
+    bl      dns_cache_store
+    mov     w0, #0
+    b       dns_res_ret
+1:  mov     w0, w24
+    b       dns_res_ret
+dns_res_timeout:
+    ldr     x0, =dns_pending
+    str     wzr, [x0]
+    mov     w0, #3
+    b       dns_res_ret
+dns_res_cancel:
+    ldr     x0, =dns_pending
+    str     wzr, [x0]
+    mov     w0, #6
+    b       dns_res_ret
+dns_res_badname:
+    mov     w0, #1
+    b       dns_res_ret
+dns_res_nonet:
+    mov     w0, #2
+    b       dns_res_ret
+dns_res_busy:
+    mov     w0, #7
+dns_res_ret:
+    ldr     x30, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
 // ---------- comando shell tcp ----------
-// cmd_tcp: "tcp <ip> <porta> [texto]" em line_buffer.
-// Liga (max 10s, q/Esc aborta), envia a linha, mostra a
-// resposta ate EOF/5s sem dados, fecha. Teste manual da
-// pilha; o trabalho a serio e mail.S (nao bloqueante).
+// cmd_tcp: "tcp <IP ou nome> <porta> [texto]" em line_buffer.
+// Nome resolve via DNS (net_resolve) antes de ligar. Liga
+// (max 10s, q/Esc aborta), envia a linha, mostra a resposta
+// ate EOF/5s sem dados, fecha. Teste manual da pilha; o
+// trabalho a serio e mail.S (nao bloqueante).
 cmd_tcp:
     stp     x19, x20, [sp, #-80]!
     stp     x21, x22, [sp, #16]
@@ -3487,12 +4422,54 @@ cmd_tcp:
     mov     x0, x19
     ldr     x1, =tcp_cmd_ip
     bl      net_parse_ip
-    cbz     x0, tcp_usage
-    mov     x19, x0
-    ldrb    w0, [x19]
+    cbz     x0, tcp_cmd_host
+    ldrb    w1, [x0]
+    cmp     w1, #' '
+    b.ne    tcp_cmd_host              // nao e IP puro: e nome
+    add     x19, x0, #1               // porta a seguir ao espaco
+    b       tcp_cmd_port
+tcp_cmd_host:
+    // copiar o nome (ate ao espaco) p/ tcp_cmd_hostname
+    mov     w21, #0                   // comprimento
+1:  ldrb    w0, [x19, x21]
+    cbz     w0, 2f
     cmp     w0, #' '
-    b.ne    tcp_usage
-    add     x19, x19, #1
+    b.eq    2f
+    cmp     w21, #253
+    b.ge    tcp_usage
+    ldr     x1, =tcp_cmd_hostname
+    strb    w0, [x1, x21]
+    add     w21, w21, #1
+    b       1b
+2:  cbz     w21, tcp_usage
+    ldrb    w0, [x19, x21]
+    cmp     w0, #' '
+    b.ne    tcp_usage                 // sem porta depois do nome
+    ldr     x1, =tcp_cmd_hostname
+    strb    wzr, [x1, x21]
+    add     x19, x19, x21
+    add     x19, x19, #1              // porta
+    ldr     x0, =msg_dns_resolvendo
+    bl      print_string
+    ldr     x0, =tcp_cmd_hostname
+    bl      print_string
+    ldr     x0, =msg_tcp_dots
+    bl      print_string
+    ldr     x0, =tcp_cmd_hostname
+    ldr     x1, =tcp_cmd_ip
+    bl      net_resolve
+    cbnz    w0, tcp_dns_error
+    ldr     x0, =msg_dns_ok
+    bl      print_string
+    ldr     x0, =tcp_cmd_hostname
+    bl      print_string
+    ldr     x0, =msg_dns_eq
+    bl      print_string
+    ldr     x0, =tcp_cmd_ip
+    bl      net_print_ip
+    mov     w0, #'\n'
+    bl      putc
+tcp_cmd_port:
     mov     x0, x19
     bl      net_parse_dec
     cbz     w2, tcp_usage
@@ -3663,6 +4640,40 @@ tcp_noip:
     ldr     x0, =msg_tcp_noip
     bl      print_string
     b       tcp_cmd_ret
+tcp_dns_error:
+    // w0 = codigo de net_resolve (1..7); mensagem clara por codigo
+    cmp     w0, #1
+    b.eq    1f
+    cmp     w0, #2
+    b.eq    2f
+    cmp     w0, #3
+    b.eq    3f
+    cmp     w0, #4
+    b.eq    4f
+    cmp     w0, #5
+    b.eq    5f
+    cmp     w0, #6
+    b.eq    6f
+    ldr     x0, =msg_dns_erro7
+    b       9f
+1:  ldr     x0, =msg_dns_erro1
+    b       9f
+2:  ldr     x0, =msg_dns_erro2
+    b       9f
+3:  ldr     x0, =msg_dns_erro3
+    b       9f
+4:  ldr     x0, =msg_dns_erro4
+    bl      print_string
+    ldr     x0, =dns_rcode
+    ldr     w0, [x0]
+    bl      print_dec
+    ldr     x0, =msg_dns_erro4b
+    b       9f
+5:  ldr     x0, =msg_dns_erro5
+    b       9f
+6:  ldr     x0, =msg_dns_erro6
+9:  bl      print_string
+    b       tcp_cmd_ret
 tcp_usage:
     ldr     x0, =msg_tcp_usage
     bl      print_string
@@ -3673,17 +4684,29 @@ tcp_cmd_ret:
     ret
 
 .section .rodata,"a",@progbits
-msg_tcp_usage: .asciz "Uso: tcp <ip> <porta> [texto]  (corre 'net' antes)\n"
-msg_tcp_busy:  .asciz "TCP: ja ha uma ligacao ativa.\n"
-msg_tcp_noip:  .asciz "TCP: sem IP. Corre 'net' primeiro.\n"
-msg_tcp_conn:  .asciz "TCP: a ligar a "
+// Textos visiveis em portugues do Brasil (ASCII, fonte do sistema)
+msg_tcp_usage: .asciz "Uso: tcp <IP ou nome> <porta> [texto]  (execute 'net' antes)\n"
+msg_tcp_busy:  .asciz "TCP: ja existe uma conexao ativa.\n"
+msg_tcp_noip:  .asciz "TCP: sem IP. Execute 'net' primeiro.\n"
+msg_tcp_conn:  .asciz "TCP: conectando a "
 msg_tcp_dots:  .asciz " ...\n"
-msg_tcp_ok:    .asciz "TCP: ligado. Resposta:\n"
+msg_tcp_ok:    .asciz "TCP: conectado. Resposta:\n"
 msg_tcp_hello: .asciz "Ola do PiOS-ASM (TCP)"
 msg_tcp_nl:    .asciz "\r\n"
 msg_tcp_fail:  .asciz "TCP: falhou (erro "
-msg_tcp_fail2: .asciz ": 1 timeout, 2 recusado/RST, 3 ARP sem resposta)\n"
-msg_tcp_abort: .asciz "TCP: abortado.\n"
+msg_tcp_fail2: .asciz ": 1 tempo esgotado, 2 recusado/RST, 3 ARP sem resposta)\n"
+msg_tcp_abort: .asciz "TCP: cancelado.\n"
+msg_dns_resolvendo: .asciz "DNS: resolvendo "
+msg_dns_ok:    .asciz "DNS: "
+msg_dns_eq:    .asciz " = "
+msg_dns_erro1: .asciz "DNS: nome invalido.\n"
+msg_dns_erro2: .asciz "DNS: sem rede/IP. Execute 'net' primeiro.\n"
+msg_dns_erro3: .asciz "DNS: tempo esgotado sem resposta do servidor.\n"
+msg_dns_erro4: .asciz "DNS: servidor respondeu erro (RCODE "
+msg_dns_erro4b: .asciz "; 3 = nome nao existe).\n"
+msg_dns_erro5: .asciz "DNS: resposta invalida ou sem registro A.\n"
+msg_dns_erro6: .asciz "DNS: resolucao cancelada.\n"
+msg_dns_erro7: .asciz "DNS: ja ha uma resolucao em andamento.\n"
 
 .section .data,"aw",@progbits
 .align 2
@@ -3724,6 +4747,35 @@ tcp_frame_buf:  .space 1600
 tcp_tx_buf:     .space TCP_TX_SIZE
 tcp_rx_buf:     .space TCP_RX_SIZE
 tcp_cmd_buf:    .space 512
+// DNS (v0.7)
+dns_pending:    .word 0
+dns_done_code:  .word 0
+dns_rcode:      .word 0
+dns_id:         .word 0
+dns_local_port: .word 0
+dns_result_ttl: .word 0
+dns_id_ctr:     .word 0
+dns_cache_victim: .word 0
+dns_cname_found: .word 0
+dns_rr_total:   .word 0
+dns_rr_i:       .word 0
+dns_rr_type:    .word 0
+dns_rr_class:   .word 0
+dns_rr_ttl:     .word 0
+.align 3
+dns_server_ip:  .space 4
+dns_result_ip:  .space 4
+dns_tmp_ip:     .space 4
+tcp_cmd_hostname: .space 256
+dns_query_name: .space 256
+dns_expect_name: .space 256
+dns_owner_name: .space 256
+dns_cname_name: .space 256
+dns_scratch_name: .space 256
+dns_pseudo:     .space 12
+dns_query_buf:  .space 288          // UDP8+DNS12+QNAME255+4
+.align 3
+dns_cache:      .space 320          // 4 entradas x 80 bytes
 
 .section .text,"ax",@progbits
 
@@ -4957,7 +6009,7 @@ msg_wifi_bus:   .asciz " bus="
 msg_wifi_nofw:  .asciz "-bit. Sem firmware: scan/associacao indisponiveis.\n"
 msg_wifi_none:  .asciz "WIFI: nao respondeu ao CMD5 (WL_ON/pinos/relogio?).\n"
 msg_wifi_partial: .asciz "WIFI: respondeu mas a inicializacao SDIO falhou a meio.\n"
-msg_wifi_fw_stub: .asciz "WIFI: falta firmware brcmfmac43430-sdio.bin/.txt do utilizador + SDPCM/BCDC (ver net.S).\n"
+msg_wifi_fw_stub: .asciz "WIFI: falta firmware brcmfmac43430-sdio.bin/.txt do usuario + SDPCM/BCDC (ver net.S).\n"
 msg_bt_start:   .asciz "BT: a sondar BCM43438 por HCI/mini-UART...\n"
 msg_bt_ok:      .asciz "BT: HCI versao "
 msg_bt_rev:     .asciz " rev 0x"
@@ -4966,7 +6018,7 @@ msg_bt_manuf:   .asciz " fabricante "
 msg_bt_addr:    .asciz " endereco "
 msg_bt_nopatch: .asciz " (sem patchram .hcd: funcionalidade limitada)\n"
 msg_bt_none:    .asciz "BT: sem resposta HCI (BT_ON/baud/core clock?).\n"
-msg_bt_patchram_stub: .asciz "BT: falta BCM43430A1.hcd do utilizador (ver net.S).\n"
+msg_bt_patchram_stub: .asciz "BT: falta BCM43430A1.hcd do usuario (ver net.S).\n"
 
 .section .data,"aw",@progbits
 .align 4

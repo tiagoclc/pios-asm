@@ -67,8 +67,9 @@ sd_set_clock_div:
 //  bit1 block-count). Devolve w0=0 ok, !=0 erro.
 // Resposta em sd_resp[0..3].
 sd_send_cmd:
-    stp     x19, x22, [sp, #-32]!
-    str     x30, [sp, #16]
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
     mov     w19, w0
     mov     w20, w1
     mov     w21, w2
@@ -126,14 +127,15 @@ sd_cmd_error:
     str     w2, [x1, #12]
     mov     w0, #0
 sd_cmd_done:
-    ldr     x30, [sp, #16]
-    ldp     x19, x22, [sp], #32
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
     ret
 
 // sd_app_cmd: w0=indice w1=arg w2=resp -> CMD55 + ACMD
 sd_app_cmd:
-    stp     x19, x21, [sp, #-32]!
-    str     x30, [sp, #16]
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x30, [sp, #16]
     mov     w19, w0
     mov     w20, w1
     mov     w21, w2
@@ -150,8 +152,8 @@ sd_app_cmd:
     mov     w2, w21
     mov     w3, #0
     bl      sd_send_cmd
-1:  ldr     x30, [sp, #16]
-    ldp     x19, x21, [sp], #32
+1:  ldp     x21, x30, [sp, #16]
+    ldp     x19, x20, [sp], #48
     ret
 
 sd_init:
@@ -297,7 +299,8 @@ sd_init_done:
 
 // sd_read_blocks: x0=LBA w1=contagem x2=buffer -> w0=0 ok
 sd_read_blocks:
-    stp     x19, x22, [sp, #-48]!
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     mov     x19, x0
     mov     w20, w1
@@ -373,7 +376,8 @@ sd_read_fail:
     mov     w0, #3
 sd_read_done:
     ldr     x30, [sp, #32]
-    ldp     x19, x22, [sp], #48
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
     ret
 
 cmd_sdinfo:
@@ -516,7 +520,8 @@ sector_buf: .space 512
 // No fim espera o cartao sair de busy (CMD13: ready + tran).
 // ------------------------------------------------------------
 sd_write_blocks:
-    stp     x19, x22, [sp, #-48]!
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     mov     x19, x0
     mov     w20, w1
@@ -591,7 +596,8 @@ sd_write_fail:
     mov     w0, #4
 sd_write_done:
     ldr     x30, [sp, #32]
-    ldp     x19, x22, [sp], #48
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
     ret
 
 // sd_wait_card_ready: CMD13 ate ready-for-data e estado tran
