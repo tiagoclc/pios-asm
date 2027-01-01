@@ -1,0 +1,5 @@
+Produto,Preco,Qtd,Total
+Cafe,0.70,120,=B2*C2
+Snickers,1.00,45,=B3*C3
+Agua,0.50,80,=B4*C4
+TOTAL,,,=SUM(D2:D4)

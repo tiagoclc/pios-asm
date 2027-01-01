@@ -1,0 +1,6 @@
+PiOS-ASM v0.6
+Raspberry Pi 3, 100% assembly AArch64. Sem C, sem Linux.
+GUI com gestor de janelas, dock e gaveta, 18 apps,
+SD/PiOSFS leitura+escrita, USB HID, Ethernet LAN9514
+com TCP, Bluetooth HCI, som PWM.
+Nada disto foi testado em hardware real ainda.

@@ -1,0 +1,2 @@
+Nota de exemplo do PiOS-ASM.
+Abre o Editor na GUI, altera este texto e carrega Guardar.

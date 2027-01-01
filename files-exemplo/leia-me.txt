@@ -1,0 +1,20 @@
+PiOS-ASM v0.6 - Raspberry Pi 3, 100% assembly AArch64
+
+Consola serie (GPIO 14/15, 115200) ou teclado USB (comando usb).
+Comandos: help, info, uptime, echo, clear, gui,
+sdinfo, mbr, ls, cat, write, rm, sdtest, usb,
+net (Ethernet DHCP/ARP/ping), tcp IP PORTA [texto],
+bt (Bluetooth HCI), beep, som, reboot, halt.
+
+Na GUI (comando gui): 18 apps - Terminal, Sobre, Editor,
+Calendario, Calculadora, Relogio, Minesweeper, Monitor,
+MIDI, Imagens, Musica, Email, Mensagens, Video, Audio,
+Folha de Calculo, Apresentacoes e 3D.
+Janelas: m mover, r redimensionar, z min, x max,
+Ctrl-T alt+tab, l gaveta de apps, q sai.
+O editor abre/guarda nota.txt neste sistema de ficheiros.
+Exemplos de media nesta particao: tema.mid, escala.mid,
+teste.wav/flac/mp3/bmp/png/gif/jpg/svg/psd, video.avi,
+folha.csv, slides.prs.
+Email e texto simples sem TLS (rede local); Mensagens e
+chat LAN proprio, nao e WhatsApp.

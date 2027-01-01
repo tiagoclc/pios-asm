@@ -1,0 +1,3 @@
+Ola do PiOSFS!
+Este ficheiro vive na segunda particao do cartao SD,
+lido pelo driver EMMC em assembly.
