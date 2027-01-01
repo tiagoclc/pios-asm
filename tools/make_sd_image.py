@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Constroi a imagem completa do cartao SD do PiOS-ASM (v0.7).
+"""Constroi a imagem completa do cartao SD do PiOS-ASM (v0.8).
 
 Layout (128 MiB):
   - MBR com 2 particoes
   - Particao 1: FAT32 64 MiB, tipo 0x0C, bootavel, offset 1 MiB
       bootcode.bin, start.elf, fixup.dat (firmware oficial Raspberry Pi)
-      config.txt, kernel8.img (PiOS-ASM)
+      config.txt (seccoes [pi3]/[pi4]/[pi5]), kernel8.img
+      (Pi 3), kernel8-2711.img (Pi 4) e kernel_2712.img
+      (Pi 5) quando compilados (make placas). So o Pi 3
+      esta provado (QEMU raspi3b); Pi 4/Pi 5 por provar.
       BCM43430A1.hcd (patchram Bluetooth)
       LICENCE.broadcom, LICENCE.broadcom_bcm43xx, BCM-LEGAL.txt
   - Particao 2: PiOSFS v3 (imagem de 32 MiB do tools/mkfs.py) em
@@ -14,11 +17,12 @@ Layout (128 MiB):
 
 FAT32 e escrito em Python puro (sem root, sem loop devices, sem mtools).
 Os ficheiros oficiais sao descarregados das fontes oficiais para
-tools/firmware/ na primeira execucao (usa --no-download para falhar
+firmware/<placa>/ na primeira execucao (usa --no-download para falhar
 em vez de descarregar). Licencas: ver README.
 
 Uso:
-  python3 tools/make_sd_image.py [--output pios-asm-pi3-v0.7-sd.img]
+  python3 tools/make_sd_image.py [--board pi3|pi4|pi5|all]
+                                 [--output pios-asm-pi3-v0.8-sd.img]
 """
 import argparse
 import os
@@ -29,16 +33,47 @@ import tempfile
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FW_DIR = os.path.join(ROOT, "tools", "firmware")
+# Firmware oficial separado por placa: firmware/pi3|pi4|pi5/
+# (arquivos + licencas de cada placa; ver firmware/*/README.md
+# e docs/PLACAS.md). A imagem de cada placa monta da sua pasta;
+# --board all junta os tres conjuntos no mesmo cartao.
+FW_BASE = "https://raw.githubusercontent.com/raspberrypi/firmware/stable/boot/"
+BT_BASE = "https://raw.githubusercontent.com/RPi-Distro/bluez-firmware/master/broadcom/"
 
-# nome local -> URL oficial
-FIRMWARE = {
-    "bootcode.bin": "https://raw.githubusercontent.com/raspberrypi/firmware/stable/boot/bootcode.bin",
-    "start.elf": "https://raw.githubusercontent.com/raspberrypi/firmware/stable/boot/start.elf",
-    "fixup.dat": "https://raw.githubusercontent.com/raspberrypi/firmware/stable/boot/fixup.dat",
-    "LICENCE.broadcom": "https://raw.githubusercontent.com/raspberrypi/firmware/stable/boot/LICENCE.broadcom",
-    "BCM43430A1.hcd": "https://raw.githubusercontent.com/RPi-Distro/bluez-firmware/master/broadcom/BCM43430A1.hcd",
-    "BCM-LEGAL.txt": "https://raw.githubusercontent.com/RPi-Distro/bluez-firmware/master/broadcom/BCM-LEGAL.txt",
+# placa -> (kernel, [(nome local, URL oficial), ...])
+BOARD_FIRMWARE = {
+    # Pi 3: bootcode.bin + start.elf/fixup.dat (VideoCore IV)
+    "pi3": ("kernel8.img", [
+        ("bootcode.bin", FW_BASE + "bootcode.bin"),
+        ("start.elf", FW_BASE + "start.elf"),
+        ("fixup.dat", FW_BASE + "fixup.dat"),
+        ("bcm2710-rpi-3-b.dtb", FW_BASE + "bcm2710-rpi-3-b.dtb"),
+        ("bcm2710-rpi-3-b-plus.dtb", FW_BASE + "bcm2710-rpi-3-b-plus.dtb"),
+        ("LICENCE.broadcom", FW_BASE + "LICENCE.broadcom"),
+        ("BCM43430A1.hcd", BT_BASE + "BCM43430A1.hcd"),
+        ("BCM-LEGAL.txt", BT_BASE + "BCM-LEGAL.txt"),
+    ]),
+    # Pi 4: sem bootcode.bin (EEPROM); start4.elf/fixup4.dat
+    "pi4": ("kernel8-2711.img", [
+        ("start4.elf", FW_BASE + "start4.elf"),
+        ("fixup4.dat", FW_BASE + "fixup4.dat"),
+        ("bcm2711-rpi-4-b.dtb", FW_BASE + "bcm2711-rpi-4-b.dtb"),
+        ("bcm2711-rpi-400.dtb", FW_BASE + "bcm2711-rpi-400.dtb"),
+        ("bcm2711-rpi-cm4.dtb", FW_BASE + "bcm2711-rpi-cm4.dtb"),
+        ("LICENCE.broadcom", FW_BASE + "LICENCE.broadcom"),
+        ("BCM4345C0.hcd", BT_BASE + "BCM4345C0.hcd"),
+        ("BCM-LEGAL.txt", BT_BASE + "BCM-LEGAL.txt"),
+    ]),
+    # Pi 5: sem start.elf (bootloader na EEPROM); so DTB +
+    # config.txt + kernel_2712.img. KMS futuro precisa de
+    # overlays/vc4-kms-v3d-pi5.dtbo (subpasta: FAT atual so
+    # escreve a raiz - por fazer, dito em docs/PLACAS.md).
+    "pi5": ("kernel_2712.img", [
+        ("bcm2712-rpi-5-b.dtb", FW_BASE + "bcm2712-rpi-5-b.dtb"),
+        ("LICENCE.broadcom", FW_BASE + "LICENCE.broadcom"),
+        ("BCM4345C0.hcd", BT_BASE + "BCM4345C0.hcd"),
+        ("BCM-LEGAL.txt", BT_BASE + "BCM-LEGAL.txt"),
+    ]),
 }
 
 SECTOR = 512
@@ -49,15 +84,17 @@ P2_OFFSET = P1_OFFSET + P1_SIZE
 P2_SIZE = IMG_SIZE - P2_OFFSET  # 63 MiB
 
 
-def fetch_firmware(no_download=False):
-    os.makedirs(FW_DIR, exist_ok=True)
+def fetch_firmware(board, no_download=False):
+    """Arquivos oficiais da placa em firmware/<board>/."""
+    fw_dir = os.path.join(ROOT, "firmware", board)
+    os.makedirs(fw_dir, exist_ok=True)
     paths = {}
-    for name, url in FIRMWARE.items():
-        path = os.path.join(FW_DIR, name)
+    for name, url in BOARD_FIRMWARE[board][1]:
+        path = os.path.join(fw_dir, name)
         if not os.path.exists(path) or os.path.getsize(path) == 0:
             if no_download:
                 sys.exit(f"falta {path} (sem --no-download descarrega de {url})")
-            print(f"a descarregar {name} de {url}")
+            print(f"a descarregar {board}/{name} de {url}")
             urllib.request.urlretrieve(url, path)
         paths[name] = path
     return paths
@@ -251,27 +288,38 @@ def build_mbr():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--output", default=os.path.join(
-        os.path.dirname(ROOT), "pios-asm-pi3-v0.7-sd.img"))
+    ap.add_argument("--board", choices=["pi3", "pi4", "pi5", "all"],
+                    default="pi3",
+                    help="placa da imagem (firmware/<placa>/ + kernel "
+                         "dessa placa); all = cartao multi-placa")
+    ap.add_argument("--output", default=None,
+                    help="omissao: ../pios-asm-<placa>-v0.8-sd.img")
     ap.add_argument("--no-download", action="store_true")
     args = ap.parse_args()
+    if args.output is None:
+        args.output = os.path.join(
+            os.path.dirname(ROOT), f"pios-asm-{args.board}-v0.8-sd.img")
+    boards = ["pi3", "pi4", "pi5"] if args.board == "all" else [args.board]
 
-    fw = fetch_firmware(args.no_download)
-    kernel = os.path.join(ROOT, "kernel8.img")
-    if not os.path.exists(kernel):
-        sys.exit("kernel8.img nao existe — corre `make` primeiro")
-    with open(kernel, "rb") as f:
-        kernel_data = f.read()
     with open(os.path.join(ROOT, "config.txt"), "rb") as f:
         config_data = f.read()
-
     files = []
-    for name in ["bootcode.bin", "start.elf", "fixup.dat"]:
-        files.append((name, open(fw[name], "rb").read()))
+    seen = set()
+    for board in boards:
+        fw = fetch_firmware(board, args.no_download)
+        kernel_name = BOARD_FIRMWARE[board][0]
+        kernel = os.path.join(ROOT, kernel_name)
+        if not os.path.exists(kernel):
+            sys.exit(f"{kernel_name} nao existe — corre `make placas` primeiro")
+        # firmware + licencas da pasta da placa (sem duplicar
+        # nomes partilhados no cartao multi-placa)
+        for name, _url in BOARD_FIRMWARE[board][1]:
+            if name in seen:
+                continue
+            seen.add(name)
+            files.append((name, open(fw[name], "rb").read()))
+        files.append((kernel_name, open(kernel, "rb").read()))
     files.append(("config.txt", config_data))
-    files.append(("kernel8.img", kernel_data))
-    for name in ["BCM43430A1.hcd", "LICENCE.broadcom", "BCM-LEGAL.txt"]:
-        files.append((name, open(fw[name], "rb").read()))
     # licencas do nosso codigo (MIT) e da fonte (DejaVu)
     for name in ["LICENSE-MIT-PiOS-ASM.txt", "DejaVu-LICENSE.txt"]:
         files.append((name, open(os.path.join(
@@ -282,7 +330,7 @@ def main():
         piosfs = os.path.join(td, "piosfs.img")
         subprocess.run([sys.executable, os.path.join(ROOT, "tools", "mkfs.py"),
                         os.path.join(ROOT, "files-exemplo"), piosfs,
-                        "--size-mb", "32"], check=True)
+                        "--size-mb", "32", "--com-fabrica"], check=True)
         with open(piosfs, "rb") as f:
             piosfs_data = f.read()
     assert len(piosfs_data) <= P2_SIZE

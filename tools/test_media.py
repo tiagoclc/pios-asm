@@ -20,7 +20,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EX = os.path.join(ROOT, "tools", "examples")
 BASE = 0x100000
-MEM = 64 * 1024 * 1024
+MEM = 192 * 1024 * 1024  # buffers v0.8: PCM 32 MB + arquivos 8 MB
 SENTINEL = BASE + MEM - 0x1000
 
 STUBS = r"""
@@ -33,6 +33,13 @@ STUBS = r"""
 .globl text_width, fill_rounded_rect, fill_circle, fill_tri_right
 .globl fill_tri_left, icon_tile, draw_app_icon_glyph, draw_text_title
 .globl mouse_x, mouse_y, icon_sc256, wp_set_current_image
+.globl fs_perm_id, hal_board, fs_entry_id
+fs_perm_id:
+    mov w0, #1
+    ret
+fs_entry_id:
+    mov w0, #0
+    ret
 wp_set_current_image:
     mov w0, #-1
     ret
@@ -95,6 +102,7 @@ fb_ptr: .quad stub_fb
 fb_pitch: .word 4096
 fs_slots: .word 0
 mouse_x: .word 0
+hal_board: .word 3
 mouse_y: .word 0
 icon_sc256: .word 256
 .section .bss,"aw",@nobits
@@ -124,8 +132,12 @@ def build(tmp):
     objs = []
     for src in ["media.S", "sound.S"]:
         obj = os.path.join(tmp, src + ".o")
+        wrap = os.path.join(tmp, "wrap-" + src)
+        with open(wrap, "w") as f:
+            f.write(".equ PERIPHERAL_BASE, 0x3F000000\n")
+            f.write(f'.include "{src}"\n')
         subprocess.run(["clang", "--target=aarch64-none-elf", "-c",
-                        os.path.join(ROOT, src), "-o", obj],
+                        wrap, "-o", obj],
                        cwd=ROOT, check=True)
         objs.append(obj)
     obj = os.path.join(tmp, "stubs.o")

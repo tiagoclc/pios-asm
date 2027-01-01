@@ -26,17 +26,17 @@ DISK_BYTES = 8 * 1024 * 1024
 
 STUBS = r"""
 .section .text,"ax",@progbits
-.equ APP_EDITOR, 2
-.equ APP_EMAIL, 11
-.equ APP_FILES, 18
-.equ APP_TRASH, 19
-.equ APP_SETTINGS, 20
-.equ APP_MIDI, 8
-.equ APP_IMAGES, 9
-.equ APP_MUSIC, 10
-.equ APP_VIDEO, 13
-.equ APP_SHEET, 15
-.equ APP_SLIDES, 16
+.equ APP_EDITOR, 1
+.equ APP_EMAIL, 10
+.equ APP_FILES, 15
+.equ APP_TRASH, 16
+.equ APP_SETTINGS, 17
+.equ APP_MIDI, 7
+.equ APP_IMAGES, 8
+.equ APP_MUSIC, 9
+.equ APP_VIDEO, 11
+.equ APP_SHEET, 12
+.equ APP_SLIDES, 13
 .equ COL_INK, 0x0017323B
 .equ COL_MUTED, 0x005F747A
 .equ COL_RED, 0x00D94F3D
@@ -146,6 +146,16 @@ md_avi_load:
 md_mp4_parse:
 md_video_show:
 pia_wm_refresh:
+fill_tri_down:
+menubar_draw:
+menubar_click:
+settings_font_open:
+menu_ctx_open:
+    mov w0, #0
+    ret
+pia_wm_factory_installed:
+    mov w0, #1
+    ret
 editor_load:
     ret
 strcmp:
@@ -171,6 +181,8 @@ line_thickness: .word 0
 pia_info_hook: .quad 0
 pia_install_hook: .quad 0
 md_file_name: .space 64
+mouse_x: .word 0
+mouse_y: .word 0
 md_list_count: .word 0
 md_list_sel: .word 0
 md_loaded_app: .word 0
@@ -182,6 +194,37 @@ line_buffer: .space 512
 part2_lba: .word 0
 part2_sectors: .word 0
 disk_buf: .space 8388608
+.section .text,"ax",@progbits
+
+// sessao guard p/ permissoes (utilizadores v0.8): estes
+// testes exercitam fs/pia/files como guard; a matriz de
+// permissoes/ocultacao prova-se em tools/test_session.py.
+.section .text,"ax",@progbits
+.globl users_perm_path, users_home_path, users_is_admin
+.globl session_uid, session_role, session_name
+users_perm_path:
+    mov w0, #1
+    ret
+.globl fs_immutable_path
+fs_immutable_path:
+    mov w0, #0
+    ret
+users_is_admin:
+    mov w0, #1
+    ret
+users_home_path:
+    adr x1, 1f
+2:  ldrb w2, [x1], #1
+    strb w2, [x0], #1
+    cbnz w2, 2b
+    ret
+1:  .asciz "Usuario"
+.section .data,"aw",@progbits
+.align 3
+session_uid: .word 0
+session_role: .word 2
+session_name: .asciz "guard"
+    .space 24
 .section .text,"ax",@progbits
 """
 
@@ -276,6 +319,18 @@ def main():
         if not cond:
             fails.append(msg)
 
+    # navegar para /Usuario/Documentos (ola.txt/nota.txt)
+    from unicorn.arm64_const import UC_ARM64_REG_X0
+    buf = syms["fm_cur_path"]
+    caminho = "/Usuário/Documentos".encode("utf-8") + b"\0"
+    uc.mem_write(buf, caminho)
+    uc.reg_write(UC_ARM64_REG_X0, buf)
+    uc.reg_write(UC_ARM64_REG_X30, SENTINEL)
+    uc.emu_start(syms["fs_resolve_path"], SENTINEL,
+                 count=20000000)
+    doc_id = uc.reg_read(UC_ARM64_REG_X0) & 0xFFFFFFFF
+    uc.mem_write(syms["fm_cur_id"],
+                 struct.pack("<i", doc_id))
     call("files_refresh")
     fm = names("fm_entries", word("fm_count"))
     check(word("fm_ok") == 1, "PiOSFS montado")

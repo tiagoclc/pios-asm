@@ -234,6 +234,19 @@ clock_now:
     mov w1, #36
     mov w2, #0
     ret
+// ---- data/relogio (extensoes API v0.8) ----
+.globl cal_today, clock_offset, cal_base_year
+.globl cal_base_month, cal_base_day
+menu_ctx_open:
+pia_wm_click_content_window:
+menubar_draw:
+    mov w0, #0
+    ret
+cal_today:
+    mov w0, #2027
+    mov w1, #1
+    mov w2, #1
+    ret
 // ---- rede mock ----
 .globl net_poll, net_resolve, tcp_connect, tcp_send
 .globl tcp_recv, tcp_close, tcp_abort, bt_probe
@@ -362,6 +375,12 @@ pia_info_hook: .quad 0
 pia_app_count_hook: .quad 0
 pia_app_open_hook: .quad 0
 stub_volume: .word 80
+mouse_x: .word 0
+mouse_y: .word 0
+clipboard_len: .word 0
+cfg_idioma: .word 0
+cfg_hora12: .word 0
+clipboard_buf: .space 8192
 .section .bss,"aw",@nobits
 .align 3
 sector_buf: .space 512
@@ -385,6 +404,12 @@ stub_slider_frac: .word 0
 stub_rrect_n: .word 0
 stub_circle_n: .word 0
 stub_off_x: .word 0
+.section .data,"aw",@progbits
+clock_offset: .word 0
+cal_base_year: .word 2027
+cal_base_month: .word 1
+cal_base_day: .word 1
+.section .bss,"aw",@nobits
 stub_off_y: .word 0
 stub_clip: .space 16
 stub_clip_full_n: .word 0
@@ -401,6 +426,38 @@ stub_text_log: .space 8192
 stub_tcp_req: .space 2048
 stub_tcp_resp: .space 4096
 disk_buf: .space 16777216
+.section .text,"ax",@progbits
+
+// sessao guard p/ permissoes (utilizadores v0.8): estes
+// testes exercitam fs/pia/files como guard; a matriz de
+// permissoes/ocultacao prova-se em tools/test_session.py.
+.section .text,"ax",@progbits
+.globl users_perm_path, users_home_path, users_is_admin
+.globl session_uid, session_role, session_name, users_internal
+users_perm_path:
+    mov w0, #1
+    ret
+.globl fs_immutable_path
+fs_immutable_path:
+    mov w0, #0
+    ret
+users_is_admin:
+    mov w0, #1
+    ret
+users_home_path:
+    adr x1, 1f
+2:  ldrb w2, [x1], #1
+    strb w2, [x0], #1
+    cbnz w2, 2b
+    ret
+1:  .asciz "Usuario"
+.section .data,"aw",@progbits
+.align 3
+users_internal: .word 0
+session_uid: .word 0
+session_role: .word 2
+session_name: .asciz "guard"
+    .space 24
 .section .text,"ax",@progbits
 """
 
@@ -424,8 +481,8 @@ def build(tmp):
         f.write(LINKER)
     obj = os.path.join(tmp, "test.o")
     elf = os.path.join(tmp, "test.elf")
-    subprocess.run(["clang", "--target=aarch64-none-elf", "-c", src,
-                    "-o", obj], check=True)
+    subprocess.run(["clang", "--target=aarch64-none-elf", "-I", ROOT,
+                    "-c", src, "-o", obj], check=True)
     subprocess.run(["ld.lld", "-T", ld, obj, "-o", elf], check=True)
     nm = shutil.which("llvm-nm") or shutil.which("llvm-nm-23") \
         or shutil.which("nm")
@@ -598,7 +655,7 @@ def main():
 
         print("instalar/listar:")
         check(p.call("pia_list", syms["out_buf"], 16) == 0,
-              "lista vazia sem /Aplicativos")
+              "lista vazia sem instalados")
         r = p.call("pia_install", p.put_str("arg1", "/quebrado.pia"))
         check(r == -4, f"instalar corrompido recusado ({r})")
         check(p.call("pia_list", syms["out_buf"], 16) == 0,
@@ -616,7 +673,7 @@ def main():
         check(struct.unpack_from("<I", ent, 48)[0] == len(exemplo),
               "entrada da lista tamanho")
         r = p.call("fs_read_path",
-                   p.put_str("arg1", "/Aplicativos/Olá.reg"),
+                   p.put_str("arg1", "/Sistema/Aplicativos/Olá.reg"),
                    syms["out_buf"], 4096)
         reg = bytes(p.uc.mem_read(syms["out_buf"], r)).decode()
         check("nome=Olá" in reg and "versao=1.0" in reg
@@ -785,7 +842,7 @@ def main():
         check(p.call("pia_uninstall", p.put_str("arg1", "Olá")) == -9,
               "desinstalar de novo -> -9")
         check(p.call("fs_resolve_path",
-                     p.put_str("arg1", "/Aplicativos/Olá.reg")) < 0,
+                     p.put_str("arg1", "/Sistema/Aplicativos/Olá.reg")) < 0,
               ".reg removido")
         extraida = bytes(p.uc.mem_read(
             syms["disk_buf"] + PART2_LBA * 512, len(piosfs)))

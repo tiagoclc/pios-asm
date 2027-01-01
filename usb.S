@@ -12,19 +12,13 @@
 //
 // v0.7: repeticao de tecla ao manter premida (delay inicial
 // 450 ms, depois a cada 40 ms = ~25/s; ver usb_poll_gui).
-// SEM hotplug de proposito: enumerar so acontece no comando
-// `usb`. Ligar/desligar em quente exigiria sondar o estado
-// das portas do hub e re-enumerar so a porta mudada, sem
-// perturbar o Ethernet LAN9514 nem o canal 0 partilhado do
-// DWC2 (HID + bulk da rede), libertar endereco/slots/toggles
-// do dispositivo que saiu e nao colidir enderecos com os que
-// ficam. Meia-implementacao aqui arriscava partir o caminho
-// HID/rede que ja existe; fica para depois do teste em
-// hardware. Por agora: ligar teclado/rato e correr `usb`
-// outra vez (e `net` a seguir, se a rede estava ativa).
+// Hotplug (v0.8): depois do primeiro `usb`, as portas do hub
+// sao sondadas a cada 500 ms; ligar/desligar HID re-enumera
+// so essa porta, sem tocar no Ethernet LAN9514 (ver seccao
+// HOTPLUG no fim do ficheiro). Por provar em hardware.
 // ============================================================
 
-.equ USB_BASE, 0x3F980000
+.equ USB_BASE, PERIPHERAL_BASE + 0x980000  // DWC2 Pi3/Pi4(OTG); Pi5: RP1 sem driver
 .equ USB_TIMEOUT, 500000
 
 // usb_xfer: transferencia num canal 0.
@@ -362,6 +356,17 @@ usb_power_on:
 
 usb_core_init:
     stp     x29, x30, [sp, #-16]!
+    // Mesmo DWC2 que a depuracao USB gadget (usbgadget.S): se o
+    // gadget estiver ativo, o host nao o rouba (Pi4/Pi5 USB-C;
+    // Pi3 Zero/3A+ com usbgadget otg). Reiniciar e nao ligar o
+    // gadget, ou usbgadget desligar antes de usb/net.
+    ldr     x0, =usbg_active
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    mov     w0, #1
+    ldp     x29, x30, [sp], #16
+    ret
+1:
     // [net.S] nova enumeracao: limpar tabela de dispositivos
     // e marcar USB como nao pronto ate cmd_usb terminar
     ldr     x0, =usb_dev_count
@@ -757,6 +762,7 @@ cmd_usb:
     str     x30, [sp, #32]
     ldr     x0, =msg_usb_start
     bl      print_string
+    bl      usb_hotplug_reset
     bl      usb_core_init
     cbnz    w0, usb_cmd_fail
     ldr     x0, =msg_usb_root
@@ -793,7 +799,9 @@ cmd_usb:
     cmp     w19, #8
     b.le    1f
     mov     w19, #8
-1:  mov     w20, #1                 // porta
+1:  ldr     x0, =usb_hub_ports
+    str     w19, [x0]
+    mov     w20, #1                 // porta
     mov     w23, #2                 // proximo endereco
 usb_port_loop:
     cmp     w20, w19
@@ -877,7 +885,9 @@ usb_scan_hub:
     cmp     w19, #8
     b.le    1f
     mov     w19, #8
-1:  mov     x0, #200
+1:  ldr     x0, =usb_hub_ports
+    str     w19, [x0]
+    mov     x0, #200
     bl      delay_ms                // power-on-good
     mov     w20, #1
     mov     w23, #2
@@ -896,7 +906,14 @@ usb_scan_loop:
     ldr     x0, =usb_desc_buf
     ldrh    w21, [x0]               // wPortStatus
     tst     w21, #1                 // ligado?
-    b.eq    usb_scan_next
+    b.ne    1f
+    mov     w0, w20
+    mov     w1, #0
+    mov     w2, #0
+    mov     w3, #0
+    bl      usb_port_record
+    b       usb_scan_next
+1:
     // velocidade: bit9 LS, bit10 HS, senao FS
     mov     w22, #1
     tst     w21, #(1 << 9)
@@ -921,6 +938,11 @@ usb_scan_loop:
     mov     w2, #1
     mov     w3, w20
     bl      usb_enumerate_device
+    mov     w0, w20
+    mov     w1, #1
+    mov     w2, w23
+    mov     w3, w22
+    bl      usb_port_record
     add     w23, w23, #1
 usb_scan_next:
     add     w20, w20, #1
@@ -930,7 +952,359 @@ usb_scan_ret:
     ldp     x19, x23, [sp], #48
     ret
 
-// SET_PROTOCOL boot + SET_IDLE nos HID encontrados
+// ---------- roda do rato HID (v0.8) ----------
+// O protocolo boot do rato nao tem roda (report de 3 bytes).
+// Por isso o rato fica em report protocol quando o descritor
+// HID de report declara o uso Wheel (pagina Generic Desktop
+// 0x01, uso 0x38): lemos o descritor (GET_DESCRIPTOR 0x22),
+// localizamos botoes/X/Y/roda em bits e descodificamos cada
+// report por esses campos (com ou sem report ID, campos de
+// 8/12/16 bits). Sem roda no descritor ou sem descritor:
+// boot protocol como antes, roda=0 (honesto, sem inventar).
+// usb_mouse_parse_report_desc: x0=descritor w1=comprimento
+//   -> w0=1 se achou roda (campos guardados), 0 se nao.
+// usb_mouse_decode: x0=report -> w0=botoes w1=dx w2=dy
+//   w3=roda (positivo = rodar para cima/afastar).
+usb_mouse_parse_report_desc:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0                 // descritor
+    mov     w20, w1                 // comprimento
+    // limpar campos (offsets -1 = ausente)
+    ldr     x0, =usb_mouse_f_btn_off
+    mov     w1, #-1
+    str     w1, [x0]
+    ldr     x0, =usb_mouse_f_x_off
+    str     w1, [x0]
+    ldr     x0, =usb_mouse_f_y_off
+    str     w1, [x0]
+    ldr     x0, =usb_mouse_f_wheel_off
+    str     w1, [x0]
+    ldr     x0, =usb_mouse_report_id
+    str     wzr, [x0]
+    ldr     x0, =usb_mouse_has_wheel
+    str     wzr, [x0]
+    mov     w21, #0                 // posicao no descritor
+    mov     w22, #0                 // pagina de uso
+    mov     w23, #0                 // tamanho do campo (bits)
+    mov     w24, #0                 // contagem de campos
+    mov     w25, #0                 // offset atual (bits)
+    mov     w26, #0                 // n usos locais
+    mov     w27, #-1                // usage min (-1 nenhum)
+    mov     w28, #0                 // ja viu report ID?
+ump_loop:
+    cmp     w21, w20
+    b.ge    ump_done
+    ldrb    w0, [x19, x21]         // prefixo do item
+    cmp     w0, #0xFE               // item longo: saltar
+    b.ne    1f
+    add     w21, w21, #1
+    cmp     w21, w20
+    b.ge    ump_done
+    ldrb    w0, [x19, x21]
+    add     w21, w21, w0
+    add     w21, w21, #2
+    b       ump_loop
+1:  and     w1, w0, #3              // codigo de tamanho
+    cmp     w1, #3
+    b.ne    2f
+    mov     w1, #4
+2:  lsr     w2, w0, #2
+    and     w2, w2, #3              // tipo 0 main 1 global 2 local
+    lsr     w3, w0, #4              // tag
+    // valor little-endian de w1 bytes
+    mov     w4, #0                  // valor
+    mov     w5, #0                  // i
+3:  cmp     w5, w1
+    b.ge    4f
+    add     w6, w21, #1
+    add     w6, w6, w5
+    cmp     w6, w20
+    b.ge    ump_done
+    ldrb    w6, [x19, x6]
+    lsl     w7, w5, #3
+    lsl     w6, w6, w7
+    orr     w4, w4, w6
+    add     w5, w5, #1
+    b       3b
+4:  add     w21, w21, #1
+    add     w21, w21, w1            // proximo item
+    cmp     w2, #1
+    b.eq    ump_global
+    cmp     w2, #2
+    b.eq    ump_local
+    cmp     w2, #0
+    b.ne    ump_loop
+    // main: tag 8 input, 9 output, 11 feature ocupam bits
+    cmp     w3, #8
+    b.eq    ump_input
+    cmp     w3, #9
+    b.eq    ump_skip_bits
+    cmp     w3, #11
+    b.eq    ump_skip_bits
+    b       ump_clear_local          // colecao/fim: limpar locais
+ump_global:
+    cmp     w3, #0                  // usage page
+    b.ne    1f
+    mov     w22, w4
+    b       ump_loop
+1:  cmp     w3, #7                  // report size
+    b.ne    1f
+    mov     w23, w4
+    b       ump_loop
+1:  cmp     w3, #9                  // report count
+    b.ne    1f
+    mov     w24, w4
+    b       ump_loop
+1:  cmp     w3, #8                  // report ID
+    b.ne    ump_loop
+    cbnz    w28, ump_done           // 2o report: parar (1o basta)
+    mov     w28, #1
+    ldr     x0, =usb_mouse_report_id
+    str     w4, [x0]
+    cbz     w25, 1f
+    b       ump_loop
+1:  mov     w25, #8                 // byte do report ID
+    b       ump_loop
+ump_local:
+    cmp     w3, #0                  // usage
+    b.ne    1f
+    cmp     w26, #16
+    b.ge    ump_loop
+    ldr     x0, =usb_mouse_usages
+    str     w4, [x0, x26, lsl #2]
+    add     w26, w26, #1
+    b       ump_loop
+1:  cmp     w3, #1                  // usage minimum
+    b.ne    ump_loop
+    mov     w27, w4
+    b       ump_loop
+ump_input:
+    mov     w5, #0                  // i campo
+ump_in_loop:
+    cmp     w5, w24
+    b.ge    ump_skip_bits
+    // uso deste campo
+    cmp     w27, #0
+    b.lt    1f
+    add     w6, w27, w5              // min + i
+    b       2f
+1:  cmp     w5, w26
+    b.ge    3f
+    ldr     x0, =usb_mouse_usages
+    ldr     w6, [x0, x5, lsl #2]
+    b       2f
+3:  mov     w6, #-1
+2:  // offset do campo = w25 + i*w23
+    mul     w7, w5, w23
+    add     w7, w25, w7
+    cmp     w22, #9                 // pagina botoes
+    b.ne    4f
+    cmp     w6, #1
+    b.ne    5f
+    ldr     x0, =usb_mouse_f_btn_off
+    str     w7, [x0]
+    b       5f
+4:  cmp     w22, #1                 // Generic Desktop
+    b.ne    5f
+    cmp     w6, #0x30                // X
+    b.ne    6f
+    ldr     x0, =usb_mouse_f_x_off
+    str     w7, [x0]
+    ldr     x0, =usb_mouse_f_x_size
+    str     w23, [x0]
+    b       5f
+6:  cmp     w6, #0x31                // Y
+    b.ne    6f
+    ldr     x0, =usb_mouse_f_y_off
+    str     w7, [x0]
+    ldr     x0, =usb_mouse_f_y_size
+    str     w23, [x0]
+    b       5f
+6:  cmp     w6, #0x38                // Wheel
+    b.ne    5f
+    ldr     x0, =usb_mouse_f_wheel_off
+    str     w7, [x0]
+    ldr     x0, =usb_mouse_f_wheel_size
+    str     w23, [x0]
+5:  add     w5, w5, #1
+    b       ump_in_loop
+ump_skip_bits:
+    mul     w0, w23, w24
+    add     w25, w25, w0
+ump_clear_local:
+    mov     w26, #0
+    mov     w27, #-1
+    b       ump_loop
+ump_done:
+    ldr     x0, =usb_mouse_f_wheel_off
+    ldr     w0, [x0]
+    cmp     w0, #0
+    b.lt    9f
+    ldr     x0, =usb_mouse_f_x_off
+    ldr     w0, [x0]
+    cmp     w0, #0
+    b.lt    9f
+    ldr     x0, =usb_mouse_f_y_off
+    ldr     w0, [x0]
+    cmp     w0, #0
+    b.lt    9f
+    mov     w0, #1
+    ldr     x1, =usb_mouse_has_wheel
+    str     w0, [x1]
+    b       8f
+9:  mov     w0, #0
+8:  ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// usb_mouse_extract: x0=report w1=offset bits w2=tamanho
+// -> w0 valor com sinal (campos ate 16 bits)
+usb_mouse_extract:
+    cmp     w1, #0
+    b.lt    9f
+    cbz     w2, 9f
+    lsr     w3, w1, #3              // byte inicial
+    add     x0, x0, x3
+    ldrb    w4, [x0]
+    ldrb    w5, [x0, #1]
+    orr     w4, w4, w5, lsl #8
+    ldrb    w5, [x0, #2]
+    orr     w4, w4, w5, lsl #16
+    and     w3, w1, #7
+    lsr     w4, w4, w3
+    mov     w5, #1
+    lsl     w5, w5, w2
+    sub     w5, w5, #1              // mascara
+    and     w4, w4, w5
+    // sinal: bit mais alto do campo
+    sub     w3, w2, #1
+    mov     w5, #1
+    lsl     w5, w5, w3
+    tst     w4, w5
+    b.eq    8f
+    mov     w5, #1
+    lsl     w5, w5, w2
+    sub     w4, w4, w5
+8:  mov     w0, w4
+    ret
+9:  mov     w0, #0
+    ret
+
+usb_mouse_decode:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0
+    ldr     x0, =usb_mouse_has_wheel
+    ldr     w0, [x0]
+    cbz     w0, umd_boot
+    // report ID diferente: ignorar (zeros)
+    ldr     x0, =usb_mouse_report_id
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    ldrb    w1, [x19]
+    cmp     w1, w0
+    b.ne    umd_zero
+1:  ldr     x0, =usb_mouse_f_btn_off
+    ldr     w1, [x0]
+    cmp     w1, #0
+    b.lt    2f
+    mov     x0, x19
+    mov     w2, #3                  // 3 botoes
+    bl      usb_mouse_extract
+    and     w20, w0, #7
+    b       3f
+2:  mov     w20, #0
+3:  mov     x0, x19
+    ldr     x1, =usb_mouse_f_x_off
+    ldr     w1, [x1]
+    ldr     x2, =usb_mouse_f_x_size
+    ldr     w2, [x2]
+    bl      usb_mouse_extract
+    mov     w21, w0
+    mov     x0, x19
+    ldr     x1, =usb_mouse_f_y_off
+    ldr     w1, [x1]
+    ldr     x2, =usb_mouse_f_y_size
+    ldr     w2, [x2]
+    bl      usb_mouse_extract
+    mov     w22, w0
+    mov     x0, x19
+    ldr     x1, =usb_mouse_f_wheel_off
+    ldr     w1, [x1]
+    ldr     x2, =usb_mouse_f_wheel_size
+    ldr     w2, [x2]
+    bl      usb_mouse_extract
+    mov     w3, w0
+    mov     w0, w20
+    mov     w1, w21
+    mov     w2, w22
+    b       umd_ret
+umd_boot:
+    ldrb    w0, [x19]
+    and     w0, w0, #7
+    ldrsb   w1, [x19, #1]
+    ldrsb   w2, [x19, #2]
+    mov     w3, #0
+    b       umd_ret
+umd_zero:
+    mov     w0, #0
+    mov     w1, #0
+    mov     w2, #0
+    mov     w3, #0
+umd_ret:
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// usb_mouse_fetch_desc: le o descritor HID de report do rato
+// e analisa-o; usb_mouse_has_wheel diz se ha roda.
+usb_mouse_fetch_desc:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    ldr     x0, =usb_mouse_has_wheel
+    str     wzr, [x0]
+    mov     w0, #0x81               // IN, classe, interface
+    mov     w1, #6                  // GET_DESCRIPTOR
+    mov     w2, #(0x22 << 8)        // report descriptor
+    ldr     x3, =usb_mouse_iface
+    ldr     w3, [x3]
+    mov     w4, #256
+    bl      make_setup
+    ldr     x0, =usb_mouse_dev
+    ldr     w0, [x0]
+    ldr     x1, =usb_mouse_speed
+    ldr     w1, [x1]
+    ldr     x2, =usb_mouse_hub
+    ldr     w2, [x2]
+    ldr     x3, =usb_mouse_port
+    ldr     w3, [x3]
+    ldr     x4, =usb_desc_buf
+    mov     w5, #256
+    mov     w6, #1
+    bl      usb_control
+    cbnz    w0, 9f
+    ldr     x0, =usb_desc_buf
+    mov     w1, #256
+    bl      usb_mouse_parse_report_desc
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// SET_PROTOCOL + SET_IDLE nos HID encontrados.
+// Teclado em boot; rato em report se tiver roda (ver acima).
 usb_hid_boot_setup:
     stp     x29, x30, [sp, #-16]!
     ldr     x0, =usb_kb_dev
@@ -944,6 +1318,7 @@ usb_hid_boot_setup:
     ldr     w3, [x3]
     ldr     x4, =usb_kb_iface
     ldr     w4, [x4]
+    mov     w5, #0                  // boot protocol
     bl      usb_set_boot
 1:  ldr     x0, =usb_mouse_dev
     ldr     w0, [x0]
@@ -954,16 +1329,29 @@ usb_hid_boot_setup:
     ldr     w2, [x2]
     ldr     x3, =usb_mouse_port
     ldr     w3, [x3]
+    bl      usb_mouse_fetch_desc    // roda? (descritor HID)
+    ldr     x0, =usb_mouse_dev
+    ldr     w0, [x0]
+    ldr     x1, =usb_mouse_speed
+    ldr     w1, [x1]
+    ldr     x2, =usb_mouse_hub
+    ldr     w2, [x2]
+    ldr     x3, =usb_mouse_port
+    ldr     w3, [x3]
     ldr     x4, =usb_mouse_iface
     ldr     w4, [x4]
+    ldr     x5, =usb_mouse_has_wheel
+    ldr     w5, [x5]                // 1=report (com roda) 0=boot
     bl      usb_set_boot
 2:  ldp     x29, x30, [sp], #16
     ret
 
 // usb_set_boot: w0=dev w1=speed w2=hub w3=porta w4=interface
+// w5=protocolo (0 boot, 1 report)
 usb_set_boot:
-    stp     x19, x23, [sp, #-48]!
+    stp     x19, x23, [sp, #-64]!
     str     x30, [sp, #32]
+    str     w5, [sp, #48]
     mov     w19, w0
     mov     w20, w1
     mov     w21, w2
@@ -971,7 +1359,7 @@ usb_set_boot:
     mov     w23, w4
     mov     w0, #0x21
     mov     w1, #0x0B               // SET_PROTOCOL
-    mov     w2, #0                  // boot
+    ldr     w2, [sp, #48]           // protocolo pedido
     mov     w3, w23
     mov     w4, #0
     bl      make_setup
@@ -998,7 +1386,7 @@ usb_set_boot:
     mov     w6, #0
     bl      usb_control
     ldr     x30, [sp, #32]
-    ldp     x19, x23, [sp], #48
+    ldp     x19, x23, [sp], #64
     ret
 
 // usb_now_ms: -> x0 = milissegundos desde o arranque
@@ -1145,8 +1533,9 @@ usb_poll_mouse:
     bl      usb_hid_read            // -> usb_report_buf, w0=0 ok
     cbnz    w0, usb_poll_kb
     ldr     x0, =usb_report_buf
-    ldrsb   w1, [x0, #1]            // dx
-    ldrsb   w2, [x0, #2]            // dy
+    bl      usb_mouse_decode        // botoes dx dy roda
+    str     w0, [sp, #40]           // botoes
+    str     w3, [sp, #44]           // roda
     lsl     w1, w1, #1
     lsl     w2, w2, #1
     cbz     w1, 1f
@@ -1155,8 +1544,10 @@ usb_poll_mouse:
 2:  mov     w0, w1
     mov     w1, w2
     bl      gui_move
-3:  ldr     x0, =usb_report_buf
-    ldrb    w0, [x0]
+3:  ldr     w0, [sp, #44]
+    cbz     w0, 3f
+    bl      gui_mouse_wheel         // janela sob o cursor
+3:  ldr     w0, [sp, #40]
     and     w0, w0, #3
     ldr     x1, =usb_mouse_btn
     ldr     w2, [x1]
@@ -1403,6 +1794,394 @@ usb_hid_read:
     ldp     x19, x20, [sp], #32
     ret
 
+// ------------------------------------------------------------
+// HOTPLUG-INICIO (v0.8): ligar/desligar HID sem reiniciar.
+// Sonda o estado das portas do hub onboard a cada 500 ms
+// (chamado de net_poll, ponto comum GUI/shell, e da shell).
+// Ligar: debounce de 2 sondagens, reset da porta, enumerar
+// so essa porta com endereco livre (sem colidir com os que
+// ficam nem com o Ethernet), SET_PROTOCOL boot. Desligar:
+// debounce de 2, libertar slot HID/tecla presa, remover da
+// tabela de dispositivos e libertar o endereco. A porta do
+// Ethernet LAN9514 nunca e tocada: se desaparecer, avisa e
+// deixa a recuperacao para 'usb'/'net' (re-enumerar a rede
+// a quente partiria o estado TCP/DHCP). Dispositivo direto
+// na porta raiz (sem hub) nao tem hotplug. E preciso correr
+// 'usb' uma vez no arranque. Provado em Unicorn com hub
+// falso (tools/test_usb_hotplug.py); NAO testado em Pi real.
+// ------------------------------------------------------------
+.weak net_dev_addr
+
+.equ USB_PORT_EMPTY, 0
+.equ USB_PORT_PRESENT, 1
+.equ USB_PORT_FAILED, 2
+.equ USB_PORT_NET_DOWN, 3
+// estado por porta (24 bytes): +0 estado +4 endereco
+// +8 velocidade +12 contagem_estavel +16 retry_ms (quad)
+
+// usb_hotplug_reset: limpa estados/slots (comando 'usb')
+usb_hotplug_reset:
+    ldr     x0, =usb_port_states
+    mov     x1, #0
+1:  cmp     x1, #(24 * 8)
+    b.ge    2f
+    str     xzr, [x0, x1]
+    add     x1, x1, #8
+    b       1b
+2:  ldr     x0, =usb_kb_dev
+    str     wzr, [x0]
+    ldr     x0, =usb_mouse_dev
+    str     wzr, [x0]
+    ldr     x0, =usb_dev_count
+    str     wzr, [x0]
+    ldr     x0, =usb_hotplug_last_ms
+    str     xzr, [x0]
+    ret
+
+// usb_port_record: w0=porta w1=estado w2=endereco w3=veloc.
+usb_port_record:
+    cmp     w0, #1
+    b.lt    9f
+    cmp     w0, #8
+    b.gt    9f
+    sub     w0, w0, #1
+    ldr     x4, =usb_port_states
+    mov     x5, #24
+    madd    x4, x0, x5, x4
+    str     w1, [x4, #0]
+    str     w2, [x4, #4]
+    str     w3, [x4, #8]
+    str     wzr, [x4, #12]
+9:  ret
+
+// usb_addr_in_use: w0=endereco -> w0=1 se usado
+usb_addr_in_use:
+    cmp     w0, #1
+    b.eq    8f                      // hub
+    ldr     x1, =usb_dev_table
+    ldr     x2, =usb_dev_count
+    ldr     w2, [x2]
+    mov     w3, #0
+1:  cmp     w3, w2
+    b.ge    2f
+    lsl     w4, w3, #5
+    ldr     w4, [x1, x4]
+    cmp     w4, w0
+    b.eq    8f
+    add     w3, w3, #1
+    b       1b
+2:  ldr     x1, =usb_port_states
+    mov     w3, #0
+3:  cmp     w3, #8
+    b.ge    9f
+    mov     x4, #24
+    madd    x4, x3, x4, x1
+    ldr     w5, [x4, #0]
+    cbz     w5, 4f
+    ldr     w5, [x4, #4]
+    cmp     w5, w0
+    b.eq    8f
+4:  add     w3, w3, #1
+    b       3b
+8:  mov     w0, #1
+    ret
+9:  mov     w0, #0
+    ret
+
+// usb_alloc_addr -> w0=endereco livre 2..15 ou -1
+usb_alloc_addr:
+    stp     x19, x30, [sp, #-16]!
+    mov     w19, #2
+1:  cmp     w19, #15
+    b.gt    9f
+    mov     w0, w19
+    bl      usb_addr_in_use
+    cbz     w0, 8f
+    add     w19, w19, #1
+    b       1b
+8:  mov     w0, w19
+    b       7f
+9:  mov     w0, #-1
+7:  ldp     x19, x30, [sp], #16
+    ret
+
+// usb_dev_table_remove: w0=endereco
+usb_dev_table_remove:
+    ldr     x1, =usb_dev_count
+    ldr     w2, [x1]
+    mov     w3, #0
+1:  cmp     w3, w2
+    b.ge    9f
+    ldr     x4, =usb_dev_table
+    lsl     w5, w3, #5
+    add     x4, x4, x5
+    ldr     w5, [x4, #0]
+    cmp     w5, w0
+    b.eq    2f
+    add     w3, w3, #1
+    b       1b
+2:  // compactar: copiar entradas seguintes uma posicao atras
+    add     w3, w3, #1
+3:  cmp     w3, w2
+    b.ge    4f
+    ldr     x4, =usb_dev_table
+    lsl     w5, w3, #5
+    add     x5, x4, x5              // origem
+    sub     x6, x5, #32             // destino
+    mov     w7, #0
+31: cmp     w7, #32
+    b.ge    32f
+    ldrb    w8, [x5, x7]
+    strb    w8, [x6, x7]
+    add     w7, w7, #1
+    b       31b
+32: add     w3, w3, #1
+    b       3b
+4:  sub     w2, w2, #1
+    ldr     x1, =usb_dev_count
+    str     w2, [x1]
+9:  ret
+
+// usb_clear_hid_slot: w0=endereco desligado
+usb_clear_hid_slot:
+    stp     x19, x30, [sp, #-16]!
+    mov     w19, w0
+    ldr     x0, =usb_kb_dev
+    ldr     w0, [x0]
+    cmp     w0, w19
+    b.ne    1f
+    ldr     x0, =usb_kb_dev
+    str     wzr, [x0]
+    ldr     x0, =usb_kb_last
+    str     wzr, [x0]
+    ldr     x0, =usb_kb_repeat_at
+    str     xzr, [x0]
+    ldr     x0, =usb_alt_prev
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    ldr     x0, =usb_alt_prev
+    str     wzr, [x0]
+    bl      gui_alttab_usb_release
+1:  ldr     x0, =usb_mouse_dev
+    ldr     w0, [x0]
+    cmp     w0, w19
+    b.ne    2f
+    ldr     x0, =usb_mouse_dev
+    str     wzr, [x0]
+    ldr     x0, =usb_mouse_btn
+    str     wzr, [x0]
+2:  ldp     x19, x30, [sp], #16
+    ret
+
+// usb_hotplug_poll: sondar portas do hub (throttle 500 ms)
+usb_hotplug_poll:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    ldr     x0, =usb_ready
+    ldr     w0, [x0]
+    cbz     w0, usb_hp_ret
+    ldr     x0, =usb_hub_ports
+    ldr     w0, [x0]
+    cbz     w0, usb_hp_ret          // sem hub: sem hotplug
+    bl      usb_now_ms
+    cbz     x0, usb_hp_ret
+    mov     x23, x0                 // agora
+    ldr     x0, =usb_hotplug_last_ms
+    ldr     x1, [x0]
+    sub     x2, x23, x1
+    cmp     x2, #500
+    b.lt    usb_hp_ret
+    str     x23, [x0]
+    mov     w19, #1                 // porta
+usb_hp_loop:
+    ldr     x0, =usb_hub_ports
+    ldr     w0, [x0]
+    cmp     w19, w0
+    b.gt    usb_hp_ret
+    // GET_PORT_STATUS
+    mov     w0, #1
+    mov     w1, #0xA3
+    mov     w2, #0
+    mov     w3, #0
+    mov     w4, w19
+    mov     w5, #4
+    bl      usb_hub_req
+    cbnz    w0, usb_hp_next
+    ldr     x0, =usb_desc_buf
+    ldrh    w20, [x0]               // wPortStatus
+    // velocidade: bit9 LS, bit10 HS, senao FS
+    mov     w21, #1
+    tst     w20, #(1 << 9)
+    b.eq    1f
+    mov     w21, #2
+1:  tst     w20, #(1 << 10)
+    b.eq    2f
+    mov     w21, #0
+2:  sub     w0, w19, #1
+    ldr     x22, =usb_port_states
+    mov     x1, #24
+    madd    x22, x0, x1, x22        // estado da porta
+    tst     w20, #1                 // ligado?
+    b.eq    usb_hp_absent
+    // ---- ligado ----
+    ldr     w0, [x22, #0]
+    cmp     w0, #USB_PORT_PRESENT
+    b.eq    usb_hp_present_ok
+    cmp     w0, #USB_PORT_FAILED
+    b.eq    usb_hp_failed_wait
+    cmp     w0, #USB_PORT_NET_DOWN
+    b.eq    usb_hp_present_ok       // voltou: nao mexer (net)
+    // vazio: debounce
+    ldr     w0, [x22, #12]
+    add     w0, w0, #1
+    str     w0, [x22, #12]
+    cmp     w0, #2
+    b.lt    usb_hp_next
+    // enumerar esta porta
+    mov     w0, #1
+    mov     w1, #0x23
+    mov     w2, #1                  // CLEAR_FEATURE
+    mov     w3, #16                 // C_PORT_CONNECTION
+    mov     w4, w19
+    mov     w5, #0
+    bl      usb_hub_req
+    mov     w0, #1
+    mov     w1, #0x23
+    mov     w2, #3                  // SET_FEATURE
+    mov     w3, #4                  // PORT_RESET
+    mov     w4, w19
+    mov     w5, #0
+    bl      usb_hub_req
+    mov     x0, #100
+    bl      delay_ms
+    bl      usb_alloc_addr
+    cmp     w0, #0
+    b.lt    usb_hp_enum_fail
+    str     w0, [sp, #88]           // endereco novo
+    mov     w1, w21
+    mov     w2, #1
+    mov     w3, w19
+    bl      usb_enumerate_device
+    cmp     w0, #0
+    b.lt    usb_hp_enum_fail
+    ldr     w0, [sp, #88]
+    mov     w1, #USB_PORT_PRESENT
+    str     w1, [x22, #0]
+    str     w0, [x22, #4]
+    str     w21, [x22, #8]
+    str     wzr, [x22, #12]
+    bl      usb_hid_boot_setup
+    ldr     x0, =msg_usb_hotplug_in
+    bl      print_string
+    mov     w0, w19
+    bl      print_dec
+    ldr     x0, =msg_usb_hotplug_addr
+    bl      print_string
+    ldr     w0, [sp, #88]
+    bl      print_dec
+    mov     w0, #'\n'
+    bl      putc
+    b       usb_hp_next
+usb_hp_enum_fail:
+    mov     w0, #USB_PORT_FAILED
+    str     w0, [x22, #0]
+    str     wzr, [x22, #12]
+    ldr     x0, =5000
+    add     x0, x0, x23
+    str     x0, [x22, #16]
+    ldr     x0, =msg_usb_hotplug_fail
+    bl      print_string
+    mov     w0, w19
+    bl      print_dec
+    mov     w0, #'\n'
+    bl      putc
+    b       usb_hp_next
+usb_hp_failed_wait:
+    ldr     x0, [x22, #16]
+    cmp     x23, x0
+    b.lt    usb_hp_next
+    str     wzr, [x22, #0]          // tentar outra vez
+    str     wzr, [x22, #12]
+    b       usb_hp_next
+usb_hp_present_ok:
+    str     wzr, [x22, #12]
+    b       usb_hp_next
+    // ---- desligado ----
+usb_hp_absent:
+    ldr     w0, [x22, #0]
+    cbz     w0, usb_hp_next
+    cmp     w0, #USB_PORT_FAILED
+    b.eq    usb_hp_clear_state
+    cmp     w0, #USB_PORT_NET_DOWN
+    b.eq    usb_hp_next
+    // presente: debounce de 2 ausencias
+    ldr     w0, [x22, #12]
+    add     w0, w0, #1
+    str     w0, [x22, #12]
+    cmp     w0, #2
+    b.lt    usb_hp_next
+    ldr     w20, [x22, #4]          // endereco que saiu
+    // e o Ethernet? nao tocar; avisar uma vez
+    ldr     x0, =net_dev_addr
+    cbz     x0, 1f
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    cmp     w0, w20
+    b.ne    1f
+    mov     w0, #USB_PORT_NET_DOWN
+    str     w0, [x22, #0]
+    str     wzr, [x22, #12]
+    ldr     x0, =msg_usb_hotplug_net
+    bl      print_string
+    b       usb_hp_next
+1:  mov     w0, w20
+    bl      usb_clear_hid_slot
+    mov     w0, w20
+    bl      usb_dev_table_remove
+    ldr     x0, =msg_usb_hotplug_out
+    bl      print_string
+    mov     w0, w19
+    bl      print_dec
+    ldr     x0, =msg_usb_hotplug_addr
+    bl      print_string
+    mov     w0, w20
+    bl      print_dec
+    mov     w0, #'\n'
+    bl      putc
+usb_hp_clear_state:
+    str     wzr, [x22, #0]
+    str     wzr, [x22, #4]
+    str     wzr, [x22, #12]
+usb_hp_next:
+    add     w19, w19, #1
+    b       usb_hp_loop
+usb_hp_ret:
+    ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+.section .rodata,"a",@progbits
+msg_usb_hotplug_in: .asciz "USB hotplug: ligado na porta "
+msg_usb_hotplug_out:.asciz "USB hotplug: desligado da porta "
+msg_usb_hotplug_addr:.asciz ", endereco "
+msg_usb_hotplug_fail:.asciz "USB hotplug: enumeracao falhou na porta "
+msg_usb_hotplug_net:.asciz "USB hotplug: Ethernet desapareceu; corre 'usb' e 'net' para recuperar.\n"
+.section .bss,"aw",@nobits
+.align 3
+usb_hub_ports:  .word 0
+usb_hotplug_last_ms: .quad 0
+usb_port_states:.space 24 * 8
+.section .text,"ax",@progbits
+// HOTPLUG-FIM
+
 .section .rodata,"a",@progbits
 hid_shift_digits: .ascii "!@#$%^&*()"
 hid_punct: .byte 45,61,91,93,92,59,39,96,44,46,47
@@ -1462,6 +2241,16 @@ usb_mouse_speed: .word 0
 usb_mouse_hub:  .word 0
 usb_mouse_port: .word 0
 usb_mouse_iface: .word 0
+usb_mouse_has_wheel: .word 0
+usb_mouse_report_id: .word 0
+usb_mouse_f_btn_off: .word 0
+usb_mouse_f_x_off: .word 0
+usb_mouse_f_x_size: .word 0
+usb_mouse_f_y_off: .word 0
+usb_mouse_f_y_size: .word 0
+usb_mouse_f_wheel_off: .word 0
+usb_mouse_f_wheel_size: .word 0
+usb_mouse_usages: .space 16*4
 .align 4
 usb_setup_buf:  .space 64
 usb_report_buf: .space 64

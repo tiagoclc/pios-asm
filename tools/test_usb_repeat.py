@@ -101,6 +101,13 @@ gui_alttab_usb_release:
     str     w1, [x0]
     ret
 gui_move:
+gui_mouse_wheel:
+usb_mouse_decode:               // stub: sem roda neste teste
+    mov     w0, #0
+    mov     w1, #0
+    mov     w2, #0
+    mov     w3, #0
+    ret
 gui_mouse_down:
 gui_mouse_up:
 gui_click_right:

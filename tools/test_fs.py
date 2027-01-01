@@ -84,6 +84,37 @@ data_buf: .space 1048576
 out_buf: .space 65536
 disk_buf: .space 16777216
 .section .text,"ax",@progbits
+
+// sessao guard p/ permissoes (utilizadores v0.8): estes
+// testes exercitam fs/pia/files como guard; a matriz de
+// permissoes/ocultacao prova-se em tools/test_session.py.
+.section .text,"ax",@progbits
+.globl users_perm_path, users_home_path, users_is_admin
+.globl session_uid, session_role, session_name
+users_perm_path:
+    mov w0, #1
+    ret
+.globl fs_immutable_path
+fs_immutable_path:
+    mov w0, #0
+    ret
+users_is_admin:
+    mov w0, #1
+    ret
+users_home_path:
+    adr x1, 1f
+2:  ldrb w2, [x1], #1
+    strb w2, [x0], #1
+    cbnz w2, 2b
+    ret
+1:  .asciz "Usuario"
+.section .data,"aw",@progbits
+.align 3
+session_uid: .word 0
+session_role: .word 2
+session_name: .asciz "guard"
+    .space 24
+.section .text,"ax",@progbits
 """
 
 LINKER = """
@@ -277,75 +308,76 @@ def main():
               "v3 montado (versao 3)")
         n, root = fs.list_dir(0)
         names = {e["name"]: e for e in root}
-        check({"Documentos", "Músicas", "Imagens", "Vídeos",
-               ".lixo", "leia-me.txt", "nota.txt", "ola.txt"}
-              <= set(names), f"raiz organizada: {sorted(names)}")
+        check({"Sistema", "Usuário"} <= set(names),
+              f"raiz organizada: {sorted(names)}")
         check(all(names[d]["type"] == 1 for d in
-                  ("Documentos", "Músicas", "Imagens", "Vídeos")),
+                  ("Sistema", "Usuário")),
               "pastas sao tipo=1")
-        _, docs = fs.list_path("Documentos")
+        _, docs = fs.list_path("Usuário/Documentos")
         check({e["name"] for e in docs}
-              == {"folha.csv", "slides.prs", "sobre.txt"},
-              f"Documentos/: {[e['name'] for e in docs]}")
-        _, mus = fs.list_path("Músicas")
+              == {"folha.csv", "leia-me.txt", "nota.txt",
+                  "ola.txt", "slides.prs", "sobre.txt"},
+              f"Usuário/Documentos/: {[e['name'] for e in docs]}")
+        _, mus = fs.list_path("Usuário/Músicas")
         check({e["name"] for e in mus}
-              == {"escala.mid", "tema.mid", "teste.flac",
-                  "teste.mp3", "teste.wav"}, "Músicas/ completa")
-        n, data = fs.read("Documentos/folha.csv")
+              == {"escala.mid", "exemplo.aac", "exemplo.m4a",
+                  "tema.mid", "teste.flac", "teste.mp3",
+                  "teste.wav"}, "Músicas/ completa")
+        n, data = fs.read("Usuário/Documentos/folha.csv")
         with open(os.path.join(ROOT, "files-exemplo/folha.csv"),
                   "rb") as f:
             check(data == f.read(), "ler Documentos/folha.csv exacto")
         r, sp = fs.space()
         check(r == 0 and sp["total"] == sp["used"] + sp["free"]
               and sp["version"] == 3 and sp["max_entries"] == 256
-              and sp["entries"] == 24,  # 23 + exemplo.pia
+              and sp["entries"] == 43,
               f"espaco coerente: {sp}")
 
         # ---------- criar pasta + ficheiro dentro ----------
-        proj = fs.call("fs_mkdir", fs.path("Documentos/Projetos"))
+        proj = fs.call("fs_mkdir", fs.path("Usuário/Documentos/Projetos"))
         check(proj > 0, f"mkdir Documentos/Projetos id={proj}")
-        check(fs.call("fs_mkdir", fs.path("Documentos/Projetos")) < 0
+        check(fs.call("fs_mkdir", fs.path("Usuário/Documentos/Projetos")) < 0
               and fs.word("fs_last_error") == 3,
               "mkdir duplicado falha (erro 3 ja existe)")
-        check(fs.write("Documentos/Projetos/plano.txt",
+        check(fs.write("Usuário/Documentos/Projetos/plano.txt",
                        b"plano v3\n" * 200) == 0,
               "escrever ficheiro dentro da pasta")
-        n, data = fs.read("Documentos/Projetos/plano.txt")
+        n, data = fs.read("Usuário/Documentos/Projetos/plano.txt")
         check(data == b"plano v3\n" * 200, "reler ficheiro aninhado")
         check(fs.write("SemPasta/x.txt", b"x") != 0,
               "escrever sem pasta pai falha")
-        fid = fs.resolve("Documentos/Projetos/plano.txt")
+        fid = fs.resolve("Usuário/Documentos/Projetos/plano.txt")
         n, pth = fs.path_of(fid)
-        check(pth == "/Documentos/Projetos/plano.txt",
+        check(pth == "/Usuário/Documentos/Projetos/plano.txt",
               f"breadcrumb fs_path_of: {pth}")
         check(fs.call("fs_parent_of", fid) == proj,
               "fs_parent_of aponta para Projetos")
-        check(fs.resolve("Documentos/Projetos/../folha.csv")
-              == fs.resolve("Documentos/folha.csv"),
+        check(fs.resolve("Usuário/Documentos/Projetos/../folha.csv")
+              == fs.resolve("Usuário/Documentos/folha.csv"),
               "caminho com .. resolve")
 
         # ---------- renomear / mover ----------
         check(fs.call("fs_move",
-                      fs.path("Documentos/Projetos/plano.txt"),
-                      fs.path("Documentos/Projetos/plano-final.txt",
+                      fs.path("Usuário/Documentos/Projetos/plano.txt"),
+                      fs.path("Usuário/Documentos/Projetos/plano-final.txt",
                               "arg2")) == 0,
               "renomear ficheiro (fs_move mesma pasta)")
         check(fs.call("fs_move",
-                      fs.path("Documentos/Projetos/plano-final.txt"),
-                      fs.path("Documentos/plano-final.txt",
+                      fs.path("Usuário/Documentos/Projetos/plano-final.txt"),
+                      fs.path("Usuário/Documentos/plano-final.txt",
                               "arg2")) == 0,
               "mover ficheiro entre pastas")
-        check(fs.read("Documentos/plano-final.txt")[1]
+        check(fs.read("Usuário/Documentos/plano-final.txt")[1]
               == b"plano v3\n" * 200, "conteudo apos mover")
-        check(fs.call("fs_move", fs.path("Documentos"),
-                      fs.path("Documentos/Projetos/Docs",
+        check(fs.call("fs_move", fs.path("Usuário/Documentos"),
+                      fs.path("Usuário/Documentos/Projetos/Docs",
                               "arg2")) < 0
               and fs.word("fs_last_error") == 9,
               "mover pasta para dentro de si falha (erro 9)")
-        check(fs.call("fs_move", fs.path("Documentos/Projetos"),
-                      fs.path("Documentos/Trabalhos", "arg2")) == 0,
+        check(fs.call("fs_move", fs.path("Usuário/Documentos/Projetos"),
+                      fs.path("Usuário/Documentos/Trabalhos", "arg2")) == 0,
               "renomear pasta")
-        check(fs.resolve("Documentos/Trabalhos") > 0,
+        check(fs.resolve("Usuário/Documentos/Trabalhos") > 0,
               "pasta renomeada resolve pelo caminho novo")
 
         # ---------- fragmentacao: cadeia FAT ----------
@@ -376,19 +408,19 @@ def main():
         check(fs.write("grande.bin", pat(7, 700000)) == 0,
               "copia: grande.bin 700KB")
         check(fs.call("fs_copy_path", fs.path("grande.bin"),
-                      fs.path("Documentos/copia-grande.bin",
+                      fs.path("Usuário/Documentos/copia-grande.bin",
                               "arg2")) == 0,
               "fs_copy_path 700KB entre pastas")
-        check(fs.read("Documentos/copia-grande.bin")[1]
+        check(fs.read("Usuário/Documentos/copia-grande.bin")[1]
               == pat(7, 700000), "copia relida exacta")
         check(fs.call("fs_copy_path", fs.path("grande.bin"),
-                      fs.path("Documentos/copia-grande.bin",
+                      fs.path("Usuário/Documentos/copia-grande.bin",
                               "arg2")) < 0
               and fs.word("fs_last_error") == 3,
               "copia p/ destino existente falha (erro 3)")
         check(fs.call("fs_delete_file", fs.path("grande.bin")) == 0
               and fs.call("fs_delete_file",
-                          fs.path("Documentos/copia-grande.bin")) == 0,
+                          fs.path("Usuário/Documentos/copia-grande.bin")) == 0,
               "copia: limpar grandes")
 
         # ---------- legado: raiz, fallback, lixeira antiga ----------
@@ -397,44 +429,44 @@ def main():
               == b"volume=70\n", "legado settings.cfg na raiz")
         n, data = fs.read("teste.flac", strict=False)
         check(n == 61958, "legado fs_read_file acha nome base "
-                          "em Músicas/ (fallback media)")
-        check(fs.call("fs_rename_file", fs.path("ola.txt"),
-                      fs.path(".lixo/ola.txt", "arg2")) == 0,
+                          "em Usuário/Músicas/ (fallback media)")
+        check(fs.call("fs_rename_file", fs.path("Usuário/Documentos/ola.txt"),
+                      fs.path("Sistema/Lixeira/ola.txt", "arg2")) == 0,
               "legado rename p/ .lixo/ola.txt (pasta real)")
-        _, lixo = fs.list_path(".lixo")
+        _, lixo = fs.list_path("Sistema/Lixeira")
         check([e["name"] for e in lixo] == ["ola.txt"],
               "lixeira contem ola.txt")
-        check(fs.call("fs_rename_file", fs.path(".lixo/ola.txt"),
-                      fs.path("ola.txt", "arg2")) == 0,
+        check(fs.call("fs_rename_file", fs.path("Sistema/Lixeira/ola.txt"),
+                      fs.path("Usuário/Documentos/ola.txt", "arg2")) == 0,
               "restaurar da lixeira")
 
         # ---------- fs_trash_path com colisao ----------
-        check(fs.call("fs_trash_path", fs.path("ola.txt")) == 0,
+        check(fs.call("fs_trash_path", fs.path("Usuário/Documentos/ola.txt")) == 0,
               "fs_trash_path ola.txt")
-        check(fs.write("ola.txt", b"outro ola\n") == 0,
+        check(fs.write("Usuário/Documentos/ola.txt", b"outro ola\n") == 0,
               "recriar ola.txt")
-        check(fs.call("fs_trash_path", fs.path("ola.txt")) == 0,
+        check(fs.call("fs_trash_path", fs.path("Usuário/Documentos/ola.txt")) == 0,
               "fs_trash_path outra vez (colisao)")
-        _, lixo = fs.list_path(".lixo")
+        _, lixo = fs.list_path("Sistema/Lixeira")
         check({e["name"] for e in lixo}
               == {"ola.txt", "ola.txt-2"},
               f"colisao ganha sufixo: {[e['name'] for e in lixo]}")
-        check(fs.call("fs_delete_tree", fs.path(".lixo")) < 0,
+        check(fs.call("fs_delete_tree", fs.path("Sistema/Lixeira")) < 0,
               "apagar a propria .lixo recusado")
         for e in lixo:
             fs.call("fs_delete_tree_id", e["id"])
-        _, lixo = fs.list_path(".lixo")
+        _, lixo = fs.list_path("Sistema/Lixeira")
         check(lixo == [], "esvaziar lixeira filho a filho")
 
         # ---------- apagar pasta recursivo + espaco ----------
-        check(fs.write("Documentos/Trabalhos/fundo.txt",
+        check(fs.write("Usuário/Documentos/Trabalhos/fundo.txt",
                        pat(7, 50000)) == 0, "preparar subarvore")
         _, sp0 = fs.space()
         check(fs.call("fs_delete_tree",
-                      fs.path("Documentos/Trabalhos")) == 0,
+                      fs.path("Usuário/Documentos/Trabalhos")) == 0,
               "apagar pasta com conteudo (recursivo)")
-        check(fs.resolve("Documentos/Trabalhos") < 0
-              and fs.resolve("Documentos/Trabalhos/fundo.txt") < 0,
+        check(fs.resolve("Usuário/Documentos/Trabalhos") < 0
+              and fs.resolve("Usuário/Documentos/Trabalhos/fundo.txt") < 0,
               "subarvore desapareceu")
         _, sp1 = fs.space()
         check(sp1["free"] > sp0["free"]
@@ -471,7 +503,7 @@ def main():
         check(fs.call("fs_mount") == 0 and fs.word("fs_version") == 2,
               "v2 montado")
         n, root = fs.list_dir(0)
-        check(n == 19 and all(e["type"] == 0 for e in root),
+        check(n == 29 and all(e["type"] == 0 for e in root),
               f"v2 lista plana {n} ficheiros")
         check(fs.read("ola.txt")[1].startswith(b"Ola")
               or len(fs.read("ola.txt")[1]) == 103,

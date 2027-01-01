@@ -5,7 +5,7 @@ Carrega o kernel inteiro (kernel8.img + simbolos do ELF),
 com o SD substituido por um disco em memoria (hook em
 sd_read_blocks/sd_write_blocks, PiOSFS v3 do mkfs.py) e o
 som neutralizado. Prova, chamando o assembly real:
-  - wp_set_file("/Imagens/teste.png") descodifica, escala
+  - wp_set_file("/Usuário/Imagens/teste.png") descodifica, escala
     para a cache 1024x768 e grava fundo=arquivo:... em
     settings.cfg;
   - settings_load (arranque) restaura o mesmo fundo
@@ -86,6 +86,14 @@ class Kernel:
         self.syms = syms
         self.disk = disk
         self.uc.reg_write(UC_ARM64_REG_SP, BASE + MEM - 0x10000)
+        # sessao guard (v0.8): sem ela users_perm_path nega
+        # escrita em /Sistema e instalacao .pia
+        if "session_uid" in syms:
+            self.uc.mem_write(syms["session_uid"],
+                              struct.pack("<i", 0))
+            self.uc.mem_write(syms["session_role"],
+                              struct.pack("<i", 2))
+            self.uc.mem_write(syms["session_name"], b"guard\0")
         self.hooks = {
             syms["sd_read_blocks"]: self._sd_read,
             syms["sd_write_blocks"]: self._sd_write,
@@ -173,7 +181,7 @@ class Kernel:
         if n <= 0:
             return ""
         return bytes(self.uc.mem_read(
-            self.syms["md_scratch"], n)).decode("latin1")
+            self.syms["md_scratch"], n)).decode("utf-8", "replace")
 
     def reset_wp(self):
         self.set_word("wp_kind", 0)
@@ -198,7 +206,7 @@ def main():
         scratch = syms["md_scratch"]
 
         # imagem de arquivo (png) numa pasta do PiOSFS v3
-        path = k.put_str(scratch, "/Imagens/teste.png")
+        path = k.put_str(scratch, "/Usuário/Imagens/teste.png")
         r = k.call("wp_set_file", path)
         check(r == 0 and k.word("wp_kind") == 2
               and k.word("wp_cache_valid") == 1,
@@ -208,8 +216,8 @@ def main():
             b"\0" * (1024 * 768 * 4)).hexdigest()[:16],
             f"cache renderizada (sha {h1})")
         cfg = k.read_cfg()
-        check("fundo=arquivo:/Imagens/teste.png" in cfg,
-              "settings.cfg tem fundo=arquivo:/Imagens/teste.png")
+        check("fundo=arquivo:/Usuário/Imagens/teste.png" in cfg,
+              "settings.cfg tem fundo=arquivo:/Usuário/Imagens/teste.png")
         print("     settings.cfg:\n" + "\n".join(
             "       " + ln for ln in cfg.splitlines()))
 
@@ -222,15 +230,15 @@ def main():
 
         # outros formatos da pasta
         for ext in ("jpg", "gif", "bmp"):
-            path = k.put_str(scratch, f"/Imagens/teste.{ext}")
+            path = k.put_str(scratch, f"/Usuário/Imagens/teste.{ext}")
             r = k.call("wp_set_file", path)
             check(r == 0 and k.word("wp_kind") == 2,
                   f"wp_set_file {ext} (r={r})")
 
         # arquivo sumiu -> padrao sem crash
-        path = k.put_str(scratch, "/Imagens/teste.png")
+        path = k.put_str(scratch, "/Usuário/Imagens/teste.png")
         k.call("wp_set_file", path)
-        name = k.put_str(scratch, "/Imagens/teste.png")
+        name = k.put_str(scratch, "/Usuário/Imagens/teste.png")
         k.call("fs_delete_file", name)
         k.reset_wp()
         k.call("settings_load")

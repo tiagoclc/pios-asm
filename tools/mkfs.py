@@ -74,18 +74,66 @@ MAX_DEPTH = 16
 FAT_END = 0xFFFFFFFF
 
 # Organizacao dos exemplos (layout "examples", omissao em v3).
-ROOT_KEEP = {"leia-me.txt", "nota.txt", "ola.txt"}
+ROOT_KEEP = set()
+SISTEMA_DIRS = ["Sistema", "Sistema/Configurações",
+                "Sistema/Fontes", "Sistema/Aplicativos",
+                "Sistema/Dados", "Sistema/Recuperação",
+                "Sistema/Lixeira", "Sistema/Sons",
+                "Usuário", "Usuário/Documentos",
+                "Usuário/Imagens", "Usuário/Músicas",
+                "Usuário/Vídeos", "Usuário/Downloads"]
+
+
+def arvore_v08(tree):
+    for d in SISTEMA_DIRS:
+        tree.setdefault(d, None)
+    return tree
+
+
+def com_fabrica(tree):
+    """Pré-instala apps de fábrica (factory-apps/pacotes)."""
+    import importlib.util
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    spec = importlib.util.spec_from_file_location(
+        "build_factory_apps",
+        os.path.join(root, "factory-apps", "build_factory_apps.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    for (aid, nome, slug, fonte, tipo, protegido, desc,
+         cor_e, cor_c, glifo) in mod.APPS:
+        caminho = os.path.join(root, "factory-apps", "pacotes",
+                               slug + ".pia")
+        with open(caminho, "rb") as f:
+            dados = f.read()
+        tree[f"Sistema/Aplicativos/{nome}.pia"] = dados
+        tree[f"Sistema/Recuperação/{nome}.pia"] = dados
+        reg = (f"nome={nome}\nversao=0.8\nautor=tiagoclc\n"
+               f"api=1\nicone=32x32\ntamanho={len(dados)}\n"
+               f"origem=fabrica\nid_sistema={aid}\n"
+               f"tipo={'pia' if tipo == 'pia' else 'interno'}\n"
+               f"protegido={1 if protegido else 0}\n"
+               "instalado=sem data (o PiOS-ASM nao tem relogio "
+               "de data)\n")
+        tree[f"Sistema/Aplicativos/{nome}.reg"] = \
+            reg.encode("utf-8")
+    sons = os.path.join(root, "sons", "alarme.mp3")
+    if os.path.exists(sons):
+        with open(sons, "rb") as f:
+            tree["Sistema/Sons/alarme.mp3"] = f.read()
+    tree["Sistema/Configurações/registro.txt"] = \
+        b"PiOS-ASM v0.8: aplicativos de fabrica instalados\n"
+    return arvore_v08(tree)
 EXT_FOLDERS = {}
 for _ext in (".txt", ".md", ".csv", ".prs", ".doc", ".rtf"):
-    EXT_FOLDERS[_ext] = "Documentos"
-for _ext in (".wav", ".flac", ".mp3", ".aac", ".ogg", ".mid",
+    EXT_FOLDERS[_ext] = "Usuário/Documentos"
+for _ext in (".wav", ".flac", ".mp3", ".aac", ".m4a", ".ogg", ".mid",
              ".midi"):
-    EXT_FOLDERS[_ext] = "Músicas"
+    EXT_FOLDERS[_ext] = "Usuário/Músicas"
 for _ext in (".bmp", ".jpg", ".jpeg", ".png", ".gif", ".svg",
              ".psd", ".ppm", ".pgm"):
-    EXT_FOLDERS[_ext] = "Imagens"
+    EXT_FOLDERS[_ext] = "Usuário/Imagens"
 for _ext in (".avi", ".mp4", ".mkv", ".mov", ".mjpeg"):
-    EXT_FOLDERS[_ext] = "Vídeos"
+    EXT_FOLDERS[_ext] = "Usuário/Vídeos"
 
 
 def validate_name(name):
@@ -251,7 +299,6 @@ def build_image(files, size_mb=0, version=3):
     if version == 2:
         return build_image_v2(files, size_mb=size_mb)
     tree = dict(files)
-    tree.setdefault(".lixo", None)
     return build_image_v3(tree, size_mb=size_mb)
 
 
@@ -456,7 +503,6 @@ def tree_of(img):
     if info["magic"] != MAGIC3:
         # ".lixo/<nome>" literal v1/v2 vira pasta real .lixo/.
         pass                    # o caminho ja tem essa forma
-    tree.setdefault(".lixo", None)
     return tree
 
 
@@ -479,11 +525,23 @@ def scan_folder(folder, layout):
                 data = fh.read()
             if layout == "examples" and "/" not in p:
                 ext = os.path.splitext(f)[1].lower()
-                if f not in ROOT_KEEP and not f.endswith(".cfg") \
-                        and ext in EXT_FOLDERS:
+                if f.endswith(".cfg"):
+                    p = f"Sistema/Configurações/{f}"
+                elif ext == ".pia":
+                    # por instalar: Downloads do utilizador
+                    # (instalados so em Sistema/Aplicativos)
+                    p = f"Usuário/Downloads/{f}"
+                elif ext in EXT_FOLDERS:
                     p = f"{EXT_FOLDERS[ext]}/{f}"
+                elif ext in (".ttf", ".otf"):
+                    # por instalar: Downloads (o instalador
+                    # copia para Sistema/Fontes)
+                    p = f"Usuário/Downloads/{f}"
+                else:
+                    p = f"Usuário/Downloads/{f}"
             tree[p] = data
-    tree.setdefault(".lixo", None)
+    if layout == "examples":
+        arvore_v08(tree)
     return tree
 
 
@@ -601,8 +659,17 @@ def selftest():
     assert by_path["Músicas/tema.wav"]["parent"] == \
         by_path["Músicas"]["id"]
     # layout de exemplos
-    assert EXT_FOLDERS[".wav"] == "Músicas"
-    assert EXT_FOLDERS[".avi"] == "Vídeos"
+    assert EXT_FOLDERS[".wav"] == "Usuário/Músicas"
+    assert EXT_FOLDERS[".avi"] == "Usuário/Vídeos"
+    arv = arvore_v08({})
+    for d in SISTEMA_DIRS:
+        assert d in arv, d
+    fab = com_fabrica({})
+    pia = [p for p in fab if p.startswith("Sistema/Aplicativos/")
+           and p.endswith(".pia")]
+    assert len(pia) == 18, pia
+    assert "Sistema/Configurações/registro.txt" in fab
+    assert not any("Mensagens" in p for p in fab)
     # v2 plano + simulacao + conversao v2->v3 com lixeira literal.
     files = {"ola.txt": b"Ola do PiOSFS!\n",
              ".lixo/velho.txt": b"lixo\n",
@@ -653,6 +720,9 @@ def main():
     ap.add_argument("--convert", nargs=2, metavar=("IN", "OUT"),
                     help="converter imagem v1/v2/v3 para v3")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--com-fabrica", action="store_true",
+                    help="pré-instalar apps de fábrica .pia em "
+                         "Sistema/Aplicativos (+Recuperação)")
     args = ap.parse_args()
     try:
         if args.selftest:
@@ -702,6 +772,8 @@ def main():
             img = build_image_v2(files, size_mb=args.size_mb)
         else:
             tree = scan_folder(args.folder, args.layout)
+            if args.com_fabrica:
+                com_fabrica(tree)
             img = build_image_v3(tree, size_mb=args.size_mb)
         with open(args.output, "wb") as f:
             f.write(img)

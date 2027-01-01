@@ -24,7 +24,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = 0x100000
-RAM = 0x1000000
+RAM = 0x4000000  # mail rico v0.8 tem buffers grandes
 SENTINEL = 0xDEAD0000
 
 
@@ -88,8 +88,59 @@ fs_write_file:                  // x0=nome x1=buf w2=len -> w0=0
 fill_rect:
 fill_rounded_rect:
 draw_text_t:
+draw_text_p:
 draw_button:
+menu_ctx_open:
+app_on_open:
+app_raise:
+editor_load:
+sh_load_csv:
+sl_load_prs:
+md_open_loaded:
     ret
+fs_read_path:
+fs_write_path:
+fs_list_path:
+fs_mkdir:
+md_decode_image:
+md_load_name:
+pia_api_http_get:
+    mov     w0, #-1
+    ret
+uptime_seconds:
+    mov     w0, #0
+    ret
+font_p_tables:                  // stub: tabelas a zero, altura 8
+    ldr     x0, =font_stub_adv
+    ldr     x1, =font_stub_off
+    ldr     x2, =font_stub_bmp
+    mov     w3, #8
+    ret
+.section .data,"aw",@progbits
+.align 3
+md_file_len: .word 0
+md_img_w: .word 0
+md_img_h: .word 0
+clip_on: .word 0
+clip_x0: .word 0
+clip_x1: .word 1024
+clip_y0: .word 0
+clip_y1: .word 768
+draw_off_x: .word 0
+draw_off_y: .word 0
+fb_pitch: .word 4096
+fb_ptr: .quad md_img_buf
+ed_filename: .space 128
+clock_offset: .quad 0
+cal_base_year: .word 2027
+cal_base_month: .word 1
+cal_base_day: .word 1
+md_img_buf: .space 1048576
+font_stub_adv: .space 512
+font_stub_off: .space 2048
+font_stub_bmp: .space 8192
+md_file_buf: .space 1048576
+.section .text,"ax",@progbits
 """ if with_mail else ""
     harness = f"""
 .section .text,"ax",@progbits
@@ -248,6 +299,15 @@ def main():
     uc.mem_write(BASE, code)
     regs = [UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2,
             UC_ARM64_REG_X3]
+    from unicorn import UC_HOOK_MEM_INVALID
+    from unicorn.arm64_const import UC_ARM64_REG_PC
+    def _invalid(uc, access, addr, size, value, data):
+        pc = uc.reg_read(UC_ARM64_REG_PC)
+        near = sorted(((a, n) for n, a in syms.items() if a <= pc),
+                      reverse=True)[:2]
+        print(f"INVALID addr={addr:#x} pc={pc:#x} near={near}")
+        return False
+    uc.hook_add(UC_HOOK_MEM_INVALID, _invalid)
 
     def call(name, *args):
         for r, a in zip(regs, args):
@@ -426,13 +486,29 @@ def mail_scenario():
     uc.mem_write(BASE, code)
     regs = [UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2,
             UC_ARM64_REG_X3]
+    from unicorn import UC_HOOK_MEM_INVALID
+    from unicorn.arm64_const import UC_ARM64_REG_PC
+    def _invalid2(uc, access, addr, size, value, data):
+        pc = uc.reg_read(UC_ARM64_REG_PC)
+        near = sorted(((a, n) for n, a in syms.items() if a <= pc),
+                      reverse=True)[:2]
+        print(f"INVALID addr={addr:#x} pc={pc:#x} near={near}")
+        return False
+    uc.hook_add(UC_HOOK_MEM_INVALID, _invalid2)
 
     def call(name, *args):
         for r, a in zip(regs, args):
             uc.reg_write(r, a & 0xFFFFFFFFFFFFFFFF)
         uc.reg_write(UC_ARM64_REG_SP, BASE + RAM - 0x1000)
         uc.reg_write(UC_ARM64_REG_LR, SENTINEL)
-        uc.emu_start(syms[name], SENTINEL, count=5000000)
+        try:
+            uc.emu_start(syms[name], SENTINEL, count=5000000)
+        except Exception:
+            pc = uc.reg_read(UC_ARM64_REG_PC)
+            near = sorted(((a, n) for n, a in syms.items()
+                           if a <= pc), reverse=True)[:3]
+            print(f"EXCECAO em {name} pc={pc:#x} near={near}")
+            raise
         return uc.reg_read(UC_ARM64_REG_X0) & 0xFFFFFFFF
 
     def rd32(name):
@@ -519,10 +595,14 @@ def mail_scenario():
     expect_send(b"QUIT\r\n")
     inject(b"+OK adeus\r\n")
     call("mail_tick")
-    assert rd32("mail_sess") == 0 and rd32("mail_count") == 1
-    subj = bytes(uc.mem_read(syms["mail_store"], 80)).split(b"\0")[0]
-    body = bytes(uc.mem_read(syms["mail_store"] + 144, 200))\
-        .split(b"\0")[0]
+    assert rd32("mail_sess") == 0 and rd32("mail_db_n") == 1
+    # email.db v0.8: indice RAM stride 320, assunto em +32;
+    # raw em mail_db_buf + u32(idx+24), len u32(idx+28)
+    idx = syms["mail_db_idx"]
+    subj = bytes(uc.mem_read(idx + 32, 128)).split(b"\0")[0]
+    raw_off = struct.unpack("<I", uc.mem_read(idx + 24, 4))[0]
+    raw_len = struct.unpack("<I", uc.mem_read(idx + 28, 4))[0]
+    body = bytes(uc.mem_read(syms["mail_db_buf"] + raw_off, raw_len))
     assert subj == b"Ola do teste", subj
     assert b"Corpo da mensagem." in body and b".ponto inicial" in body, body
     print("POP3 completo (USER/PASS/STAT/RETR/QUIT) OK:", cstr("mail_status_buf"))
@@ -530,7 +610,9 @@ def mail_scenario():
     # ---- SMTP completo ----
     uc.mem_write(syms["mail_cmp_to"], b"dest@teste.local\0")
     uc.mem_write(syms["mail_cmp_subject"], b"Assunto teste\0")
-    uc.mem_write(syms["mail_cmp_body"], b"linha um\n.ponto\n\0")
+    # corpo rico v0.8 vive no hdoc (html.S), nao em mail_cmp_body
+    uc.mem_write(io, b"linha um\n.ponto\n\0")
+    call("hdoc_load_text", io)
     wr32("mail_mode", 2)
     call("mail_start_smtp")
     connect(2525)
@@ -546,7 +628,19 @@ def mail_scenario():
     call("mail_tick")
     seg = captured()
     assert b"Subject: Assunto teste\r\n" in seg["payload"], seg
-    assert b"linha um\r\n..ponto\r\n\r\n.\r\n" in seg["payload"], seg
+    # MIME multipart/alternative: texto em base64; descodificar
+    # e conferir corpo + ponto inicial; fim DATA = CRLF.CRLF
+    import base64 as _b64
+    assert seg["payload"].endswith(b"\r\n.\r\n"), seg
+    _parts = seg["payload"].split(b"Content-Transfer-Encoding: base64\r\n\r\n")
+    _decoded = b""
+    for _part in _parts[1:]:
+        _chunk = _part.split(b"\r\n--")[0].replace(b"\r\n", b"")
+        try:
+            _decoded += _b64.b64decode(_chunk)
+        except Exception:
+            pass
+    assert b"linha um" in _decoded and b".ponto" in _decoded, _decoded
     inject(b"250 OK aceite\r\n")
     expect_send(b"QUIT\r\n")
     inject(b"221 adeus\r\n")
@@ -581,7 +675,7 @@ def mail_scenario():
     call("mail_draw_app", 12)
     wr32("mail_mode", 0)
     # clique Escrever (botao 1) -> compose; escrever Para/Assunto/corpo
-    call("mail_click", 11, 136, 46)
+    call("mail_click", 11, 181, 49, 0)  # Escrever (botao 1)
     assert rd32("mail_mode") == 2
     for ch in b"dest@teste.local":
         call("mail_key", 11, ch)
@@ -594,17 +688,17 @@ def mail_scenario():
     call("mail_key", 11, 13)              # Enter no corpo
     call("mail_draw_app", 11)
     # clique Voltar (botao 1 em compose) -> lista; clique linha -> ler
-    call("mail_click", 11, 136, 46)
+    call("mail_click", 11, 181, 49, 0)  # Voltar (botao 1)
     assert rd32("mail_mode") == 0
-    call("mail_click", 11, 100, 36 + 40 + 10)
+    call("mail_click", 11, 100, 140, 0)  # linha lista rica
     assert rd32("mail_mode") == 1
     call("mail_key", 11, 257)             # scroll baixo
     call("mail_draw_app", 11)
     # Config: clique campo 0, escrever, Tab
     wr32("mail_mode", 0)
-    call("mail_click", 11, 8 + 236 + 10, 46)
+    call("mail_click", 11, 417, 49, 0)  # Config (botao 3)
     assert rd32("mail_mode") == 3
-    call("mail_click", 11, 200, 36 + 40 + 5)
+    call("mail_click", 11, 200, 81, 0)  # campo config 0
     call("mail_key", 11, ord("9"))
     call("mail_key", 11, 8)
     call("mail_key", 11, 9)

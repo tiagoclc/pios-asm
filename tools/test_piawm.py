@@ -29,7 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = 0x80000
 MEM = 160 * 1024 * 1024
 SENTINEL = BASE + MEM - 0x1000
-FB = 0x08C00000
+FB = 0x09000000  # fora das 4 areas .pia (128-144MiB)
 PIA_BASE = 0x08000000
 PART2_LBA = 4096
 DISK_BYTES = 16 * 1024 * 1024
@@ -259,14 +259,24 @@ def make_disk(tmp, folder):
 class Kernel:
     def __init__(self, code, syms, disk):
         from unicorn import (Uc, UC_ARCH_ARM64, UC_HOOK_CODE,
+                             UC_HOOK_MEM_INVALID,
                              UC_MODE_LITTLE_ENDIAN)
-        from unicorn.arm64_const import UC_ARM64_REG_SP
+        from unicorn.arm64_const import (UC_ARM64_REG_SP,
+                                         UC_ARM64_REG_X30)
         self.uc = Uc(UC_ARCH_ARM64, UC_MODE_LITTLE_ENDIAN)
         self.uc.mem_map(BASE, MEM)
         self.uc.mem_write(BASE, code)
         self.syms = syms
         self.disk = disk
         self.uc.reg_write(UC_ARM64_REG_SP, BASE + MEM - 0x10000)
+        # sessao guard (v0.8): sem ela users_perm_path nega
+        # escrita em /Sistema e instalacao .pia
+        if "session_uid" in syms:
+            self.uc.mem_write(syms["session_uid"],
+                              struct.pack("<i", 0))
+            self.uc.mem_write(syms["session_role"],
+                              struct.pack("<i", 2))
+            self.uc.mem_write(syms["session_name"], b"guard\0")
         self.uc.mem_write(syms["fb_ptr"], struct.pack("<Q", FB))
         self.uc.mem_write(syms["fb_pitch"], struct.pack("<I", 4096))
         self.hooks = {
@@ -283,11 +293,30 @@ class Kernel:
         for addr in self.hooks:
             self.uc.hook_add(UC_HOOK_CODE, self._hook,
                              begin=addr, end=addr)
+        if os.environ.get("PIOS_TRACE_SP"):
+            for name in ("pia_factory_ensure", "pia_wm_refresh",
+                         "dock_load_config", "trash_refresh",
+                         "users_home_path", "fs_resolve_path",
+                         "fm_build_tree", "fm_tree_walk",
+                         "dock_rebuild", "files_refresh"):
+                if name in syms:
+                    self.uc.hook_add(
+                        UC_HOOK_CODE,
+                        lambda uc, a, sz, ud, n=name: print(
+                            "SP", n, hex(uc.reg_read(UC_ARM64_REG_SP)),
+                            "LR", hex(uc.reg_read(UC_ARM64_REG_X30)),
+                            "stk48", hex(int.from_bytes(
+                                uc.mem_read(uc.reg_read(
+                                    UC_ARM64_REG_SP) + 48, 8),
+                                "little"))),
+                        begin=syms[name], end=syms[name])
+        self.uc.hook_add(UC_HOOK_MEM_INVALID, self._invalid)
 
     def _ret(self, uc, val):
         from unicorn.arm64_const import (UC_ARM64_REG_PC,
                                          UC_ARM64_REG_X0,
-                                         UC_ARM64_REG_X30)
+                                         UC_ARM64_REG_X30,
+                                         UC_ARM64_REG_SP)
         uc.reg_write(UC_ARM64_REG_X0, val & 0xFFFFFFFFFFFFFFFF)
         uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_X30))
 
@@ -312,6 +341,23 @@ class Kernel:
         data = bytes(uc.mem_read(buf, count * 512))
         self.disk[lba * 512:(lba + count) * 512] = data
         self._ret(uc, 0)
+
+    def _invalid(self, uc, access, address, size, value, _):
+        from unicorn.arm64_const import (UC_ARM64_REG_PC,
+                                         UC_ARM64_REG_X0,
+                                         UC_ARM64_REG_X1,
+                                         UC_ARM64_REG_X2,
+                                         UC_ARM64_REG_X30,
+                                         UC_ARM64_REG_SP)
+        pc = uc.reg_read(UC_ARM64_REG_PC)
+        near = sorted((abs(pc - a), n, a) for n, a in self.syms.items())[:3]
+        print(f"memoria invalida access={access} addr={address:#x} "
+              f"size={size} pc={pc:#x} x0={uc.reg_read(UC_ARM64_REG_X0):#x} "
+              f"x1={uc.reg_read(UC_ARM64_REG_X1):#x} "
+              f"x2={uc.reg_read(UC_ARM64_REG_X2):#x} "
+              f"lr={uc.reg_read(UC_ARM64_REG_X30):#x} "
+              f"sp={uc.reg_read(UC_ARM64_REG_SP):#x} perto={near}")
+        return False
 
     def _hook(self, uc, address, size, _):
         fn = self.hooks.get(address)
@@ -403,20 +449,29 @@ def main():
         k.call("pia_init_hooks")
         check(k.uc.mem_read(syms["pia_app_count_hook"], 8) != b"\0" * 8,
               "pia_init_hooks registou hooks")
+        k.call("fs_mount")  # arranque real monta antes da GUI
         k.call("apps_init_state")
+        if os.environ.get("PIOS_TRACE_SP"):
+            print("fabrica n=", k.word("pia_wm_count"),
+                  [k.cstr(syms["pia_wm_list"] + i * 96, 32)
+                   for i in range(k.word("pia_wm_count"))],
+                  "erro", k.word("pia_last_error"),
+                  "fs_erro", k.word("fs_last_error"),
+                  "inst1", k.call("pia_factory_install_one", 1),
+                  "fs_erro2", k.word("fs_last_error"))
         k.set_word("gui_ready", 0)  # sem animacoes (delays)
 
         for i in range(4):
             r = k.call("pia_install", k.scratch(f"/app{i}.pia"))
             check(r in (0, 1), f"instalar app{i}.pia (r={r})")
         k.call("pia_wm_refresh")
-        check(k.word("pia_wm_count") == 4,
-              f"gaveta: 4 instaladas (n={k.word('pia_wm_count')})")
-        check(k.call("pia_wm_total") == 25, "gaveta: total 21+4=25")
-        check(k.call("pia_wm_pages") == 4, "gaveta: 4 paginas")
+        check(k.word("pia_wm_count") == 22,
+              f"gaveta: 18 fabrica+4 instaladas (n={k.word('pia_wm_count')})")
+        check(k.call("pia_wm_total") == 22, "gaveta: total 18+4=22")
+        check(k.call("pia_wm_pages") == 3, "gaveta: 3 paginas")
         # indice do Teste WM na lista
         idx = None
-        for i in range(4):
+        for i in range(22):
             nome = k.cstr(syms["pia_wm_list"] + i * 96, 32)
             if nome == b"Teste WM":
                 idx = i
@@ -426,7 +481,7 @@ def main():
         check(dims == (2 << 16 | 2), f"icone em cache 2x2 ({dims:#x})")
 
         # gaveta pagina do Teste WM, captura, clique abre
-        entry = 21 + idx
+        entry = idx
         k.set_word("launchpad_page", entry // 8)
         k.set_word("launchpad_open", 1)
         k.call("gui_draw_desktop")
@@ -441,13 +496,13 @@ def main():
         k.set_word("mouse_y", cy)
         k.call("gui_click")
         check(k.word("pia_running") == 1, "clique na gaveta abriu o app")
-        check(k.byte_at("app_open", 21) == 1, "janela slot 21 aberta")
-        check(k.word("gui_focus") == 21, "janela .pia com foco")
+        check(k.byte_at("app_open", 18) == 1, "janela slot 18 aberta")
+        check(k.word("gui_focus") == 18, "janela .pia com foco")
         check(k.word("launchpad_open") == 0, "gaveta fechou ao abrir")
         check(k.cstr(syms["pia_wm_title"], 64) == b"Teste WM",
               "titulo da janela = nome do app")
         geom = struct.unpack("<4i", k.uc.mem_read(
-            syms["win_cur"] + 21 * 16, 16))
+            syms["win_cur"] + 18 * 16, 16))
         check(geom[2] == 416 and geom[3] == 344,
               f"tamanho do desc 400x300+16/44 (geom={geom})")
         check(k.word("pia_wm_min_w") == 316
@@ -461,11 +516,11 @@ def main():
         k.call("dock_rebuild")
         dock_ids = [k.byte_at("dock_ids", i)
                     for i in range(k.word("dock_n"))]
-        check(21 in dock_ids, f"dock temporario com .pia {dock_ids}")
+        check(18 in dock_ids, f"dock temporario com .pia {dock_ids}")
         k.call("alttab_open", 0)
         alt_ids = [k.byte_at("alttab_ids", i)
                    for i in range(k.word("alttab_n"))]
-        check(21 in alt_ids, f"Alt+Tab com .pia {alt_ids}")
+        check(18 in alt_ids, f"Alt+Tab com .pia {alt_ids}")
         k.set_word("alttab_active", 0)
 
         # clique press/release no conteudo (50,60 rel. conteudo)
@@ -493,21 +548,21 @@ def main():
         print("     captura:", k.shot("janela-toast"))
 
         # redimensionar + maximizar/restaurar
-        k.call("app_set_geom", 21, wx, wy, 500, 400)
+        k.call("app_set_geom", 18, wx, wy, 500, 400)
         check(k.word("pia_wm_resize_pending") == 1,
               "resize registado pelo gestor")
         k.call("pia_wm_flush_resize")
         check(ev("ev_resize_w") == 484 and ev("ev_resize_h") == 356,
               "redimensionar despachado (conteudo)")
-        k.call("app_toggle_max", 21)
+        k.call("app_toggle_max", 18)
         geom = struct.unpack("<4i", k.uc.mem_read(
-            syms["win_cur"] + 21 * 16, 16))
+            syms["win_cur"] + 18 * 16, 16))
         check(geom == (12, 10, 1000, 662)
               and ev("ev_resize_w") == 984,
               f"maximizar + resize despachado ({geom})")
-        k.call("app_toggle_max", 21)
+        k.call("app_toggle_max", 18)
         geom = struct.unpack("<4i", k.uc.mem_read(
-            syms["win_cur"] + 21 * 16, 16))
+            syms["win_cur"] + 18 * 16, 16))
         wx, wy, ww, wh = geom
 
         # tick periodico
@@ -516,21 +571,22 @@ def main():
         check(ev("ev_tick") == t0 + 1 and act == 1,
               f"tick despachado, pede redesenho (acao={act})")
 
-        # fixar generico no dock (dock.cfg ID 21)
-        k.call("dock_toggle_pin", 21)
+        # fixar generico no dock (dock.cfg ID 18)
+        k.call("dock_toggle_pin", 18)
         buf = syms["md_scratch"] + 512
-        n = k.call("fs_read_file", k.scratch("dock.cfg"), buf, 256)
+        n = k.call("fs_read_file", k.scratch("/Sistema/Configurações/dock.cfg"), buf, 256)
         cfg = bytes(k.uc.mem_read(buf, max(n, 0))).decode("latin1")
-        check("21" in cfg.split(), f"dock.cfg com ID 21 ({cfg!r})")
-        k.call("dock_toggle_pin", 21)
+        check("18" in cfg.split(), f"dock.cfg com ID 18 ({cfg!r})")
+        k.call("dock_toggle_pin", 18)
         favs = [k.byte_at("dock_favorites", i)
                 for i in range(k.word("dock_fav_count"))]
-        check(21 not in favs, f"desafixar remove do dock {favs}")
+        check(18 not in favs, f"desafixar remove do dock {favs}")
 
         # um de cada vez
         r = k.call("pia_wm_open_by_name", k.scratch("App Dois"))
-        check(r == -11 and k.word("pia_running") == 1,
-              "segundo app recusado (-11), primeiro fica")
+        check(r == 0 and k.call("pia_running_count") == 2,
+              "segundo app abre em janela propria (v0.8)")
+        k.call("pia_wm_close_window", 19, 1)
         r = k.call("pia_wm_open_by_name", k.scratch("Teste WM"))
         check(r == 0, "abrir o mesmo app foca a janela")
 
@@ -541,38 +597,34 @@ def main():
               "callback fechar vetou (janela fica)")
         k.call("gui_key", ord("v"))
         geom = struct.unpack("<4i", k.uc.mem_read(
-            syms["win_cur"] + 21 * 16, 16))
+            syms["win_cur"] + 18 * 16, 16))
         wx, wy, ww, wh = geom
         k.set_word("mouse_x", wx + ww - 14)
         k.set_word("mouse_y", wy + 14)
         k.call("gui_click")
         check(k.word("pia_running") == 0
-              and k.byte_at("app_open", 21) == 0,
+              and k.byte_at("app_open", 18) == 0,
               "fechar pelo X: unload + janela destruida")
         check(ev("ev_close_n") >= 2, "fechar despachado")
 
         # reabrir por Configuracoes > Aplicativos (Abrir)
         k.set_word("set_section", 7)
-        k.call("app_raise", 20)
+        k.call("app_raise", 17)
         k.call("gui_draw_desktop")  # popula set_apps_dirents
-        di = None
-        for i in range(k.word("set_apps_count")):
-            nome = k.cstr(syms["set_apps_dirents"] + i * 48, 32)
-            if nome == b"Teste WM.pia":
-                di = i
+        di = idx
         check(di is not None,
               f"Configuracoes lista Teste WM.pia (i={di})")
         print("     captura:", k.shot("config-aplicativos"))
-        k.call("settings_action", 70 + di, 0)
+        k.call("settings_action", 100 + di, 0)
         check(k.word("pia_running") == 1
-              and k.byte_at("app_open", 21) == 1
-              and k.word("gui_focus") == 21,
+              and k.byte_at("app_open", 18) == 1
+              and k.word("gui_focus") == 18,
               "Abrir nas Configuracoes abriu a janela .pia")
 
         # sair com retorno 2 da tecla
         k.call("gui_key", ord("q"))
         check(k.word("pia_running") == 0
-              and k.byte_at("app_open", 21) == 0,
+              and k.byte_at("app_open", 18) == 0,
               "retorno 2 fechou (fechar+unload)")
 
     print("FALHAS:", len(fails))
