@@ -17,7 +17,7 @@
 // em estereo; o dobro em mono).
 // ============================================================
 
-.equ MD_PCM_CAP, 4194304         // frames estereo em 16 MiB
+.equ MD_PCM_CAP, 8388608         // frames estereo em 32 MiB
 
 // Estrutura de granulo (96 bytes, 4 granulos)
 .equ GR_PART23, 0

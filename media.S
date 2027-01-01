@@ -75,13 +75,13 @@
 //   Musica: WAV PCM 8/16/24bit mono/estereo; FLAC (subset
 //     completo p/ 8/16/24bit, mono/estereo c/ decorrelacao,
 //     fixed/LPC/verbatim/constante, Rice c/ escape; decodifica
-//     p/ PCM em memoria, max 524288 frames estereo no buffer PCM);
+//     p/ PCM em memoria, max 8388608 frames estereo no buffer PCM);
 //     MP3 completo (mp3.S): MPEG-1/2/2.5 Layer III, Huffman,
 //     reservatorio, IMDCT, sintese polifasica, MS/intensidade,
 //     VBR, ID3/Xing ignorados; descodifica p/ PCM16 (teto
-//     4194304 frames estereo). AAC: SO parser de metadados
-//     (ADTS) - e o proximo codec na ordem do usuario, depois
-//     H.264.
+//     8388608 frames estereo). AAC-LC completo (aac.S):
+//     ADTS e M4A/MP4, mono/estereo/multicanal downmix;
+//     HE-AAC/SBR fora com erro claro. H.264 e o proximo.
 //   Video: MJPEG em AVI (parse RIFF, frames JPEG, play/pause,
 //     timeline, cortar inicio/fim, extrair frame .jpg, guardar
 //     corte e juntar dois clips no PiOSFS); frames JPEG soltos
@@ -98,7 +98,8 @@
 // Sem PiOSFS/sem ficheiros: cada app mostra mensagem e usa
 // exemplos embutidos (.incbin de tools/examples/embed/, que
 // tools/make_examples.py gera; tem de existir p/ compilar).
-// Limites: ficheiro max 2 MB em memoria; imagem max 1024x768
+// Limites: ficheiro max 8 MB em memoria; imagem max 1024x768
+// no Pi 3 (buffers 4K no Pi 4/Pi 5, por provar)
 // descodificada; texto ASCII sem acentos (fonte do sistema).
 // ============================================================
 
@@ -110,10 +111,17 @@
 .equ MD_APP_SHEET, 15
 .equ MD_APP_SLIDES, 16
 
-.equ MD_FILE_CAP, 2097152        // 2 MB
-.equ MD_OUT_CAP, 2097152
-.equ MD_IMG_MAXW, 1024
-.equ MD_IMG_MAXH, 768
+.equ MD_FILE_CAP, 8388608        // 8 MB (v0.8; era 2 MB)
+.equ MD_OUT_CAP, 8388608
+.ifdef FB_MAX_W
+.equ MD_IMG_MAXW, FB_MAX_W   // 1024 Pi3 / 3840 Pi4+Pi5
+.equ MD_IMG_MAXH, FB_MAX_H
+.else
+.equ FB_MAX_W, 1024          // compilacao isolada (testes)
+.equ FB_MAX_H, 768
+.equ MD_IMG_MAXW, FB_MAX_W
+.equ MD_IMG_MAXH, FB_MAX_H
+.endif
 .equ MD_TITLE_H, 38              // altura da barra de titulo
 
 .equ MD_INK, 0x0017323B
@@ -206,15 +214,16 @@ md_lower:                           // w0 -> w0 minuscula
 
 // md_ext_is: x0=nome x1=extensao (".mid") -> w0=1 se termina assim
 md_ext_is:
-    stp     x19, x20, [sp, #-32]!
-    str     x30, [sp, #16]
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x30, [sp, #16]
     mov     x19, x0
     mov     x20, x1
     bl      md_strlen
-    mov     w2, w0                  // len nome
+    mov     w21, w0                 // len nome (md_strlen usa w2)
     mov     x0, x20
     bl      md_strlen
     mov     w3, w0                  // len ext
+    mov     w2, w21
     cmp     w2, w3
     b.le    9f
     sub     w2, w2, w3
@@ -234,8 +243,8 @@ md_ext_is:
 8:  mov     w0, #1
     b       10f
 9:  mov     w0, #0
-10: ldr     x30, [sp, #16]
-    ldp     x19, x20, [sp], #32
+10: ldp     x21, x30, [sp, #16]
+    ldp     x19, x20, [sp], #48
     ret
 
 md_set_status:                      // x0=str
@@ -312,6 +321,31 @@ md_clamp:
 md_geom:
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
+    // id interno media -> id da janela (app_geom)
+    cmp     w19, #8
+    b.ne    1f
+    mov     w19, #7
+    b       9f
+1:  cmp     w19, #9
+    b.ne    1f
+    mov     w19, #8
+    b       9f
+1:  cmp     w19, #10
+    b.ne    1f
+    mov     w19, #9
+    b       9f
+1:  cmp     w19, #13
+    b.ne    1f
+    mov     w19, #11
+    b       9f
+1:  cmp     w19, #15
+    b.ne    1f
+    mov     w19, #12
+    b       9f
+1:  cmp     w19, #16
+    b.ne    9f
+    mov     w19, #13
+9:  mov     w0, w19
     bl      app_geom                // w0=x w1=y w2=w w3=h
     cmp     w2, #320
     b.lt    md_geom_fallback
@@ -710,12 +744,25 @@ md_scan_loop:
     b.ge    md_scan_done
     ldrb    w0, [x21]
     cbz     w0, md_scan_next
+    ldr     w0, [x21, #44]          // tipo: 1=pasta, nao lista
+    cbnz    w0, md_scan_next
+    mov     x0, x21
+    bl      md_in_system_or_trash
+    cbnz    w0, md_scan_next
+    mov     x0, x21                 // privacidade: arquivo de
+    bl      fs_entry_id             // outro utilizador nem
+    mov     w1, #0                  // aparece na lista/busca
+    bl      fs_perm_id
+    cbz     w0, md_scan_next
+    mov     x0, x21
+    bl      md_search_match
+    cbz     w0, md_scan_next
     mov     w0, w19
     mov     x1, x21
     bl      md_ext_ok
     cbz     w0, md_scan_next
     GV      w23, md_list_count
-    cmp     w23, #24
+    cmp     w23, #48
     b.ge    md_scan_done
     GP      x0, md_list_names
     lsl     w9, w23, #5
@@ -729,6 +776,7 @@ md_scan_next:
     add     w22, w22, #1
     b       md_scan_loop
 md_scan_done:
+    bl      md_list_sort
     GV      w0, md_list_count
     cbnz    w0, md_scan_ret
 md_scan_embed:
@@ -741,8 +789,11 @@ md_scan_emb_loop:
     ldr     w0, [x21, #24]          // app
     cmp     w0, w19
     b.ne    md_scan_emb_next
+    ldr     x0, [x21]
+    bl      md_search_match
+    cbz     w0, md_scan_emb_next
     GV      w23, md_list_count
-    cmp     w23, #24
+    cmp     w23, #48
     b.ge    md_scan_ret
     GP      x0, md_list_names
     lsl     w9, w23, #5
@@ -898,19 +949,23 @@ md_draw_list:
     sub     w3, w3, #118            // ate status
     ldr     w4, =MD_PANEL
     bl      md_rect
+    bl      md_list_header           // "Arquivos (n)" ou "Busca: x"
     mov     w0, #18
     mov     w1, #52
-    GP      x2, md_str_files
+    GP      x2, md_list_hdr
     ldr     w3, =MD_MUTED
     bl      md_text
     GV      w19, md_list_count
     cbz     w19, md_list_empty
-    mov     w20, #0                 // i
+    bl      md_list_window           // md_list_first segue a selecao
+    GV      w20, md_list_first       // i inicial (rolagem)
 md_list_loop:
     cmp     w20, w19
     b.ge    md_list_done
-    mov     w0, #22
-    mul     w0, w20, w0
+    GV      w0, md_list_first
+    sub     w0, w20, w0
+    mov     w9, #22
+    mul     w0, w0, w9
     add     w21, w0, #72            // y da linha
     GV      w0, md_wh
     sub     w0, w0, #92
@@ -1005,6 +1060,8 @@ md_list_hit:
     sub     w1, w1, #69
     mov     w2, #22
     udiv    w0, w1, w2
+    GV      w2, md_list_first
+    add     w0, w0, w2
     GV      w1, md_list_count
     cmp     w0, w1
     b.ge    9f
@@ -5054,7 +5111,7 @@ wav_done:
     GV      w21, md_aud_frames
     GV      w22, md_aud_ch
     mul     w21, w21, w22           // amostras
-    ldr     w0, =1048576
+    ldr     w0, =16777216           // amostras no PCM 32 MiB
     cmp     w21, w0
     b.le    2f
     mov     w21, w0
@@ -5294,6 +5351,10 @@ flac_meta_next:
     SV      jpg_bitcnt, w0
     SV      md_aud_frames, w0
 flac_frame:
+    GV      w0, md_aud_frames
+    ldr     w1, =8388608            // teto PCM 32 MiB estereo
+    cmp     w0, w1
+    b.ge    flac_done
     // sincronismo: espreitar sem consumir alem do preciso
     GV      x0, jpg_ptr
     GV      w1, jpg_bitcnt
@@ -6115,6 +6176,8 @@ aac_ret:
 // md_music_parse: por extensao/magic -> w0=0 ok
 md_music_parse:
     stp     x19, x30, [sp, #-16]!
+    mov     w0, #0
+    SV      md_aac_error, w0
     GP      x19, md_file_buf
     ldrb    w0, [x19]
     cmp     w0, #'R'
@@ -6126,6 +6189,24 @@ md_music_parse:
     GP      x1, md_ext_aac
     bl      md_ext_is
     cbnz    w0, 3f
+    GP      x0, md_file_name
+    GP      x1, md_ext_m4a
+    bl      md_ext_is
+    cbnz    w0, 3f
+    // M4A/MP4 sem extensao certa: magic ftyp no offset 4
+    ldrb    w0, [x19, #4]
+    cmp     w0, #'f'
+    b.ne    5f
+    ldrb    w0, [x19, #5]
+    cmp     w0, #'t'
+    b.ne    5f
+    ldrb    w0, [x19, #6]
+    cmp     w0, #'y'
+    b.ne    5f
+    ldrb    w0, [x19, #7]
+    cmp     w0, #'p'
+    b.eq    3f
+5:
     bl      md_mp3_parse
     cbnz    w0, 4f
     bl      md_mp3_decode
@@ -6134,7 +6215,7 @@ md_music_parse:
     b       4f
 2:  bl      md_flac_decode
     b       4f
-3:  bl      md_aac_parse
+3:  bl      md_aac_decode
 4:  ldp     x19, x30, [sp], #16
     ret
 
@@ -6849,7 +6930,7 @@ avi_append_frame:
     sub     x0, x19, x0
     add     x0, x0, x21
     add     x0, x0, #16
-    ldr     w1, =2097152
+    ldr     w1, =8388608
     cmp     x0, x1
     b.gt    9f
     GP      x0, md_cc_00dc
@@ -7915,6 +7996,8 @@ md_open_midi:
     bl      md_set_status
     b       md_open_ok
 md_open_img:
+    mov     w0, #0
+    SV      md_cover_ok, w0
     bl      md_decode_image
     cbnz    w0, md_open_badfmt
     GP      x0, md_str_img_ok
@@ -7923,7 +8006,15 @@ md_open_img:
 md_open_music:
     bl      sound_audio_stop
     bl      md_music_parse
-    cbnz    w0, md_open_badfmt
+    cbz    w0, 1f
+    GV      w0, md_aac_error
+    cmp     w0, #3
+    b.ne    md_open_badfmt
+    GP      x0, md_str_heaac
+    bl      md_set_status
+    b       md_open_fail
+1:
+    bl      md_music_tags            // titulo/artista/capa (se houver)
     GP      x0, md_str_music_ok
     bl      md_set_status
     b       md_open_ok
@@ -8392,7 +8483,7 @@ md_draw_img:
     add     w0, w0, #72
     GV      w1, md_wh
     sub     w1, w1, #86
-    GV      x2, md_img_w
+    GV      w2, md_img_w
     ldr     w3, =MD_INK
     bl      md_dec
     b       2f
@@ -8628,9 +8719,14 @@ md_draw_music:
     mov     w1, #-1
     mov     w2, #1
     bl      md_draw_frame
-    // capa gerada por codigo (azulejo + nota)
+    // capa: imagem embutida se houver; senao azulejo + nota
     GV      w19, md_main_x
     GV      w20, md_main_w
+    GV      w0, md_cover_ok
+    cbz     w0, md_music_tile
+    bl      md_draw_cover
+    b       md_music_title
+md_music_tile:
     GV      w0, md_wx
     add     w0, w0, w19
     GV      w1, md_wy
@@ -8653,10 +8749,15 @@ md_draw_music:
     ldr     x0, =icon_sc256
     mov     w1, #256
     str     w1, [x0]
-    // nome da faixa (titulo) + info
+md_music_title:
+    // nome da faixa (titulo das etiquetas ou arquivo) + info
     add     w0, w19, #134
-    mov     w1, #56
+    mov     w1, #52
+    GP      x2, md_title_buf
+    ldrb    w9, [x2]
+    cbnz    w9, 1f
     GP      x2, md_file_name
+1:
     ldr     w3, =MD_INK
     GV      w4, md_wx
     add     w0, w0, w4
@@ -8664,30 +8765,37 @@ md_draw_music:
     add     w1, w1, w4
     bl      draw_text_title
     add     w0, w19, #134
-    mov     w1, #92
+    mov     w1, #82
+    GP      x2, md_artist_buf
+    ldrb    w9, [x2]
+    cbz     w9, 1f
+    ldr     w3, =MD_TEAL
+    bl      md_text
+1:  add     w0, w19, #134
+    mov     w1, #104
     GP      x2, md_str_rate
     ldr     w3, =MD_MUTED
     bl      md_text
     add     w0, w19, #248
-    mov     w1, #92
+    mov     w1, #104
     GV      w2, md_aud_rate
     mov     x2, x2
     ldr     w3, =MD_INK
     bl      md_dec
     add     w0, w19, #134
-    mov     w1, #116
+    mov     w1, #126
     GP      x2, md_str_ch
     ldr     w3, =MD_MUTED
     bl      md_text
     add     w0, w19, #248
-    mov     w1, #116
+    mov     w1, #126
     GV      w2, md_aud_ch
     mov     x2, x2
     ldr     w3, =MD_INK
     bl      md_dec
     GV      w0, md_aud_fmt
     cmp     w0, #4
-    b.ge    md_music_meta
+    b.gt    md_music_meta
     // duracao
     GV      w0, md_aud_rate
     cbz     w0, 1f
@@ -8695,26 +8803,32 @@ md_draw_music:
     udiv    w2, w1, w0
     str     w2, [sp, #40]
     add     w0, w19, #134
-    mov     w1, #140
+    mov     w1, #148
     GP      x2, md_str_dur
     ldr     w3, =MD_MUTED
     bl      md_text
     add     w0, w19, #248
-    mov     w1, #140
+    mov     w1, #148
     ldr     x2, [sp, #40]
     ldr     w3, =MD_INK
     bl      md_dec
     GV      w0, md_aud_fmt
     cmp     w0, #3
-    b.ne    1f
+    b.lt    1f
     add     w0, w19, #134
-    mov     w1, #164
+    mov     w1, #170
     GP      x2, md_str_bitrate
     ldr     w3, =MD_MUTED
     bl      md_text
     add     w0, w19, #248
-    mov     w1, #164
+    mov     w1, #170
+    GV      w2, md_aud_fmt
+    cmp     w2, #4
+    b.eq    6f
     GV      w2, md_mp3_bitrate
+    b       7f
+6:  GV      w2, md_aac_bitrate
+7:
     mov     x2, x2
     ldr     w3, =MD_INK
     bl      md_dec
@@ -9814,7 +9928,7 @@ md_video_join:
     add     x19, x19, x0
     mov     x0, x19
     GP      x1, md_file2_buf
-    ldr     w2, =2097152
+    ldr     w2, =8388608
     bl      fs_read_file
     cmp     w0, #0
     b.gt    2f
@@ -10153,7 +10267,16 @@ media_key:
     b.eq    key_sheet
     cmp     w19, #MD_APP_SLIDES
     b.eq    key_slides
-    // setas cima/baixo: lista
+    GV      w0, md_search_mode
+    cbnz    w0, key_search
+    cmp     w20, #'/'
+    b.ne    1f
+    mov     w0, #1
+    SV      md_search_mode, w0
+    GP      x0, md_str_search_hint
+    bl      md_set_status
+    b       key_yes
+1:  // setas cima/baixo: lista
     cmp     w20, #256
     b.ne    1f
     mov     w0, w19
@@ -10275,6 +10398,55 @@ key_vid_out:
     b       key_yes
 key_vid_frame:
     bl      md_video_extract
+    b       key_yes
+key_search:
+    cmp     w20, #27                // Esc: sai e limpa
+    b.ne    1f
+    mov     w0, #0
+    SV      md_search_mode, w0
+    GP      x0, md_search_buf
+    strb    wzr, [x0]
+    b       key_search_rescan
+1:  cmp     w20, #'\n'
+    b.eq    key_search_done
+    cmp     w20, #'\r'
+    b.eq    key_search_done
+    cmp     w20, #8
+    b.eq    key_search_bs
+    cmp     w20, #127
+    b.eq    key_search_bs
+    cmp     w20, #32
+    b.lt    key_no
+    cmp     w20, #126
+    b.gt    key_no
+    GP      x0, md_search_buf
+    bl      md_strlen
+    cmp     w0, #20
+    b.ge    key_yes
+    GP      x1, md_search_buf
+    strb    w20, [x1, w0, uxtw]
+    add     w0, w0, #1
+    strb    wzr, [x1, w0, uxtw]
+    b       key_search_rescan
+key_search_bs:
+    GP      x0, md_search_buf
+    bl      md_strlen
+    cbz     w0, key_yes
+    sub     w0, w0, #1
+    GP      x1, md_search_buf
+    strb    wzr, [x1, w0, uxtw]
+    b       key_search_rescan
+key_search_done:
+    mov     w0, #0
+    SV      md_search_mode, w0
+    b       key_yes
+key_search_rescan:
+    mov     w0, w19
+    bl      md_scan
+    GV      w0, md_list_count
+    cbz     w0, key_yes
+    mov     w0, w19
+    bl      md_open_current
     b       key_yes
 key_sheet:
     cmp     w20, #256
@@ -10480,12 +10652,18 @@ md_tick_ret:
 .section .rodata,"a",@progbits
 .align 3
 md_str_files:    .asciz "Arquivos"
+md_str_search:   .asciz "Busca: "
+md_str_search_hint: .asciz "Busca: escreve; Enter confirma, Esc limpa."
+md_str_sistema:  .asciz "Sistema"
+md_str_lixeira:  .asciz "Lixeira"
+md_str_dotlixo:  .asciz ".lixo"
 md_str_nofiles:  .asciz "(sem arquivos)"
 md_str_nofiles2: .asciz "no PiOSFS"
 md_str_embed:    .asciz "(exemplos embutidos)"
 md_str_midi_ok:  .asciz "MIDI pronto: Tocar ou piano."
 md_str_img_ok:   .asciz "Imagem descodificada."
 md_str_music_ok: .asciz "Musica pronta."
+md_str_heaac:    .asciz "HE-AAC/SBR nao suportado (so AAC-LC)."
 md_str_video_ok: .asciz "Video MJPEG pronto."
 md_str_mp4_ok:   .asciz "MP4: so metadados (H.264 nao)."
 md_str_audio_ok: .asciz "Audio pronto p/ editar."
@@ -10493,8 +10671,8 @@ md_str_sheet_ok: .asciz "Escreve na celula; = formula."
 md_str_slides_ok:.asciz "Setas navegam; clica e escreve."
 md_str_badfmt:   .asciz "Formato nao suportado ou arquivo invalido."
 md_str_noimg:    .asciz "Sem imagem descodificada."
-md_str_nodecoder:.asciz "AAC: decodificador ainda nao implementado."
-md_str_nodecoder2:.asciz "So metadados. WAV, FLAC e MP3 tocam."
+md_str_nodecoder:.asciz "Formato de audio nao suportado."
+md_str_nodecoder2:.asciz "WAV, FLAC, MP3 e AAC-LC tocam."
 md_str_jpegprog: .asciz "JPEG progressivo nao suportado."
 md_str_h264:     .asciz "H.264 nao descodificado (VCHIQ/GPU)."
 md_str_h264b:    .asciz "MJPEG em AVI toca e edita."
@@ -10539,6 +10717,7 @@ md_name_junto:   .asciz "junto.avi"
 md_name_frame:   .asciz "frame.jpg"
 md_name_editwav: .asciz "edit.wav"
 md_ext_aac:      .asciz ".aac"
+md_ext_m4a:      .asciz ".m4a"
 md_ext_mp4:      .asciz ".mp4"
 md_cc_riff: .ascii "RIFF"
 md_cc_wave: .ascii "WAVE"
@@ -10743,6 +10922,8 @@ md_ext_table:
     .quad md_ext_s13
     .word 10, 0
     .quad md_ext_s14
+    .word 10, 0
+    .quad md_ext_s20
     .word 13, 0
     .quad md_ext_s15
     .word 13, 0
@@ -10775,6 +10956,7 @@ md_ext_s16: .asciz ".mp4"
 md_ext_s17: .asciz ".wav"
 md_ext_s18: .asciz ".csv"
 md_ext_s19: .asciz ".prs"
+md_ext_s20: .asciz ".m4a"
 .align 3
 svg_color_names:
     .quad svg_cn0
@@ -10978,6 +11160,11 @@ md_list_app: .word 0
 md_list_count: .word 0
 md_list_sel: .word 0
 md_list_embed: .word 0
+md_list_first: .word 0
+md_search_mode: .word 0
+md_cover_ok: .word 0
+md_cover_w: .word 0
+md_cover_h: .word 0
 md_file_len: .word 0
 md_img_w: .word 0
 md_img_h: .word 0
@@ -11119,7 +11306,11 @@ md_status_buf: .space 128
 md_time_buf: .space 16
 md_file_name: .space 64
 md_line_buf: .space 128
-md_list_names: .space 24*32
+md_list_names: .space 48*32
+md_search_buf: .space 32
+md_list_hdr: .space 64
+md_title_buf: .space 64
+md_artist_buf: .space 64
 mp4_codec: .space 8
 mp4_stack: .space 16*16
 jpg_comp_id: .space 4
@@ -11158,14 +11349,616 @@ vid_frames2: .space 512*8
 sh_cells: .space 8*12*24
 sl_slides: .space 12*480
 .align 3
-md_file_buf: .space 2097152
-md_file2_buf: .space 2097152
-md_out_buf: .space 2097152
-md_pcm_buf: .space 16777216
+md_file_buf: .space 8388608
+md_file2_buf: .space 8388608
+md_out_buf: .space 8388608
+md_pcm_buf: .space 33554432  // 32 MB PCM16 (v0.8)
 md_scratch: .space 1048576
 md_raw_buf: .space 3145728
-md_img_buf: .space 1024*768*4
+md_img_buf: .space FB_MAX_W*FB_MAX_H*4  // ate 4K no Pi4/Pi5
+
+
+.section .text,"ax",@progbits
+// ============================================================
+// Biblioteca v0.8: filtro Sistema/Lixeira, busca, ordenacao,
+// rolagem da lista, etiquetas (titulo/artista) e capa.
+// ============================================================
+// md_in_system_or_trash: x0=entrada fs_table -> w0=1 se algum
+// ancestral se chama Sistema, Lixeira ou .lixo.
+md_in_system_or_trash:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x30, [sp, #16]
+    ldr     w19, [x0, #40]          // pai (fs_table)
+    mov     w20, #0                 // profundidade
+1:  cmp     w19, #0
+    b.le    8f                      // raiz/sem pai: fora
+    cmp     w20, #16
+    b.ge    8f
+    add     w20, w20, #1
+    GV      w21, fs_slots
+    GP      x9, fs_table
+    mov     w10, #0
+2:  cmp     w10, w21
+    b.ge    8f
+    add     w11, w10, #1            // id = slot+1
+    cmp     w11, w19
+    b.eq    3f
+    add     x9, x9, #64
+    add     w10, w10, #1
+    b       2b
+3:  mov     x0, x9
+    GP      x1, md_str_sistema
+    bl      strcmp
+    cbz     w0, 9f
+    mov     x0, x9
+    GP      x1, md_str_lixeira
+    bl      strcmp
+    cbz     w0, 9f
+    mov     x0, x9
+    GP      x1, md_str_dotlixo
+    bl      strcmp
+    cbz     w0, 9f
+    ldr     w19, [x9, #40]
+    b       1b
+8:  mov     w0, #0
+    b       10f
+9:  mov     w0, #1
+10: ldp     x21, x30, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// md_search_match: x0=nome -> w0=1 se contem a busca (ou vazia)
+md_search_match:
+    GP      x1, md_search_buf
+    ldrb    w2, [x1]
+    cbz     w2, 9f
+    mov     x3, x0                  // posicao inicial
+1:  ldrb    w2, [x3]
+    cbz     w2, 8f
+    mov     x4, x3
+    mov     x5, x1
+2:  ldrb    w6, [x5]
+    cbz     w6, 9f                  // busca inteira casou
+    ldrb    w7, [x4]
+    cbz     w7, 8f
+    cmp     w6, #'A'
+    b.lt    3f
+    cmp     w6, #'Z'
+    b.gt    3f
+    add     w6, w6, #32
+3:  cmp     w7, #'A'
+    b.lt    4f
+    cmp     w7, #'Z'
+    b.gt    4f
+    add     w7, w7, #32
+4:  cmp     w6, w7
+    b.ne    5f
+    add     x4, x4, #1
+    add     x5, x5, #1
+    b       2b
+5:  add     x3, x3, #1
+    b       1b
+8:  mov     w0, #0
+    ret
+9:  mov     w0, #1
+    ret
+
+// md_strcmp: x0,x1 -> w0 -1/0/1 (strcmp do boot so da 0/1)
+md_strcmp:
+1:  ldrb    w2, [x0], #1
+    ldrb    w3, [x1], #1
+    cmp     w2, w3
+    b.lt    2f
+    b.gt    3f
+    cbnz    w2, 1b
+    mov     w0, #0
+    ret
+2:  mov     w0, #-1
+    ret
+3:  mov     w0, #1
+    ret
+
+// md_list_sort: ordena md_list_names (bolha, md_strcmp)
+md_list_sort:
+    stp     x19, x20, [sp, #-96]!   // temp troca em sp+40..72
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    GV      w19, md_list_count
+    cmp     w19, #2
+    b.lt    9f
+    mov     w20, #0                 // i
+1:  sub     w0, w19, #1
+    cmp     w20, w0
+    b.ge    9f
+    mov     w21, #0                 // j
+2:  sub     w0, w19, #1
+    sub     w0, w0, w20
+    cmp     w21, w0
+    b.ge    6f
+    GP      x0, md_list_names
+    lsl     w9, w21, #5
+    add     x0, x0, x9
+    add     x1, x0, #32
+    bl      md_strcmp
+    cmp     w0, #0
+    b.le    5f
+    // troca 32 bytes via pilha
+    GP      x0, md_list_names
+    lsl     w9, w21, #5
+    add     x0, x0, x9
+    ldp     x9, x10, [x0]
+    stp     x9, x10, [sp, #40]
+    ldp     x9, x10, [x0, #16]
+    stp     x9, x10, [sp, #56]
+    ldp     x9, x10, [x0, #32]
+    stp     x9, x10, [x0]
+    ldp     x9, x10, [x0, #48]
+    stp     x9, x10, [x0, #16]
+    ldp     x9, x10, [sp, #40]
+    stp     x9, x10, [x0, #32]
+    ldp     x9, x10, [sp, #56]
+    stp     x9, x10, [x0, #48]
+5:  add     w21, w21, #1
+    b       2b
+6:  add     w20, w20, #1
+    b       1b
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// md_list_header: compoe md_list_hdr
+md_list_header:
+    stp     x19, x30, [sp, #-32]!
+    GP      x19, md_list_hdr
+    GP      x0, md_search_buf
+    ldrb    w0, [x0]
+    cbz     w0, 1f
+    mov     x0, x19
+    GP      x1, md_str_search
+    bl      md_strcpy
+    mov     x0, x19
+    bl      md_strlen
+    add     x0, x19, w0, uxtw
+    GP      x1, md_search_buf
+    bl      md_strcpy
+    b       9f
+1:  mov     x0, x19
+    GP      x1, md_str_files
+    bl      md_strcpy
+    mov     x0, x19
+    bl      md_strlen
+    add     x9, x19, w0, uxtw
+    mov     w0, #' '
+    strb    w0, [x9], #1
+    mov     w0, #'('
+    strb    w0, [x9], #1
+    GV      w0, md_list_count
+    cmp     w0, #10
+    b.lt    2f
+    mov     w1, #10
+    udiv    w2, w0, w1
+    add     w3, w2, #'0'
+    strb    w3, [x9], #1
+    msub    w0, w2, w1, w0
+2:  add     w0, w0, #'0'
+    strb    w0, [x9], #1
+    mov     w0, #')'
+    strb    w0, [x9], #1
+    strb    wzr, [x9]
+9:  ldp     x19, x30, [sp], #32
+    ret
+
+// md_list_window: ajusta md_list_first p/ selecao visivel
+md_list_window:
+    GV      w0, md_wh
+    sub     w0, w0, #164            // linhas cabiveis aprox.
+    mov     w1, #22
+    udiv    w0, w0, w1
+    cmp     w0, #1
+    b.ge    1f
+    mov     w0, #1
+1:  GV      w1, md_list_first
+    GV      w2, md_list_sel
+    cmp     w2, w1
+    b.ge    2f
+    mov     w1, w2
+    b       4f
+2:  add     w3, w1, w0
+    cmp     w2, w3
+    b.lt    4f
+    sub     w1, w2, w0
+    add     w1, w1, #1
+4:  cmp     w1, #0
+    b.ge    5f
+    mov     w1, #0
+5:  SV      md_list_first, w1
+    ret
+
+// md_draw_cover: capa embutida 118x118 em (main_x,52)
+md_draw_cover:
+    stp     x19, x30, [sp, #-32]!
+    GV      w19, md_img_zoom
+    str     w19, [sp, #16]
+    GV      w19, md_img_grey
+    str     w19, [sp, #20]
+    mov     w0, #0
+    SV      md_img_zoom, w0
+    SV      md_img_grey, w0
+    GV      w0, md_cover_w
+    SV      md_img_w, w0
+    GV      w0, md_cover_h
+    SV      md_img_h, w0
+    mov     w0, #1
+    SV      md_img_ok, w0
+    GV      w0, md_main_x
+    mov     w1, #52
+    mov     w2, #118
+    mov     w3, #118
+    bl      md_blit_image
+    ldr     w0, [sp, #16]
+    SV      md_img_zoom, w0
+    ldr     w0, [sp, #20]
+    SV      md_img_grey, w0
+    ldp     x19, x30, [sp], #32
+    ret
+
+// md_copy_text: x0=dst(64) x1=src w2=len w3=codificacao
+// 0/3 = latin1/UTF-8 copia; 1/2 = UTF-16 (fica vazio, honesto)
+md_copy_text:
+    strb    wzr, [x0]
+    cmp     w3, #1
+    b.eq    9f
+    cmp     w3, #2
+    b.eq    9f
+    mov     w4, #0
+1:  cmp     w4, w2
+    b.ge    8f
+    cmp     w4, #62
+    b.ge    8f
+    ldrb    w5, [x1, w4, uxtw]
+    cbz     w5, 8f
+    strb    w5, [x0, w4, uxtw]
+    add     w4, w4, #1
+    b       1b
+8:  strb    wzr, [x0, w4, uxtw]
+9:  ret
+
+// md_music_tags: titulo/artista/capa de MP3(ID3v2)/FLAC/M4A.
+// A capa e descodificada por md_decode_image (move os bytes
+// p/ o inicio de md_file_buf; o PCM ja esta descodificado).
+md_music_tags:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    mov     w0, #0
+    SV      md_cover_ok, w0
+    GP      x0, md_title_buf
+    strb    wzr, [x0]
+    GP      x0, md_artist_buf
+    strb    wzr, [x0]
+    str     xzr, [sp, #56]          // capa ptr
+    str     wzr, [sp, #64]          // capa len
+    GP      x19, md_file_buf
+    GV      w20, md_file_len
+    cmp     w20, #16
+    b.lt    tags_done
+    // ID3v2?
+    ldrb    w0, [x19]
+    cmp     w0, #'I'
+    b.ne    tags_flac
+    ldrb    w0, [x19, #1]
+    cmp     w0, #'D'
+    b.ne    tags_flac
+    ldrb    w0, [x19, #2]
+    cmp     w0, #'3'
+    b.ne    tags_flac
+    ldrb    w21, [x19, #3]          // versao major
+    // tamanho syncsafe @6
+    ldrb    w0, [x19, #6]
+    and     w0, w0, #0x7F
+    lsl     w0, w0, #21
+    ldrb    w1, [x19, #7]
+    and     w1, w1, #0x7F
+    orr     w0, w0, w1, lsl #14
+    ldrb    w1, [x19, #8]
+    and     w1, w1, #0x7F
+    orr     w0, w0, w1, lsl #7
+    ldrb    w1, [x19, #9]
+    and     w1, w1, #0x7F
+    orr     w0, w0, w1
+    add     w22, w0, #10            // fim das etiquetas
+    cmp     w22, w20
+    b.le    1f
+    mov     w22, w20
+1:  mov     w23, #10                // pos
+tags_id3_loop:
+    add     w0, w23, #10
+    cmp     w0, w22
+    b.gt    tags_cover
+    add     x24, x19, w23, uxtw
+    ldrb    w0, [x24]
+    cbz     w0, tags_cover
+    // tamanho do frame
+    cmp     w21, #4
+    b.eq    2f
+    ldr     w0, [x24, #4]
+    rev     w24, w0                 // BE (reutiliza w24 temp)
+    b       3f
+2:  ldrb    w0, [x24, #4]
+    and     w0, w0, #0x7F
+    lsl     w0, w0, #21
+    ldrb    w1, [x24, #5]
+    and     w1, w1, #0x7F
+    orr     w0, w0, w1, lsl #14
+    ldrb    w1, [x24, #6]
+    and     w1, w1, #0x7F
+    orr     w0, w0, w1, lsl #7
+    ldrb    w1, [x24, #7]
+    and     w1, w1, #0x7F
+    orr     w24, w0, w1
+3:  add     x24, x19, w23, uxtw           // frame ptr outra vez
+    add     w0, w23, #10
+    add     w0, w0, w24
+    cmp     w0, w22
+    b.gt    tags_cover
+    cmp     w24, #1
+    b.lt    tags_id3_next
+    // TIT2 / TPE1
+    ldr     w0, [x24]
+    ldr     w1, =0x32544954         // "TIT2" LE
+    cmp     w0, w1
+    b.eq    tags_id3_title
+    ldr     w1, =0x31455054         // "TPE1"
+    cmp     w0, w1
+    b.eq    tags_id3_artist
+    ldr     w1, =0x43495041         // "APIC"
+    cmp     w0, w1
+    b.eq    tags_id3_apic
+    b       tags_id3_next
+tags_id3_title:
+    GP      x0, md_title_buf
+    b       tags_id3_text
+tags_id3_artist:
+    GP      x0, md_artist_buf
+tags_id3_text:
+    ldrb    w3, [x24, #10]          // codificacao
+    add     x1, x24, #11
+    sub     w2, w24, #1
+    bl      md_copy_text
+    b       tags_id3_next
+tags_id3_apic:
+    ldrb    w3, [x24, #10]          // codificacao da descricao
+    add     x9, x24, #11            // mime
+    add     x10, x24, #10
+    add     x10, x10, w24, uxtw           // fim do frame
+1:  cmp     x9, x10
+    b.ge    tags_id3_next
+    ldrb    w0, [x9], #1
+    cbnz    w0, 1b
+    add     x9, x9, #1              // tipo de imagem
+    cmp     w3, #1
+    b.eq    2f
+    cmp     w3, #2
+    b.eq    2f
+3:  cmp     x9, x10                 // descricao latin1/utf8
+    b.ge    tags_id3_next
+    ldrb    w0, [x9], #1
+    cbnz    w0, 3b
+    b       4f
+2:  add     x9, x9, #1              // descricao UTF-16: pares
+    cmp     x9, x10
+    b.ge    tags_id3_next
+    ldrh    w0, [x9]
+    add     x9, x9, #2
+    cbnz    w0, 2b
+4:  cmp     x9, x10
+    b.ge    tags_id3_next
+    str     x9, [sp, #56]
+    sub     x0, x10, x9
+    str     w0, [sp, #64]
+tags_id3_next:
+    add     w23, w23, #10
+    add     w23, w23, w24
+    b       tags_id3_loop
+tags_flac:
+    ldr     w0, [x19]
+    ldr     w1, =0x43614C66         // "fLaC" LE
+    cmp     w0, w1
+    b.ne    tags_m4a
+    mov     w23, #4                 // pos dos blocos
+tags_flac_loop:
+    add     w0, w23, #4
+    cmp     w0, w20
+    b.gt    tags_cover
+    add     x24, x19, w23, uxtw
+    ldrb    w21, [x24]              // ultimo(0x80)|tipo
+    str     w21, [sp, #72]          // guardar: comentario reusa w21
+    ldrb    w0, [x24, #1]
+    lsl     w0, w0, #16
+    ldrb    w1, [x24, #2]
+    orr     w0, w0, w1, lsl #8
+    ldrb    w1, [x24, #3]
+    orr     w22, w0, w1             // tamanho (x24=ptr bloco)
+    add     w0, w23, #4
+    add     w0, w0, w22
+    cmp     w0, w20
+    b.gt    tags_cover
+    and     w0, w21, #0x7F
+    cmp     w0, #6
+    b.eq    tags_flac_pic
+    cmp     w0, #4
+    b.eq    tags_flac_comment
+    b       tags_flac_next
+tags_flac_pic:
+    add     x9, x24, #4             // dados do bloco
+    add     x10, x9, w22, uxtw            // fim
+    add     x9, x9, #4              // tipo de imagem
+    cmp     x9, x10
+    b.ge    tags_flac_next
+    ldr     w0, [x9]
+    rev     w0, w0                  // mime len BE
+    add     x9, x9, #4
+    add     x9, x9, w0, uxtw
+    cmp     x9, x10
+    b.ge    tags_flac_next
+    ldr     w0, [x9]
+    rev     w0, w0                  // descricao len
+    add     x9, x9, #4
+    add     x9, x9, w0, uxtw
+    add     x9, x9, #16             // w/h/prof/cores
+    cmp     x9, x10
+    b.ge    tags_flac_next
+    ldr     w0, [x9]
+    rev     w0, w0                  // dados len
+    add     x9, x9, #4
+    add     x11, x9, w0, uxtw
+    cmp     x11, x10
+    b.gt    tags_flac_next
+    str     x9, [sp, #56]
+    str     w0, [sp, #64]
+    b       tags_flac_next
+tags_flac_comment:
+    add     x9, x24, #4
+    add     x10, x9, w22, uxtw
+    cmp     x9, x10
+    b.ge    tags_flac_next
+    ldr     w0, [x9]                // vendor len LE
+    add     x9, x9, #4
+    add     x9, x9, w0, uxtw
+    add     x9, x9, #4              // n comentarios (salta contagem)
+    // percorre ate ao fim do bloco procurando TITLE=/ARTIST=
+tags_fc_loop:
+    add     x11, x9, #4
+    cmp     x11, x10
+    b.gt    tags_flac_next
+    ldr     w21, [x9]               // len LE (reusa w21)
+    add     x9, x9, #4
+    add     x11, x9, w21, uxtw
+    cmp     x11, x10
+    b.gt    tags_flac_next
+    // TITLE= (6) / ARTIST= (7), maiusculas como gravado
+    cmp     w21, #7
+    b.lt    tags_fc_next
+    ldr     w0, [x9]
+    ldr     w1, =0x4C544954         // "TITL"
+    cmp     w0, w1
+    b.ne    1f
+    ldrh    w0, [x9, #4]
+    mov     w1, #0x3D45             // "E="
+    cmp     w0, w1
+    b.ne    tags_fc_next
+    GP      x0, md_title_buf
+    add     x1, x9, #6
+    sub     w2, w21, #6
+    mov     w3, #3
+    bl      md_copy_text
+    b       tags_fc_next
+1:  ldr     w1, =0x49545241         // "ARTI"
+    cmp     w0, w1
+    b.ne    tags_fc_next
+    ldr     w0, [x9, #3]
+    ldr     w1, =0x3D545349         // "IST="
+    cmp     w0, w1
+    b.ne    tags_fc_next
+    GP      x0, md_artist_buf
+    add     x1, x9, #7
+    sub     w2, w21, #7
+    mov     w3, #3
+    bl      md_copy_text
+tags_fc_next:
+    add     x9, x9, w21, uxtw
+    b       tags_fc_loop
+tags_flac_next:
+    add     w23, w23, #4
+    add     w23, w23, w22
+    ldr     w21, [sp, #72]          // flag ultimo do bloco
+    tbz     w21, #7, tags_flac_loop
+    b       tags_cover
+tags_m4a:
+    // procura atomos covr e (c)nam/(c)ART por varredura simples
+    mov     w23, #0
+tags_m4a_loop:
+    add     w0, w23, #16
+    cmp     w0, w20
+    b.gt    tags_cover
+    add     x24, x19, w23, uxtw
+    ldr     w0, [x24, #4]           // tipo do atomo
+    ldr     w1, =0x72766F63         // "covr"
+    cmp     w0, w1
+    b.eq    tags_m4a_covr
+    ldr     w1, =0x6D616EA9         // "(c)nam"
+    cmp     w0, w1
+    b.eq    tags_m4a_title
+    ldr     w1, =0x545241A9         // "(c)ART"
+    cmp     w0, w1
+    b.eq    tags_m4a_artist
+    add     w23, w23, #4
+    b       tags_m4a_loop
+tags_m4a_title:
+    GP      x0, md_title_buf
+    b       tags_m4a_text
+tags_m4a_artist:
+    GP      x0, md_artist_buf
+tags_m4a_text:
+    // dentro: atomo data, cabecalho 16, texto UTF-8
+    ldr     w1, [x24, #8]           // tamanho data BE?
+    rev     w1, w1
+    cmp     w1, #16
+    b.lt    tags_m4a_next4
+    sub     w2, w1, #16
+    add     x1, x24, #24
+    mov     w3, #3
+    bl      md_copy_text
+    b       tags_m4a_next4
+tags_m4a_covr:
+    ldr     w0, [x24, #8]
+    rev     w0, w0                  // tamanho do atomo data
+    cmp     w0, #16
+    b.lt    tags_m4a_next4
+    sub     w0, w0, #16
+    add     x9, x24, #24
+    add     x10, x9, w0, uxtw
+    add     x11, x19, w20, uxtw
+    cmp     x10, x11
+    b.gt    tags_m4a_next4
+    str     x9, [sp, #56]
+    str     w0, [sp, #64]
+tags_m4a_next4:
+    add     w23, w23, #4
+    b       tags_m4a_loop
+tags_cover:
+    ldr     x9, [sp, #56]
+    cbz     x9, tags_done
+    ldr     w10, [sp, #64]
+    cmp     w10, #16
+    b.lt    tags_done
+    cmp     w10, #1048576
+    b.gt    tags_done
+    // move p/ inicio do buffer e descodifica como imagem
+    mov     x0, x19
+    mov     x1, x9
+    mov     w2, w10
+    str     w10, [sp, #68]
+    bl      md_memcpy
+    ldr     w0, [sp, #68]
+    SV      md_file_len, w0
+    bl      md_decode_image
+    cbnz    w0, tags_done
+    GV      w0, md_img_w
+    SV      md_cover_w, w0
+    GV      w0, md_img_h
+    SV      md_cover_h, w0
+    mov     w0, #1
+    SV      md_cover_ok, w0
+tags_done:
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
 
 .section .text,"ax",@progbits
 .include "mp3.S"
+.include "aac.S"
 
