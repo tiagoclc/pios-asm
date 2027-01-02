@@ -34,6 +34,18 @@ janelas do sistema, e o motor HTML que nasce no aplicativo de e-mail.
 
 ## 2. Fase TLS (antes do navegador)
 
+**Estado: entregue na v0.10** — cliente TLS 1.3 em assembly
+(`tls.S`/`tls_crypto.S`/`tls_x509.S`, 121 raízes Mozilla em
+`tls_roots.inc`), e-mail seguro (465/587 STARTTLS, 993/143
+STARTTLS, 995) e HTTPS na API `.pia` com erros -29 a -33.
+Não entraram: PSK/retoma/0-RTT, TLS 1.2 de reserva nem
+pós-quântico híbrido; sem revogação OCSP/CRL (limite dito no
+README). Provas: `tools/test_tls_crypto.py`,
+`tools/test_tls_x509.py`, `tools/test_tls.py`,
+`tools/test_tls_integracao.py` e o fim-a-fim real
+`tools/test_tls_e2e.py` contra `openssl s_server`. O texto
+abaixo fica como o plano original da fase.
+
 Sem TLS não há web moderna: quase tudo é HTTPS, e o e-mail também ganha
 (SMTPS/IMAPS). Ordem dentro da fase, cada item com teste próprio:
 
@@ -98,7 +110,7 @@ ramificação dependente de segredo, e apagar chaves da memória ao fechar.
 - Pós-quântico híbrido (X25519MLKEM768): observar; entra quando os
   servidores começarem a exigi-lo, não antes.
 - A API `.pia` de internet passa a aceitar HTTPS de verdade na mesma
-  chamada que hoje devolve o erro `-21`.
+  chamada que antes devolvia o erro `-21` (feito na v0.10).
 
 Testes da fase TLS:
 

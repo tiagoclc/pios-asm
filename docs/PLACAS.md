@@ -138,7 +138,7 @@ Implementado = código existe; provado = executado e verificado.
 | Ethernet | LAN9514 (USB), por provar em hardware | GENET: **sem driver** | GEM RP1: **sem driver** |
 | Wi-Fi/Bluetooth | esqueleto/deteção (CYW43438) | sem driver | sem driver |
 | Áudio PWM | implementado, por provar em hardware | offsets partilhados, por provar | sem driver (sem jack; HDMI/RP1 futuro) |
-| H.264 | sem descodificador ainda | idem | idem (ver 4K) |
+| H.264 (software) | até 1280×720, por provar fps em hardware | até 3840×2160, por provar fps em hardware | até 3840×2160, por provar em hardware |
 
 Na imagem Pi 5 o arranque não sonda SD/rede/som (endereços Pi 3/4
 seriam errados): deteção + UART + GIC/timer + shell série é o que
@@ -175,14 +175,18 @@ integração (hoje a guarda é o arranque Pi 5 não os chamar).
   (hoje desenhados nas coordenadas 1024×768, recortados com
   segurança), `wp_scale_cover`/blit a usar `fb_width/fb_height` e
   pitch real, e fontes/escala de texto por `escala_q16`.
-- H.264 futuro (`docs/plano-h264.md`): tetos de desenho em
-  `hal_h264_target` — Pi 3: 1280×720 (meta fluida 480p em software
-  A53); Pi 4: 1920×1080; Pi 5: **3840×2160 como caminho** (software
-  Cortex-A76 + buffers 4K). Atenção: o BCM2712 **não tem H.264 por
-  hardware** (o bloco de vídeo é HEVC); 4K H.264 no Pi 5 seria
-  software ou transcodificação HEVC futura — sem promessa de
-  fluidez até medir em hardware. Pi 3/Pi 4 têm H.264 HW, mas sem
-  driver VCHIQ não conta.
+- H.264 por software (`docs/plano-h264.md`), teto por placa em
+  `hal_h264_target` e no descodificador: Pi 3: 1280×720 (meta
+  fluida 480p em software A53); Pi 4 e Pi 5: **3840×2160**
+  (quadro atual + até 4 referências no DPB, ≈62 MB; provado bit a
+  bit contra o ffmpeg em 1920×1080 e 3840×2160 no Unicorn).
+  Atenção: o BCM2712 **não tem H.264 por hardware** (o bloco de
+  vídeo é HEVC); 4K H.264 no Pi 5 é software no Cortex-A76 — sem
+  promessa de fluidez até medir em hardware, e o quadro 4K é
+  reduzido para a janela enquanto a interface desenhar nas
+  coordenadas atuais. Pi 3/Pi 4 têm H.264 HW, mas sem driver
+  VCHIQ não conta. Amostras (AU) acima de 4 MB devolvem erro
+  claro, mesmo dentro do teto de resolução.
 
 ## Emuladores por placa
 

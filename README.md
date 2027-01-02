@@ -1,4 +1,4 @@
-# PiOS-ASM v0.9 — Raspberry Pi 3, 4 e 5, 100% assembly
+# PiOS-ASM v0.10 — Raspberry Pi 3, 4 e 5, 100% assembly
 
 Sistema operacional bare-metal em assembly AArch64 para o
 Raspberry Pi 3 (BCM2837), o Raspberry Pi 4 (BCM2711) e o
@@ -48,9 +48,10 @@ ou Unicorn rotulado); nenhuma é foto de hardware.
   rotulado)
 - ![início de sessão](screenshots/44-qemu-inicio-sessao.png)
   início de sessão, `guard` com senha inicial alterável
-- ![Configurações, Aplicativos](screenshots/42-unicorn-configuracoes-aplicativos.png)
-  Configurações > Aplicativos: aplicativos de fábrica `.pia`
-  desinstaláveis e restauráveis (Unicorn rotulado)
+- ![E-mail, configuração segura](screenshots/62-unicorn-email-configuracao-segura.png)
+  E-mail com as portas seguras da v0.10 (465 SMTPS, 993
+  IMAPS, TLS 1.3 com verificação de certificado; Unicorn
+  rotulado)
 - ![Vídeo H.264 com áudio](screenshots/59-unicorn-video-h264-mp4-audio.png)
   Vídeo a tocar `video.mp4` H.264 com áudio AAC
   sincronizado, botões de ícone e barra superior visível
@@ -60,7 +61,61 @@ O restante das capturas — gaveta, Alt+Tab, cada aplicativo
 e cada seção das Configurações — está em
 [`screenshots/`](screenshots/).
 
-## O que a v0.9 traz
+## O que a v0.10 traz
+
+- **Cliente TLS 1.3 completo em assembly próprio**
+  (`tls.S`, `tls_crypto.S`, `tls_x509.S` e as raízes em
+  `tls_roots.inc`): as três suites do TLS 1.3
+  (ChaCha20-Poly1305-SHA256, AES-128-GCM-SHA256 e
+  AES-256-GCM-SHA384), grupos X25519 e secp256r1 com
+  HelloRetryRequest, SNI, ALPN, KeyUpdate, alertas e
+  `close_notify`. Primitivas próprias: SHA-256/384/512,
+  HMAC/HKDF, AES-GCM, P-256/P-384 (ECDH e ECDSA), RSA
+  PKCS#1 v1.5 e PSS (só verificação, 2048–4096 bits) e
+  Ed25519. **Verificação X.509 a sério**: parser DER
+  defensivo, cadeia até uma das **121 raízes Mozilla**
+  embutidas (geradas de `ca-certificates` por
+  `tools/make_tls_roots.py`; seleção Mozilla sob MPL-2.0,
+  certificados públicos das autoridades), validade com a
+  data/hora do sistema, nome do servidor no SAN (wildcard
+  de um rótulo), basicConstraints/pathLen, EKU/KU e
+  assinaturas — certificado expirado, com nome errado ou
+  fora da loja de raízes é recusado com erro claro, nunca
+  aceite em silêncio nem refeito em texto simples. Sem
+  relógio acertado (NTP) a ligação segura falha fechada:
+  sem data não há como verificar validade. Limites
+  honestos: **sem revogação (sem OCSP nem CRL)** — um
+  certificado revogado mas dentro da validade passa; sem
+  CT/SCT; AES por tabela S-box (fuga por cache possível,
+  sem instruções AES no Cortex-A53 do Pi 3); entropia do
+  Pi 5 fraca (sem endereço de RNG confirmado: jitter e
+  estado misturado, assinalado no estado de entropia);
+  nada disto foi testado em hardware real. Provado no PC:
+  vetores NIST/RFC das primitivas
+  (`tools/test_tls_crypto.py`), cadeias boas e más geradas
+  com openssl (`tools/test_tls_x509.py`), handshakes contra
+  `openssl s_server` local (`tools/test_tls.py`), a
+  integração no e-mail e na API `.pia`
+  (`tools/test_tls_integracao.py`) e um teste fim-a-fim com
+  TLS+X.509+criptografia reais contra `openssl s_server`
+  com cadeia raiz→intermédio→folha e negativos de nome,
+  validade e confiança (`tools/test_tls_e2e.py`).
+- **E-mail seguro e HTTPS na API `.pia`**: envio na porta
+  465 é SMTPS (TLS desde o início) e na 587 exige STARTTLS
+  antes de autenticação/dados; receber na 993 é IMAPS, na
+  143 exige STARTTLS antes do login e na 995 é POP3S —
+  se o TLS ou o certificado falharem, a sessão termina com
+  erro claro e a senha nunca sai em texto simples. Outras
+  portas (25/110/…) continuam em texto simples para
+  servidor local/de teste. Sem OAuth2: provedores que o
+  exigem precisam de senha de aplicativo quando a oferecem.
+  Na API `.pia`, `rede_http_get` aceita `https://` (porta
+  443 por padrão, ALPN `http/1.1`, verificação contra o
+  nome do servidor) com erros próprios -29 (validade), -30
+  (nome), -31 (confiança), -32 (falha TLS) e -33 (data/hora
+  por acertar); imagens `https:` no HTML do e-mail usam o
+  mesmo caminho. O teto H.264 por placa da v0.9 fica:
+  Pi 3 até 1280×720, Pi 4/Pi 5 até 3840×2160.
 
 - **H.264 no aplicativo Vídeo**, em assembly próprio
   (`h264.S`, `h264_inter.S`, `h264_deblock.S`,
@@ -75,8 +130,13 @@ e cada seção das Configurações — está em
   tabelas do contentor) e fluxo **Annex B** (`.h264`/`.264`),
   ao lado do MJPEG em AVI que já tocava; exemplos
   `files-exemplo/video.mp4` e `files-exemplo/video.h264`
-  (320×240). **Teto de 1280×720 (720p)**; acima disso o
-  erro é claro, sem tentar tocar. **480p fluido é a meta**,
+  (320×240). **Teto por placa: Pi 3 até 1280×720 (720p),
+  Pi 4 e Pi 5 até 3840×2160 (4K)** — provado bit a bit contra
+  o ffmpeg em 1920×1080 e 3840×2160; acima do teto de cada
+  placa o erro é claro, sem tentar tocar, e amostras acima de
+  4 MB também devolvem erro claro. **480p fluido é a meta no
+  Pi 3** (4K no Pi 4/Pi 5 descodifica, sem promessa de
+  fluidez),
   mas a taxa de quadros por segundo (fps) real **está por
   provar em hardware** — emulador não mede tempo de placa,
   e nenhuma promessa de fps é feita antes dessa medição.
@@ -179,9 +239,10 @@ e cada seção das Configurações — está em
   a receber (guardados em Downloads) e toda a caixa num
   banco único (`email.db`), em vez de arquivos soltos.
   Subconjunto HTML honesto e documentado em `html.S` — não
-  é CSS moderno completo, sem JavaScript. Sem TLS ainda:
-  servidores reais esperam pela fase TLS; hoje serve
-  servidores locais/de teste sem TLS.
+  é CSS moderno completo, sem JavaScript. Com TLS 1.3 nas
+  portas seguras (465/587 STARTTLS, 993/143 STARTTLS, 995;
+  ver acima) serve servidores reais; portas simples ficam
+  para servidor local/de teste.
 - **Multi-placa**: detecção da placa no inicialização (device
   tree/MIDR), camada de hardware `hal.S`, GIC-400 para
   Pi 4/Pi 5, firmware por placa e interface/buffers
@@ -203,9 +264,9 @@ e cada seção das Configurações — está em
   padrão) e porta validada, e a política de autenticação já
   está pronta — usuário e senha, só `guard` e
   administradores, sem chave RSA do cliente. **Nada escuta
-  em porta nenhuma**: o servidor entra depois da fase TLS,
-  e a interface diz isso.
-- **Wi-Fi: interface completa, driver depois do TLS**:
+  em porta nenhuma**: o servidor SSH é o próximo da fila
+  (depois do TLS da v0.10), e a interface diz isso.
+- **Wi-Fi: interface completa, driver na fila**:
   seção Wi-Fi com lista de redes com rolagem, pedido de
   senha, configuração manual e senha guardada
   **criptografada**
@@ -270,8 +331,8 @@ e cada seção das Configurações — está em
 | MIDI | Leitor SMF 0/1 polifônico + piano clicável |
 | Imagens | Galeria com miniaturas; BMP/PPM/GIF/PNG/JPEG/SVG/PSD |
 | Música | WAV, FLAC, MP3 e **AAC-LC** tocando; fila, capas, busca, seek |
-| E-mail | POP3/SMTP sem TLS, HTML, anexos, banco único `email.db` |
-| Vídeo | Biblioteca e leitor MJPEG em AVI e H.264 (Baseline + subconjunto CAVLC Main/High) em MP4/Annex B, com áudio AAC/MP3 sincronizado (teto 720p) |
+| E-mail | POP3/IMAP/SMTP com TLS 1.3 nas portas seguras (465/587/993/143/995), HTML, anexos, banco único `email.db` |
+| Vídeo | Biblioteca e leitor MJPEG em AVI e H.264 (Baseline + subconjunto CAVLC Main/High) em MP4/Annex B, com áudio AAC/MP3 sincronizado (teto 720p no Pi 3, 4K no Pi 4/Pi 5) |
 | Planilha | Grade com fórmulas e `SUM`, CSV, fontes selecionáveis |
 | Apresentações | Slides `.prs`, navegar/editar, fontes selecionáveis |
 | 3D | Cubo rotativo em perspectiva |
@@ -367,8 +428,8 @@ do sistema** — título, botões, sombra, arrastar,
 redimensionar, Alt+Tab e dock são do sistema; o aplicativo
 só desenha no conteúdo e usa os widgets e menus do sistema
 pela API pública: desenho, arquivos, som, teclado/mouse e
-roda de rolagem, relógio, rede TCP/DNS/HTTP (HTTPS devolve
-erro claro até existir TLS, pela mesma chamada depois),
+roda de rolagem, relógio, rede TCP/DNS/HTTP e HTTPS
+(TLS 1.3 com verificação de certificado; erros -29 a -33),
 Bluetooth com estado honesto e notificações. Até 4
 aplicativos `.pia` abertos ao mesmo tempo.
 
@@ -419,7 +480,8 @@ boot.S hal.S gui.S apps.S files.S settings.S session.S
 users.S fs.S fs4.S sd.S usb.S usbgadget.S net.S mail.S
 html.S media.S mp3.S aac.S h264.S h264_inter.S
 h264_deblock.S h264_pslice.S fonts.S sound.S pia.S
-crypto.S ssh.S topbar_state.S topbar_draw.S topbar_menu.S
+crypto.S tls_crypto.S tls_x509.S tls.S tls_roots.inc
+ssh.S topbar_state.S topbar_draw.S topbar_menu.S
                    código do sistema, 100% assembly AArch64
 *.inc              dados: fontes e tabelas padrão MP3/AAC/H.264
 Makefile           make / make pi4 / make pi5 / make placas
@@ -438,7 +500,7 @@ docs/              PIA, PLACAS, DEPURACAO-USB, PIOSFS-V4-E-USUARIOS,
 tools/             ferramentas de PC: mkfs, make_pia, make_sd_image,
                    piosfs4 (modelo v4), geradores e testes test_*.py
 README.md          este arquivo
-RELEASE-v0.9.md    notas da versão
+RELEASE-v0.10.md   notas da versão
 ```
 
 ## Compilar e testar no PC
@@ -457,6 +519,11 @@ Precisa de `clang` e `ld.lld` (testes Unicorn também de
     python3 tools/test_users.py        # permissões e pastas ocultas
     python3 tools/test_piosfs_v4.py    # modelo v4 e journaling
     python3 tools/test_mail_html.py    # e-mail HTML e anexos
+    python3 tools/test_tls_crypto.py   # primitivas TLS (vetores)
+    python3 tools/test_tls_x509.py     # cadeias X.509 vs openssl
+    python3 tools/test_tls.py          # TLS 1.3 vs openssl s_server
+    python3 tools/test_tls_integracao.py # e-mail seguro + https .pia
+    python3 tools/test_tls_e2e.py      # fim-a-fim real vs openssl
     python3 tools/test_fonts.py        # fontes e instalação TTF
     python3 tools/test_usbgadget.py    # depuração USB CDC-ACM
 
@@ -488,15 +555,15 @@ ver a seção do PiOSFS v4 acima.
 > apaga o disco errado. Na primeira inicialização, entre com
 > `guard` / `1234` e troque a senha quando o sistema pedir.
 
-## Pacotes da versão v0.9
+## Pacotes da versão v0.10
 
 | Pacote | Tamanho | SHA-256 |
 |---|---|---|
-| `pios-asm-pi3-v0.9-sd.img.xz` | 2.670.496 bytes | `37d3cb337c7f9ab2a842d1913c2c298bd02e41e92950d21954d5e7d68034a471` |
-| `pios-asm-pi4-v0.9-sd.img.xz` | 2.343.888 bytes | `6402fc0125e1de6508568e5233d0c11dce6717da3c197fcdce0165ef9c25548d` |
-| `pios-asm-pi5-v0.9-sd.img.xz` | 1.200.324 bytes | `af4b3eb8dc111a9241c61a9735974229c2bde19e371e62c4270fb7e7a1c7c306` |
-| `pios-asm-all-v0.9-sd.img.xz` | 2.912.232 bytes | `a46fbb553333af3d097ec7ae136d6c9f3179b94b41ad8b2cca49dd2f3414ca19` |
-| `pios-asm-v0.9.zip` | 16.452.146 bytes | `c6a4b0c13d35def5a2cc2d874f98bdb01be798a8fb40c08b56f6ff43f0067083` |
+| `pios-asm-pi3-v0.10-sd.img.xz` | 2.783.456 bytes | `5532a10aca4fe06f4047749893bb968556478708725d7ed3e92dca1a4c101290` |
+| `pios-asm-pi4-v0.10-sd.img.xz` | 2.456.344 bytes | `4d9b3e39bd43f6199a0569ee5a70cecd7249a3bfe92122f8f434936b6235f4f0` |
+| `pios-asm-pi5-v0.10-sd.img.xz` | 1.312.472 bytes | `f4ea4a9588cab7c5f0a1db49612ec805563788d973878c4017dc560568acc5e4` |
+| `pios-asm-all-v0.10-sd.img.xz` | 3.031.260 bytes | `3af4502bf4c5861e61031fd097dcfb7c3d9d63be360e626dbb354c2042ce5888` |
+| `pios-asm-v0.10.zip` | ver release | hash na página da release |
 
 ## Ordem de teste no Pi real
 
@@ -523,8 +590,10 @@ reporte a saída do primeiro passo que parar:
    parte menos certa no Pi 3; no Pi 4/Pi 5 as portas USB-A
    ainda não têm driver e devem falhar com erro claro.
 5. Cabo LAN ligado (Pi 3): DHCP ou configuração manual,
-   ping a partir do PC, E-mail contra servidor local sem
-   TLS, hora por NTP no Relógio.
+   ping a partir do PC, hora por NTP no Relógio (sem data
+   certa o TLS recusa, de propósito) e E-mail contra
+   servidor real nas portas seguras 465/993 — certificado
+   mau tem de dar erro claro, nunca cair para texto simples.
 6. Mídia com som: Música tocando MP3 e AAC, MIDI, Vídeo
    MJPEG e H.264 (MP4 e Annex B, 480p) — ouvir se o PWM
    aguenta sem falhas (Pi 3) e medir os fps reais do H.264,
@@ -533,7 +602,7 @@ reporte a saída do primeiro passo que parar:
    e a primeira linha que falhar. Sem esse registro, nada
    passa a «provado».
 
-## Limitações conhecidas (v0.9)
+## Limitações conhecidas (v0.10)
 
 - Nada testado em hardware real; Pi 5 por provar por
   inteiro (sem QEMU, sem driver de vídeo/SD/USB/Ethernet).
@@ -542,14 +611,20 @@ reporte a saída do primeiro passo que parar:
   Trocar o cartão por outro com superbloco idêntico sem
   reiniciar não é detectado; garantia do journaling em
   hardware por provar (flush interno do cartão).
-- Sem TLS: e-mail e API `.pia` só em texto simples
-  (servidores locais/de teste); HTTPS devolve erro claro.
-  SSH é só preferências guardadas — nenhum servidor escuta.
-  Wi-Fi é só interface e senha criptografada — sem driver.
+- TLS 1.3 é só cliente (sem servidor, sem certificado de
+  cliente, sem PSK/0-RTT/retoma de sessão) e **sem
+  revogação: sem OCSP nem CRL**, um certificado revogado
+  mas dentro da validade passa; sem CT/SCT; AES por tabela
+  S-box com fuga por cache possível; entropia do Pi 5
+  fraca (jitter/estado, sem RNG de hardware confirmado);
+  validade depende da data/hora (NTP). SSH é só
+  preferências guardadas — nenhum servidor escuta. Wi-Fi é
+  só interface e senha criptografada — sem driver.
 - H.264 é Constrained Baseline (perfil 66) mais o
   subconjunto CAVLC I/P dos perfis Main (77) e High (100)
   — com predição ponderada explícita e listas de escala
-  4×4 — em MP4 e Annex B, com teto de 1280×720 (720p);
+  4×4 — em MP4 e Annex B, com teto por placa (Pi 3:
+  1280×720; Pi 4/Pi 5: 3840×2160);
   CABAC, fatias B/SP/SI, entrelaçado e transformada 8×8
   devolvem erro claro. Fps reais por provar em hardware
   (meta: 480p fluido); som no jack por ouvir em hardware. AAC é AAC-LC:
@@ -576,31 +651,27 @@ reporte a saída do primeiro passo que parar:
 
 ## Roadmap, nesta fila
 
-Ordem prevista:
+Ordem prevista (o TLS entrou na v0.10):
 
-1. **TLS** — cliente TLS completo em assembly (plano em
-   `docs/plano-tls-navegador.md`), para e-mail, API `.pia` e
-   navegador; as primitivas (ChaCha20-Poly1305, X25519,
-   SHA-512, HMAC/HKDF) já estão provadas em `crypto.S`.
-2. **SSH com senha** — servidor SSH ativável nas
+1. **SSH com senha** — servidor SSH ativável nas
    Configurações, com porta escolhível e autenticação por
    usuário e senha do `guard` e dos administradores, sem
    chave RSA do cliente (a seção e as preferências já
    ficam guardadas).
-3. **Driver Wi-Fi** — driver SDIO com o firmware oficial
+2. **Driver Wi-Fi** — driver SDIO com o firmware oficial
    redistribuível e pilha WPA2/WPA3 em assembly (a
    interface completa, com lista/rolagem e a senha
    criptografada, já está pronta).
-4. **Navegador** — motor HTML/CSS/JavaScript em assembly
+3. **Navegador** — motor HTML/CSS/JavaScript em assembly
    sobre HTTPS, por fases provadas, com abas, favoritos,
    histórico e downloads para Downloads como meta — sem
    prometer a web moderna inteira numa versão só.
-5. **Limitações** — corrigir faseadamente as limitações
-   conhecidas acima (proteção
+4. **Limitações** — corrigir faseadamente as limitações
+   conhecidas acima (revogação OCSP/CRL, proteção
    de memória, hotplug USB, Bluetooth completo, streaming
    de mídia, PNG Adam7, JPEG progressivo…), até sobrar só o
    teste em hardware real.
-6. **Office** — melhoria grande do Editor de texto, da
+5. **Office** — melhoria grande do Editor de texto, da
    Planilha e das Apresentações: grade maior, fórmulas e
    formatação antes de formatos binários `.xlsx`/`.pptx`.
 
@@ -610,6 +681,12 @@ Ordem prevista:
   texto completo em `licences/LICENSE-MIT-PiOS-ASM.txt`.
 - **Fontes incluídas**: licenças livres próprias (OFL,
   DejaVu), incluídas em `licences/`.
+- **Raízes de confiança Mozilla** (`tls_roots.inc`, 121
+  certificados gerados do pacote `ca-certificates` por
+  `tools/make_tls_roots.py`): a lista/seleção da Mozilla é
+  licenciada sob a Mozilla Public License 2.0 (MPL-2.0),
+  https://www.mozilla.org/en-US/MPL/2.0/; os certificados
+  em si são dados públicos das autoridades emissoras.
 - **Firmware oficial da Raspberry Pi/Broadcom**:
   redistribuível para uso em Raspberry Pi, com as licenças
   de cada placa em `firmware/pi3/`, `firmware/pi4/` e

@@ -15,6 +15,19 @@ B/SP/SI, entrelaçado e transformada 8×8 devolvem erro claro.
 Fps e som no jack continuam por provar em hardware real. O resto
 deste documento é o plano tal como foi executado.
 
+**Teto por placa (depois da v0.9):** o teto de 1280×720 fica só
+no Pi 3. No Pi 4 e no Pi 5 o descodificador aceita até
+**3840×2160** — buffers por macrobloco e DPB (quadro atual + até
+4 referências, ≈62 MB a 4K) dimensionados por placa em tempo de
+compilação; o BSS do kernel Pi 4/Pi 5 fica abaixo do limite de
+256 MB. Provado bit a bit contra o ffmpeg no Unicorn
+(`tools/test_h264.py --fase 6 --placa 4|5`): 1920×1080 I/P e
+3840×2160 I/P com `ref=4`; acima do teto de cada placa, erro
+claro sem quadros. Fluidez/fps continuam por provar em hardware
+real — descodificar 4K não é prometer 4K fluido, e amostras
+(AU) acima de 4 MB devolvem erro claro. O resto do documento
+mantém o registo da v0.9.
+
 Estado de partida (v0.7/v0.8): o MP4 só tem parser de caixas e
 metadados (`md_mp4_parse` em `media.S`: duração, faixas, codec,
 dimensões); o aplicativo Vídeo toca MJPEG em AVI e mostra metadados

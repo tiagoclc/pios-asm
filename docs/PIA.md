@@ -1,4 +1,4 @@
-# Aplicativos .pia — formato, API e SDK (v0.9)
+# Aplicativos .pia — formato, API e SDK (v0.10)
 
 Um aplicativo `.pia` instala-se a partir do gerenciador de arquivos
 (diálogo "Instalar aplicativo? Sim/Não"), aparece na gaveta e em
@@ -114,7 +114,7 @@ Retornos negativos; `pia_error_text(codigo)` dá o texto em português
 | -13 | aplicativo protegido do sistema (não desinstala) |
 | -12 | o app recusou abrir |
 | -20 | ainda não suportado (esqueleto) |
-| -21 | HTTPS/TLS ainda não disponível |
+| -21 | (antigo: HTTPS indisponível; já não é devolvido) |
 | -22 | sem rede/IP |
 | -23 | tempo esgotado |
 | -24 | pedido/URL/argumento inválido |
@@ -122,6 +122,11 @@ Retornos negativos; `pia_error_text(codigo)` dá o texto em português
 | -26 | falha de DNS |
 | -27 | ligação recusada/erro TCP |
 | -28 | resposta HTTP inválida ou não-200 |
+| -29 | certificado expirado ou ainda não válido (verifique a data e a hora) |
+| -30 | o certificado não corresponde a este servidor |
+| -31 | certificado não confiável (cadeia/assinatura) |
+| -32 | falha na conexão segura (TLS) |
+| -33 | data/hora por acertar (sem NTP não há verificação de validade do certificado) |
 
 ## 3. Callbacks e janela do sistema
 
@@ -205,7 +210,7 @@ arquivo em UTF-8. Caminhos PiOSFS: `"/Documentos/nota.txt"`.
 | 296 | `rede_tcp_receber` | `(buf, max) -> bytes lidos (0 = nenhum ainda)` |
 | 304 | `rede_tcp_estado` | `(out12: estado 0 fechado/1 a ligar/2 estabelecido/3 a fechar, fim_do_par, erro) -> estado` |
 | 312 | `rede_tcp_fechar` | `()` fecho gracioso |
-| 320 | `rede_http_get` | `(url, buf, max, timeout_ms) -> bytes do corpo ou erro` HTTP/1.0 sobre TCP+DNS; `https://` devolve **-21** até existir TLS (a mesma chamada passa a servir). Bloqueante até ao timeout (1000…30000 ms) |
+| 320 | `rede_http_get` | `(url, buf, max, timeout_ms) -> bytes do corpo ou erro` HTTP/1.0 sobre DNS+TCP; `https://` usa TLS 1.3 com SNI e verificação do certificado contra o nome do servidor (porta 443 por padrão). Certificado inválido devolve -29/-30/-31, nunca é aceito em silêncio nem refeito em `http://`. Bloqueante até ao timeout (1000…30000 ms) |
 | 328 | `bluetooth_estado` | `(out40) -> presente` campos: presente, energia, hci_versão, hci_rev, lmp_versão, fabricante, endereço[6], suporte |
 | 336 | `bluetooth_sondar` | `() -> 0 ok, 1 sem resposta HCI` (reset/versão/endereço) |
 | 344 | `bluetooth_procurar` | `(out, max) -> -20` esqueleto HCI: sem patchram, sem pareamento nem dados — estado honesto, sem fingir |
@@ -347,8 +352,12 @@ são compilados, empacotados e executados na prova.
   com prova em QEMU antes de hardware.
 - Callback que nunca retorna bloqueia o ambiente (sem preempção);
   `sair` só funciona dentro de callbacks.
-- Bluetooth esqueleto HCI; HTTPS/TLS ainda não existe (-21);
-  sem relógio de data; notificações são fila de 1 para o gestor.
+- Bluetooth esqueleto HCI; sem relógio de data (a validade
+  do certificado depende da data/hora configuradas e do
+  NTP); notificações são fila de 1 para o gestor.
+- `rede_http_get` é HTTP/1.0 simples: sem redirecionamentos
+  (3xx devolve -28), sem `Transfer-Encoding: chunked`, sem
+  cookies nem autenticação; o corpo é truncado ao buffer.
 - Nada disto foi testado em hardware real (sem Pi 3 físico no
   ambiente): a prova é em Unicorn (`tools/test_pia.py`), com disco
   PiOSFS v3 em memória e mocks de desenho/som/rede/Bluetooth.
@@ -358,17 +367,23 @@ são compilados, empacotados e executados na prova.
 
 ```sh
 python3 tools/test_pia.py
+python3 tools/test_tls_integracao.py
 ```
 
 Parse válido/inválido (magic, truncado, API, checksum, nome, entrada,
 ícone), instalar/reinstalar/listar/registo/ícone, abrir e desenhar com
 widgets, cliques (som, alternador, deslizante, rede HTTP com mock
 TCP/DNS), teclas, fechar limpo com registos/pilha preservados,
-HTTPS/Bluetooth/notificação/relógio/estado de rede, exemplo em C
+Bluetooth/notificação/relógio/estado de rede, exemplo em C
 compilado+empacotado+aberto, desinstalar e fsck do PiOSFS.
+A integração TLS (HTTPS na API, e-mail seguro, imagens
+HTTPS e mensagens de certificado) prova-se em
+`tools/test_tls_integracao.py`, com a camada TLS substituída
+por um dublê que regista as chamadas: prova a integração,
+não o handshake nem a verificação de certificados.
 
 
-## 12. Aplicativos de fábrica v0.9
+## 12. Aplicativos de fábrica v0.10
 
 18 apps de fábrica, todos com pacote `.pia` real em
 `factory-apps/pacotes/`, pré-instalados em
