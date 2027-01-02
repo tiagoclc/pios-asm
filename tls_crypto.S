@@ -1,6 +1,7 @@
 .section .text,"ax",@progbits
 // ============================================================
-// tls_crypto.S - Criptografia para o cliente TLS 1.3 (v0.10),
+// tls_crypto.S - Criptografia para o cliente TLS 1.3 (v0.10)
+// e assinatura Ed25519 para o SSH (v0.11),
 // assembly AArch64 proprio, sem dependencias de outros
 // ficheiros. Provado em tools/test_tls_crypto.py (Unicorn,
 // vetores NIST/RFC + referencias independentes em Python).
@@ -60,14 +61,23 @@
 //   (alias rsa_verify_pkcs1 = rsa_pkcs1_verify,
 //          rsa_verify_pss   = rsa_pss_verify)
 //
-// Ed25519 (RFC 8032, verificacao cofactorless):
+// Ed25519 (RFC 8032; verificacao cofactorless):
+//   ed25519_public(x0=seed32,x1=pub32) -> 0
+//   ed25519_sign(x0=seed32,x1=msg,x2=len,x3=sig64) -> 0
 //   ed25519_verify(x0=pub32,x1=msg,x2=len,x3=sig64) -> 0/-1
-//   Rejeita S>=L, y nao canonico, A/R de ordem pequena.
+//   (aliases tls_ed25519_public/sign/verify)
+//   seed = chave privada de 32 bytes (RFC 8032); sig nao
+//   se sobrepoe a msg. Verificacao rejeita S>=L, y nao
+//   canonico, A/R de ordem pequena.
 //
 // Tempo constante onde ha segredo: ECDH/escalar NIST com
 // soma completa sempre executada + selecao por mascara,
 // Montgomery com subtracao condicional por mascara, GHASH
 // bit a bit sem desvios, comparacao de tag constante.
+// Assinatura Ed25519 idem: escalar sempre somado, reducao
+// e multiplicacao mod L com selecao por mascara, frames
+// proprios limpos a saida (temporarios dos helpers de
+// ponto/Montgomery nao; sem auditoria de canais).
 // LIMITES honestos: AES por tabela S-box (fuga por cache,
 // sem instrucoes AES: Pi 3/Cortex-A53 nao as tem); sem
 // auditoria de canais laterais; pilha maxima ~5 KB (RSA
@@ -4469,6 +4479,416 @@ tls_ed25519_verify:
     ldp     x21, x22, [sp, #16]
     ldp     x19, x20, [sp]
     add     sp, sp, #1792
+    ret
+
+// ============================================================
+// Ed25519 assinatura (RFC 8032, v0.11, para o SSH)
+// Reusa tc_ed_setup/tc_ed_scalarmul (e, por baixo,
+// tc_ed_add/tc_ed_dbl) da verificacao acima.
+// Provado em tools/test_ssh_crypto.py (Unicorn, vetores
+// RFC 8032 TEST 1/2/3 + referencia Python independente).
+// ============================================================
+
+// tc_ed_base: x0=dst(128) x1=edctx -> B estendido (Montgomery)
+// frame 96: regs[0..47] t48
+tc_ed_base:
+    sub     sp, sp, #96
+    stp     x19, x20, [sp]
+    str     x30, [sp, #16]
+    mov     x19, x0
+    mov     x20, x1
+    mov     x0, x19
+    mov     x1, #16
+    bl      tc_bn_zero
+    mov     x0, x19                 // Bx mont
+    ldr     x1, =tc_ed_bx
+    mov     x2, x20
+    bl      tc_mont_to
+    add     x0, x19, #32            // By mont
+    ldr     x1, =tc_ed_by
+    mov     x2, x20
+    bl      tc_mont_to
+    add     x0, sp, #48             // t=1
+    mov     x1, #4
+    bl      tc_bn_zero
+    mov     x9, #1
+    str     x9, [sp, #48]
+    add     x0, x19, #64            // Z=mont(1)
+    add     x1, sp, #48
+    mov     x2, x20
+    bl      tc_mont_to
+    add     x0, x19, #96            // T=Bx*By
+    mov     x1, x19
+    add     x2, x19, #32
+    mov     x3, x20
+    bl      tc_mont_mul
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp]
+    add     sp, sp, #96
+    ret
+
+// tc_ed_compress: x0=dst32 x1=P(128 estendido) x2=edctx
+// dst = y afim little-endian, bit 255 = sinal de x afim.
+// frame 192: regs[0..47] zinv48 x80 y112 (mont -> normal)
+tc_ed_compress:
+    sub     sp, sp, #192
+    stp     x19, x20, [sp]
+    stp     x21, x30, [sp, #16]
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, x2
+    add     x0, sp, #48             // zinv = Z^-1 (mont)
+    add     x1, x20, #64
+    mov     x2, x21
+    bl      tc_bn_invmod_mont
+    add     x0, sp, #80             // x = X*zinv (mont)
+    mov     x1, x20
+    add     x2, sp, #48
+    mov     x3, x21
+    bl      tc_mont_mul
+    add     x0, sp, #112            // y = Y*zinv (mont)
+    add     x1, x20, #32
+    add     x2, sp, #48
+    mov     x3, x21
+    bl      tc_mont_mul
+    add     x0, sp, #80             // x normal
+    mov     x1, x0
+    mov     x2, x21
+    bl      tc_mont_from
+    add     x0, sp, #112            // y normal
+    mov     x1, x0
+    mov     x2, x21
+    bl      tc_mont_from
+    mov     x0, x19                 // dst = y LE
+    mov     x1, #32
+    add     x2, sp, #112
+    mov     x3, #4
+    bl      tc_bn_to_le
+    ldr     x9, [sp, #80]           // sinal = x&1
+    and     w9, w9, #1
+    lsl     w9, w9, #7
+    ldrb    w10, [x19, #31]
+    orr     w10, w10, w9
+    strb    w10, [x19, #31]
+    ldp     x21, x30, [sp, #16]
+    ldp     x19, x20, [sp]
+    add     sp, sp, #192
+    ret
+
+// tc_ed_reduce_l: x0=dst(4 limbs) x1=src x2=len (bytes)
+// dst = int_le(src) mod L, bit a bit do topo. Selecao por
+// mascara, sem desvio dependente dos bits (src pode ser
+// segredo: hash do prefixo, a com clamp).
+// frame 96: regs[0..47] tmp48
+tc_ed_reduce_l:
+    sub     sp, sp, #96
+    stp     x19, x20, [sp]
+    stp     x21, x30, [sp, #16]
+    mov     x19, x0
+    mov     x20, x1
+    lsl     x21, x2, #3             // bits
+    mov     x0, x19
+    mov     x1, #4
+    bl      tc_bn_zero
+    sub     x21, x21, #1            // i = bits-1
+1:  cmp     x21, #0
+    b.lt    9f
+    mov     x9, #0                  // dst <<= 1 (carry x9)
+    mov     x10, #0                 // j
+2:  cmp     x10, #4
+    b.ge    3f
+    ldr     x11, [x19, x10, lsl #3]
+    lsr     x12, x11, #63
+    lsl     x11, x11, #1
+    orr     x11, x11, x9
+    str     x11, [x19, x10, lsl #3]
+    mov     x9, x12
+    add     x10, x10, #1
+    b       2b
+3:  lsr     x10, x21, #3            // bit i de src
+    ldrb    w11, [x20, x10]
+    and     x12, x21, #7
+    lsr     w11, w11, w12
+    and     w11, w11, #1
+    ldr     x12, [x19]
+    orr     x12, x12, x11
+    str     x12, [x19]
+    add     x0, sp, #48             // tmp = dst-L
+    mov     x1, x19
+    ldr     x2, =tc_ed_l
+    mov     x3, #4
+    bl      tc_bn_sub               // w0=borrow (dst<L)
+    eor     w9, w0, #1              // 1 se dst>=L
+    neg     x3, x9                  // mascara
+    mov     x0, x19
+    add     x1, sp, #48
+    mov     x2, x19
+    mov     x4, #4
+    bl      tc_bn_select            // dst = dst>=L ? tmp : dst
+    sub     x21, x21, #1
+    b       1b
+9:  ldp     x21, x30, [sp, #16]
+    ldp     x19, x20, [sp]
+    add     sp, sp, #96
+    ret
+
+// tc_ed_addmod_l: x0=dst x1=a x2=b (a,b<L) -> (a+b) mod L
+// frame 64: regs[0..31] lctx32 (mod/nlimbs p/ tc_bn_addmod)
+tc_ed_addmod_l:
+    sub     sp, sp, #64
+    str     x30, [sp]
+    ldr     x9, =tc_ed_l
+    str     x9, [sp, #32]
+    mov     x9, #4
+    str     x9, [sp, #40]
+    add     x3, sp, #32
+    bl      tc_bn_addmod
+    ldr     x30, [sp]
+    add     sp, sp, #64
+    ret
+
+// tc_ed_mulmod_l: x0=dst x1=a x2=b (a,b<L) -> a*b mod L
+// Dobro-e-soma bit a bit com selecao por mascara; dst pode
+// ser a ou b (so escrito no fim, de res).
+// frame 160: regs[0..63] res64 tmp96
+tc_ed_mulmod_l:
+    sub     sp, sp, #160
+    stp     x19, x20, [sp]
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0                 // dst
+    mov     x20, x1                 // a
+    mov     x21, x2                 // b
+    add     x0, sp, #64
+    mov     x1, #4
+    bl      tc_bn_zero              // res=0
+    mov     x22, #252               // b<L<2^253
+1:  cmp     x22, #0
+    b.lt    9f
+    add     x0, sp, #64             // res=2*res
+    mov     x1, x0
+    mov     x2, x0
+    bl      tc_ed_addmod_l
+    add     x0, sp, #96             // tmp=res+a
+    add     x1, sp, #64
+    mov     x2, x20
+    bl      tc_ed_addmod_l
+    lsr     x9, x22, #6             // bit i de b
+    ldr     x10, [x21, x9, lsl #3]
+    and     x11, x22, #63
+    lsr     x10, x10, x11
+    and     x10, x10, #1
+    neg     x3, x10                 // mascara
+    add     x0, sp, #64
+    add     x1, sp, #96
+    mov     x2, x0
+    mov     x4, #4
+    bl      tc_bn_select            // res = bit ? tmp : res
+    sub     x22, x22, #1
+    b       1b
+9:  mov     x0, x19
+    add     x1, sp, #64
+    mov     x2, #4
+    bl      tc_bn_copy
+    add     x0, sp, #64             // limpar res/tmp
+    mov     x1, #64
+    bl      tc_bzero
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp]
+    add     sp, sp, #160
+    ret
+
+// tc_ed_derive: x0=seed32 x1=a(4 limbs) x2=prefixo32
+//               x3=pub32 x4=edctx
+// h=SHA512(seed); a=clamp(h[0..31]) (bits 0-2 e 255 limpos,
+// bit 254 posto); prefixo=h[32..63]; pub=comprime([a]B).
+// h/A/B limpos a saida; a/prefixo sao do chamador (segredo).
+// frame 384: regs[0..63] h64 A128 B256
+tc_ed_derive:
+    sub     sp, sp, #384
+    stp     x19, x20, [sp]
+    stp     x21, x22, [sp, #16]
+    stp     x23, x30, [sp, #32]
+    mov     x19, x0                 // seed
+    mov     x20, x1                 // a
+    mov     x21, x2                 // prefixo
+    mov     x22, x3                 // pub
+    mov     x23, x4                 // edctx
+    mov     x0, x19                 // h=SHA512(seed)
+    mov     x1, #32
+    add     x2, sp, #64
+    bl      tls_sha512
+    add     x9, sp, #64             // clamp de h[0..31]
+    ldrb    w10, [x9]
+    and     w10, w10, #0xf8
+    strb    w10, [x9]
+    ldrb    w10, [x9, #31]
+    and     w10, w10, #0x3f
+    orr     w10, w10, #0x40
+    strb    w10, [x9, #31]
+    mov     x0, x21                 // prefixo=h[32..63]
+    add     x1, sp, #96
+    mov     x2, #32
+    bl      tc_memcpy
+    mov     x0, x20                 // a limbs (LE)
+    mov     x1, #4
+    add     x2, sp, #64
+    mov     x3, #32
+    bl      tc_bn_from_le
+    add     x0, sp, #256            // B
+    mov     x1, x23
+    bl      tc_ed_base
+    add     x0, sp, #128            // A=[a]B (a<2^255)
+    mov     x1, x20
+    add     x2, sp, #256
+    mov     x3, x23
+    mov     x4, #255
+    bl      tc_ed_scalarmul
+    mov     x0, x22                 // pub=comprime(A)
+    add     x1, sp, #128
+    mov     x2, x23
+    bl      tc_ed_compress
+    add     x0, sp, #64             // limpar h/A/B
+    mov     x1, #320
+    bl      tc_bzero
+    ldp     x23, x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp]
+    add     sp, sp, #384
+    ret
+
+// ed25519_public: x0=seed32 x1=pub32 -> w0=0
+// frame 384: regs[0..63] edctx64(256) a320 prefixo352
+ed25519_public:
+tls_ed25519_public:
+    sub     sp, sp, #384
+    stp     x19, x20, [sp]
+    str     x30, [sp, #16]
+    mov     x19, x0                 // seed
+    mov     x20, x1                 // pub
+    add     x0, sp, #64
+    bl      tc_ed_setup
+    mov     x0, x19
+    add     x1, sp, #320            // a (descartado)
+    add     x2, sp, #352            // prefixo (descartado)
+    mov     x3, x20
+    add     x4, sp, #64
+    bl      tc_ed_derive
+    add     x0, sp, #64             // limpar edctx/a/prefixo
+    mov     x1, #320
+    bl      tc_bzero
+    mov     w0, #0
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp]
+    add     sp, sp, #384
+    ret
+
+// ed25519_sign: x0=seed32 x1=msg x2=len x3=sig64 -> w0=0
+// r=SHA512(prefixo||msg) mod L; R=[r]B;
+// k=SHA512(R||A||msg) mod L; S=(r+k*a) mod L, com a reduzido
+// mod L antes (a com clamp pode ser >L). sig=R||S (LE).
+// frame 1152: regs[0..63] edctx64(256) a320 prefixo352
+//   pub384 renc416 hash448(64) r512 k544 ared576 ka608
+//   S640 Rpoint672 Bpoint800 hctx928(208)
+ed25519_sign:
+tls_ed25519_sign:
+    sub     sp, sp, #1152
+    stp     x19, x20, [sp]
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0                 // seed
+    mov     x20, x1                 // msg
+    mov     x21, x2                 // len
+    mov     x22, x3                 // sig
+    add     x0, sp, #64
+    bl      tc_ed_setup
+    mov     x0, x19                 // a/prefixo/pub de seed
+    add     x1, sp, #320
+    add     x2, sp, #352
+    add     x3, sp, #384
+    add     x4, sp, #64
+    bl      tc_ed_derive
+    add     x0, sp, #928            // r=SHA512(prefixo||msg)
+    bl      tls_sha512_init
+    add     x0, sp, #928
+    add     x1, sp, #352
+    mov     x2, #32
+    bl      tc_hash_update
+    add     x0, sp, #928
+    mov     x1, x20
+    mov     x2, x21
+    bl      tc_hash_update
+    add     x0, sp, #928
+    add     x1, sp, #448
+    bl      tc_hash_final
+    add     x0, sp, #512            // r mod L
+    add     x1, sp, #448
+    mov     x2, #64
+    bl      tc_ed_reduce_l
+    add     x0, sp, #800            // B
+    add     x1, sp, #64
+    bl      tc_ed_base
+    add     x0, sp, #672            // R=[r]B (r<L<2^253)
+    add     x1, sp, #512
+    add     x2, sp, #800
+    add     x3, sp, #64
+    mov     x4, #253
+    bl      tc_ed_scalarmul
+    add     x0, sp, #416            // renc=comprime(R)
+    add     x1, sp, #672
+    add     x2, sp, #64
+    bl      tc_ed_compress
+    mov     x0, x22                 // sig[0..31]=R
+    add     x1, sp, #416
+    mov     x2, #32
+    bl      tc_memcpy
+    add     x0, sp, #928            // k=SHA512(R||A||msg)
+    bl      tls_sha512_init
+    add     x0, sp, #928
+    add     x1, sp, #416
+    mov     x2, #32
+    bl      tc_hash_update
+    add     x0, sp, #928
+    add     x1, sp, #384
+    mov     x2, #32
+    bl      tc_hash_update
+    add     x0, sp, #928
+    mov     x1, x20
+    mov     x2, x21
+    bl      tc_hash_update
+    add     x0, sp, #928
+    add     x1, sp, #448
+    bl      tc_hash_final
+    add     x0, sp, #544            // k mod L
+    add     x1, sp, #448
+    mov     x2, #64
+    bl      tc_ed_reduce_l
+    add     x0, sp, #576            // ared=a mod L (a pode
+    add     x1, sp, #320            // ser >L; limbs LE tem
+    mov     x2, #32                 // os mesmos bytes)
+    bl      tc_ed_reduce_l
+    add     x0, sp, #608            // ka=k*ared mod L
+    add     x1, sp, #544
+    add     x2, sp, #576
+    bl      tc_ed_mulmod_l
+    add     x0, sp, #640            // S=(r+ka) mod L
+    add     x1, sp, #512
+    add     x2, sp, #608
+    bl      tc_ed_addmod_l
+    add     x0, x22, #32             // sig[32..63]=S LE
+    mov     x1, #32
+    add     x2, sp, #640
+    mov     x3, #4
+    bl      tc_bn_to_le
+    add     x0, sp, #64             // limpar segredos
+    mov     x1, #1088
+    bl      tc_bzero
+    mov     w0, #0
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp]
+    add     sp, sp, #1152
     ret
 
 .section .rodata,"a",@progbits

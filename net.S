@@ -2209,6 +2209,7 @@ net_poll_ret:
     bl      tcp_tick                  // retransmissoes TCP (legado)
     bl      tcpm_tick                 // multi-ligacao + listen
     bl      ntp_tick                  // relogio pela rede (async)
+    bl      ssh_poll                  // servidor SSH (se ativado)
     mov     w0, w19
     ldr     x30, [sp, #32]
     ldp     x19, x22, [sp], #48

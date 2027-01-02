@@ -1,5 +1,5 @@
 // ============================================================
-// PiOS-ASM v0.10 - sistema operacional bare-metal para Raspberry Pi 3
+// PiOS-ASM v0.11 - sistema operacional bare-metal para Raspberry Pi 3
 // 100% assembly AArch64. Sem C, sem bibliotecas, sem Linux.
 //
 // Arranque: o firmware do Pi carrega kernel8.img em 0x80000 e
@@ -2599,7 +2599,7 @@ exec_done:
 // ------------------------------------------------------------
 .section .rodata,"a",@progbits
 msg_banner:
-    .asciz "PiOS-ASM v0.10 - Raspberry Pi 3/4/5, 100% assembly AArch64\n"
+    .asciz "PiOS-ASM v0.11 - Raspberry Pi 3/4/5, 100% assembly AArch64\n"
 msg_pi5_partial:
     .asciz "Pi 5: SD/USB/Ethernet/GPIO (RP1) e video KMS ainda sem driver; shell serie ativa. Ver docs/PLACAS.md\n"
 msg_help_hint:
