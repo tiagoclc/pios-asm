@@ -25,7 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = 0x100000
 MEM = 64 * 1024 * 1024
 SENTINEL = BASE + MEM - 0x1000
-PIA_BASE = 0x08000000
+PIA_BASE = 0x10000000
 PART2_LBA = 4096
 DISK_BYTES = 16 * 1024 * 1024
 
@@ -40,6 +40,9 @@ STUBS = r"""
 .globl print_string, print_dec
 .globl putc, strcmp, disk_buf, sector_buf, part2_lba
 .globl part2_sectors, line_buffer, arg1, arg2, data_buf, out_buf
+.globl bnet_close
+bnet_close:  // sem Navegador neste harness: pool vazio
+    ret
 sd_read_blocks:
     ldr x3, =disk_buf
     lsl x0, x0, #9

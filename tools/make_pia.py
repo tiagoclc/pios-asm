@@ -9,12 +9,12 @@ Uso:
       --versao 1.0 --autor "Eu" --descricao "..." \
       [--icone icone.argb --icone-largura 32 --icone-altura 32] \
       --saida meu-app.pia
-      Empacota um ELF AArch64 ligado em 0x08000000 (sdk/pia.ld);
+      Empacota um ELF AArch64 ligado em 0x10000000 (sdk/pia.ld);
       a entrada e o simbolo pia_entrada (ou --simbolo NOME).
   python3 tools/make_pia.py --codigo app.bin --entrada-offset 0 \
       --nome "Meu App" --saida meu-app.pia
       Empacota codigo binario cru (posicao-independente ou
-      ligado para 0x08000000).
+      ligado para 0x10000000).
 
 O icone e ARGB8888 cru (u32 por pixel, alfa 0=transparente),
 no maximo 64x64. Sem --icone, o pacote vai sem icone
@@ -28,7 +28,7 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PIA_BASE = 0x08000000
+PIA_BASE = 0x10000000
 HDR = 256
 MAX_CODE = 1048576
 
@@ -190,7 +190,7 @@ def icone_exemplo():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--elf", help="ELF AArch64 ligado em 0x08000000")
+    ap.add_argument("--elf", help="ELF AArch64 ligado em 0x10000000")
     ap.add_argument("--codigo", help="codigo binario cru")
     ap.add_argument("--entrada-offset", type=int, default=0)
     ap.add_argument("--simbolo", default="pia_entrada")

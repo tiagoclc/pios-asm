@@ -88,11 +88,11 @@ def main():
         # ---- 1. provisionamento em disco vazio ----
         k = novo_kernel({"leia-me.txt": b"ola\n"})
         nomes = nomes_gaveta(k)
-        check(len(nomes) == 18,
-              f"fabrica: 18 instalados (n={len(nomes)})")
+        check(len(nomes) == 19,
+              f"fabrica: 19 instalados (n={len(nomes)})")
         check(not ({"Mensagens","Sobre","Áudio","Audio"} & set(nomes)), "sem Mensagens/Sobre/Audio")
         check(nomes[3] == "Calculadora" and nomes[17] ==
-              "Configurações", f"ordem por id: {nomes[:5]}...")
+              "Configurações" and nomes[18] == "Navegador", f"ordem por id: {nomes[:5]}...")
         for p in ["/Sistema/Aplicativos/Calculadora.pia",
                   "/Sistema/Aplicativos/Calculadora.reg",
                   "/Sistema/Recuperação/Calculadora.pia",
@@ -172,7 +172,7 @@ def main():
               "desinstalar 2 para restaurar seletivo")
         r = k.call("pia_factory_restore")
         k.call("pia_wm_refresh")
-        check(len(nomes_gaveta(k)) == 18,
+        check(len(nomes_gaveta(k)) == 19,
               f"restaurar todos: 18 (reparados={r})")
 
         # ---- 6. menu contextual ----

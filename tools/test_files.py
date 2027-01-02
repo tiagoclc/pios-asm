@@ -110,6 +110,17 @@ draw_dec_t:
 fill_rounded_rect:
 app_raise:
 app_on_open:
+browser_open_file:
+browser_on_open:
+zf_create_path:
+zf_extract_path:
+    mov w0, #-1
+    ret
+zf_strcpy:
+zf_strcat:
+zf_strlen:
+    mov w0, #0
+    ret
 blend_squircle_rect:
 draw_button2:
 draw_line:

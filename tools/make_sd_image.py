@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Constroi a imagem completa do cartao SD do PiOS-ASM (v0.12).
+"""Constroi a imagem completa do cartao SD do PiOS-ASM (v0.13).
 
 Layout (omissao: cartao de 2 GiB; --size-gb/--size-mb muda):
   - MBR com 2 particoes
@@ -35,7 +35,7 @@ Uso:
   python3 tools/make_sd_image.py [--board pi3|pi4|pi5|all]
                                  [--size-gb 2 | --size-mb 42]
                                  [--p1-mb 33]
-                                 [--output pios-asm-pi3-v0.12-sd.img]
+                                 [--output pios-asm-pi3-v0.13-sd.img]
 
 Imagem minima de distribuicao: --p1-mb 33 --size-mb 42
 (1 MiB de alinhamento + 33 MiB FAT32 + 8 MiB PiOSFS; com o
@@ -394,7 +394,7 @@ def main():
                     help="placa da imagem (firmware/<placa>/ + kernel "
                          "dessa placa); all = cartao multi-placa")
     ap.add_argument("--output", default=None,
-                    help="omissao: ../pios-asm-<placa>-v0.12-sd.img")
+                    help="omissao: ../pios-asm-<placa>-v0.13-sd.img")
     ap.add_argument("--no-download", action="store_true")
     ap.add_argument("--size-gb", type=float, default=0,
                     help="tamanho do cartao em GiB (omissao 2)")
@@ -408,7 +408,7 @@ def main():
         set_p1_size(args.p1_mb)
     if args.output is None:
         args.output = os.path.join(
-            os.path.dirname(ROOT), f"pios-asm-{args.board}-v0.12-sd.img")
+            os.path.dirname(ROOT), f"pios-asm-{args.board}-v0.13-sd.img")
     boards = ["pi3", "pi4", "pi5"] if args.board == "all" else [args.board]
 
     with open(os.path.join(ROOT, "config.txt"), "rb") as f:

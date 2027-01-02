@@ -56,7 +56,7 @@ ocupam disco no PC; ao gravar no cartao vao a zeros).
 Layout de exemplos: os ficheiros do nivel superior da PASTA
 sao organizados em pastas em portugues (Usuário/Documentos,
 Músicas, Imagens, Vídeos, Downloads; .cfg em
-Sistema/Configurações) e cria-se a estrutura v0.12
+Sistema/Configurações) e cria-se a estrutura v0.13
 (Sistema/... + Usuário/...). Subpastas ja existentes na
 PASTA sao copiadas como estao. --layout tree copia a arvore
 tal e qual, sem organizar. A imagem nasce com a conta
@@ -128,7 +128,7 @@ def com_fabrica(tree):
         with open(sons, "rb") as f:
             tree["Sistema/Sons/alarme.mp3"] = f.read()
     tree["Sistema/Configurações/registro.txt"] = \
-        b"PiOS-ASM v0.12: aplicativos de fabrica instalados\n"
+        b"PiOS-ASM v0.13: aplicativos de fabrica instalados\n"
     return arvore_v09(tree)
 
 
@@ -557,7 +557,7 @@ def selftest():
     fab = com_fabrica({})
     pia = [q for q in fab if q.startswith("Sistema/Aplicativos/")
            and q.endswith(".pia")]
-    assert len(pia) == 18, pia
+    assert len(pia) == 19, pia
     assert "Sistema/Configurações/registro.txt" in fab
     assert "Sistema/Firmware" in fab
     assert not any("Mensagens" in q for q in fab)

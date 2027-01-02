@@ -27,10 +27,10 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = 0x80000
-MEM = 160 * 1024 * 1024
+MEM = 288 * 1024 * 1024
 SENTINEL = BASE + MEM - 0x1000
-FB = 0x09000000  # fora das 4 areas .pia (128-144MiB)
-PIA_BASE = 0x08000000
+FB = 0x0A000000  # fora do BSS (~139MiB) e das areas .pia (256-272MiB)
+PIA_BASE = 0x10000000
 PART2_LBA = 4096
 DISK_BYTES = 16 * 1024 * 1024
 SHOTS = "/tmp/piawm"
@@ -465,13 +465,13 @@ def main():
             r = k.call("pia_install", k.scratch(f"/app{i}.pia"))
             check(r in (0, 1), f"instalar app{i}.pia (r={r})")
         k.call("pia_wm_refresh")
-        check(k.word("pia_wm_count") == 22,
-              f"gaveta: 18 fabrica+4 instaladas (n={k.word('pia_wm_count')})")
-        check(k.call("pia_wm_total") == 22, "gaveta: total 18+4=22")
+        check(k.word("pia_wm_count") == 23,
+              f"gaveta: 19 fabrica+4 instaladas (n={k.word('pia_wm_count')})")
+        check(k.call("pia_wm_total") == 23, "gaveta: total 19+4=23")
         check(k.call("pia_wm_pages") == 3, "gaveta: 3 paginas")
         # indice do Teste WM na lista
         idx = None
-        for i in range(22):
+        for i in range(23):
             nome = k.cstr(syms["pia_wm_list"] + i * 96, 32)
             if nome == b"Teste WM":
                 idx = i
@@ -496,13 +496,13 @@ def main():
         k.set_word("mouse_y", cy)
         k.call("gui_click")
         check(k.word("pia_running") == 1, "clique na gaveta abriu o app")
-        check(k.byte_at("app_open", 18) == 1, "janela slot 18 aberta")
-        check(k.word("gui_focus") == 18, "janela .pia com foco")
+        check(k.byte_at("app_open", 19) == 1, "janela slot 19 aberta")
+        check(k.word("gui_focus") == 19, "janela .pia com foco")
         check(k.word("launchpad_open") == 0, "gaveta fechou ao abrir")
         check(k.cstr(syms["pia_wm_title"], 64) == b"Teste WM",
               "titulo da janela = nome do app")
         geom = struct.unpack("<4i", k.uc.mem_read(
-            syms["win_cur"] + 18 * 16, 16))
+            syms["win_cur"] + 19 * 16, 16))
         check(geom[2] == 416 and geom[3] == 344,
               f"tamanho do desc 400x300+16/44 (geom={geom})")
         check(k.word("pia_wm_min_w") == 316
@@ -516,11 +516,11 @@ def main():
         k.call("dock_rebuild")
         dock_ids = [k.byte_at("dock_ids", i)
                     for i in range(k.word("dock_n"))]
-        check(18 in dock_ids, f"dock temporario com .pia {dock_ids}")
+        check(19 in dock_ids, f"dock temporario com .pia {dock_ids}")
         k.call("alttab_open", 0)
         alt_ids = [k.byte_at("alttab_ids", i)
                    for i in range(k.word("alttab_n"))]
-        check(18 in alt_ids, f"Alt+Tab com .pia {alt_ids}")
+        check(19 in alt_ids, f"Alt+Tab com .pia {alt_ids}")
         k.set_word("alttab_active", 0)
 
         # clique press/release no conteudo (50,60 rel. conteudo)
@@ -548,21 +548,21 @@ def main():
         print("     captura:", k.shot("janela-toast"))
 
         # redimensionar + maximizar/restaurar
-        k.call("app_set_geom", 18, wx, wy, 500, 400)
+        k.call("app_set_geom", 19, wx, wy, 500, 400)
         check(k.word("pia_wm_resize_pending") == 1,
               "resize registado pelo gestor")
         k.call("pia_wm_flush_resize")
         check(ev("ev_resize_w") == 484 and ev("ev_resize_h") == 356,
               "redimensionar despachado (conteudo)")
-        k.call("app_toggle_max", 18)
+        k.call("app_toggle_max", 19)
         geom = struct.unpack("<4i", k.uc.mem_read(
-            syms["win_cur"] + 18 * 16, 16))
+            syms["win_cur"] + 19 * 16, 16))
         check(geom == (12, 40, 1000, 632)
               and ev("ev_resize_w") == 984,
               f"maximizar + resize despachado ({geom})")
-        k.call("app_toggle_max", 18)
+        k.call("app_toggle_max", 19)
         geom = struct.unpack("<4i", k.uc.mem_read(
-            syms["win_cur"] + 18 * 16, 16))
+            syms["win_cur"] + 19 * 16, 16))
         wx, wy, ww, wh = geom
 
         # tick periodico
@@ -571,16 +571,16 @@ def main():
         check(ev("ev_tick") == t0 + 1 and act == 1,
               f"tick despachado, pede redesenho (acao={act})")
 
-        # fixar generico no dock (dock.cfg ID 18)
-        k.call("dock_toggle_pin", 18)
+        # fixar generico no dock (dock.cfg ID 19)
+        k.call("dock_toggle_pin", 19)
         buf = syms["md_scratch"] + 512
         n = k.call("fs_read_file", k.scratch("/Sistema/Configurações/dock.cfg"), buf, 256)
         cfg = bytes(k.uc.mem_read(buf, max(n, 0))).decode("latin1")
-        check("18" in cfg.split(), f"dock.cfg com ID 18 ({cfg!r})")
-        k.call("dock_toggle_pin", 18)
+        check("19" in cfg.split(), f"dock.cfg com ID 19 ({cfg!r})")
+        k.call("dock_toggle_pin", 19)
         favs = [k.byte_at("dock_favorites", i)
                 for i in range(k.word("dock_fav_count"))]
-        check(18 not in favs, f"desafixar remove do dock {favs}")
+        check(19 not in favs, f"desafixar remove do dock {favs}")
 
         # um de cada vez
         r = k.call("pia_wm_open_by_name", k.scratch("App Dois"))
@@ -597,14 +597,15 @@ def main():
               "callback fechar vetou (janela fica)")
         k.call("gui_key", ord("v"))
         geom = struct.unpack("<4i", k.uc.mem_read(
-            syms["win_cur"] + 18 * 16, 16))
+            syms["win_cur"] + 19 * 16, 16))
         wx, wy, ww, wh = geom
         k.set_word("mouse_x", wx + ww - 14)
         k.set_word("mouse_y", wy + 14)
         k.call("gui_click")
-        check(k.word("pia_running") == 0
-              and k.byte_at("app_open", 18) == 0,
-              "fechar pelo X: unload + janela destruida")
+        check(k.call("pia_running_count") == 1
+              and k.byte_at("app_open", 19) == 0
+              and k.byte_at("app_open", 20) == 1,
+              "fechar pelo X: unload + janela destruida (App Dois fica)")
         check(ev("ev_close_n") >= 2, "fechar despachado")
 
         # reabrir por Configuracoes > Aplicativos (Abrir)
@@ -617,15 +618,15 @@ def main():
         print("     captura:", k.shot("config-aplicativos"))
         k.call("settings_action", 100 + di, 0)
         check(k.word("pia_running") == 1
-              and k.byte_at("app_open", 18) == 1
-              and k.word("gui_focus") == 18,
+              and k.byte_at("app_open", 19) == 1
+              and k.word("gui_focus") == 19,
               "Abrir nas Configuracoes abriu a janela .pia")
 
         # sair com retorno 2 da tecla
         k.call("gui_key", ord("q"))
-        check(k.word("pia_running") == 0
-              and k.byte_at("app_open", 18) == 0,
-              "retorno 2 fechou (fechar+unload)")
+        check(k.call("pia_running_count") == 1
+              and k.byte_at("app_open", 19) == 0,
+              "retorno 2 fechou (fechar+unload; App Dois fica)")
 
     print("FALHAS:", len(fails))
     return 1 if fails else 0

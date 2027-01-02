@@ -97,8 +97,8 @@ def main():
         send("q", 3)
         send("info\n", 3)
         text = out.decode(errors="replace")
-        check("shell com sessao responde (pios>)",
-              "pios>" in text)
+        check("shell com sessao responde (pish @PiOS:)",
+              "@PiOS:" in text)
     finally:
         p.kill()
     print("\n" + ("TODOS OK" if all(checks) else "FALHAS"))

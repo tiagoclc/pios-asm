@@ -23,6 +23,11 @@ STUBS = r"""
 .globl net_memcpy, net_memset, uptime_seconds, pia_api_http_get
 .globl md_decode_image, md_load_name, md_open_loaded
 .globl sh_load_csv, sl_load_prs, app_raise, app_on_open, editor_load
+.globl bnet_close, wcss_compute, wcss_inherit
+bnet_close:  // sem Navegador: pool vazio; CSS desligado
+wcss_compute:
+wcss_inherit:
+    ret
 font_p_tables:
     cmp w0,#1
     b.eq 1f

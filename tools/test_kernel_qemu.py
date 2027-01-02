@@ -82,7 +82,7 @@ def main():
         checks.append((name, bool(cond)))
         print(("OK  " if cond else "FALHA ") + name)
 
-    check("banner + prompt", "PiOS-ASM" in text and "pios>" in text)
+    check("banner + prompt", "PiOS-ASM" in text and "@PiOS:" in text)
     check("nucleos secundarios 3/3",
           "Nucleos secundarios online: 3/3" in text)
     check("EL1 apos descida de EL2", "Exception level: 1" in text)
@@ -101,7 +101,7 @@ def main():
           bool(re.search(r"A+B+C+A", letters)))
     check("heartbeat correu", bool(re.search(r"heartbeat=[1-9]", text)))
     check("GUI entrou e saiu (prompt depois)",
-          text.count("pios>") >= 7)
+          text.count("@PiOS:") >= 7)
     check("ntp sem rede: fallback sem RTC dito",
           "Sem RTC no Pi 3" in text)
     bad = [n for n, ok in checks if not ok]
