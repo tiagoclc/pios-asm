@@ -1,4 +1,4 @@
-# PiOS-ASM v0.12 — Raspberry Pi 3, 4 e 5, 100% assembly
+# PiOS-ASM v0.13 — Raspberry Pi 3, 4 e 5, 100% assembly
 
 Sistema operacional bare-metal em assembly AArch64 para o
 Raspberry Pi 3 (BCM2837), o Raspberry Pi 4 (BCM2711) e o
@@ -27,12 +27,17 @@ hardware, e o que cada um prova é dito sem exagero:
 | Raspberry Pi 4 | `kernel8-2711.img` | QEMU `raspi4b` + Unicorn; hardware por provar |
 | Raspberry Pi 5 | `kernel_2712.img` | Compila; **por provar** (sem máquina QEMU conhecida, sem hardware) |
 
-O Wi-Fi da v0.12 segue a mesma regra: driver escrito e
-provado no PC contra um modelo do chip e vetores
-criptográficos, **nenhuma ligação a rede real ainda** —
-e no Pi 5 ainda nem é utilizável (sem driver de cartão
-para ler o firmware e sem vídeo para as Configurações).
-Limites por placa em [`docs/WIFI.md`](docs/WIFI.md).
+O Wi-Fi segue a mesma regra: driver escrito e provado no
+PC contra um modelo do chip e vetores criptográficos,
+**nenhuma ligação a rede real ainda** — e no Pi 5 ainda
+nem é utilizável (sem driver de cartão para ler o firmware
+e sem vídeo para as Configurações). Limites por placa em
+[`docs/WIFI.md`](docs/WIFI.md). O Navegador da v0.13 idem:
+motor HTML/CSS/JavaScript e HTTP/HTTPS provados no PC
+contra respostas forjadas, **nenhum site real aberto** —
+CSS e JavaScript são subconjuntos honestos (sem flex/grid,
+sem classes/`async`/`fetch`), ver
+[`docs/NAVEGADOR.md`](docs/NAVEGADOR.md).
 
 O firmware oficial redistribuível de cada placa vive em
 pastas separadas — `firmware/pi3/`, `firmware/pi4/` e
@@ -53,22 +58,86 @@ ou Unicorn rotulado); nenhuma é foto de hardware.
   ambiente com barra superior translúcida fixa e dock
   inferior, Lixeira sozinha à direita do relógio (Unicorn
   rotulado)
+- ![Navegador](screenshots/67-unicorn-navegador-https-injetado.png)
+  Navegador com guia, cadeado e endereço HTTPS (Unicorn
+  rotulado; página injetada no emulador, sem rede real,
+  não prova TLS)
+- ![Terminal com a pish](screenshots/08-unicorn-terminal.png)
+  Terminal com a shell pish: `ls`, redireção e `zip`
+  reais (Unicorn rotulado)
 - ![início de sessão](screenshots/44-qemu-inicio-sessao.png)
   início de sessão, `guard` com senha inicial alterável
-- ![Configurações, SSH](screenshots/47-unicorn-configuracoes-ssh.png)
-  Servidor SSH ativado nas Configurações, com estado e
-  porta (Unicorn rotulado)
-- ![Vídeo H.264 com áudio](screenshots/59-unicorn-video-h264-mp4-audio.png)
-  Vídeo a tocar `video.mp4` H.264 com áudio AAC
-  sincronizado, botões de ícone e barra superior visível
-  (Unicorn rotulado)
 
 O restante das capturas — gaveta, Alt+Tab, cada aplicativo
 e cada seção das Configurações — está em
 [`screenshots/`](screenshots/).
 
-## O que a v0.12 traz
+## O que a v0.13 traz
 
+- **Navegador web próprio, o 19.º aplicativo de fábrica**
+  (`browser.S`, `browser_net.S`, `html.S`, `web_css.S`,
+  `js.S`): motor HTML com layout/ligações/imagens/tabelas/
+  formulários básicos, CSS com cascata real (seletores de
+  etiqueta/classe/`id`/compostos/descendente/filho,
+  especificidade, `!important`, herança), interpretador
+  JavaScript próprio e HTTP/1.1 + HTTPS/TLS 1.3 com
+  verificação X.509. Guias (8), voltar/avançar/recarregar,
+  endereço com cadeado, página inicial, favoritos (64),
+  histórico (128), localizar, zoom de texto, downloads para
+  Downloads (até 1 MiB), cookies persistentes por usuário,
+  cache em memória com revalidação, modo privado e
+  preferências em Configurações > Navegador (pesquisa
+  DuckDuckGo/Bing/Google; JavaScript e imagens
+  ligáveis/desligáveis). `.html`/`.htm` abrem no Navegador
+  a partir do Gerenciador de arquivos. **Limites ditos**:
+  CSS é subconjunto — **sem flex nem grid** (caem para
+  bloco, com aviso), sem `float`/`position`, animações,
+  `@media`, pseudo-classes, `var()`/`calc()` nem
+  `font-family`; JavaScript é subconjunto — sem classes,
+  `async`/`await`, Promises, `fetch`, expressões regulares,
+  módulos nem `eval`, DOM mínimo (`document.title`,
+  `getElementById`/`textContent`/`innerHTML`, `setTimeout`,
+  `console.log`); aplicações web modernas, em geral, não
+  funcionam. Rede bloqueante (interface congela até ao
+  prazo de 30 s, sem «parar» a meio), só a guia ativa tem
+  documento vivo, página até 512 KiB, sem HTTP/2/proxy,
+  formulários `multipart`/envio de arquivos recusados com
+  aviso e certificado inválido recusado sem descer para
+  HTTP. Provado no PC contra respostas forjadas e páginas
+  de teste (`tools/test_browser_net.py`,
+  `tools/test_web_css.py`, `tools/test_js.py`); **nenhum
+  site real foi aberto**. Guia em
+  [`docs/NAVEGADOR.md`](docs/NAVEGADOR.md).
+- **pish: shell própria no Terminal e na consola série**
+  (`pish.S`, `terminal.S`): sintaxe tipo bash sobre o
+  PiOSFS v4 real — listas `;`/`&&`/`||`/`&`, pipes e
+  redireções, variáveis/expansões `${...}`, aritmética
+  `$((...))`, substituição de comando, curingas,
+  `if`/`for`/`while`/`case`, funções, `test`/`[ ]`/`[[ ]]`,
+  scripts `.pish`, histórico com Ctrl+R, completar com Tab
+  e edição de linha completa. **95 comandos internos**
+  (arquivos, texto, sistema, `ping`/`ifconfig`/`ip`,
+  trabalhos cooperativos `jobs`/`fg`/`bg`/`kill`/`wait`).
+  Na série, os comandos de diagnóstico de sempre (`gui`,
+  `net`, `wifi`, `nucleo`, `reboot`…) continuam acessíveis
+  ao lado; a shell do SSH continua a pequena. **Limites
+  ditos**: não é bash — sem processos Unix nem sinais
+  POSIX, sem arrays/heredoc/substituição de processo,
+  `trap`/`getopts` não suportados, PiOSFS sem datas
+  (`ls -l` sem data), modo/dono não impostos e sem
+  ligações simbólicas; linha de 512 B, captura de
+  pipe/substituição de 32 KiB por nível, script de 32 KiB.
+  Provado no PC sobre PiOSFS v4 real com rede/aplicativos
+  simulados (`tools/test_pish.py`). Guia em
+  [`docs/PISH.md`](docs/PISH.md).
+- **ZIP próprio** (`zip.S`, `zipfile.S`): `zip`/`unzip` na
+  pish e Compactar (ZIP)/Extrair aqui no Gerenciador de
+  arquivos, com DEFLATE próprio, CRC verificado e nomes
+  inseguros recusados. Sem ZIP64, vários discos nem
+  encriptação; só *store* e *deflate*. No Gerenciador: ZIP
+  até 1 MiB, dados totais até 1 MiB, até 128 entradas.
+  Provado nos dois sentidos contra `zipfile`/`zlib` do
+  Python, incluindo arquivos hostis (`tools/test_zip.py`).
 - **Driver Wi-Fi SDIO/FullMAC completo em assembly
   próprio** (`wifi.S`, integração em `net.S`,
   criptografia em `wifi_wpa.S`): enumeração SDIO por
@@ -222,7 +291,7 @@ O restante continua das versões anteriores:
   provar em hardware** — emulador não mede tempo de placa,
   e nenhuma promessa de fps é feita antes dessa medição.
   Compensação de movimento, transformada/resíduo, deblocking
-  e conversão YUV→ecrã sem escala têm caminhos **NEON** (com
+  e conversão YUV→tela sem escala têm caminhos **NEON** (com
   reserva escalar para bordas e casos genéricos), mantendo o
   resultado bit a bit: por contagem de instruções no Unicorn
   (`tools/bench_h264.py`), o fluxo 640×480/854×480 executa
@@ -264,7 +333,7 @@ O restante continua das versões anteriores:
   pausa/procura/volume/mudo, streaming com `moov` no fim)
   em `tools/test_h264_audio.py`; **som no jack por ouvir em
   hardware real** — emulador não prova a saída física.
-- **18 aplicativos de fábrica em pacotes `.pia`**, pré-
+- **19 aplicativos de fábrica em pacotes `.pia`**, pré-
   instalados em `/Sistema/Aplicativos/`, escritos em
   assembly, desinstaláveis em Configurações > Aplicativos
   (com confirmação; somem da gaveta e do dock) e
@@ -272,7 +341,7 @@ O restante continua das versões anteriores:
   `/Sistema/Recuperação/` («Restaurar aplicativos padrão»,
   só os marcados ou todos). Editor de Texto, Calculadora,
   Campo Minado e 3D são pacotes `.pia` autônomos pela API
-  pública; os outros 14 são pacotes reais gerenciados pelo
+  pública; os outros 15 são pacotes reais gerenciados pelo
   sistema, porque dependem de motores internos sem API
   equivalente ou são protegidos. **Configurações não pode
   ser desinstalado nunca, por ninguém** — e os arquivos
@@ -352,7 +421,7 @@ O restante continua das versões anteriores:
   avançado e estado real do driver; ícone e menu da
   barra superior com estado ligado/pronto/sem driver.
   Driver, firmware, país PT, um meio de cada vez e
-  limites por placa no item da v0.12 acima e em
+  limites por placa no item do Wi-Fi acima e em
   [`docs/WIFI.md`](docs/WIFI.md).
 - **PiOSFS v4 ligado ao kernel** (ver a seção do sistema de
   arquivos): área da partição inteira em GB conforme o
@@ -400,11 +469,12 @@ O restante continua das versões anteriores:
   miniaturas, biblioteca de Vídeo e de Música com fila,
   capas e busca.
 
-## Os 18 aplicativos de fábrica
+## Os 19 aplicativos de fábrica
 
 | App | O que faz |
 |---|---|
-| Terminal | Janela informativa com os controles da GUI |
+| Terminal | Shell pish completa (95 comandos, pipes, scripts `.pish`) |
+| Navegador | HTML/CSS/JavaScript próprios, HTTP/HTTPS, guias, favoritos, downloads (subconjuntos honestos) |
 | Editor de Texto | Texto com acentos UTF-8, fontes selecionáveis, abrir/salvar |
 | Calendário | Mensal; sem RTC: base ajustável + tempo decorrido |
 | Calculadora | Operações, resto, `%`, erros explícitos |
@@ -421,11 +491,11 @@ O restante continua das versões anteriores:
 | 3D | Cubo rotativo em perspectiva |
 | Gerenciador de arquivos | Árvore, breadcrumb, menus, abrir por tipo, instalar `.pia` (protegido) |
 | Lixeira | Restaurar ou esvaziar, com confirmação (protegido) |
-| Configurações | 13 seções (abaixo); **imutável, nunca desinstala** |
+| Configurações | 14 seções (abaixo); **imutável, nunca desinstala** |
 
-Configurações tem 13 seções: Rede, Wi-Fi, Bluetooth, Som,
+Configurações tem 14 seções: Rede, Wi-Fi, Bluetooth, Som,
 Aparência, Data e hora, Armazenamento, Aplicativos,
-Fontes, Sobre, Idioma, Usuários e SSH. Preferências
+Fontes, Sobre, Idioma, Usuários, SSH e Navegador. Preferências
 persistem no PiOSFS e são restauradas na inicialização;
 sem SD ficam os padrões e salvar mostra aviso.
 
@@ -436,7 +506,7 @@ sem SD ficam os padrões e salvar mostra aviso.
   Configurações/   settings.cfg, usuarios.db, dock.cfg (imutáveis)
   Fontes/          fontes TTF/OTF instaladas pelo usuário
   Aplicativos/     só aplicativos instalados (.pia + .reg)
-  Recuperação/     cópia dos 18 aplicativos de fábrica
+  Recuperação/     cópia dos 19 aplicativos de fábrica
   Firmware/        firmware Wi-Fi oficial da placa + licenças
   Dados/           dados dos aplicativos (ex.: relogio.cfg)
   Lixeira/         arquivos excluídos, restauráveis
@@ -563,10 +633,11 @@ subsistemas em [`docs/PLACAS.md`](docs/PLACAS.md).
 ```
 boot.S hal.S gui.S apps.S files.S settings.S session.S
 users.S fs.S fs4.S sd.S usb.S usbgadget.S net.S mail.S
-html.S media.S mp3.S aac.S h264.S h264_inter.S
-h264_deblock.S h264_pslice.S fonts.S sound.S pia.S
-crypto.S tls_crypto.S tls_x509.S tls.S tls_roots.inc
-ssh.S wifi.S wifi_wpa.S
+html.S web_css.S js.S browser.S browser_net.S pish.S
+terminal.S zip.S zipfile.S media.S mp3.S aac.S h264.S
+h264_inter.S h264_deblock.S h264_pslice.S fonts.S
+sound.S pia.S crypto.S tls_crypto.S tls_x509.S tls.S
+tls_roots.inc ssh.S wifi.S wifi_wpa.S
 topbar_state.S topbar_draw.S topbar_menu.S
                    código do sistema, 100% assembly AArch64
 *.inc              dados: fontes e tabelas padrão MP3/AAC/H.264
@@ -581,12 +652,13 @@ sons/              som padrão de alarme
 firmware/pi3|pi4|pi5/  firmware oficial por placa + licenças
 licences/          MIT do projeto, OFL das fontes, Broadcom, DejaVu
 screenshots/       capturas de todas as interfaces (origem no nome)
-docs/              PIA, PLACAS, WIFI, SSH, DEPURACAO-USB,
+docs/              PIA, PLACAS, WIFI, SSH, NAVEGADOR, PISH,
+                   DEPURACAO-USB,
                    PIOSFS-V4-E-USUARIOS e notas técnicas
 tools/             ferramentas de PC: mkfs, make_pia, make_sd_image,
                    piosfs4 (modelo v4), geradores e testes test_*.py
 README.md          este arquivo
-RELEASE-v0.12.md   notas da versão
+RELEASE-v0.13.md   notas da versão
 ```
 
 ## Compilar e testar no PC
@@ -600,7 +672,7 @@ Precisa de `clang` e `ld.lld` (testes Unicorn também de
     python3 tools/test_aac.py          # AAC-LC vs ffmpeg
     python3 tools/test_h264_audio.py   # MP4 H.264+AAC/MP3 sincronizado
     python3 tools/test_mp3.py          # MP3 vs ffmpeg
-    python3 tools/test_factory_pia.py  # 18 aplicativos de fábrica
+    python3 tools/test_factory_pia.py  # 19 aplicativos de fábrica
     python3 tools/test_session.py      # início de sessão e usuários
     python3 tools/test_users.py        # permissões e pastas ocultas
     python3 tools/test_piosfs_v4.py    # modelo v4 e journaling
@@ -616,6 +688,11 @@ Precisa de `clang` e `ld.lld` (testes Unicorn também de
     python3 tools/test_wifi_wpa.py     # WPA2/WPA3 vs vetores oficiais
     python3 tools/test_wifi_firmware_imagem.py # firmware Wi-Fi nas imagens
     python3 tools/test_sdhost.py       # SDHOST Pi 3 / EMMC2 Pi 4 (modelo)
+    python3 tools/test_browser_net.py  # HTTP/HTTPS do Navegador (modelo)
+    python3 tools/test_web_css.py      # CSS/cascata (flex/grid fora, dito)
+    python3 tools/test_js.py           # interpretador JavaScript
+    python3 tools/test_pish.py         # shell pish sobre PiOSFS v4 real
+    python3 tools/test_zip.py          # ZIP/DEFLATE vs zipfile/zlib
 
 Há mais testes em `tools/test_*.py` (mídia, arquivos,
 `.pia`, rede, Wi-Fi, SSH/criptografia, placas, janela).
@@ -649,15 +726,15 @@ ver a seção do PiOSFS v4 acima.
 > apaga o disco errado. Na primeira inicialização, entre com
 > `guard` / `1234` e troque a senha quando o sistema pedir.
 
-## Pacotes da versão v0.12
+## Pacotes da versão v0.13
 
 | Pacote | Tamanho | SHA-256 |
 |---|---|---|
-| `pios-asm-pi3-v0.12-sd.img.xz` | 3.357.992 bytes | `40c0834a309e0c73d2291785e856cfb471f10e1480fec3cd4d22c62f0a793cf3` |
-| `pios-asm-pi4-v0.12-sd.img.xz` | 2.994.436 bytes | `e753cdddd74024591e2cc43344ccb41e4b959271b9359389fb56ff40c0878c25` |
-| `pios-asm-pi5-v0.12-sd.img.xz` | 1.682.688 bytes | `51149d49e22ac4d9359e8e18f82459ce23a96881f7422ea0caa89abe599dec19` |
-| `pios-asm-all-v0.12-sd.img.xz` | 3.778.240 bytes | `83b3759fc85e3c664ad929dbc94c6181789c22f267a717efa1caac61c836ec25` |
-| `pios-asm-v0.12.zip` | 22.470.076 bytes | `6977a287f6bdf64cb2dc906045aeff3c2fc37a731ea937f0a510607671e96373` |
+| `pios-asm-pi3-v0.13-sd.img.xz` | 3.437.300 bytes | `bf46edd77c407b2704ccdb42efc2b790a7d810daef7c5d4f076350adeb3ea68d` |
+| `pios-asm-pi4-v0.13-sd.img.xz` | 3.072.312 bytes | `12c3b2793d3a8a459cb60b5e317802c5fd0239e6d2d60fdd7dcf71ace689342b` |
+| `pios-asm-pi5-v0.13-sd.img.xz` | 1.760.396 bytes | `3f77fe435f7e64be1a96553d680172e9093b3a836715cdacc749a4fb28858872` |
+| `pios-asm-all-v0.13-sd.img.xz` | 3.887.152 bytes | `f62d002b89a494d0e15b5b8168c68cc4f45a7a576f08a7e12326edfff7d704c3` |
+| `pios-asm-v0.13.zip` | 24.170.882 bytes | `e4c5b3dba0791bc4e8d91d7b850348bb336717c0b11829f4e512a80e62f3d4a1` |
 
 ## Ordem de teste no Pi real
 
@@ -706,18 +783,41 @@ reporte a saída do primeiro passo que parar:
    chave do anfitrião, confirmar que usuário comum é
    recusado e que `sftp`/`scp` movem um arquivo nos dois
    sentidos.
-8. Mídia com som: Música tocando MP3 e AAC, MIDI, Vídeo
+8. Navegador e pish (com rede e hora certa por NTP):
+   abrir uma página HTTPS simples e uma HTTP, confirmar
+   cadeado/erro de certificado dito, favoritos/histórico,
+   download para Downloads e o aviso de CSS não suportado
+   numa página com flex/grid — sem esperar a web moderna.
+   No Terminal, `help`, um pipe com redireção, um script
+   `.pish`, `zip`/`unzip` de uma pasta e Ctrl+R.
+9. Mídia com som: Música tocando MP3 e AAC, MIDI, Vídeo
    MJPEG e H.264 (MP4 e Annex B, 480p) — ouvir se o PWM
    aguenta sem falhas (Pi 3) e medir os fps reais do H.264,
    que só a placa prova.
-9. Registrar placa, versão do firmware, fonte de detecção
+10. Registrar placa, versão do firmware, fonte de detecção
    e a primeira linha que falhar. Sem esse registro, nada
    passa a «provado».
 
-## Limitações conhecidas (v0.12)
+## Limitações conhecidas (v0.13)
 
 - Nada testado em hardware real; Pi 5 por provar por
   inteiro (sem QEMU, sem driver de vídeo/SD/USB/Ethernet).
+- Navegador: **CSS e JavaScript são subconjuntos** — sem
+  flex/grid, `float`/`position`, `@media`, pseudo-classes,
+  `var()`/`calc()`; sem classes, `async`/`await`, Promises,
+  `fetch`, expressões regulares, módulos, `eval` e DOM além
+  de `title`/`getElementById`/`textContent`/`innerHTML`.
+  Páginas/aplicações web modernas aparecem simplificadas ou
+  não funcionam. Rede bloqueante sem «parar» (prazo de
+  30 s), só a guia ativa tem documento vivo, página até
+  512 KiB, download até 1 MiB, sem HTTP/2/proxy/IPv6
+  literal, cookies sem lista de sufixos públicos e cache
+  só em memória. Nenhum site real aberto ainda.
+- pish sem processos Unix nem sinais POSIX (trabalhos
+  cooperativos), sem arrays/heredoc/substituição de
+  processo, `trap`/`getopts` não suportados e PiOSFS sem
+  datas/modo imposto/ligações simbólicas. ZIP sem ZIP64,
+  vários discos nem encriptação.
 - PiOSFS v4 ligado: área da partição em GB, journaling com
   recuperação.
   Trocar o cartão por outro com superbloco idêntico sem
@@ -772,21 +872,20 @@ reporte a saída do primeiro passo que parar:
 
 ## Roadmap, nesta fila
 
-Ordem prevista (o Wi-Fi entrou na v0.12):
+Ordem prevista (o navegador entrou na v0.13):
 
-1. **Navegador** — motor HTML/CSS/JavaScript em assembly
-   sobre HTTPS, por fases provadas, com abas, favoritos,
-   histórico e downloads para Downloads como meta — sem
-   prometer a web moderna inteira numa versão só.
-2. **Limitações** — corrigir faseadamente as limitações
-   conhecidas acima (SAE externo do WPA3, seletor de
-   país, revogação OCSP/CRL, proteção de memória, hotplug
-   USB, Bluetooth completo, streaming de mídia, PNG
-   Adam7, JPEG progressivo…), até sobrar só o teste em
-   hardware real.
-3. **Office** — melhoria grande do Editor de texto, da
+1. **Limitações** — corrigir faseadamente as limitações
+   conhecidas acima (SAE externo do WPA3, seletor de país,
+   revogação OCSP/CRL, subconjuntos de CSS/JavaScript do
+   Navegador, proteção de memória, hotplug USB, Bluetooth
+   completo, streaming de mídia, PNG Adam7, JPEG
+   progressivo…), até sobrar só o teste em hardware real.
+2. **Office** — melhoria grande do Editor de texto, da
    Planilha e das Apresentações: grade maior, fórmulas e
    formatação antes de formatos binários `.xlsx`/`.pptx`.
+3. **CABAC** — por fim, o CABAC do H.264 (com fatias B e
+   transformada 8×8 no mesmo horizonte), fechando os
+   perfis Main/High; é a última peça do roadmap.
 
 ## Licenças
 

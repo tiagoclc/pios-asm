@@ -54,24 +54,24 @@ negativo, sem crash e sem tocar no disco.
 
 ### Memória e entrada
 
-O código é carregado no endereço fixo reservado **`0x08000000`**
-(128 MiB), numa área de **4 MiB** (`0x08000000`–`0x08400000`). Fica
+O código é carregado no endereço fixo reservado **`0x10000000`**
+(256 MiB), numa área de **4 MiB** (`0x10000000`–`0x10400000`). Fica
 acima do kernel (carregado em `0x80000`, BSS até ~36 MiB em v0.6.2) e
 abaixo dos periféricos (`0x3F000000`) e da zona da GPU no topo da RAM
 do Pi 3. Antes de carregar, a área inteira é zerada (dados do app
 começam a zero; `.bss` pode viver depois da imagem). A pilha do app
-começa no topo da área (`0x08400000`) e cresce para baixo.
+começa no topo da área (`0x10400000`) e cresce para baixo.
 
 A entrada é chamada **uma vez** ao abrir:
 
 ```
-entrada(x0 = tabela API, x1 = 0x08000000, w2 = tamanho do código,
+entrada(x0 = tabela API, x1 = 0x10000000, w2 = tamanho do código,
         x3 = desc) -> w0 = 0 ok
 ```
 
 O app preenche `desc` (128 bytes, ver §3) e devolve 0. O código deve
 ser posição-independente (`adr`/`adrp` relativos) ou ligado para
-`0x08000000` (`sdk/pia.ld` faz isso para C/Rust). Devolver ≠ 0, ou
+`0x10000000` (`sdk/pia.ld` faz isso para C/Rust). Devolver ≠ 0, ou
 `desenhar` inválido/fora do código, recusa a abertura (-12).
 
 ### Instalação e registo
@@ -157,7 +157,7 @@ o sistema põe offset+clip antes de `desenhar`, por isso desenhar em
 (0,0) é o canto superior esquerdo do conteúdo e nada sai da janela.
 
 Até 4 apps .pia abertos ao mesmo tempo (v0.8), cada um na sua
-janela e área de 4 MiB (bases 0x08000000 + slot*0x400000). Reabrir
+janela e área de 4 MiB (bases 0x10000000 + slot*0x400000). Reabrir
 o mesmo app foca a janela existente (-11); a 5.ª instância também
 devolve -11. Slots >0 exigem código PIC (assembly com `adr`);
 pacotes C/Rust ligados absolutamente só são garantidos no slot 0.
