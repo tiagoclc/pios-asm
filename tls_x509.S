@@ -277,7 +277,8 @@ x509_int_small:
     orr     x9, x9, x11
     add     x10, x10, #1
     b       1b
-2:  ldr     x10, =0x7fffffff
+2:  movz    x10, #65535
+    movk    x10, #32767, lsl #16
     cmp     x9, x10
     b.hi    8f
     mov     x1, x9
@@ -363,7 +364,8 @@ x509_parse_time:
     cmp     w9, #59
     b.hi    .Lpt_err
     // dias do mes (w9), com bissexto em fevereiro
-    adr     x9, x509_days_in_month
+    adrp    x9, x509_days_in_month
+    add     x9, x9, :lo12:x509_days_in_month
     sub     w10, w22, #1
     ldrb    w9, [x9, x10]
     cmp     w22, #2
@@ -413,9 +415,11 @@ x509_parse_time:
     udiv    x13, x9, x11
     add     x12, x12, x13
     add     x12, x12, x10
-    ldr     x11, =719468
+    movz    x11, #64108
+    movk    x11, #10, lsl #16
     sub     x12, x12, x11       // dias desde 1970-01-01
-    ldr     x11, =86400
+    movz    x11, #20864
+    movk    x11, #1, lsl #16
     mul     x0, x12, x11
     ldr     w9, [sp, #56]
     mov     x11, #3600
@@ -442,25 +446,29 @@ x509_hash_oid:
     str     x30, [sp, #16]
     mov     x19, x0
     mov     x20, x1
-    adr     x2, x509_oid_sha256
+    adrp    x2, x509_oid_sha256
+    add     x2, x2, :lo12:x509_oid_sha256
     mov     x3, #9
     bl      x509_bytes_eq
     cbnz    w0, .Lho_256
     mov     x0, x19
     mov     x1, x20
-    adr     x2, x509_oid_sha384
+    adrp    x2, x509_oid_sha384
+    add     x2, x2, :lo12:x509_oid_sha384
     mov     x3, #9
     bl      x509_bytes_eq
     cbnz    w0, .Lho_384
     mov     x0, x19
     mov     x1, x20
-    adr     x2, x509_oid_sha512
+    adrp    x2, x509_oid_sha512
+    add     x2, x2, :lo12:x509_oid_sha512
     mov     x3, #9
     bl      x509_bytes_eq
     cbnz    w0, .Lho_512
     mov     x0, x19
     mov     x1, x20
-    adr     x2, x509_oid_sha1
+    adrp    x2, x509_oid_sha1
+    add     x2, x2, :lo12:x509_oid_sha1
     mov     x3, #5
     bl      x509_bytes_eq
     cbnz    w0, .Lho_1
@@ -485,7 +493,8 @@ x509_hash_oid:
 .macro X509_OID_CMP label, len, target
     mov     x0, x22
     mov     x1, x23
-    adr     x2, \label
+    adrp    x2, \label
+    add     x2, x2, :lo12:\label
     mov     x3, #\len
     bl      x509_bytes_eq
     cbnz    w0, \target
@@ -726,7 +735,8 @@ x509_parse_sigalg:
     mov     x10, x3
     mov     x0, x9
     mov     x1, x10
-    adr     x2, x509_oid_mgf1
+    adrp    x2, x509_oid_mgf1
+    add     x2, x2, :lo12:x509_oid_mgf1
     mov     x3, #9
     bl      x509_bytes_eq
     cbz     w0, .Lsa_pss_unsup
@@ -2567,8 +2577,10 @@ x509_verify_chain_roots:
 x509_verify_chain:
     // ldr =label (adrp+add): as raizes ficam fundo no
     // .rodata do kernel inteiro, fora do alcance do adr
-    ldr     x5, =tls_roots_data
-    ldr     x6, =tls_roots_data_end
+    adrp    x5, tls_roots_data
+    add     x5, x5, :lo12:tls_roots_data
+    adrp    x6, tls_roots_data_end
+    add     x6, x6, :lo12:tls_roots_data_end
     sub     x6, x6, x5
     b       x509_verify_chain_roots
 

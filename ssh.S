@@ -94,7 +94,8 @@ ssh_set_port:
     mov     w19, w0
     bl      ssh_port_valid
     cbz     w0, 9f
-    ldr     x0, =cfg_ssh_port
+    adrp    x0, cfg_ssh_port
+    add     x0, x0, :lo12:cfg_ssh_port
     str     w19, [x0]
     mov     w0, #0
     b       8f
@@ -105,7 +106,8 @@ ssh_set_port:
 ssh_set_enabled:
     cmp     w0, #0
     cset    w0, ne
-    ldr     x1, =cfg_ssh_on
+    adrp    x1, cfg_ssh_on
+    add     x1, x1, :lo12:cfg_ssh_on
     str     w0, [x1]
     ret
 
@@ -154,13 +156,16 @@ ssh_auth_check:
     bl      fs4_ct_equal
     cbz     w0, auth_recusa
     ldrh    w0, [x21]
-    ldr     x1, =ssh_auth_uid
+    adrp    x1, ssh_auth_uid
+    add     x1, x1, :lo12:ssh_auth_uid
     str     w0, [x1]
     ldrb    w0, [x21, #2]
-    ldr     x1, =ssh_auth_role
+    adrp    x1, ssh_auth_role
+    add     x1, x1, :lo12:ssh_auth_role
     str     w0, [x1]
     add     x0, x21, #4
-    ldr     x1, =ssh_auth_name
+    adrp    x1, ssh_auth_name
+    add     x1, x1, :lo12:ssh_auth_name
     mov     w2, #32
 2:  ldrb    w3, [x0], #1
     strb    w3, [x1], #1
@@ -171,7 +176,8 @@ ssh_auth_check:
 auth_dummy:
     mov     x0, x19
     mov     w1, w20
-    ldr     x2, =ssh_dummy_salt
+    adrp    x2, ssh_dummy_salt
+    add     x2, x2, :lo12:ssh_dummy_salt
     mov     w3, #1000
     add     x4, sp, #48
     bl      fs4_pass_hash
@@ -309,26 +315,32 @@ ssh_append_dec:                     // x0=dst w1=valor -> x0=end
 
 // ---------- parser de pacotes ----------
 ssh_parse_init:                     // x0=ptr w1=len
-    ldr     x2, =ssh_p_ptr
+    adrp    x2, ssh_p_ptr
+    add     x2, x2, :lo12:ssh_p_ptr
     str     x0, [x2]
     add     x0, x0, w1, uxtw
-    ldr     x2, =ssh_p_end
+    adrp    x2, ssh_p_end
+    add     x2, x2, :lo12:ssh_p_end
     str     x0, [x2]
-    ldr     x2, =ssh_p_err
+    adrp    x2, ssh_p_err
+    add     x2, x2, :lo12:ssh_p_err
     str     wzr, [x2]
     ret
 
 ssh_p_need:                         // w0=n -> w0=1 ok/0 erro
-    ldr     x1, =ssh_p_ptr
+    adrp    x1, ssh_p_ptr
+    add     x1, x1, :lo12:ssh_p_ptr
     ldr     x1, [x1]
-    ldr     x2, =ssh_p_end
+    adrp    x2, ssh_p_end
+    add     x2, x2, :lo12:ssh_p_end
     ldr     x2, [x2]
     add     x1, x1, w0, uxtw
     cmp     x1, x2
     b.hi    9f
     mov     w0, #1
     ret
-9:  ldr     x1, =ssh_p_err
+9:  adrp    x1, ssh_p_err
+    add     x1, x1, :lo12:ssh_p_err
     mov     w0, #1
     str     w0, [x1]
     mov     w0, #0
@@ -339,7 +351,8 @@ ssh_get_u8:
     mov     w0, #1
     bl      ssh_p_need
     cbz     w0, 9f
-    ldr     x2, =ssh_p_ptr
+    adrp    x2, ssh_p_ptr
+    add     x2, x2, :lo12:ssh_p_ptr
     ldr     x1, [x2]
     ldrb    w0, [x1], #1
     str     x1, [x2]
@@ -353,7 +366,8 @@ ssh_get_u32:
     mov     w0, #4
     bl      ssh_p_need
     cbz     w0, 9f
-    ldr     x3, =ssh_p_ptr
+    adrp    x3, ssh_p_ptr
+    add     x3, x3, :lo12:ssh_p_ptr
     ldr     x1, [x3]
     ldrb    w0, [x1]
     lsl     w0, w0, #8
@@ -386,13 +400,15 @@ ssh_get_string:
     stp     x19, x30, [sp, #-16]!
     bl      ssh_get_u32
     mov     w19, w0
-    ldr     x0, =ssh_p_err
+    adrp    x0, ssh_p_err
+    add     x0, x0, :lo12:ssh_p_err
     ldr     w0, [x0]
     cbnz    w0, 9f
     mov     w0, w19
     bl      ssh_p_need
     cbz     w0, 9f
-    ldr     x0, =ssh_p_ptr
+    adrp    x0, ssh_p_ptr
+    add     x0, x0, :lo12:ssh_p_ptr
     ldr     x1, [x0]
     add     x2, x1, w19, uxtw
     str     x2, [x0]
@@ -413,7 +429,8 @@ ssh_get_copy:
     mov     w20, w1
     bl      ssh_get_string
     mov     x21, x0
-    ldr     x0, =ssh_p_err
+    adrp    x0, ssh_p_err
+    add     x0, x0, :lo12:ssh_p_err
     ldr     w0, [x0]
     cbnz    w0, 9f
     mov     x0, x19
@@ -429,7 +446,8 @@ ssh_get_copy:
     ret
 
 ssh_parse_ok:
-    ldr     x0, =ssh_p_err
+    adrp    x0, ssh_p_err
+    add     x0, x0, :lo12:ssh_p_err
     ldr     w0, [x0]
     cmp     w0, #0
     cset    w0, eq
@@ -437,21 +455,27 @@ ssh_parse_ok:
 
 // ---------- construtor de pacotes ----------
 ssh_build_init:                     // x0=buf w1=cap
-    ldr     x2, =ssh_b_start
+    adrp    x2, ssh_b_start
+    add     x2, x2, :lo12:ssh_b_start
     str     x0, [x2]
-    ldr     x2, =ssh_b_ptr
+    adrp    x2, ssh_b_ptr
+    add     x2, x2, :lo12:ssh_b_ptr
     str     x0, [x2]
     add     x0, x0, w1, uxtw
-    ldr     x2, =ssh_b_end
+    adrp    x2, ssh_b_end
+    add     x2, x2, :lo12:ssh_b_end
     str     x0, [x2]
-    ldr     x2, =ssh_b_err
+    adrp    x2, ssh_b_err
+    add     x2, x2, :lo12:ssh_b_err
     str     wzr, [x2]
     ret
 
 ssh_put_bytes:                      // x0=ptr w1=len
-    ldr     x2, =ssh_b_ptr
+    adrp    x2, ssh_b_ptr
+    add     x2, x2, :lo12:ssh_b_ptr
     ldr     x3, [x2]
-    ldr     x4, =ssh_b_end
+    adrp    x4, ssh_b_end
+    add     x4, x4, :lo12:ssh_b_end
     ldr     x4, [x4]
     add     x5, x3, w1, uxtw
     cmp     x5, x4
@@ -465,7 +489,8 @@ ssh_put_bytes:                      // x0=ptr w1=len
     b       1b
 2:  str     x3, [x2]
     ret
-9:  ldr     x2, =ssh_b_err
+9:  adrp    x2, ssh_b_err
+    add     x2, x2, :lo12:ssh_b_err
     mov     w0, #1
     str     w0, [x2]
     ret
@@ -537,12 +562,15 @@ ssh_put_cstr:                       // x0=cstr (como string SSH)
     ret
 
 ssh_build_len:                      // -> w0=len ou -1
-    ldr     x0, =ssh_b_err
+    adrp    x0, ssh_b_err
+    add     x0, x0, :lo12:ssh_b_err
     ldr     w0, [x0]
     cbnz    w0, 9f
-    ldr     x0, =ssh_b_ptr
+    adrp    x0, ssh_b_ptr
+    add     x0, x0, :lo12:ssh_b_ptr
     ldr     x0, [x0]
-    ldr     x1, =ssh_b_start
+    adrp    x1, ssh_b_start
+    add     x1, x1, :lo12:ssh_b_start
     ldr     x1, [x1]
     sub     x0, x0, x1
     ret
@@ -551,50 +579,60 @@ ssh_build_len:                      // -> w0=len ou -1
 
 // ---------- estado / fila de saida ----------
 ssh_set_error:                      // w0=codigo
-    ldr     x1, =ssh_last_error
+    adrp    x1, ssh_last_error
+    add     x1, x1, :lo12:ssh_last_error
     str     w0, [x1]
     ret
 
 ssh_status:
     mov     w0, #0
-    ldr     x1, =ssh_listening
+    adrp    x1, ssh_listening
+    add     x1, x1, :lo12:ssh_listening
     ldr     w1, [x1]
     cbz     w1, 1f
     orr     w0, w0, #1
-1:  ldr     x1, =ssh_client_handle
+1:  adrp    x1, ssh_client_handle
+    add     x1, x1, :lo12:ssh_client_handle
     ldr     w1, [x1]
     cmp     w1, #0
     b.lt    2f
     orr     w0, w0, #2
-2:  ldr     x1, =ssh_authed
+2:  adrp    x1, ssh_authed
+    add     x1, x1, :lo12:ssh_authed
     ldr     w1, [x1]
     cbz     w1, 3f
     orr     w0, w0, #4
-3:  ldr     x1, =ssh_chan_open
+3:  adrp    x1, ssh_chan_open
+    add     x1, x1, :lo12:ssh_chan_open
     ldr     w1, [x1]
     cbz     w1, 4f
     orr     w0, w0, #8
-4:  ldr     x1, =ssh_last_error
+4:  adrp    x1, ssh_last_error
+    add     x1, x1, :lo12:ssh_last_error
     ldr     w1, [x1]
     cbz     w1, 5f
     orr     w0, w0, #16
 5:  ret
 
 ssh_tx_free:                        // -> w0 bytes livres
-    ldr     x0, =ssh_tx_len
+    adrp    x0, ssh_tx_len
+    add     x0, x0, :lo12:ssh_tx_len
     ldr     w0, [x0]
     mov     w1, #SSH_TX_SIZE
     sub     w0, w1, w0
     ret
 
 ssh_tx_compact:
-    ldr     x0, =ssh_tx_head
+    adrp    x0, ssh_tx_head
+    add     x0, x0, :lo12:ssh_tx_head
     ldr     w1, [x0]
     cbz     w1, 9f
-    ldr     x2, =ssh_tx_len
+    adrp    x2, ssh_tx_len
+    add     x2, x2, :lo12:ssh_tx_len
     ldr     w3, [x2]
     sub     w3, w3, w1              // restantes
-    ldr     x4, =ssh_tx_buf
+    adrp    x4, ssh_tx_buf
+    add     x4, x4, :lo12:ssh_tx_buf
     add     x5, x4, w1, uxtw
     mov     w6, #0
 1:  cmp     w6, w3
@@ -617,14 +655,17 @@ ssh_queue_raw:
     bl      ssh_tx_free
     cmp     w20, w0
     b.hi    9f
-    ldr     x0, =ssh_tx_buf
-    ldr     x1, =ssh_tx_len
+    adrp    x0, ssh_tx_buf
+    add     x0, x0, :lo12:ssh_tx_buf
+    adrp    x1, ssh_tx_len
+    add     x1, x1, :lo12:ssh_tx_len
     ldr     w2, [x1]
     add     x0, x0, w2, uxtw
     mov     x1, x19
     mov     w2, w20
     bl      ssh_memcpy
-    ldr     x0, =ssh_tx_len
+    adrp    x0, ssh_tx_len
+    add     x0, x0, :lo12:ssh_tx_len
     ldr     w1, [x0]
     add     w1, w1, w20
     str     w1, [x0]
@@ -638,24 +679,29 @@ ssh_queue_raw:
 ssh_flush_tx:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-1:  ldr     x0, =ssh_client_handle
+1:  adrp    x0, ssh_client_handle
+    add     x0, x0, :lo12:ssh_client_handle
     ldr     w19, [x0]
     cmp     w19, #0
     b.lt    9f
-    ldr     x0, =ssh_tx_head
+    adrp    x0, ssh_tx_head
+    add     x0, x0, :lo12:ssh_tx_head
     ldr     w20, [x0]
-    ldr     x0, =ssh_tx_len
+    adrp    x0, ssh_tx_len
+    add     x0, x0, :lo12:ssh_tx_len
     ldr     w0, [x0]
     sub     w0, w0, w20
     cbz     w0, 8f
     mov     w2, w0
     mov     w0, w19
-    ldr     x1, =ssh_tx_buf
+    adrp    x1, ssh_tx_buf
+    add     x1, x1, :lo12:ssh_tx_buf
     add     x1, x1, w20, uxtw
     bl      tcp_conn_send
     cbz     w0, 8f
     add     w20, w20, w0
-    ldr     x0, =ssh_tx_head
+    adrp    x0, ssh_tx_head
+    add     x0, x0, :lo12:ssh_tx_head
     str     w20, [x0]
     b       1b
 8:  bl      ssh_tx_compact
@@ -689,7 +735,8 @@ ssh_send_packet:
     // padlen: packet_length (1+payload+pad) multiplo de 16
     // quando cifrado AEAD (o campo de comprimento nao conta);
     // em claro, total com comprimento multiplo de 16.
-    ldr     x0, =ssh_enc_on
+    adrp    x0, ssh_enc_on
+    add     x0, x0, :lo12:ssh_enc_on
     ldr     w0, [x0]
     cbz     w0, 10f
     add     w21, w20, #1
@@ -706,7 +753,8 @@ ssh_send_packet:
 1:  add     w24, w20, w23
     add     w24, w24, #1            // packet_length
     // cabecalho+payload+padding em ssh_frame_buf
-    ldr     x0, =ssh_frame_buf
+    adrp    x0, ssh_frame_buf
+    add     x0, x0, :lo12:ssh_frame_buf
     lsr     w1, w24, #24
     strb    w1, [x0]
     lsr     w1, w24, #16
@@ -719,7 +767,8 @@ ssh_send_packet:
     mov     x1, x19
     mov     w2, w20
     bl      ssh_memcpy
-    ldr     x0, =ssh_frame_buf
+    adrp    x0, ssh_frame_buf
+    add     x0, x0, :lo12:ssh_frame_buf
     add     x0, x0, #5
     add     x0, x0, w20, uxtw
     mov     w1, #0
@@ -728,7 +777,8 @@ ssh_send_packet:
     add     w21, w24, #4            // total sem tag
     // garantir espaco na fila antes de cifrar (nao consumir
     // IV/sequencia se o pacote nao puder ser enfileirado)
-    ldr     x0, =ssh_enc_on
+    adrp    x0, ssh_enc_on
+    add     x0, x0, :lo12:ssh_enc_on
     ldr     w0, [x0]
     mov     w9, w21
     cbz     w0, 12f
@@ -743,53 +793,68 @@ ssh_send_packet:
     ldr     w9, [sp, #56]
     cmp     w0, w9
     b.lt    90f
-13: ldr     x0, =ssh_enc_on
+13: adrp    x0, ssh_enc_on
+    add     x0, x0, :lo12:ssh_enc_on
     ldr     w0, [x0]
     cbz     w0, 5f
     // AES-GCM: AAD=cabecalho, claro=frame+4, tag no fim
-    ldr     x0, =ssh_send_key
-    ldr     x1, =ssh_send_iv
-    ldr     x2, =ssh_frame_buf
+    adrp    x0, ssh_send_key
+    add     x0, x0, :lo12:ssh_send_key
+    adrp    x1, ssh_send_iv
+    add     x1, x1, :lo12:ssh_send_iv
+    adrp    x2, ssh_frame_buf
+    add     x2, x2, :lo12:ssh_frame_buf
     mov     w3, #4
     add     x4, x2, #4
     sub     w5, w21, #4
-    ldr     x6, =ssh_frame_enc
+    adrp    x6, ssh_frame_enc
+    add     x6, x6, :lo12:ssh_frame_enc
     add     x6, x6, #4
     add     x7, x6, w5, uxtw
-    ldr     x9, =ssh_send_keylen
+    adrp    x9, ssh_send_keylen
+    add     x9, x9, :lo12:ssh_send_keylen
     ldr     w9, [x9]
     cmp     w9, #16
     b.eq    2f
     bl      aes256_gcm_seal
     b       3f
 2:  bl      aes128_gcm_seal
-3:  ldr     x0, =ssh_frame_enc
-    ldr     x1, =ssh_frame_buf
+3:  adrp    x0, ssh_frame_enc
+    add     x0, x0, :lo12:ssh_frame_enc
+    adrp    x1, ssh_frame_buf
+    add     x1, x1, :lo12:ssh_frame_buf
     mov     x2, #4
     bl      ssh_memcpy
-    ldr     x0, =ssh_send_iv
+    adrp    x0, ssh_send_iv
+    add     x0, x0, :lo12:ssh_send_iv
     bl      ssh_iv_inc
-    ldr     x0, =ssh_frame_enc
+    adrp    x0, ssh_frame_enc
+    add     x0, x0, :lo12:ssh_frame_enc
     add     w1, w21, #16
     bl      ssh_queue_raw
     b       6f
-5:  ldr     x0, =ssh_frame_buf
+5:  adrp    x0, ssh_frame_buf
+    add     x0, x0, :lo12:ssh_frame_buf
     mov     w1, w21
     bl      ssh_queue_raw
 6:  cbz     w0, 7f
     bl      ssh_flush_tx
-    ldr     x0, =ssh_enc_on
+    adrp    x0, ssh_enc_on
+    add     x0, x0, :lo12:ssh_enc_on
     ldr     w0, [x0]
     cbz     w0, 61f
-    ldr     x0, =ssh_frame_enc
+    adrp    x0, ssh_frame_enc
+    add     x0, x0, :lo12:ssh_frame_enc
     add     w1, w21, #16
     bl      ssh_queue_raw
     b       62f
-61: ldr     x0, =ssh_frame_buf
+61: adrp    x0, ssh_frame_buf
+    add     x0, x0, :lo12:ssh_frame_buf
     mov     w1, w21
     bl      ssh_queue_raw
 62: cbnz    w0, 90f
-7:  ldr     x0, =ssh_seq_out
+7:  adrp    x0, ssh_seq_out
+    add     x0, x0, :lo12:ssh_seq_out
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -809,7 +874,8 @@ ssh_send_built:
     cmp     w0, #0
     b.lt    9f
     mov     w1, w0
-    ldr     x0, =ssh_pkt_buf
+    adrp    x0, ssh_pkt_buf
+    add     x0, x0, :lo12:ssh_pkt_buf
     bl      ssh_send_packet
     b       8f
 9:  mov     w0, #-1
@@ -819,7 +885,8 @@ ssh_send_built:
 ssh_build_packet:                   // w0=tipo -> builder pronto
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
-    ldr     x0, =ssh_pkt_buf
+    adrp    x0, ssh_pkt_buf
+    add     x0, x0, :lo12:ssh_pkt_buf
     mov     w1, #SSH_PKT_MAX
     bl      ssh_build_init
     mov     w0, w19
@@ -832,17 +899,22 @@ ssh_build_packet:                   // w0=tipo -> builder pronto
 ssh_test_set_host_seed:
     stp     x19, x30, [sp, #-16]!
     mov     x19, x0
-    ldr     x0, =ssh_host_seed
+    adrp    x0, ssh_host_seed
+    add     x0, x0, :lo12:ssh_host_seed
     mov     x1, x19
     mov     x2, #32
     bl      ssh_memcpy
-    ldr     x0, =ssh_host_seed
-    ldr     x1, =ssh_host_pub
+    adrp    x0, ssh_host_seed
+    add     x0, x0, :lo12:ssh_host_seed
+    adrp    x1, ssh_host_pub
+    add     x1, x1, :lo12:ssh_host_pub
     bl      ed25519_public
-    ldr     x0, =ssh_host_ready
+    adrp    x0, ssh_host_ready
+    add     x0, x0, :lo12:ssh_host_ready
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =ssh_host_test
+    adrp    x0, ssh_host_test
+    add     x0, x0, :lo12:ssh_host_test
     str     w1, [x0]
     ldp     x19, x30, [sp], #16
     ret
@@ -852,22 +924,28 @@ ssh_hostkey_load:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =ssh_host_ready
+    adrp    x0, ssh_host_ready
+    add     x0, x0, :lo12:ssh_host_ready
     ldr     w0, [x0]
     cbnz    w0, 80f
     // operacao interna: sem sessao da interface
-    ldr     x0, =users_internal
+    adrp    x0, users_internal
+    add     x0, x0, :lo12:users_internal
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =ssh_str_hostkey
-    ldr     x1, =ssh_host_file
+    adrp    x0, ssh_str_hostkey
+    add     x0, x0, :lo12:ssh_str_hostkey
+    adrp    x1, ssh_host_file
+    add     x1, x1, :lo12:ssh_host_file
     mov     w2, #64
     bl      fs_read_path
     mov     w19, w0
     cmp     w19, #56
     b.ne    2f
-    ldr     x0, =ssh_host_file
-    ldr     x1, =ssh_str_hostmagic
+    adrp    x0, ssh_host_file
+    add     x0, x0, :lo12:ssh_host_file
+    adrp    x1, ssh_str_hostmagic
+    add     x1, x1, :lo12:ssh_str_hostmagic
     mov     w2, #8
     // comparar magic
     mov     w3, #0
@@ -880,18 +958,24 @@ ssh_hostkey_load:
     add     w3, w3, #1
     b       1b
 11: // conferir SHA256(magic||seed)[0..15]
-    ldr     x0, =ssh_host_file
+    adrp    x0, ssh_host_file
+    add     x0, x0, :lo12:ssh_host_file
     mov     x1, #40
-    ldr     x2, =ssh_tmp_hash
+    adrp    x2, ssh_tmp_hash
+    add     x2, x2, :lo12:ssh_tmp_hash
     bl      fs4_sha256
-    ldr     x0, =ssh_tmp_hash
-    ldr     x1, =ssh_host_file
+    adrp    x0, ssh_tmp_hash
+    add     x0, x0, :lo12:ssh_tmp_hash
+    adrp    x1, ssh_host_file
+    add     x1, x1, :lo12:ssh_host_file
     add     x1, x1, #40
     mov     w2, #16
     bl      fs4_ct_equal
     cbz     w0, 90f
-    ldr     x0, =ssh_host_seed
-    ldr     x1, =ssh_host_file
+    adrp    x0, ssh_host_seed
+    add     x0, x0, :lo12:ssh_host_seed
+    adrp    x1, ssh_host_file
+    add     x1, x1, :lo12:ssh_host_file
     add     x1, x1, #8
     mov     x2, #32
     bl      ssh_memcpy
@@ -899,48 +983,66 @@ ssh_hostkey_load:
 2:  cmp     w19, #0
     b.ge    90f                     // existe mas invalido: nao regenerar
     // gerar nova
-    ldr     x0, =ssh_host_seed
+    adrp    x0, ssh_host_seed
+    add     x0, x0, :lo12:ssh_host_seed
     mov     w1, #32
     bl      tls_entropy
     cbnz    w0, 90f
-    ldr     x0, =ssh_str_system
+    adrp    x0, ssh_str_system
+    add     x0, x0, :lo12:ssh_str_system
     bl      fs_mkdir
-    ldr     x0, =ssh_str_sshdir
+    adrp    x0, ssh_str_sshdir
+    add     x0, x0, :lo12:ssh_str_sshdir
     bl      fs_mkdir
-    ldr     x0, =ssh_host_file
-    ldr     x1, =ssh_str_hostmagic
+    adrp    x0, ssh_host_file
+    add     x0, x0, :lo12:ssh_host_file
+    adrp    x1, ssh_str_hostmagic
+    add     x1, x1, :lo12:ssh_str_hostmagic
     mov     x2, #8
     bl      ssh_memcpy
-    ldr     x0, =ssh_host_file
+    adrp    x0, ssh_host_file
+    add     x0, x0, :lo12:ssh_host_file
     add     x0, x0, #8
-    ldr     x1, =ssh_host_seed
+    adrp    x1, ssh_host_seed
+    add     x1, x1, :lo12:ssh_host_seed
     mov     x2, #32
     bl      ssh_memcpy
-    ldr     x0, =ssh_host_file
+    adrp    x0, ssh_host_file
+    add     x0, x0, :lo12:ssh_host_file
     mov     x1, #40
-    ldr     x2, =ssh_tmp_hash
+    adrp    x2, ssh_tmp_hash
+    add     x2, x2, :lo12:ssh_tmp_hash
     bl      fs4_sha256
-    ldr     x0, =ssh_host_file
+    adrp    x0, ssh_host_file
+    add     x0, x0, :lo12:ssh_host_file
     add     x0, x0, #40
-    ldr     x1, =ssh_tmp_hash
+    adrp    x1, ssh_tmp_hash
+    add     x1, x1, :lo12:ssh_tmp_hash
     mov     x2, #16
     bl      ssh_memcpy
-    ldr     x0, =ssh_str_hostkey
-    ldr     x1, =ssh_host_file
+    adrp    x0, ssh_str_hostkey
+    add     x0, x0, :lo12:ssh_str_hostkey
+    adrp    x1, ssh_host_file
+    add     x1, x1, :lo12:ssh_host_file
     mov     w2, #56
     bl      fs_write_path
     cbnz    w0, 90f
-5:  ldr     x0, =users_internal
+5:  adrp    x0, users_internal
+    add     x0, x0, :lo12:users_internal
     str     wzr, [x0]
-    ldr     x0, =ssh_host_seed
-    ldr     x1, =ssh_host_pub
+    adrp    x0, ssh_host_seed
+    add     x0, x0, :lo12:ssh_host_seed
+    adrp    x1, ssh_host_pub
+    add     x1, x1, :lo12:ssh_host_pub
     bl      ed25519_public
-    ldr     x0, =ssh_host_ready
+    adrp    x0, ssh_host_ready
+    add     x0, x0, :lo12:ssh_host_ready
     mov     w1, #1
     str     w1, [x0]
 80: mov     w0, #0
     b       99f
-90: ldr     x0, =users_internal
+90: adrp    x0, users_internal
+    add     x0, x0, :lo12:users_internal
     str     wzr, [x0]
     mov     w0, #10
     bl      ssh_set_error
@@ -955,39 +1057,50 @@ ssh_hostkey_load:
 ssh_host_blob:
     sub     sp, sp, #64
     stp     x19, x30, [sp]
-    ldr     x0, =ssh_b_start
+    adrp    x0, ssh_b_start
+    add     x0, x0, :lo12:ssh_b_start
     ldr     x0, [x0]
     str     x0, [sp, #16]
-    ldr     x0, =ssh_b_ptr
+    adrp    x0, ssh_b_ptr
+    add     x0, x0, :lo12:ssh_b_ptr
     ldr     x0, [x0]
     str     x0, [sp, #24]
-    ldr     x0, =ssh_b_end
+    adrp    x0, ssh_b_end
+    add     x0, x0, :lo12:ssh_b_end
     ldr     x0, [x0]
     str     x0, [sp, #32]
-    ldr     x0, =ssh_b_err
+    adrp    x0, ssh_b_err
+    add     x0, x0, :lo12:ssh_b_err
     ldr     w0, [x0]
     str     w0, [sp, #40]
-    ldr     x0, =ssh_host_blob_buf
+    adrp    x0, ssh_host_blob_buf
+    add     x0, x0, :lo12:ssh_host_blob_buf
     mov     w1, #128
     bl      ssh_build_init
-    ldr     x0, =ssh_str_ed25519
+    adrp    x0, ssh_str_ed25519
+    add     x0, x0, :lo12:ssh_str_ed25519
     bl      ssh_put_cstr
-    ldr     x0, =ssh_host_pub
+    adrp    x0, ssh_host_pub
+    add     x0, x0, :lo12:ssh_host_pub
     mov     w1, #32
     bl      ssh_put_string
     bl      ssh_build_len
     mov     w19, w0
     ldr     x0, [sp, #16]
-    ldr     x1, =ssh_b_start
+    adrp    x1, ssh_b_start
+    add     x1, x1, :lo12:ssh_b_start
     str     x0, [x1]
     ldr     x0, [sp, #24]
-    ldr     x1, =ssh_b_ptr
+    adrp    x1, ssh_b_ptr
+    add     x1, x1, :lo12:ssh_b_ptr
     str     x0, [x1]
     ldr     x0, [sp, #32]
-    ldr     x1, =ssh_b_end
+    adrp    x1, ssh_b_end
+    add     x1, x1, :lo12:ssh_b_end
     str     x0, [x1]
     ldr     w0, [sp, #40]
-    ldr     x1, =ssh_b_err
+    adrp    x1, ssh_b_err
+    add     x1, x1, :lo12:ssh_b_err
     str     w0, [x1]
     mov     w0, w19
     ldp     x19, x30, [sp]
@@ -1049,32 +1162,44 @@ ssh_send_kexinit:
     str     x30, [sp, #16]
     mov     w0, #20
     bl      ssh_build_packet
-    ldr     x0, =ssh_cookie
+    adrp    x0, ssh_cookie
+    add     x0, x0, :lo12:ssh_cookie
     mov     w1, #16
     bl      tls_entropy
     cbnz    w0, 9f
-    ldr     x0, =ssh_cookie
+    adrp    x0, ssh_cookie
+    add     x0, x0, :lo12:ssh_cookie
     mov     w1, #16
     bl      ssh_put_bytes
-    ldr     x0, =ssh_str_kex_list
+    adrp    x0, ssh_str_kex_list
+    add     x0, x0, :lo12:ssh_str_kex_list
     bl      ssh_put_cstr
-    ldr     x0, =ssh_str_ed25519
+    adrp    x0, ssh_str_ed25519
+    add     x0, x0, :lo12:ssh_str_ed25519
     bl      ssh_put_cstr
-    ldr     x0, =ssh_str_cipher_list
+    adrp    x0, ssh_str_cipher_list
+    add     x0, x0, :lo12:ssh_str_cipher_list
     bl      ssh_put_cstr
-    ldr     x0, =ssh_str_cipher_list
+    adrp    x0, ssh_str_cipher_list
+    add     x0, x0, :lo12:ssh_str_cipher_list
     bl      ssh_put_cstr
-    ldr     x0, =ssh_str_mac_list
+    adrp    x0, ssh_str_mac_list
+    add     x0, x0, :lo12:ssh_str_mac_list
     bl      ssh_put_cstr
-    ldr     x0, =ssh_str_mac_list
+    adrp    x0, ssh_str_mac_list
+    add     x0, x0, :lo12:ssh_str_mac_list
     bl      ssh_put_cstr
-    ldr     x0, =ssh_str_none
+    adrp    x0, ssh_str_none
+    add     x0, x0, :lo12:ssh_str_none
     bl      ssh_put_cstr
-    ldr     x0, =ssh_str_none
+    adrp    x0, ssh_str_none
+    add     x0, x0, :lo12:ssh_str_none
     bl      ssh_put_cstr
-    ldr     x0, =ssh_str_empty
+    adrp    x0, ssh_str_empty
+    add     x0, x0, :lo12:ssh_str_empty
     bl      ssh_put_cstr
-    ldr     x0, =ssh_str_empty
+    adrp    x0, ssh_str_empty
+    add     x0, x0, :lo12:ssh_str_empty
     bl      ssh_put_cstr
     mov     w0, #0
     bl      ssh_put_u8               // first_kex_packet_follows
@@ -1084,11 +1209,14 @@ ssh_send_kexinit:
     cmp     w0, #0
     b.lt    9f
     mov     w19, w0
-    ldr     x0, =ssh_i_s
-    ldr     x1, =ssh_pkt_buf
+    adrp    x0, ssh_i_s
+    add     x0, x0, :lo12:ssh_i_s
+    adrp    x1, ssh_pkt_buf
+    add     x1, x1, :lo12:ssh_pkt_buf
     mov     w2, w19
     bl      ssh_memcpy
-    ldr     x0, =ssh_i_s_len
+    adrp    x0, ssh_i_s_len
+    add     x0, x0, :lo12:ssh_i_s_len
     str     w19, [x0]
     bl      ssh_send_built
     b       8f
@@ -1120,14 +1248,16 @@ ssh_choose_cipher:
     b       2b
 3:  add     x0, x19, w21, uxtw
     sub     w1, w22, w21
-    ldr     x2, =ssh_str_aes256gcm
+    adrp    x2, ssh_str_aes256gcm
+    add     x2, x2, :lo12:ssh_str_aes256gcm
     str     w22, [sp, #40]
     bl      ssh_eq_n
     ldr     w22, [sp, #40]
     cbnz    w0, 81f
     add     x0, x19, w21, uxtw
     sub     w1, w22, w21
-    ldr     x2, =ssh_str_aes128gcm
+    adrp    x2, ssh_str_aes128gcm
+    add     x2, x2, :lo12:ssh_str_aes128gcm
     str     w22, [sp, #40]
     bl      ssh_eq_n
     ldr     w22, [sp, #40]
@@ -1155,11 +1285,13 @@ ssh_handle_kexinit:
     b.hi    90f
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =ssh_i_c
+    adrp    x0, ssh_i_c
+    add     x0, x0, :lo12:ssh_i_c
     mov     x1, x19
     mov     w2, w20
     bl      ssh_memcpy
-    ldr     x0, =ssh_i_c_len
+    adrp    x0, ssh_i_c_len
+    add     x0, x0, :lo12:ssh_i_c_len
     str     w20, [x0]
     mov     x0, x19
     mov     w1, w20
@@ -1170,7 +1302,8 @@ ssh_handle_kexinit:
     mov     w0, #16
     bl      ssh_p_need
     cbz     w0, 90f
-    ldr     x0, =ssh_p_ptr
+    adrp    x0, ssh_p_ptr
+    add     x0, x0, :lo12:ssh_p_ptr
     ldr     x1, [x0]
     add     x1, x1, #16
     str     x1, [x0]
@@ -1186,9 +1319,11 @@ ssh_handle_kexinit:
     cbz     w0, 90f
     cmp     w21, #4
     b.ge    11f
-    ldr     x0, =ssh_nl_ptr
+    adrp    x0, ssh_nl_ptr
+    add     x0, x0, :lo12:ssh_nl_ptr
     str     x22, [x0, w21, uxtw #3]
-    ldr     x0, =ssh_nl_len
+    adrp    x0, ssh_nl_len
+    add     x0, x0, :lo12:ssh_nl_len
     str     w23, [x0, w21, uxtw #2]
     b       12f
 11: cmp     w21, #6
@@ -1196,9 +1331,11 @@ ssh_handle_kexinit:
     cmp     w21, #8
     b.ge    12f
     sub     w0, w21, #2             // comp c2s->4, s2c->5
-    ldr     x1, =ssh_nl_ptr
+    adrp    x1, ssh_nl_ptr
+    add     x1, x1, :lo12:ssh_nl_ptr
     str     x22, [x1, w0, uxtw #3]
-    ldr     x1, =ssh_nl_len
+    adrp    x1, ssh_nl_len
+    add     x1, x1, :lo12:ssh_nl_len
     str     w23, [x1, w0, uxtw #2]
 12: add     w21, w21, #1
     b       1b
@@ -1208,35 +1345,46 @@ ssh_handle_kexinit:
     bl      ssh_parse_ok
     cbz     w0, 90f
     // kex
-    ldr     x0, =ssh_nl_ptr
+    adrp    x0, ssh_nl_ptr
+    add     x0, x0, :lo12:ssh_nl_ptr
     ldr     x0, [x0]
-    ldr     x1, =ssh_nl_len
+    adrp    x1, ssh_nl_len
+    add     x1, x1, :lo12:ssh_nl_len
     ldr     w1, [x1]
-    ldr     x2, =ssh_str_curve
+    adrp    x2, ssh_str_curve
+    add     x2, x2, :lo12:ssh_str_curve
     bl      ssh_list_has
     cbnz    w0, 21f
-    ldr     x0, =ssh_nl_ptr
+    adrp    x0, ssh_nl_ptr
+    add     x0, x0, :lo12:ssh_nl_ptr
     ldr     x0, [x0]
-    ldr     x1, =ssh_nl_len
+    adrp    x1, ssh_nl_len
+    add     x1, x1, :lo12:ssh_nl_len
     ldr     w1, [x1]
-    ldr     x2, =ssh_str_curve_libssh
+    adrp    x2, ssh_str_curve_libssh
+    add     x2, x2, :lo12:ssh_str_curve_libssh
     bl      ssh_list_has
     cbz     w0, 90f
 21: // host key
-    ldr     x0, =ssh_nl_ptr
+    adrp    x0, ssh_nl_ptr
+    add     x0, x0, :lo12:ssh_nl_ptr
     ldr     x0, [x0, #8]
-    ldr     x1, =ssh_nl_len
+    adrp    x1, ssh_nl_len
+    add     x1, x1, :lo12:ssh_nl_len
     ldr     w1, [x1, #4]
-    ldr     x2, =ssh_str_ed25519
+    adrp    x2, ssh_str_ed25519
+    add     x2, x2, :lo12:ssh_str_ed25519
     bl      ssh_list_has
     cbz     w0, 90f
     // cifras: escolher por direcao (recv=c2s idx2, send=s2c idx3)
     mov     w21, #2
 22: cmp     w21, #4
     b.ge    23f
-    ldr     x0, =ssh_nl_ptr
+    adrp    x0, ssh_nl_ptr
+    add     x0, x0, :lo12:ssh_nl_ptr
     ldr     x0, [x0, w21, uxtw #3]
-    ldr     x1, =ssh_nl_len
+    adrp    x1, ssh_nl_len
+    add     x1, x1, :lo12:ssh_nl_len
     ldr     w1, [x1, w21, uxtw #2]
     str     w21, [sp, #72]
     bl      ssh_choose_cipher
@@ -1244,10 +1392,12 @@ ssh_handle_kexinit:
     cbz     w0, 90f
     cmp     w21, #2
     b.ne    223f
-    ldr     x1, =ssh_pend_recv_keylen
+    adrp    x1, ssh_pend_recv_keylen
+    add     x1, x1, :lo12:ssh_pend_recv_keylen
     str     w0, [x1]
     b       224f
-223:ldr     x1, =ssh_pend_send_keylen
+223:adrp    x1, ssh_pend_send_keylen
+    add     x1, x1, :lo12:ssh_pend_send_keylen
     str     w0, [x1]
 224:add     w21, w21, #1
     b       22b
@@ -1255,11 +1405,14 @@ ssh_handle_kexinit:
     mov     w21, #4
 24: cmp     w21, #6
     b.ge    25f
-    ldr     x0, =ssh_nl_ptr
+    adrp    x0, ssh_nl_ptr
+    add     x0, x0, :lo12:ssh_nl_ptr
     ldr     x0, [x0, w21, uxtw #3]
-    ldr     x1, =ssh_nl_len
+    adrp    x1, ssh_nl_len
+    add     x1, x1, :lo12:ssh_nl_len
     ldr     w1, [x1, w21, uxtw #2]
-    ldr     x2, =ssh_str_none
+    adrp    x2, ssh_str_none
+    add     x2, x2, :lo12:ssh_str_none
     str     w21, [sp, #72]
     bl      ssh_list_has
     ldr     w21, [sp, #72]
@@ -1267,40 +1420,55 @@ ssh_handle_kexinit:
     add     w21, w21, #1
     b       24b
 25: // strict-kex?
-    ldr     x0, =ssh_nl_ptr
+    adrp    x0, ssh_nl_ptr
+    add     x0, x0, :lo12:ssh_nl_ptr
     ldr     x0, [x0]
-    ldr     x1, =ssh_nl_len
+    adrp    x1, ssh_nl_len
+    add     x1, x1, :lo12:ssh_nl_len
     ldr     w1, [x1]
-    ldr     x2, =ssh_str_strict_c
+    adrp    x2, ssh_str_strict_c
+    add     x2, x2, :lo12:ssh_str_strict_c
     bl      ssh_list_has
-    ldr     x1, =ssh_strict
+    adrp    x1, ssh_strict
+    add     x1, x1, :lo12:ssh_strict
     str     w0, [x1]
     // palpite errado a descartar?
-    ldr     x0, =ssh_discard_guess
+    adrp    x0, ssh_discard_guess
+    add     x0, x0, :lo12:ssh_discard_guess
     str     wzr, [x0]
     cbz     w24, 26f
-    ldr     x0, =ssh_nl_ptr
+    adrp    x0, ssh_nl_ptr
+    add     x0, x0, :lo12:ssh_nl_ptr
     ldr     x0, [x0]
-    ldr     x1, =ssh_nl_len
+    adrp    x1, ssh_nl_len
+    add     x1, x1, :lo12:ssh_nl_len
     ldr     w1, [x1]
-    ldr     x2, =ssh_str_curve
+    adrp    x2, ssh_str_curve
+    add     x2, x2, :lo12:ssh_str_curve
     bl      ssh_list_first_eq
     cbnz    w0, 251f
-    ldr     x0, =ssh_nl_ptr
+    adrp    x0, ssh_nl_ptr
+    add     x0, x0, :lo12:ssh_nl_ptr
     ldr     x0, [x0]
-    ldr     x1, =ssh_nl_len
+    adrp    x1, ssh_nl_len
+    add     x1, x1, :lo12:ssh_nl_len
     ldr     w1, [x1]
-    ldr     x2, =ssh_str_curve_libssh
+    adrp    x2, ssh_str_curve_libssh
+    add     x2, x2, :lo12:ssh_str_curve_libssh
     bl      ssh_list_first_eq
     cbz     w0, 252f
-251:ldr     x0, =ssh_nl_ptr
+251:adrp    x0, ssh_nl_ptr
+    add     x0, x0, :lo12:ssh_nl_ptr
     ldr     x0, [x0, #8]
-    ldr     x1, =ssh_nl_len
+    adrp    x1, ssh_nl_len
+    add     x1, x1, :lo12:ssh_nl_len
     ldr     w1, [x1, #4]
-    ldr     x2, =ssh_str_ed25519
+    adrp    x2, ssh_str_ed25519
+    add     x2, x2, :lo12:ssh_str_ed25519
     bl      ssh_list_first_eq
     cbnz    w0, 26f
-252:ldr     x0, =ssh_discard_guess
+252:adrp    x0, ssh_discard_guess
+    add     x0, x0, :lo12:ssh_discard_guess
     mov     w1, #1
     str     w1, [x0]
 26: mov     w0, #0
@@ -1319,7 +1487,8 @@ ssh_hash_string:
     str     x30, [sp, #16]
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =ssh_tmp_be32
+    adrp    x0, ssh_tmp_be32
+    add     x0, x0, :lo12:ssh_tmp_be32
     lsr     w1, w20, #24
     strb    w1, [x0]
     lsr     w1, w20, #16
@@ -1327,11 +1496,14 @@ ssh_hash_string:
     lsr     w1, w20, #8
     strb    w1, [x0, #2]
     strb    w20, [x0, #3]
-    ldr     x0, =ssh_hash_ctx
-    ldr     x1, =ssh_tmp_be32
+    adrp    x0, ssh_hash_ctx
+    add     x0, x0, :lo12:ssh_hash_ctx
+    adrp    x1, ssh_tmp_be32
+    add     x1, x1, :lo12:ssh_tmp_be32
     mov     x2, #4
     bl      tls_sha256_update
-    ldr     x0, =ssh_hash_ctx
+    adrp    x0, ssh_hash_ctx
+    add     x0, x0, :lo12:ssh_hash_ctx
     mov     x1, x19
     mov     w2, w20
     bl      tls_sha256_update
@@ -1362,10 +1534,12 @@ ssh_mpint_len:
 ssh_hash_mpint_k:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =ssh_shared
+    adrp    x0, ssh_shared
+    add     x0, x0, :lo12:ssh_shared
     bl      ssh_mpint_len
     mov     w19, w0
-    ldr     x0, =ssh_tmp_be32
+    adrp    x0, ssh_tmp_be32
+    add     x0, x0, :lo12:ssh_tmp_be32
     lsr     w1, w19, #24
     strb    w1, [x0]
     lsr     w1, w19, #16
@@ -1373,8 +1547,10 @@ ssh_hash_mpint_k:
     lsr     w1, w19, #8
     strb    w1, [x0, #2]
     strb    w19, [x0, #3]
-    ldr     x0, =ssh_hash_ctx
-    ldr     x1, =ssh_tmp_be32
+    adrp    x0, ssh_hash_ctx
+    add     x0, x0, :lo12:ssh_hash_ctx
+    adrp    x1, ssh_tmp_be32
+    add     x1, x1, :lo12:ssh_tmp_be32
     mov     x2, #4
     bl      tls_sha256_update
     cbz     w19, 9f
@@ -1382,7 +1558,8 @@ ssh_hash_mpint_k:
     mov     w20, #0
 1:  cmp     w20, #32
     b.ge    2f
-    ldr     x0, =ssh_shared
+    adrp    x0, ssh_shared
+    add     x0, x0, :lo12:ssh_shared
     ldrb    w0, [x0, x20]
     cbnz    w0, 2f
     add     w20, w20, #1
@@ -1391,12 +1568,16 @@ ssh_hash_mpint_k:
     sub     w0, w0, w20
     cmp     w19, w0
     b.le    3f
-    ldr     x0, =ssh_hash_ctx
-    ldr     x1, =ssh_zero_byte
+    adrp    x0, ssh_hash_ctx
+    add     x0, x0, :lo12:ssh_hash_ctx
+    adrp    x1, ssh_zero_byte
+    add     x1, x1, :lo12:ssh_zero_byte
     mov     x2, #1
     bl      tls_sha256_update
-3:  ldr     x0, =ssh_hash_ctx
-    ldr     x1, =ssh_shared
+3:  adrp    x0, ssh_hash_ctx
+    add     x0, x0, :lo12:ssh_hash_ctx
+    adrp    x1, ssh_shared
+    add     x1, x1, :lo12:ssh_shared
     add     x1, x1, w20, uxtw
     mov     w2, #32
     sub     w2, w2, w20
@@ -1415,10 +1596,12 @@ ssh_derive:
     mov     w21, w2
     mov     w22, #0                 // escritos
     // material inicial em ssh_derive_buf: mpintK||H||letra||session
-    ldr     x0, =ssh_shared
+    adrp    x0, ssh_shared
+    add     x0, x0, :lo12:ssh_shared
     bl      ssh_mpint_len
     mov     w9, w0
-    ldr     x10, =ssh_derive_buf
+    adrp    x10, ssh_derive_buf
+    add     x10, x10, :lo12:ssh_derive_buf
     lsr     w11, w9, #24
     strb    w11, [x10]
     lsr     w11, w9, #16
@@ -1431,7 +1614,8 @@ ssh_derive:
     mov     w11, #0
 1:  cmp     w11, #32
     b.ge    2f
-    ldr     x12, =ssh_shared
+    adrp    x12, ssh_shared
+    add     x12, x12, :lo12:ssh_shared
     ldrb    w12, [x12, x11]
     cbnz    w12, 2f
     add     w11, w11, #1
@@ -1443,33 +1627,40 @@ ssh_derive:
     strb    wzr, [x10], #1
 3:  cmp     w11, #32
     b.ge    4f
-    ldr     x12, =ssh_shared
+    adrp    x12, ssh_shared
+    add     x12, x12, :lo12:ssh_shared
     ldrb    w12, [x12, x11]
     strb    w12, [x10], #1
     add     w11, w11, #1
     b       3b
-4:  ldr     x0, =ssh_exchange_h
+4:  adrp    x0, ssh_exchange_h
+    add     x0, x0, :lo12:ssh_exchange_h
     mov     w1, #32
     mov     x2, x10
     // append manual: dst em x10
     mov     x0, x10
-    ldr     x1, =ssh_exchange_h
+    adrp    x1, ssh_exchange_h
+    add     x1, x1, :lo12:ssh_exchange_h
     mov     x2, #32
     bl      ssh_memcpy
     add     x10, x10, #32
     strb    w19, [x10], #1
     mov     x0, x10
-    ldr     x1, =ssh_session_id
+    adrp    x1, ssh_session_id
+    add     x1, x1, :lo12:ssh_session_id
     mov     x2, #32
     bl      ssh_memcpy
     add     x10, x10, #32
-    ldr     x11, =ssh_derive_buf
+    adrp    x11, ssh_derive_buf
+    add     x11, x11, :lo12:ssh_derive_buf
     sub     x10, x10, x11
     str     w10, [sp, #40]          // len inicial
     // primeiro bloco
-    ldr     x0, =ssh_derive_buf
+    adrp    x0, ssh_derive_buf
+    add     x0, x0, :lo12:ssh_derive_buf
     mov     w1, w10
-    ldr     x2, =ssh_derive_block
+    adrp    x2, ssh_derive_block
+    add     x2, x2, :lo12:ssh_derive_block
     bl      fs4_sha256
 5:  cmp     w22, w21
     b.ge    9f
@@ -1478,7 +1669,8 @@ ssh_derive:
     b.le    6f
     mov     w9, #32
 6:  add     x0, x20, w22, uxtw
-    ldr     x1, =ssh_derive_block
+    adrp    x1, ssh_derive_block
+    add     x1, x1, :lo12:ssh_derive_block
     mov     w2, w9
     str     w9, [sp, #44]
     bl      ssh_memcpy
@@ -1489,17 +1681,21 @@ ssh_derive:
     // bloco seguinte: SHA256(mpintK||H||bloco anterior)
     ldr     w10, [sp, #40]
     sub     w10, w10, #33           // ate ao fim de H
-    ldr     x0, =ssh_derive_buf
+    adrp    x0, ssh_derive_buf
+    add     x0, x0, :lo12:ssh_derive_buf
     add     x0, x0, w10, uxtw
-    ldr     x1, =ssh_derive_block
+    adrp    x1, ssh_derive_block
+    add     x1, x1, :lo12:ssh_derive_block
     mov     x2, #32
     bl      ssh_memcpy
     ldr     w10, [sp, #40]
     sub     w10, w10, #33
     add     w10, w10, #32
-    ldr     x0, =ssh_derive_buf
+    adrp    x0, ssh_derive_buf
+    add     x0, x0, :lo12:ssh_derive_buf
     mov     w1, w10
-    ldr     x2, =ssh_derive_block
+    adrp    x2, ssh_derive_block
+    add     x2, x2, :lo12:ssh_derive_block
     bl      fs4_sha256
     b       5b
 9:  ldr     x30, [sp, #32]
@@ -1510,21 +1706,27 @@ ssh_derive:
 ssh_derive_keys:
     stp     x19, x30, [sp, #-16]!
     mov     w0, #'A'
-    ldr     x1, =ssh_pend_recv_iv
+    adrp    x1, ssh_pend_recv_iv
+    add     x1, x1, :lo12:ssh_pend_recv_iv
     mov     w2, #12
     bl      ssh_derive
     mov     w0, #'B'
-    ldr     x1, =ssh_pend_send_iv
+    adrp    x1, ssh_pend_send_iv
+    add     x1, x1, :lo12:ssh_pend_send_iv
     mov     w2, #12
     bl      ssh_derive
     mov     w0, #'C'
-    ldr     x1, =ssh_pend_recv_key
-    ldr     x2, =ssh_pend_recv_keylen
+    adrp    x1, ssh_pend_recv_key
+    add     x1, x1, :lo12:ssh_pend_recv_key
+    adrp    x2, ssh_pend_recv_keylen
+    add     x2, x2, :lo12:ssh_pend_recv_keylen
     ldr     w2, [x2]
     bl      ssh_derive
     mov     w0, #'D'
-    ldr     x1, =ssh_pend_send_key
-    ldr     x2, =ssh_pend_send_keylen
+    adrp    x1, ssh_pend_send_key
+    add     x1, x1, :lo12:ssh_pend_send_key
+    adrp    x2, ssh_pend_send_keylen
+    add     x2, x2, :lo12:ssh_pend_send_keylen
     ldr     w2, [x2]
     bl      ssh_derive
     ldp     x19, x30, [sp], #16
@@ -1547,75 +1749,104 @@ ssh_handle_kexdh:
     mov     x21, x0
     bl      ssh_parse_ok
     cbz     w0, 90f
-    ldr     x0, =ssh_q_c
+    adrp    x0, ssh_q_c
+    add     x0, x0, :lo12:ssh_q_c
     mov     x1, x21
     mov     x2, #32
     bl      ssh_memcpy
-    ldr     x0, =ssh_eph_priv
+    adrp    x0, ssh_eph_priv
+    add     x0, x0, :lo12:ssh_eph_priv
     mov     w1, #32
     bl      tls_entropy
     cbnz     w0, 90f
-    ldr     x0, =ssh_q_s
-    ldr     x1, =ssh_eph_priv
-    ldr     x2, =ssh_x25519_base
+    adrp    x0, ssh_q_s
+    add     x0, x0, :lo12:ssh_q_s
+    adrp    x1, ssh_eph_priv
+    add     x1, x1, :lo12:ssh_eph_priv
+    adrp    x2, ssh_x25519_base
+    add     x2, x2, :lo12:ssh_x25519_base
     bl      crypto_x25519
     cbnz     w0, 90f
-    ldr     x0, =ssh_shared
-    ldr     x1, =ssh_eph_priv
-    ldr     x2, =ssh_q_c
+    adrp    x0, ssh_shared
+    add     x0, x0, :lo12:ssh_shared
+    adrp    x1, ssh_eph_priv
+    add     x1, x1, :lo12:ssh_eph_priv
+    adrp    x2, ssh_q_c
+    add     x2, x2, :lo12:ssh_q_c
     bl      crypto_x25519
     cbnz     w0, 90f
     // H
-    ldr     x0, =ssh_hash_ctx
+    adrp    x0, ssh_hash_ctx
+    add     x0, x0, :lo12:ssh_hash_ctx
     bl      tls_sha256_init
-    ldr     x0, =ssh_v_c
+    adrp    x0, ssh_v_c
+    add     x0, x0, :lo12:ssh_v_c
     bl      ssh_strlen
     mov     w1, w0
-    ldr     x0, =ssh_v_c
+    adrp    x0, ssh_v_c
+    add     x0, x0, :lo12:ssh_v_c
     bl      ssh_hash_string
-    ldr     x0, =ssh_str_banner
+    adrp    x0, ssh_str_banner
+    add     x0, x0, :lo12:ssh_str_banner
     bl      ssh_strlen
     mov     w1, w0
-    ldr     x0, =ssh_str_banner
+    adrp    x0, ssh_str_banner
+    add     x0, x0, :lo12:ssh_str_banner
     bl      ssh_hash_string
-    ldr     x0, =ssh_i_c
-    ldr     x1, =ssh_i_c_len
+    adrp    x0, ssh_i_c
+    add     x0, x0, :lo12:ssh_i_c
+    adrp    x1, ssh_i_c_len
+    add     x1, x1, :lo12:ssh_i_c_len
     ldr     w1, [x1]
     bl      ssh_hash_string
-    ldr     x0, =ssh_i_s
-    ldr     x1, =ssh_i_s_len
+    adrp    x0, ssh_i_s
+    add     x0, x0, :lo12:ssh_i_s
+    adrp    x1, ssh_i_s_len
+    add     x1, x1, :lo12:ssh_i_s_len
     ldr     w1, [x1]
     bl      ssh_hash_string
     bl      ssh_host_blob
     mov     w1, w0
-    ldr     x0, =ssh_host_blob_buf
+    adrp    x0, ssh_host_blob_buf
+    add     x0, x0, :lo12:ssh_host_blob_buf
     bl      ssh_hash_string
-    ldr     x0, =ssh_q_c
+    adrp    x0, ssh_q_c
+    add     x0, x0, :lo12:ssh_q_c
     mov     w1, #32
     bl      ssh_hash_string
-    ldr     x0, =ssh_q_s
+    adrp    x0, ssh_q_s
+    add     x0, x0, :lo12:ssh_q_s
     mov     w1, #32
     bl      ssh_hash_string
     bl      ssh_hash_mpint_k
-    ldr     x0, =ssh_hash_ctx
-    ldr     x1, =ssh_exchange_h
+    adrp    x0, ssh_hash_ctx
+    add     x0, x0, :lo12:ssh_hash_ctx
+    adrp    x1, ssh_exchange_h
+    add     x1, x1, :lo12:ssh_exchange_h
     bl      tls_sha256_final
-    ldr     x0, =ssh_session_valid
+    adrp    x0, ssh_session_valid
+    add     x0, x0, :lo12:ssh_session_valid
     ldr     w0, [x0]
     cbnz    w0, 1f
-    ldr     x0, =ssh_session_id
-    ldr     x1, =ssh_exchange_h
+    adrp    x0, ssh_session_id
+    add     x0, x0, :lo12:ssh_session_id
+    adrp    x1, ssh_exchange_h
+    add     x1, x1, :lo12:ssh_exchange_h
     mov     x2, #32
     bl      ssh_memcpy
-    ldr     x0, =ssh_session_valid
+    adrp    x0, ssh_session_valid
+    add     x0, x0, :lo12:ssh_session_valid
     mov     w1, #1
     str     w1, [x0]
 1:  bl      ssh_derive_keys
     // assinar H
-    ldr     x0, =ssh_host_seed
-    ldr     x1, =ssh_exchange_h
+    adrp    x0, ssh_host_seed
+    add     x0, x0, :lo12:ssh_host_seed
+    adrp    x1, ssh_exchange_h
+    add     x1, x1, :lo12:ssh_exchange_h
     mov     x2, #32
-    ldr     x3, =ssh_sig
+    adrp    x3, ssh_sig
+    add     x3, x3, :lo12:ssh_sig
     bl      ed25519_sign
     cbnz     w0, 90f
     // resposta 31
@@ -1623,18 +1854,23 @@ ssh_handle_kexdh:
     bl      ssh_build_packet
     bl      ssh_host_blob
     mov     w1, w0
-    ldr     x0, =ssh_host_blob_buf
+    adrp    x0, ssh_host_blob_buf
+    add     x0, x0, :lo12:ssh_host_blob_buf
     bl      ssh_put_string
-    ldr     x0, =ssh_q_s
+    adrp    x0, ssh_q_s
+    add     x0, x0, :lo12:ssh_q_s
     mov     w1, #32
     bl      ssh_put_string
     // blob da assinatura construido em ssh_sig_blob
-    ldr     x0, =ssh_sig_blob
+    adrp    x0, ssh_sig_blob
+    add     x0, x0, :lo12:ssh_sig_blob
     mov     w1, #128
     bl      ssh_build_init
-    ldr     x0, =ssh_str_ed25519
+    adrp    x0, ssh_str_ed25519
+    add     x0, x0, :lo12:ssh_str_ed25519
     bl      ssh_put_cstr
-    ldr     x0, =ssh_sig
+    adrp    x0, ssh_sig
+    add     x0, x0, :lo12:ssh_sig
     mov     w1, #64
     bl      ssh_put_string
     bl      ssh_build_len
@@ -1646,12 +1882,15 @@ ssh_handle_kexdh:
     bl      ssh_build_packet
     bl      ssh_host_blob
     mov     w1, w0
-    ldr     x0, =ssh_host_blob_buf
+    adrp    x0, ssh_host_blob_buf
+    add     x0, x0, :lo12:ssh_host_blob_buf
     bl      ssh_put_string
-    ldr     x0, =ssh_q_s
+    adrp    x0, ssh_q_s
+    add     x0, x0, :lo12:ssh_q_s
     mov     w1, #32
     bl      ssh_put_string
-    ldr     x0, =ssh_sig_blob
+    adrp    x0, ssh_sig_blob
+    add     x0, x0, :lo12:ssh_sig_blob
     mov     w1, w21
     bl      ssh_put_string
     bl      ssh_send_built
@@ -1662,28 +1901,38 @@ ssh_handle_kexdh:
     bl      ssh_send_built
     cbnz     w0, 90f
     // ligar cifra de envio com chaves pendentes
-    ldr     x0, =ssh_send_key
-    ldr     x1, =ssh_pend_send_key
+    adrp    x0, ssh_send_key
+    add     x0, x0, :lo12:ssh_send_key
+    adrp    x1, ssh_pend_send_key
+    add     x1, x1, :lo12:ssh_pend_send_key
     mov     x2, #32
     bl      ssh_memcpy
-    ldr     x0, =ssh_send_iv
-    ldr     x1, =ssh_pend_send_iv
+    adrp    x0, ssh_send_iv
+    add     x0, x0, :lo12:ssh_send_iv
+    adrp    x1, ssh_pend_send_iv
+    add     x1, x1, :lo12:ssh_pend_send_iv
     mov     x2, #12
     bl      ssh_memcpy
-    ldr     x0, =ssh_pend_send_keylen
+    adrp    x0, ssh_pend_send_keylen
+    add     x0, x0, :lo12:ssh_pend_send_keylen
     ldr     w0, [x0]
-    ldr     x1, =ssh_send_keylen
+    adrp    x1, ssh_send_keylen
+    add     x1, x1, :lo12:ssh_send_keylen
     str     w0, [x1]
-    ldr     x0, =ssh_enc_on
+    adrp    x0, ssh_enc_on
+    add     x0, x0, :lo12:ssh_enc_on
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =ssh_strict
+    adrp    x0, ssh_strict
+    add     x0, x0, :lo12:ssh_strict
     ldr     w0, [x0]
     cbz     w0, 2f
-    ldr     x0, =ssh_first_kex
+    adrp    x0, ssh_first_kex
+    add     x0, x0, :lo12:ssh_first_kex
     ldr     w0, [x0]
     cbz     w0, 2f
-    ldr     x0, =ssh_seq_out
+    adrp    x0, ssh_seq_out
+    add     x0, x0, :lo12:ssh_seq_out
     str     wzr, [x0]
 2:  mov     w0, #0
     b       99f
@@ -1695,30 +1944,41 @@ ssh_handle_kexdh:
 
 ssh_handle_newkeys:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =ssh_recv_key
-    ldr     x1, =ssh_pend_recv_key
+    adrp    x0, ssh_recv_key
+    add     x0, x0, :lo12:ssh_recv_key
+    adrp    x1, ssh_pend_recv_key
+    add     x1, x1, :lo12:ssh_pend_recv_key
     mov     x2, #32
     bl      ssh_memcpy
-    ldr     x0, =ssh_recv_iv
-    ldr     x1, =ssh_pend_recv_iv
+    adrp    x0, ssh_recv_iv
+    add     x0, x0, :lo12:ssh_recv_iv
+    adrp    x1, ssh_pend_recv_iv
+    add     x1, x1, :lo12:ssh_pend_recv_iv
     mov     x2, #12
     bl      ssh_memcpy
-    ldr     x0, =ssh_pend_recv_keylen
+    adrp    x0, ssh_pend_recv_keylen
+    add     x0, x0, :lo12:ssh_pend_recv_keylen
     ldr     w0, [x0]
-    ldr     x1, =ssh_recv_keylen
+    adrp    x1, ssh_recv_keylen
+    add     x1, x1, :lo12:ssh_recv_keylen
     str     w0, [x1]
-    ldr     x0, =ssh_dec_on
+    adrp    x0, ssh_dec_on
+    add     x0, x0, :lo12:ssh_dec_on
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =ssh_strict
+    adrp    x0, ssh_strict
+    add     x0, x0, :lo12:ssh_strict
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =ssh_first_kex
+    adrp    x0, ssh_first_kex
+    add     x0, x0, :lo12:ssh_first_kex
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =ssh_seq_in
+    adrp    x0, ssh_seq_in
+    add     x0, x0, :lo12:ssh_seq_in
     str     wzr, [x0]
-1:  ldr     x0, =ssh_first_kex
+1:  adrp    x0, ssh_first_kex
+    add     x0, x0, :lo12:ssh_first_kex
     str     wzr, [x0]
     ldp     x19, x30, [sp], #16
     ret
@@ -1728,51 +1988,70 @@ ssh_handle_newkeys:
 // operacoes remotas, trocar temporariamente para a identidade
 // SSH autenticada e repor no fim (poll e sincrono, sem reentrada).
 ssh_session_enter:
-    ldr     x0, =session_uid
+    adrp    x0, session_uid
+    add     x0, x0, :lo12:session_uid
     ldr     w1, [x0]
-    ldr     x2, =ssh_saved_uid
+    adrp    x2, ssh_saved_uid
+    add     x2, x2, :lo12:ssh_saved_uid
     str     w1, [x2]
-    ldr     x0, =session_role
+    adrp    x0, session_role
+    add     x0, x0, :lo12:session_role
     ldr     w1, [x0]
-    ldr     x2, =ssh_saved_role
+    adrp    x2, ssh_saved_role
+    add     x2, x2, :lo12:ssh_saved_role
     str     w1, [x2]
-    ldr     x0, =ssh_saved_name
-    ldr     x1, =session_name
+    adrp    x0, ssh_saved_name
+    add     x0, x0, :lo12:ssh_saved_name
+    adrp    x1, session_name
+    add     x1, x1, :lo12:session_name
     mov     x2, #32
     b       ssh_memcpy
 
 ssh_session_apply:
     stp     x19, x30, [sp, #-16]!
     bl      ssh_session_enter
-    ldr     x0, =ssh_auth_uid
+    adrp    x0, ssh_auth_uid
+    add     x0, x0, :lo12:ssh_auth_uid
     ldr     w0, [x0]
-    ldr     x1, =session_uid
+    adrp    x1, session_uid
+    add     x1, x1, :lo12:session_uid
     str     w0, [x1]
-    ldr     x0, =ssh_auth_role
+    adrp    x0, ssh_auth_role
+    add     x0, x0, :lo12:ssh_auth_role
     ldr     w0, [x0]
-    ldr     x1, =session_role
+    adrp    x1, session_role
+    add     x1, x1, :lo12:session_role
     str     w0, [x1]
-    ldr     x0, =session_name
-    ldr     x1, =ssh_auth_name
+    adrp    x0, session_name
+    add     x0, x0, :lo12:session_name
+    adrp    x1, ssh_auth_name
+    add     x1, x1, :lo12:ssh_auth_name
     mov     x2, #32
     bl      ssh_memcpy
-    ldr     x0, =users_internal
+    adrp    x0, users_internal
+    add     x0, x0, :lo12:users_internal
     str     wzr, [x0]
     ldp     x19, x30, [sp], #16
     ret
 
 ssh_session_leave:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =ssh_saved_uid
+    adrp    x0, ssh_saved_uid
+    add     x0, x0, :lo12:ssh_saved_uid
     ldr     w0, [x0]
-    ldr     x1, =session_uid
+    adrp    x1, session_uid
+    add     x1, x1, :lo12:session_uid
     str     w0, [x1]
-    ldr     x0, =ssh_saved_role
+    adrp    x0, ssh_saved_role
+    add     x0, x0, :lo12:ssh_saved_role
     ldr     w0, [x0]
-    ldr     x1, =session_role
+    adrp    x1, session_role
+    add     x1, x1, :lo12:session_role
     str     w0, [x1]
-    ldr     x0, =session_name
-    ldr     x1, =ssh_saved_name
+    adrp    x0, session_name
+    add     x0, x0, :lo12:session_name
+    adrp    x1, ssh_saved_name
+    add     x1, x1, :lo12:ssh_saved_name
     mov     x2, #32
     bl      ssh_memcpy
     ldp     x19, x30, [sp], #16
@@ -1781,14 +2060,19 @@ ssh_session_leave:
 // ssh_home_init: cwd/home = /Usuario/<nome> (UTF-8)
 ssh_home_init:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =ssh_home
-    ldr     x1, =ssh_str_home_prefix
+    adrp    x0, ssh_home
+    add     x0, x0, :lo12:ssh_home
+    adrp    x1, ssh_str_home_prefix
+    add     x1, x1, :lo12:ssh_str_home_prefix
     bl      ssh_append_str
-    ldr     x1, =ssh_auth_name
+    adrp    x1, ssh_auth_name
+    add     x1, x1, :lo12:ssh_auth_name
     bl      ssh_append_str
     strb    wzr, [x0]
-    ldr     x0, =ssh_cwd
-    ldr     x1, =ssh_home
+    adrp    x0, ssh_cwd
+    add     x0, x0, :lo12:ssh_cwd
+    adrp    x1, ssh_home
+    add     x1, x1, :lo12:ssh_home
     mov     x2, #SSH_PATH_MAX
     bl      ssh_memcpy
     ldp     x19, x30, [sp], #16
@@ -1808,21 +2092,24 @@ ssh_normalize_path:
     cmp     w0, #1000
     b.hi    90f
     str     w0, [sp, #40]
-    ldr     x0, =ssh_cwd
+    adrp    x0, ssh_cwd
+    add     x0, x0, :lo12:ssh_cwd
     bl      ssh_strlen
     ldr     w1, [sp, #40]
     add     w0, w0, w1
     add     w0, w0, #1
     cmp     w0, #1000
     b.hi    90f
-    ldr     x0, =ssh_home
+    adrp    x0, ssh_home
+    add     x0, x0, :lo12:ssh_home
     bl      ssh_strlen
     ldr     w1, [sp, #40]
     add     w0, w0, w1
     cmp     w0, #1000
     b.hi    90f
     // montar caminho bruto em ssh_path_raw
-    ldr     x21, =ssh_path_raw
+    adrp    x21, ssh_path_raw
+    add     x21, x21, :lo12:ssh_path_raw
     ldrb    w0, [x19]
     cbz     w0, 1f
     cmp     w0, #'/'
@@ -1834,13 +2121,15 @@ ssh_normalize_path:
     cmp     w0, #'/'
     b.ne    1f
 3:  mov     x0, x21
-    ldr     x1, =ssh_home
+    adrp    x1, ssh_home
+    add     x1, x1, :lo12:ssh_home
     bl      ssh_append_str
     add     x1, x19, #1
     bl      ssh_append_str
     b       4f
 1:  mov     x0, x21
-    ldr     x1, =ssh_cwd
+    adrp    x1, ssh_cwd
+    add     x1, x1, :lo12:ssh_cwd
     bl      ssh_append_str
     mov     w1, #'/'
     strb    w1, [x0], #1
@@ -1943,14 +2232,16 @@ ssh_chan_send_raw:                  // w0=tipo(94/95) x1=dados w2=len -> w0=envi
     mov     w22, #0
 1:  cmp     w22, w21
     b.ge    8f
-    ldr     x0, =ssh_chan_window
+    adrp    x0, ssh_chan_window
+    add     x0, x0, :lo12:ssh_chan_window
     ldr     w0, [x0]
     cbz     w0, 8f
     sub     w9, w21, w22
     cmp     w9, w0
     b.le    2f
     mov     w9, w0
-2:  ldr     x0, =ssh_chan_maxpkt
+2:  adrp    x0, ssh_chan_maxpkt
+    add     x0, x0, :lo12:ssh_chan_maxpkt
     ldr     w0, [x0]
     cmp     w0, #4096
     b.le    3f
@@ -1962,7 +2253,8 @@ ssh_chan_send_raw:                  // w0=tipo(94/95) x1=dados w2=len -> w0=envi
     str     w9, [sp, #40]
     mov     w0, w19
     bl      ssh_build_packet
-    ldr     x0, =ssh_chan_remote
+    adrp    x0, ssh_chan_remote
+    add     x0, x0, :lo12:ssh_chan_remote
     ldr     w0, [x0]
     bl      ssh_put_u32
     cmp     w19, #95
@@ -1975,7 +2267,8 @@ ssh_chan_send_raw:                  // w0=tipo(94/95) x1=dados w2=len -> w0=envi
     bl      ssh_send_built
     cbnz    w0, 8f
     ldr     w9, [sp, #40]
-    ldr     x0, =ssh_chan_window
+    adrp    x0, ssh_chan_window
+    add     x0, x0, :lo12:ssh_chan_window
     ldr     w1, [x0]
     sub     w1, w1, w9
     str     w1, [x0]
@@ -1997,13 +2290,16 @@ ssh_chan_send_raw:                  // w0=tipo(94/95) x1=dados w2=len -> w0=envi
 // janela/TX cheios; ssh_out_flush envia quando houver janela e
 // espaco TX, chamado do poll e de cada envio.
 ssh_out_compact:
-    ldr     x0, =ssh_out_head
+    adrp    x0, ssh_out_head
+    add     x0, x0, :lo12:ssh_out_head
     ldr     w1, [x0]
     cbz     w1, 9f
-    ldr     x2, =ssh_out_len
+    adrp    x2, ssh_out_len
+    add     x2, x2, :lo12:ssh_out_len
     ldr     w3, [x2]
     sub     w3, w3, w1
-    ldr     x4, =ssh_out_buf
+    adrp    x4, ssh_out_buf
+    add     x4, x4, :lo12:ssh_out_buf
     add     x5, x4, w1, uxtw
     mov     w6, #0
 1:  cmp     w6, w3
@@ -2020,19 +2316,23 @@ ssh_out_flush:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-1:  ldr     x0, =ssh_out_len
+1:  adrp    x0, ssh_out_len
+    add     x0, x0, :lo12:ssh_out_len
     ldr     w19, [x0]
-    ldr     x0, =ssh_out_head
+    adrp    x0, ssh_out_head
+    add     x0, x0, :lo12:ssh_out_head
     ldr     w20, [x0]
     sub     w19, w19, w20           // restantes
     cbz     w19, 8f
-    ldr     x0, =ssh_chan_window
+    adrp    x0, ssh_chan_window
+    add     x0, x0, :lo12:ssh_chan_window
     ldr     w0, [x0]
     cbz     w0, 9f
     cmp     w19, w0
     b.le    2f
     mov     w19, w0
-2:  ldr     x0, =ssh_chan_maxpkt
+2:  adrp    x0, ssh_chan_maxpkt
+    add     x0, x0, :lo12:ssh_chan_maxpkt
     ldr     w0, [x0]
     cmp     w0, #4096
     b.le    3f
@@ -2046,28 +2346,34 @@ ssh_out_flush:
     b.lt    9f
     mov     w0, #94
     bl      ssh_build_packet
-    ldr     x0, =ssh_chan_remote
+    adrp    x0, ssh_chan_remote
+    add     x0, x0, :lo12:ssh_chan_remote
     ldr     w0, [x0]
     bl      ssh_put_u32
-    ldr     x0, =ssh_out_buf
+    adrp    x0, ssh_out_buf
+    add     x0, x0, :lo12:ssh_out_buf
     add     x0, x0, w20, uxtw
     mov     w1, w19
     bl      ssh_put_string
     bl      ssh_send_built
     cbnz    w0, 9f
-    ldr     x0, =ssh_chan_window
+    adrp    x0, ssh_chan_window
+    add     x0, x0, :lo12:ssh_chan_window
     ldr     w1, [x0]
     sub     w1, w1, w19
     str     w1, [x0]
-    ldr     x0, =ssh_out_head
+    adrp    x0, ssh_out_head
+    add     x0, x0, :lo12:ssh_out_head
     ldr     w1, [x0]
     add     w1, w1, w19
     str     w1, [x0]
     bl      ssh_flush_tx
     b       1b
-8:  ldr     x0, =ssh_out_head
+8:  adrp    x0, ssh_out_head
+    add     x0, x0, :lo12:ssh_out_head
     str     wzr, [x0]
-    ldr     x0, =ssh_out_len
+    adrp    x0, ssh_out_len
+    add     x0, x0, :lo12:ssh_out_len
     str     wzr, [x0]
 9:  ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -2076,16 +2382,19 @@ ssh_out_flush:
 
 ssh_win_flush:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =ssh_win_pending
+    adrp    x0, ssh_win_pending
+    add     x0, x0, :lo12:ssh_win_pending
     ldr     w19, [x0]
     cbz     w19, 9f
     // SFTP: nao repor janela enquanto houver muito por processar
     // em ssh_sftp_rx, senao o cliente enche o buffer e mata a ligacao.
-    ldr     x0, =ssh_chan_mode
+    adrp    x0, ssh_chan_mode
+    add     x0, x0, :lo12:ssh_chan_mode
     ldr     w0, [x0]
     cmp     w0, #3
     b.ne    1f
-    ldr     x0, =ssh_sftp_rx_len
+    adrp    x0, ssh_sftp_rx_len
+    add     x0, x0, :lo12:ssh_sftp_rx_len
     ldr     w0, [x0]
     cmp     w0, #32768
     b.hi    9f
@@ -2095,14 +2404,16 @@ ssh_win_flush:
     b.lt    9f
     mov     w0, #93
     bl      ssh_build_packet
-    ldr     x0, =ssh_chan_remote
+    adrp    x0, ssh_chan_remote
+    add     x0, x0, :lo12:ssh_chan_remote
     ldr     w0, [x0]
     bl      ssh_put_u32
     mov     w0, w19
     bl      ssh_put_u32
     bl      ssh_send_built
     cbnz    w0, 9f
-    ldr     x0, =ssh_win_pending
+    adrp    x0, ssh_win_pending
+    add     x0, x0, :lo12:ssh_win_pending
     str     wzr, [x0]
 9:  ldp     x19, x30, [sp], #16
     ret
@@ -2113,20 +2424,24 @@ ssh_chan_send:                      // x0=dados w1=len -> w0=len/-1
     mov     x19, x0
     mov     w20, w1
     bl      ssh_out_compact
-    ldr     x0, =ssh_out_len
+    adrp    x0, ssh_out_len
+    add     x0, x0, :lo12:ssh_out_len
     ldr     w0, [x0]
     add     w0, w0, w20
     mov     w1, #131072
     cmp     w0, w1
     b.hi    90f
-    ldr     x0, =ssh_out_buf
-    ldr     x1, =ssh_out_len
+    adrp    x0, ssh_out_buf
+    add     x0, x0, :lo12:ssh_out_buf
+    adrp    x1, ssh_out_len
+    add     x1, x1, :lo12:ssh_out_len
     ldr     w1, [x1]
     add     x0, x0, w1, uxtw
     mov     x1, x19
     mov     w2, w20
     bl      ssh_memcpy
-    ldr     x0, =ssh_out_len
+    adrp    x0, ssh_out_len
+    add     x0, x0, :lo12:ssh_out_len
     ldr     w1, [x0]
     add     w1, w1, w20
     str     w1, [x0]
@@ -2167,7 +2482,8 @@ ssh_chan_text_err:                  // x0=cstr
 
 // ssh_out_buf_text: texto montado em ssh_text_buf (NUL)
 ssh_out_text_buf:
-    ldr     x0, =ssh_text_buf
+    adrp    x0, ssh_text_buf
+    add     x0, x0, :lo12:ssh_text_buf
     b       ssh_chan_text
 
 ssh_chan_reply:                     // w0=1 sucesso / 0 falha
@@ -2178,7 +2494,8 @@ ssh_chan_reply:                     // w0=1 sucesso / 0 falha
     b       2f
 1:  mov     w0, #100
 2:  bl      ssh_build_packet
-    ldr     x0, =ssh_chan_remote
+    adrp    x0, ssh_chan_remote
+    add     x0, x0, :lo12:ssh_chan_remote
     ldr     w0, [x0]
     bl      ssh_put_u32
     bl      ssh_send_built
@@ -2188,29 +2505,36 @@ ssh_chan_reply:                     // w0=1 sucesso / 0 falha
 ssh_chan_exit_status:               // w0=codigo
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
-    ldr     x0, =ssh_exit_sent
+    adrp    x0, ssh_exit_sent
+    add     x0, x0, :lo12:ssh_exit_sent
     ldr     w0, [x0]
     cbnz    w0, 9f
     bl      ssh_out_flush
-    ldr     x0, =ssh_out_len
+    adrp    x0, ssh_out_len
+    add     x0, x0, :lo12:ssh_out_len
     ldr     w0, [x0]
-    ldr     x1, =ssh_out_head
+    adrp    x1, ssh_out_head
+    add     x1, x1, :lo12:ssh_out_head
     ldr     w1, [x1]
     cmp     w0, w1
     b.eq    1f
-    ldr     x0, =ssh_exit_code
+    adrp    x0, ssh_exit_code
+    add     x0, x0, :lo12:ssh_exit_code
     str     w19, [x0]
-    ldr     x0, =ssh_exit_pending
+    adrp    x0, ssh_exit_pending
+    add     x0, x0, :lo12:ssh_exit_pending
     mov     w1, #1
     str     w1, [x0]
     b       9f
 1:
     mov     w0, #98
     bl      ssh_build_packet
-    ldr     x0, =ssh_chan_remote
+    adrp    x0, ssh_chan_remote
+    add     x0, x0, :lo12:ssh_chan_remote
     ldr     w0, [x0]
     bl      ssh_put_u32
-    ldr     x0, =ssh_str_exit_status
+    adrp    x0, ssh_str_exit_status
+    add     x0, x0, :lo12:ssh_str_exit_status
     bl      ssh_put_cstr
     mov     w0, #0
     bl      ssh_put_u8
@@ -2218,14 +2542,17 @@ ssh_chan_exit_status:               // w0=codigo
     bl      ssh_put_u32
     bl      ssh_send_built
     cbnz    w0, 2f
-    ldr     x0, =ssh_exit_sent
+    adrp    x0, ssh_exit_sent
+    add     x0, x0, :lo12:ssh_exit_sent
     mov     w1, #1
     str     w1, [x0]
     b       9f
 2:  // TX cheio: nao perder o exit-status, tentar no proximo poll
-    ldr     x0, =ssh_exit_code
+    adrp    x0, ssh_exit_code
+    add     x0, x0, :lo12:ssh_exit_code
     str     w19, [x0]
-    ldr     x0, =ssh_exit_pending
+    adrp    x0, ssh_exit_pending
+    add     x0, x0, :lo12:ssh_exit_pending
     mov     w1, #1
     str     w1, [x0]
 9:  ldp     x19, x30, [sp], #16
@@ -2233,60 +2560,74 @@ ssh_chan_exit_status:               // w0=codigo
 
 ssh_chan_close_send:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =ssh_chan_open
+    adrp    x0, ssh_chan_open
+    add     x0, x0, :lo12:ssh_chan_open
     ldr     w0, [x0]
     cbz     w0, 9f
-    ldr     x0, =ssh_chan_close_sent
+    adrp    x0, ssh_chan_close_sent
+    add     x0, x0, :lo12:ssh_chan_close_sent
     ldr     w0, [x0]
     cbnz    w0, 9f
     // exit-status pendente vai antes de EOF/close
-    ldr     x0, =ssh_exit_pending
+    adrp    x0, ssh_exit_pending
+    add     x0, x0, :lo12:ssh_exit_pending
     ldr     w0, [x0]
     cbz     w0, 4f
-    ldr     x0, =ssh_close_pending
+    adrp    x0, ssh_close_pending
+    add     x0, x0, :lo12:ssh_close_pending
     mov     w1, #1
     str     w1, [x0]
     b       9f
 4:  bl      ssh_out_flush
-    ldr     x0, =ssh_out_len
+    adrp    x0, ssh_out_len
+    add     x0, x0, :lo12:ssh_out_len
     ldr     w0, [x0]
-    ldr     x1, =ssh_out_head
+    adrp    x1, ssh_out_head
+    add     x1, x1, :lo12:ssh_out_head
     ldr     w1, [x1]
     cmp     w0, w1
     b.eq    1f
-    ldr     x0, =ssh_close_pending
+    adrp    x0, ssh_close_pending
+    add     x0, x0, :lo12:ssh_close_pending
     mov     w1, #1
     str     w1, [x0]
     b       9f
-1:  ldr     x0, =ssh_chan_eof_sent
+1:  adrp    x0, ssh_chan_eof_sent
+    add     x0, x0, :lo12:ssh_chan_eof_sent
     ldr     w0, [x0]
     cbnz    w0, 2f
     mov     w0, #96
     bl      ssh_build_packet
-    ldr     x0, =ssh_chan_remote
+    adrp    x0, ssh_chan_remote
+    add     x0, x0, :lo12:ssh_chan_remote
     ldr     w0, [x0]
     bl      ssh_put_u32
     bl      ssh_send_built
     cbnz    w0, 3f
-    ldr     x0, =ssh_chan_eof_sent
+    adrp    x0, ssh_chan_eof_sent
+    add     x0, x0, :lo12:ssh_chan_eof_sent
     mov     w1, #1
     str     w1, [x0]
 2:  mov     w0, #97
     bl      ssh_build_packet
-    ldr     x0, =ssh_chan_remote
+    adrp    x0, ssh_chan_remote
+    add     x0, x0, :lo12:ssh_chan_remote
     ldr     w0, [x0]
     bl      ssh_put_u32
     bl      ssh_send_built
     cbnz    w0, 3f
-    ldr     x0, =ssh_chan_close_sent
+    adrp    x0, ssh_chan_close_sent
+    add     x0, x0, :lo12:ssh_chan_close_sent
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =ssh_close_after_flush
+    adrp    x0, ssh_close_after_flush
+    add     x0, x0, :lo12:ssh_close_after_flush
     mov     w1, #1
     str     w1, [x0]
     b       9f
 3:  // TX cheio: nao perder EOF/close, tentar no proximo poll
-    ldr     x0, =ssh_close_pending
+    adrp    x0, ssh_close_pending
+    add     x0, x0, :lo12:ssh_close_pending
     mov     w1, #1
     str     w1, [x0]
 9:  ldp     x19, x30, [sp], #16
@@ -2294,21 +2635,25 @@ ssh_chan_close_send:
 
 // ---------- texto de saida (shell) ----------
 ssh_text_reset:
-    ldr     x0, =ssh_text_buf
+    adrp    x0, ssh_text_buf
+    add     x0, x0, :lo12:ssh_text_buf
     strb    wzr, [x0]
-    ldr     x0, =ssh_text_len
+    adrp    x0, ssh_text_len
+    add     x0, x0, :lo12:ssh_text_len
     str     wzr, [x0]
     ret
 
 ssh_text_add_mem:                   // x0=ptr w1=len
-    ldr     x2, =ssh_text_len
+    adrp    x2, ssh_text_len
+    add     x2, x2, :lo12:ssh_text_len
     ldr     w3, [x2]
     mov     w4, #4095
     sub     w4, w4, w3
     cmp     w1, w4
     b.le    1f
     mov     w1, w4
-1:  ldr     x4, =ssh_text_buf
+1:  adrp    x4, ssh_text_buf
+    add     x4, x4, :lo12:ssh_text_buf
     add     x4, x4, w3, uxtw
     mov     w5, #0
 2:  cmp     w5, w1
@@ -2319,7 +2664,8 @@ ssh_text_add_mem:                   // x0=ptr w1=len
     b       2b
 3:  add     w3, w3, w1
     str     w3, [x2]
-    ldr     x4, =ssh_text_buf
+    adrp    x4, ssh_text_buf
+    add     x4, x4, :lo12:ssh_text_buf
     strb    wzr, [x4, x3]
     ret
 
@@ -2369,10 +2715,12 @@ ssh_text_add_pad2:                  // w0=0..99
 
 ssh_text_flush:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =ssh_text_len
+    adrp    x0, ssh_text_len
+    add     x0, x0, :lo12:ssh_text_len
     ldr     w1, [x0]
     cbz     w1, 1f
-    ldr     x0, =ssh_text_buf
+    adrp    x0, ssh_text_buf
+    add     x0, x0, :lo12:ssh_text_buf
     bl      ssh_chan_send
 1:  bl      ssh_text_reset
     ldp     x19, x30, [sp], #16
@@ -2380,10 +2728,12 @@ ssh_text_flush:
 
 ssh_text_flush_err:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =ssh_text_len
+    adrp    x0, ssh_text_len
+    add     x0, x0, :lo12:ssh_text_len
     ldr     w1, [x0]
     cbz     w1, 1f
-    ldr     x0, =ssh_text_buf
+    adrp    x0, ssh_text_buf
+    add     x0, x0, :lo12:ssh_text_buf
     bl      ssh_chan_send_err
 1:  bl      ssh_text_reset
     ldp     x19, x30, [sp], #16
@@ -2394,11 +2744,13 @@ ssh_cmd_error:
     stp     x19, x30, [sp, #-16]!
     mov     x19, x0
     bl      ssh_text_reset
-    ldr     x0, =ssh_str_shell_prefix
+    adrp    x0, ssh_str_shell_prefix
+    add     x0, x0, :lo12:ssh_str_shell_prefix
     bl      ssh_text_add
     mov     x0, x19
     bl      ssh_text_add
-    ldr     x0, =ssh_str_nl
+    adrp    x0, ssh_str_nl
+    add     x0, x0, :lo12:ssh_str_nl
     bl      ssh_text_add
     bl      ssh_text_flush_err
     mov     w0, #1
@@ -2409,9 +2761,11 @@ ssh_cmd_error:
 // ssh_tokenize: ssh_cmd_buf -> ssh_argc/ssh_argv (aspas simples/
 // duplas e barra invertida fora de aspas simples)
 ssh_tokenize:
-    ldr     x0, =ssh_argc
+    adrp    x0, ssh_argc
+    add     x0, x0, :lo12:ssh_argc
     str     wzr, [x0]
-    ldr     x1, =ssh_cmd_buf
+    adrp    x1, ssh_cmd_buf
+    add     x1, x1, :lo12:ssh_cmd_buf
     mov     x2, x1                  // leitura
     mov     x3, x1                  // escrita
 1:  ldrb    w0, [x2]
@@ -2422,11 +2776,13 @@ ssh_tokenize:
     b.ne    2f
 11: add     x2, x2, #1
     b       1b
-2:  ldr     x0, =ssh_argc
+2:  adrp    x0, ssh_argc
+    add     x0, x0, :lo12:ssh_argc
     ldr     w4, [x0]
     cmp     w4, #16
     b.ge    90f
-    ldr     x5, =ssh_argv
+    adrp    x5, ssh_argv
+    add     x5, x5, :lo12:ssh_argv
     str     x3, [x5, w4, uxtw #3]
     add     w4, w4, #1
     str     w4, [x0]
@@ -2474,18 +2830,21 @@ ssh_tokenize:
     cbz     w0, 90f
     add     x2, x2, #1
     b       1b
-90: ldr     x0, =ssh_argc
+90: adrp    x0, ssh_argc
+    add     x0, x0, :lo12:ssh_argc
     ldr     w0, [x0]
     ret
 
 ssh_arg:                            // w0=i -> x0=ptr ou 0
-    ldr     x1, =ssh_argc
+    adrp    x1, ssh_argc
+    add     x1, x1, :lo12:ssh_argc
     ldr     w1, [x1]
     cmp     w0, w1
     b.ge    9f
     cmp     w0, #0
     b.lt    9f
-    ldr     x1, =ssh_argv
+    adrp    x1, ssh_argv
+    add     x1, x1, :lo12:ssh_argv
     ldr     x0, [x1, w0, uxtw #3]
     ret
 9:  mov     x0, #0
@@ -2509,20 +2868,27 @@ ssh_path_arg:
 ssh_prompt:
     stp     x19, x30, [sp, #-16]!
     bl      ssh_text_reset
-    ldr     x0, =ssh_auth_name
+    adrp    x0, ssh_auth_name
+    add     x0, x0, :lo12:ssh_auth_name
     bl      ssh_text_add
-    ldr     x0, =ssh_str_prompt_mid
+    adrp    x0, ssh_str_prompt_mid
+    add     x0, x0, :lo12:ssh_str_prompt_mid
     bl      ssh_text_add
-    ldr     x0, =ssh_cwd
-    ldr     x1, =ssh_home
+    adrp    x0, ssh_cwd
+    add     x0, x0, :lo12:ssh_cwd
+    adrp    x1, ssh_home
+    add     x1, x1, :lo12:ssh_home
     bl      ssh_streq
     cbz     w0, 1f
-    ldr     x0, =ssh_str_tilde
+    adrp    x0, ssh_str_tilde
+    add     x0, x0, :lo12:ssh_str_tilde
     bl      ssh_text_add
     b       2f
-1:  ldr     x0, =ssh_cwd
+1:  adrp    x0, ssh_cwd
+    add     x0, x0, :lo12:ssh_cwd
     bl      ssh_text_add
-2:  ldr     x0, =ssh_str_prompt_end
+2:  adrp    x0, ssh_str_prompt_end
+    add     x0, x0, :lo12:ssh_str_prompt_end
     bl      ssh_text_add
     bl      ssh_text_flush
     ldp     x19, x30, [sp], #16
@@ -2533,64 +2899,78 @@ ssh_job_poll:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =ssh_job_kind
+    adrp    x0, ssh_job_kind
+    add     x0, x0, :lo12:ssh_job_kind
     ldr     w0, [x0]
     cbz     w0, 80f
     bl      ssh_tx_free
     cmp     w0, #4096
     b.lt    90f
-    ldr     x0, =ssh_chan_window
+    adrp    x0, ssh_chan_window
+    add     x0, x0, :lo12:ssh_chan_window
     ldr     w0, [x0]
     cmp     w0, #1024
     b.lt    90f
     // nao encher a fila out sem drenar: pausar o job
-    ldr     x0, =ssh_out_len
+    adrp    x0, ssh_out_len
+    add     x0, x0, :lo12:ssh_out_len
     ldr     w0, [x0]
-    ldr     x1, =ssh_out_head
+    adrp    x1, ssh_out_head
+    add     x1, x1, :lo12:ssh_out_head
     ldr     w1, [x1]
     sub     w0, w0, w1
     cmp     w0, #65536
     b.hi    90f
     bl      ssh_session_apply
-    ldr     x0, =ssh_job_path
-    ldr     x1, =ssh_io_buf
+    adrp    x0, ssh_job_path
+    add     x0, x0, :lo12:ssh_job_path
+    adrp    x1, ssh_io_buf
+    add     x1, x1, :lo12:ssh_io_buf
     mov     w2, #1024
-    ldr     x3, =ssh_job_offset
+    adrp    x3, ssh_job_offset
+    add     x3, x3, :lo12:ssh_job_offset
     ldr     w3, [x3]
     bl      fs_read_at
     mov     w19, w0
     bl      ssh_session_leave
     cmp     w19, #0
     b.le    70f
-    ldr     x0, =ssh_io_buf
+    adrp    x0, ssh_io_buf
+    add     x0, x0, :lo12:ssh_io_buf
     mov     w1, w19
     bl      ssh_chan_send
     cmp     w0, w19
     b.ne    90f                 // fila cheia: pausar sem avancar
-    ldr     x0, =ssh_job_offset
+    adrp    x0, ssh_job_offset
+    add     x0, x0, :lo12:ssh_job_offset
     ldr     w1, [x0]
     add     w1, w1, w19
     str     w1, [x0]
     cmp     w19, #1024
     b.eq    90f
-70: ldr     x0, =ssh_job_kind
+70: adrp    x0, ssh_job_kind
+    add     x0, x0, :lo12:ssh_job_kind
     ldr     w20, [x0]
     str     wzr, [x0]
     cmp     w20, #2                 // scp source: NUL final
     b.ne    71f
-    ldr     x0, =ssh_zero_byte
+    adrp    x0, ssh_zero_byte
+    add     x0, x0, :lo12:ssh_zero_byte
     mov     w1, #1
     bl      ssh_chan_send
     cmp     w0, #1
     b.eq    72f
-    ldr     x0, =ssh_job_kind       // tentar outra vez no proximo poll
+    adrp    x0, ssh_job_kind
+    add     x0, x0, :lo12:ssh_job_kind       // tentar outra vez no proximo poll
     str     w20, [x0]
     b       90f
-72: ldr     x0, =ssh_scp_state
+72: adrp    x0, ssh_scp_state
+    add     x0, x0, :lo12:ssh_scp_state
     mov     w1, #3                  // espera ack final
     str     w1, [x0]
     b       90f
-71: ldr     x0, =ssh_job_exit
+71: adrp    x0, ssh_job_exit
+    add     x0, x0, :lo12:ssh_job_exit
     ldr     w0, [x0]
     bl      ssh_exec_finish
 80: mov     w0, #1
@@ -2605,9 +2985,11 @@ ssh_job_poll:
 ssh_exec_finish:
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
-    ldr     x0, =ssh_last_exit
+    adrp    x0, ssh_last_exit
+    add     x0, x0, :lo12:ssh_last_exit
     str     w19, [x0]
-    ldr     x0, =ssh_chan_mode
+    adrp    x0, ssh_chan_mode
+    add     x0, x0, :lo12:ssh_chan_mode
     ldr     w0, [x0]
     cmp     w0, #1
     b.ne    1f
@@ -2636,122 +3018,151 @@ ssh_run_command:
     mov     x19, x0                 // comando
     // comandos sem FS
     mov     x0, x19
-    ldr     x1, =ssh_cmd_help
+    adrp    x1, ssh_cmd_help
+    add     x1, x1, :lo12:ssh_cmd_help
     bl      ssh_streq
     cbnz    w0, sshrun_help
     mov     x0, x19
-    ldr     x1, =ssh_cmd_exit
+    adrp    x1, ssh_cmd_exit
+    add     x1, x1, :lo12:ssh_cmd_exit
     bl      ssh_streq
     cbnz    w0, sshrun_exit
     mov     x0, x19
-    ldr     x1, =ssh_cmd_logout
+    adrp    x1, ssh_cmd_logout
+    add     x1, x1, :lo12:ssh_cmd_logout
     bl      ssh_streq
     cbnz    w0, sshrun_exit
     mov     x0, x19
-    ldr     x1, =ssh_cmd_whoami
+    adrp    x1, ssh_cmd_whoami
+    add     x1, x1, :lo12:ssh_cmd_whoami
     bl      ssh_streq
     cbnz    w0, sshrun_whoami
     mov     x0, x19
-    ldr     x1, =ssh_cmd_hostname
+    adrp    x1, ssh_cmd_hostname
+    add     x1, x1, :lo12:ssh_cmd_hostname
     bl      ssh_streq
     cbnz    w0, sshrun_hostname
     mov     x0, x19
-    ldr     x1, =ssh_cmd_pwd
+    adrp    x1, ssh_cmd_pwd
+    add     x1, x1, :lo12:ssh_cmd_pwd
     bl      ssh_streq
     cbnz    w0, sshrun_pwd
     mov     x0, x19
-    ldr     x1, =ssh_cmd_echo
+    adrp    x1, ssh_cmd_echo
+    add     x1, x1, :lo12:ssh_cmd_echo
     bl      ssh_streq
     cbnz    w0, sshrun_echo
     mov     x0, x19
-    ldr     x1, =ssh_cmd_clear
+    adrp    x1, ssh_cmd_clear
+    add     x1, x1, :lo12:ssh_cmd_clear
     bl      ssh_streq
     cbnz    w0, sshrun_clear
     mov     x0, x19
-    ldr     x1, =ssh_cmd_true
+    adrp    x1, ssh_cmd_true
+    add     x1, x1, :lo12:ssh_cmd_true
     bl      ssh_streq
     cbnz    w0, 80f
     mov     x0, x19
-    ldr     x1, =ssh_cmd_false
+    adrp    x1, ssh_cmd_false
+    add     x1, x1, :lo12:ssh_cmd_false
     bl      ssh_streq
     cbnz    w0, 81f
     mov     x0, x19
-    ldr     x1, =ssh_cmd_id
+    adrp    x1, ssh_cmd_id
+    add     x1, x1, :lo12:ssh_cmd_id
     bl      ssh_streq
     cbnz    w0, sshrun_id
     mov     x0, x19
-    ldr     x1, =ssh_cmd_uname
+    adrp    x1, ssh_cmd_uname
+    add     x1, x1, :lo12:ssh_cmd_uname
     bl      ssh_streq
     cbnz    w0, sshrun_uname
     mov     x0, x19
-    ldr     x1, =ssh_cmd_uptime
+    adrp    x1, ssh_cmd_uptime
+    add     x1, x1, :lo12:ssh_cmd_uptime
     bl      ssh_streq
     cbnz    w0, sshrun_uptime
     mov     x0, x19
-    ldr     x1, =ssh_cmd_date
+    adrp    x1, ssh_cmd_date
+    add     x1, x1, :lo12:ssh_cmd_date
     bl      ssh_streq
     cbnz    w0, sshrun_date
     mov     x0, x19
-    ldr     x1, =ssh_cmd_env
+    adrp    x1, ssh_cmd_env
+    add     x1, x1, :lo12:ssh_cmd_env
     bl      ssh_streq
     cbnz    w0, sshrun_env
     // comandos com FS: sessao aplicada durante todo o resto
     bl      ssh_session_apply
     mov     x0, x19
-    ldr     x1, =ssh_cmd_cd
+    adrp    x1, ssh_cmd_cd
+    add     x1, x1, :lo12:ssh_cmd_cd
     bl      ssh_streq
     cbnz    w0, sshrun_cd
     mov     x0, x19
-    ldr     x1, =ssh_cmd_ls
+    adrp    x1, ssh_cmd_ls
+    add     x1, x1, :lo12:ssh_cmd_ls
     bl      ssh_streq
     cbnz    w0, sshrun_ls
     mov     x0, x19
-    ldr     x1, =ssh_cmd_cat
+    adrp    x1, ssh_cmd_cat
+    add     x1, x1, :lo12:ssh_cmd_cat
     bl      ssh_streq
     cbnz    w0, sshrun_cat
     mov     x0, x19
-    ldr     x1, =ssh_cmd_mkdir
+    adrp    x1, ssh_cmd_mkdir
+    add     x1, x1, :lo12:ssh_cmd_mkdir
     bl      ssh_streq
     cbnz    w0, sshrun_mkdir
     mov     x0, x19
-    ldr     x1, =ssh_cmd_rmdir
+    adrp    x1, ssh_cmd_rmdir
+    add     x1, x1, :lo12:ssh_cmd_rmdir
     bl      ssh_streq
     cbnz    w0, sshrun_rm
     mov     x0, x19
-    ldr     x1, =ssh_cmd_rm
+    adrp    x1, ssh_cmd_rm
+    add     x1, x1, :lo12:ssh_cmd_rm
     bl      ssh_streq
     cbnz    w0, sshrun_rm
     mov     x0, x19
-    ldr     x1, =ssh_cmd_cp
+    adrp    x1, ssh_cmd_cp
+    add     x1, x1, :lo12:ssh_cmd_cp
     bl      ssh_streq
     cbnz    w0, sshrun_cp
     mov     x0, x19
-    ldr     x1, =ssh_cmd_mv
+    adrp    x1, ssh_cmd_mv
+    add     x1, x1, :lo12:ssh_cmd_mv
     bl      ssh_streq
     cbnz    w0, sshrun_mv
     mov     x0, x19
-    ldr     x1, =ssh_cmd_touch
+    adrp    x1, ssh_cmd_touch
+    add     x1, x1, :lo12:ssh_cmd_touch
     bl      ssh_streq
     cbnz    w0, sshrun_touch
     mov     x0, x19
-    ldr     x1, =ssh_cmd_write
+    adrp    x1, ssh_cmd_write
+    add     x1, x1, :lo12:ssh_cmd_write
     bl      ssh_streq
     cbnz    w0, sshrun_write
     mov     x0, x19
-    ldr     x1, =ssh_cmd_df
+    adrp    x1, ssh_cmd_df
+    add     x1, x1, :lo12:ssh_cmd_df
     bl      ssh_streq
     cbnz    w0, sshrun_df
     mov     x0, x19
-    ldr     x1, =ssh_cmd_stat
+    adrp    x1, ssh_cmd_stat
+    add     x1, x1, :lo12:ssh_cmd_stat
     bl      ssh_streq
     cbnz    w0, sshrun_stat
     bl      ssh_session_leave
     bl      ssh_text_reset
-    ldr     x0, =ssh_str_shell_prefix
+    adrp    x0, ssh_str_shell_prefix
+    add     x0, x0, :lo12:ssh_str_shell_prefix
     bl      ssh_text_add
     mov     x0, x19
     bl      ssh_text_add
-    ldr     x0, =ssh_str_cmd_unknown
+    adrp    x0, ssh_str_cmd_unknown
+    add     x0, x0, :lo12:ssh_str_cmd_unknown
     bl      ssh_text_add
     bl      ssh_text_flush_err
     mov     w0, #127
@@ -2762,7 +3173,8 @@ ssh_run_command:
     b       99f
 
 sshrun_help:
-    ldr     x0, =ssh_str_help
+    adrp    x0, ssh_str_help
+    add     x0, x0, :lo12:ssh_str_help
     bl      ssh_chan_text
     mov     w0, #0
     b       99f
@@ -2771,23 +3183,28 @@ sshrun_exit:
     b       99f
 sshrun_whoami:
     bl      ssh_text_reset
-    ldr     x0, =ssh_auth_name
+    adrp    x0, ssh_auth_name
+    add     x0, x0, :lo12:ssh_auth_name
     bl      ssh_text_add
-    ldr     x0, =ssh_str_nl
+    adrp    x0, ssh_str_nl
+    add     x0, x0, :lo12:ssh_str_nl
     bl      ssh_text_add
     bl      ssh_text_flush
     mov     w0, #0
     b       99f
 sshrun_hostname:
-    ldr     x0, =ssh_str_hostname_nl
+    adrp    x0, ssh_str_hostname_nl
+    add     x0, x0, :lo12:ssh_str_hostname_nl
     bl      ssh_chan_text
     mov     w0, #0
     b       99f
 sshrun_pwd:
     bl      ssh_text_reset
-    ldr     x0, =ssh_cwd
+    adrp    x0, ssh_cwd
+    add     x0, x0, :lo12:ssh_cwd
     bl      ssh_text_add
-    ldr     x0, =ssh_str_nl
+    adrp    x0, ssh_str_nl
+    add     x0, x0, :lo12:ssh_str_nl
     bl      ssh_text_add
     bl      ssh_text_flush
     mov     w0, #0
@@ -2801,121 +3218,157 @@ sshrun_echo:
     cmp     w20, #1
     b.eq    11f
     str     x0, [sp, #72]
-    ldr     x0, =ssh_str_space
+    adrp    x0, ssh_str_space
+    add     x0, x0, :lo12:ssh_str_space
     bl      ssh_text_add
     ldr     x0, [sp, #72]
 11: bl      ssh_text_add
     add     w20, w20, #1
     b       1b
-2:  ldr     x0, =ssh_str_nl
+2:  adrp    x0, ssh_str_nl
+    add     x0, x0, :lo12:ssh_str_nl
     bl      ssh_text_add
     bl      ssh_text_flush
     mov     w0, #0
     b       99f
 sshrun_clear:
-    ldr     x0, =ssh_str_clear
+    adrp    x0, ssh_str_clear
+    add     x0, x0, :lo12:ssh_str_clear
     bl      ssh_chan_text
     mov     w0, #0
     b       99f
 sshrun_id:
     bl      ssh_text_reset
-    ldr     x0, =ssh_str_uid_eq
+    adrp    x0, ssh_str_uid_eq
+    add     x0, x0, :lo12:ssh_str_uid_eq
     bl      ssh_text_add
-    ldr     x0, =ssh_auth_uid
+    adrp    x0, ssh_auth_uid
+    add     x0, x0, :lo12:ssh_auth_uid
     ldr     w0, [x0]
     bl      ssh_text_add_dec
-    ldr     x0, =ssh_str_lparen
+    adrp    x0, ssh_str_lparen
+    add     x0, x0, :lo12:ssh_str_lparen
     bl      ssh_text_add
-    ldr     x0, =ssh_auth_name
+    adrp    x0, ssh_auth_name
+    add     x0, x0, :lo12:ssh_auth_name
     bl      ssh_text_add
-    ldr     x0, =ssh_str_gid_eq
+    adrp    x0, ssh_str_gid_eq
+    add     x0, x0, :lo12:ssh_str_gid_eq
     bl      ssh_text_add
-    ldr     x0, =ssh_auth_role
+    adrp    x0, ssh_auth_role
+    add     x0, x0, :lo12:ssh_auth_role
     ldr     w0, [x0]
     bl      ssh_text_add_dec
-    ldr     x0, =ssh_str_role_mid
+    adrp    x0, ssh_str_role_mid
+    add     x0, x0, :lo12:ssh_str_role_mid
     bl      ssh_text_add
-    ldr     x0, =ssh_auth_role
+    adrp    x0, ssh_auth_role
+    add     x0, x0, :lo12:ssh_auth_role
     ldr     w0, [x0]
     cmp     w0, #2
     b.eq    1f
-    ldr     x0, =ssh_str_admin
+    adrp    x0, ssh_str_admin
+    add     x0, x0, :lo12:ssh_str_admin
     b       2f
-1:  ldr     x0, =ssh_str_guard
+1:  adrp    x0, ssh_str_guard
+    add     x0, x0, :lo12:ssh_str_guard
 2:  bl      ssh_text_add
-    ldr     x0, =ssh_str_rparen_nl
+    adrp    x0, ssh_str_rparen_nl
+    add     x0, x0, :lo12:ssh_str_rparen_nl
     bl      ssh_text_add
     bl      ssh_text_flush
     mov     w0, #0
     b       99f
 sshrun_uname:
-    ldr     x0, =ssh_str_uname
+    adrp    x0, ssh_str_uname
+    add     x0, x0, :lo12:ssh_str_uname
     bl      ssh_chan_text
     mov     w0, #0
     b       99f
 sshrun_uptime:
     bl      ssh_text_reset
-    ldr     x0, =ssh_str_uptime_pre
+    adrp    x0, ssh_str_uptime_pre
+    add     x0, x0, :lo12:ssh_str_uptime_pre
     bl      ssh_text_add
     bl      uptime_seconds
     bl      ssh_text_add_u64
-    ldr     x0, =ssh_str_uptime_post
+    adrp    x0, ssh_str_uptime_post
+    add     x0, x0, :lo12:ssh_str_uptime_post
     bl      ssh_text_add
     bl      ssh_text_flush
     mov     w0, #0
     b       99f
 sshrun_date:
-    ldr     x0, =wall_year
+    adrp    x0, wall_year
+    add     x0, x0, :lo12:wall_year
     ldr     w0, [x0]
     cbz     w0, 1f
     bl      ssh_text_reset
-    ldr     x0, =wall_year
+    adrp    x0, wall_year
+    add     x0, x0, :lo12:wall_year
     ldr     w0, [x0]
     bl      ssh_text_add_dec
-    ldr     x0, =ssh_str_dash
+    adrp    x0, ssh_str_dash
+    add     x0, x0, :lo12:ssh_str_dash
     bl      ssh_text_add
-    ldr     x0, =wall_month
+    adrp    x0, wall_month
+    add     x0, x0, :lo12:wall_month
     ldr     w0, [x0]
     bl      ssh_text_add_pad2
-    ldr     x0, =ssh_str_dash
+    adrp    x0, ssh_str_dash
+    add     x0, x0, :lo12:ssh_str_dash
     bl      ssh_text_add
-    ldr     x0, =wall_day
+    adrp    x0, wall_day
+    add     x0, x0, :lo12:wall_day
     ldr     w0, [x0]
     bl      ssh_text_add_pad2
-    ldr     x0, =ssh_str_space
+    adrp    x0, ssh_str_space
+    add     x0, x0, :lo12:ssh_str_space
     bl      ssh_text_add
-    ldr     x0, =wall_hour
+    adrp    x0, wall_hour
+    add     x0, x0, :lo12:wall_hour
     ldr     w0, [x0]
     bl      ssh_text_add_pad2
-    ldr     x0, =ssh_str_colon
+    adrp    x0, ssh_str_colon
+    add     x0, x0, :lo12:ssh_str_colon
     bl      ssh_text_add
-    ldr     x0, =wall_min
+    adrp    x0, wall_min
+    add     x0, x0, :lo12:wall_min
     ldr     w0, [x0]
     bl      ssh_text_add_pad2
-    ldr     x0, =ssh_str_colon
+    adrp    x0, ssh_str_colon
+    add     x0, x0, :lo12:ssh_str_colon
     bl      ssh_text_add
-    ldr     x0, =wall_sec
+    adrp    x0, wall_sec
+    add     x0, x0, :lo12:wall_sec
     ldr     w0, [x0]
     bl      ssh_text_add_pad2
-    ldr     x0, =ssh_str_nl
+    adrp    x0, ssh_str_nl
+    add     x0, x0, :lo12:ssh_str_nl
     bl      ssh_text_add
     bl      ssh_text_flush
     mov     w0, #0
     b       99f
-1:  ldr     x0, =ssh_str_date_none
+1:  adrp    x0, ssh_str_date_none
+    add     x0, x0, :lo12:ssh_str_date_none
     bl      ssh_cmd_error
     b       99f
 sshrun_env:
     bl      ssh_text_reset
-    ldr     x0, =ssh_str_env_user
+    adrp    x0, ssh_str_env_user
+    add     x0, x0, :lo12:ssh_str_env_user
     bl      ssh_text_add
-    ldr     x0, =ssh_auth_name
+    adrp    x0, ssh_auth_name
+    add     x0, x0, :lo12:ssh_auth_name
     bl      ssh_text_add
-    ldr     x0, =ssh_str_env_home
+    adrp    x0, ssh_str_env_home
+    add     x0, x0, :lo12:ssh_str_env_home
     bl      ssh_text_add
-    ldr     x0, =ssh_home
+    adrp    x0, ssh_home
+    add     x0, x0, :lo12:ssh_home
     bl      ssh_text_add
-    ldr     x0, =ssh_str_env_rest
+    adrp    x0, ssh_str_env_rest
+    add     x0, x0, :lo12:ssh_str_env_rest
     bl      ssh_text_add
     bl      ssh_text_flush
     mov     w0, #0
@@ -2927,24 +3380,32 @@ sshrun_cd:
     bl      ssh_arg
     cbz     x0, 1f
     mov     w0, #1
-    ldr     x1, =ssh_path_a
+    adrp    x1, ssh_path_a
+    add     x1, x1, :lo12:ssh_path_a
     bl      ssh_path_arg
     cbnz    w0, sshrun_fs_badpath
     b       2f
-1:  ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_home
+1:  adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_home
+    add     x1, x1, :lo12:ssh_home
     mov     x2, #SSH_PATH_MAX
     bl      ssh_memcpy
-2:  ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_dirent
+2:  adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_dirent
+    add     x1, x1, :lo12:ssh_dirent
     bl      fs_stat_path
     cbnz    w0, sshrun_fs_notfound
-    ldr     x0, =ssh_dirent
+    adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     ldr     w0, [x0, #268]
     cmp     w0, #1
     b.ne    sshrun_fs_notdir
-    ldr     x0, =ssh_cwd
-    ldr     x1, =ssh_path_a
+    adrp    x0, ssh_cwd
+    add     x0, x0, :lo12:ssh_cwd
+    adrp    x1, ssh_path_a
+    add     x1, x1, :lo12:ssh_path_a
     mov     x2, #SSH_PATH_MAX
     bl      ssh_memcpy
     mov     w20, #0
@@ -2965,35 +3426,45 @@ sshrun_ls:
     bl      ssh_arg
     cbz     x0, 21f
     mov     w0, w20
-    ldr     x1, =ssh_path_a
+    adrp    x1, ssh_path_a
+    add     x1, x1, :lo12:ssh_path_a
     bl      ssh_path_arg
     cbnz    w0, sshrun_fs_badpath
     b       22f
-21: ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_cwd
+21: adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_cwd
+    add     x1, x1, :lo12:ssh_cwd
     mov     x2, #SSH_PATH_MAX
     bl      ssh_memcpy
-22: ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_dirent
+22: adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_dirent
+    add     x1, x1, :lo12:ssh_dirent
     bl      fs_stat_path
     cbnz    w0, sshrun_fs_notfound
-    ldr     x0, =ssh_dirent
+    adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     ldr     w22, [x0, #264]         // id
     ldr     w0, [x0, #268]
     cmp     w0, #1
     b.eq    3f
     // arquivo unico
     bl      ssh_text_reset
-    ldr     x0, =ssh_dirent
+    adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     bl      ssh_text_add
-    ldr     x0, =ssh_str_nl
+    adrp    x0, ssh_str_nl
+    add     x0, x0, :lo12:ssh_str_nl
     bl      ssh_text_add
     bl      ssh_text_flush
     mov     w20, #0
     b       sshrun_fs_done
 3:  bl      ssh_text_reset
-    ldr     x23, =fs_table
-    ldr     x0, =fs_slots
+    adrp    x23, fs_table
+    add     x23, x23, :lo12:fs_table
+    adrp    x0, fs_slots
+    add     x0, x0, :lo12:fs_slots
     ldr     w24, [x0]
 31: cbz     w24, 39f
     ldrb    w0, [x23]
@@ -3013,24 +3484,30 @@ sshrun_ls:
     ldr     w0, [x23, #268]
     cmp     w0, #1
     b.ne    311f
-    ldr     x0, =ssh_str_d_space
+    adrp    x0, ssh_str_d_space
+    add     x0, x0, :lo12:ssh_str_d_space
     b       312f
-311:ldr     x0, =ssh_str_dash_space
+311:adrp    x0, ssh_str_dash_space
+    add     x0, x0, :lo12:ssh_str_dash_space
 312:bl      ssh_text_add
     ldr     x0, [x23, #256]
     bl      ssh_text_add_u64
-    ldr     x0, =ssh_str_space
+    adrp    x0, ssh_str_space
+    add     x0, x0, :lo12:ssh_str_space
     bl      ssh_text_add
 32: mov     x0, x23
     bl      ssh_text_add
     ldr     w0, [x23, #268]
     cmp     w0, #1
     b.ne    33f
-    ldr     x0, =ssh_str_slash
+    adrp    x0, ssh_str_slash
+    add     x0, x0, :lo12:ssh_str_slash
     bl      ssh_text_add
-33: ldr     x0, =ssh_str_nl
+33: adrp    x0, ssh_str_nl
+    add     x0, x0, :lo12:ssh_str_nl
     bl      ssh_text_add
-    ldr     x0, =ssh_text_len
+    adrp    x0, ssh_text_len
+    add     x0, x0, :lo12:ssh_text_len
     ldr     w0, [x0]
     cmp     w0, #3000
     b.lt    38f
@@ -3047,26 +3524,35 @@ sshrun_ls:
     b       sshrun_fs_done
 sshrun_cat:
     mov     w0, #1
-    ldr     x1, =ssh_path_a
+    adrp    x1, ssh_path_a
+    add     x1, x1, :lo12:ssh_path_a
     bl      ssh_path_arg
     cbnz    w0, sshrun_fs_badpath
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_dirent
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_dirent
+    add     x1, x1, :lo12:ssh_dirent
     bl      fs_stat_path
     cbnz    w0, sshrun_fs_notfound
-    ldr     x0, =ssh_dirent
+    adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     ldr     w0, [x0, #268]
     cmp     w0, #1
     b.eq    sshrun_fs_isdir
-    ldr     x0, =ssh_job_path
-    ldr     x1, =ssh_path_a
+    adrp    x0, ssh_job_path
+    add     x0, x0, :lo12:ssh_job_path
+    adrp    x1, ssh_path_a
+    add     x1, x1, :lo12:ssh_path_a
     mov     x2, #SSH_PATH_MAX
     bl      ssh_memcpy
-    ldr     x0, =ssh_job_offset
+    adrp    x0, ssh_job_offset
+    add     x0, x0, :lo12:ssh_job_offset
     str     wzr, [x0]
-    ldr     x0, =ssh_job_exit
+    adrp    x0, ssh_job_exit
+    add     x0, x0, :lo12:ssh_job_exit
     str     wzr, [x0]
-    ldr     x0, =ssh_job_kind
+    adrp    x0, ssh_job_kind
+    add     x0, x0, :lo12:ssh_job_kind
     mov     w1, #1
     str     w1, [x0]
     bl      ssh_session_leave
@@ -3074,10 +3560,12 @@ sshrun_cat:
     b       99f
 sshrun_mkdir:
     mov     w0, #1
-    ldr     x1, =ssh_path_a
+    adrp    x1, ssh_path_a
+    add     x1, x1, :lo12:ssh_path_a
     bl      ssh_path_arg
     cbnz    w0, sshrun_fs_badpath
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     bl      fs_mkdir
     cmp     w0, #0
     b.lt    sshrun_fs_fail
@@ -3095,14 +3583,16 @@ sshrun_rm:
     add     w20, w20, #1
     b       1b
 11: mov     w0, w20
-    ldr     x1, =ssh_path_a
+    adrp    x1, ssh_path_a
+    add     x1, x1, :lo12:ssh_path_a
     str     w20, [sp, #72]
     str     w21, [sp, #76]
     bl      ssh_path_arg
     ldr     w20, [sp, #72]
     ldr     w21, [sp, #76]
     cbnz    w0, 12f
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     str     w20, [sp, #72]
     str     w21, [sp, #76]
     bl      fs_delete_tree
@@ -3116,44 +3606,56 @@ sshrun_rm:
     b       sshrun_fs_done
 sshrun_cp:
     mov     w0, #1
-    ldr     x1, =ssh_path_a
+    adrp    x1, ssh_path_a
+    add     x1, x1, :lo12:ssh_path_a
     bl      ssh_path_arg
     cbnz    w0, sshrun_fs_badpath
     mov     w0, #2
-    ldr     x1, =ssh_path_b
+    adrp    x1, ssh_path_b
+    add     x1, x1, :lo12:ssh_path_b
     bl      ssh_path_arg
     cbnz    w0, sshrun_fs_badpath
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_path_b
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_path_b
+    add     x1, x1, :lo12:ssh_path_b
     bl      fs_copy_path
     cbnz    w0, sshrun_fs_fail
     mov     w20, #0
     b       sshrun_fs_done
 sshrun_mv:
     mov     w0, #1
-    ldr     x1, =ssh_path_a
+    adrp    x1, ssh_path_a
+    add     x1, x1, :lo12:ssh_path_a
     bl      ssh_path_arg
     cbnz    w0, sshrun_fs_badpath
     mov     w0, #2
-    ldr     x1, =ssh_path_b
+    adrp    x1, ssh_path_b
+    add     x1, x1, :lo12:ssh_path_b
     bl      ssh_path_arg
     cbnz    w0, sshrun_fs_badpath
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_path_b
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_path_b
+    add     x1, x1, :lo12:ssh_path_b
     bl      fs_move
     cbnz    w0, sshrun_fs_fail
     mov     w20, #0
     b       sshrun_fs_done
 sshrun_touch:
     mov     w0, #1
-    ldr     x1, =ssh_path_a
+    adrp    x1, ssh_path_a
+    add     x1, x1, :lo12:ssh_path_a
     bl      ssh_path_arg
     cbnz    w0, sshrun_fs_badpath
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_dirent
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_dirent
+    add     x1, x1, :lo12:ssh_dirent
     bl      fs_stat_path
     cbz     w0, 1f
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     bl      fs_create_file
     cmp     w0, #0
     b.lt    sshrun_fs_fail
@@ -3161,7 +3663,8 @@ sshrun_touch:
     b       sshrun_fs_done
 sshrun_write:
     mov     w0, #1
-    ldr     x1, =ssh_path_a
+    adrp    x1, ssh_path_a
+    add     x1, x1, :lo12:ssh_path_a
     bl      ssh_path_arg
     cbnz    w0, sshrun_fs_badpath
     bl      ssh_text_reset
@@ -3172,102 +3675,131 @@ sshrun_write:
     cmp     w20, #2
     b.eq    11f
     str     x0, [sp, #72]
-    ldr     x0, =ssh_str_space
+    adrp    x0, ssh_str_space
+    add     x0, x0, :lo12:ssh_str_space
     bl      ssh_text_add
     ldr     x0, [sp, #72]
 11: bl      ssh_text_add
     add     w20, w20, #1
     b       1b
-2:  ldr     x0, =ssh_str_nl
+2:  adrp    x0, ssh_str_nl
+    add     x0, x0, :lo12:ssh_str_nl
     bl      ssh_text_add
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_text_buf
-    ldr     x2, =ssh_text_len
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_text_buf
+    add     x1, x1, :lo12:ssh_text_buf
+    adrp    x2, ssh_text_len
+    add     x2, x2, :lo12:ssh_text_len
     ldr     w2, [x2]
     bl      fs_write_path
     mov     w20, w0
     bl      ssh_text_reset
     b       sshrun_fs_done
 sshrun_df:
-    ldr     x0, =ssh_space_buf
+    adrp    x0, ssh_space_buf
+    add     x0, x0, :lo12:ssh_space_buf
     bl      fs_space_info
     cbnz    w0, sshrun_fs_fail
     bl      ssh_text_reset
-    ldr     x0, =ssh_str_df_head
+    adrp    x0, ssh_str_df_head
+    add     x0, x0, :lo12:ssh_str_df_head
     bl      ssh_text_add
-    ldr     x0, =ssh_space_buf
+    adrp    x0, ssh_space_buf
+    add     x0, x0, :lo12:ssh_space_buf
     ldr     x0, [x0]
     bl      ssh_text_add_u64
-    ldr     x0, =ssh_str_space
+    adrp    x0, ssh_str_space
+    add     x0, x0, :lo12:ssh_str_space
     bl      ssh_text_add
-    ldr     x0, =ssh_space_buf
+    adrp    x0, ssh_space_buf
+    add     x0, x0, :lo12:ssh_space_buf
     ldr     x0, [x0, #8]
     bl      ssh_text_add_u64
-    ldr     x0, =ssh_str_space
+    adrp    x0, ssh_str_space
+    add     x0, x0, :lo12:ssh_str_space
     bl      ssh_text_add
-    ldr     x0, =ssh_space_buf
+    adrp    x0, ssh_space_buf
+    add     x0, x0, :lo12:ssh_space_buf
     ldr     x0, [x0, #16]
     bl      ssh_text_add_u64
-    ldr     x0, =ssh_str_df_tail
+    adrp    x0, ssh_str_df_tail
+    add     x0, x0, :lo12:ssh_str_df_tail
     bl      ssh_text_add
     bl      ssh_text_flush
     mov     w20, #0
     b       sshrun_fs_done
 sshrun_stat:
     mov     w0, #1
-    ldr     x1, =ssh_path_a
+    adrp    x1, ssh_path_a
+    add     x1, x1, :lo12:ssh_path_a
     bl      ssh_path_arg
     cbnz    w0, sshrun_fs_badpath
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_dirent
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_dirent
+    add     x1, x1, :lo12:ssh_dirent
     bl      fs_stat_path
     cbnz    w0, sshrun_fs_notfound
     bl      ssh_text_reset
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     bl      ssh_text_add
-    ldr     x0, =ssh_str_stat_mid
+    adrp    x0, ssh_str_stat_mid
+    add     x0, x0, :lo12:ssh_str_stat_mid
     bl      ssh_text_add
-    ldr     x0, =ssh_dirent
+    adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     ldr     x0, [x0, #256]
     bl      ssh_text_add_u64
-    ldr     x0, =ssh_str_stat_type
+    adrp    x0, ssh_str_stat_type
+    add     x0, x0, :lo12:ssh_str_stat_type
     bl      ssh_text_add
-    ldr     x0, =ssh_dirent
+    adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     ldr     w0, [x0, #268]
     cmp     w0, #1
     b.eq    1f
-    ldr     x0, =ssh_str_file
+    adrp    x0, ssh_str_file
+    add     x0, x0, :lo12:ssh_str_file
     b       2f
-1:  ldr     x0, =ssh_str_dir
+1:  adrp    x0, ssh_str_dir
+    add     x0, x0, :lo12:ssh_str_dir
 2:  bl      ssh_text_add
-    ldr     x0, =ssh_str_nl
+    adrp    x0, ssh_str_nl
+    add     x0, x0, :lo12:ssh_str_nl
     bl      ssh_text_add
     bl      ssh_text_flush
     mov     w20, #0
     b       sshrun_fs_done
 sshrun_fs_badpath:
     bl      ssh_session_leave
-    ldr     x0, =ssh_str_badpath
+    adrp    x0, ssh_str_badpath
+    add     x0, x0, :lo12:ssh_str_badpath
     bl      ssh_cmd_error
     b       99f
 sshrun_fs_notfound:
     bl      ssh_session_leave
-    ldr     x0, =ssh_str_notfound
+    adrp    x0, ssh_str_notfound
+    add     x0, x0, :lo12:ssh_str_notfound
     bl      ssh_cmd_error
     b       99f
 sshrun_fs_notdir:
     bl      ssh_session_leave
-    ldr     x0, =ssh_str_notdir
+    adrp    x0, ssh_str_notdir
+    add     x0, x0, :lo12:ssh_str_notdir
     bl      ssh_cmd_error
     b       99f
 sshrun_fs_isdir:
     bl      ssh_session_leave
-    ldr     x0, =ssh_str_isdir
+    adrp    x0, ssh_str_isdir
+    add     x0, x0, :lo12:ssh_str_isdir
     bl      ssh_cmd_error
     b       99f
 sshrun_fs_fail:
     bl      ssh_session_leave
-    ldr     x0, =ssh_str_fs_fail
+    adrp    x0, ssh_str_fs_fail
+    add     x0, x0, :lo12:ssh_str_fs_fail
     bl      ssh_cmd_error
     b       99f
 sshrun_fs_done:
@@ -3290,7 +3822,8 @@ ssh_sftp_send_built:
     // garantir espaco para prefixo+corpo antes de enfileirar
     // qualquer um, senao o stream SFTP dessincroniza.
     bl      ssh_out_compact
-    ldr     x0, =ssh_out_len
+    adrp    x0, ssh_out_len
+    add     x0, x0, :lo12:ssh_out_len
     ldr     w0, [x0]
     add     w0, w0, w19
     add     w0, w0, #4
@@ -3298,7 +3831,8 @@ ssh_sftp_send_built:
     cmp     w0, w1
     b.hi    9f
     // prefixo de comprimento em ssh_sftp_lenbuf
-    ldr     x0, =ssh_sftp_lenbuf
+    adrp    x0, ssh_sftp_lenbuf
+    add     x0, x0, :lo12:ssh_sftp_lenbuf
     lsr     w1, w19, #24
     strb    w1, [x0]
     lsr     w1, w19, #16
@@ -3308,7 +3842,8 @@ ssh_sftp_send_built:
     strb    w19, [x0, #3]
     mov     w1, #4
     bl      ssh_chan_send
-    ldr     x0, =ssh_sftp_buf
+    adrp    x0, ssh_sftp_buf
+    add     x0, x0, :lo12:ssh_sftp_buf
     mov     w1, w19
     bl      ssh_chan_send
     mov     w0, #0
@@ -3322,7 +3857,8 @@ ssh_sftp_build:                     // w0=tipo w1=id
     str     x30, [sp, #16]
     mov     w19, w0
     mov     w20, w1
-    ldr     x0, =ssh_sftp_buf
+    adrp    x0, ssh_sftp_buf
+    add     x0, x0, :lo12:ssh_sftp_buf
     mov     w1, #40000
     bl      ssh_build_init
     mov     w0, w19
@@ -3348,7 +3884,8 @@ ssh_sftp_status:
     bl      ssh_put_u32
     mov     x0, x21
     bl      ssh_put_cstr
-    ldr     x0, =ssh_str_empty
+    adrp    x0, ssh_str_empty
+    add     x0, x0, :lo12:ssh_str_empty
     bl      ssh_put_cstr
     bl      ssh_sftp_send_built
     ldr     x30, [sp, #32]
@@ -3358,22 +3895,26 @@ ssh_sftp_status:
 
 ssh_sftp_ok:                        // w0=id
     mov     w1, #0
-    ldr     x2, =ssh_str_ok
+    adrp    x2, ssh_str_ok
+    add     x2, x2, :lo12:ssh_str_ok
     b       ssh_sftp_status
 
 ssh_sftp_fail:                      // w0=id
     mov     w1, #4
-    ldr     x2, =ssh_str_failure
+    adrp    x2, ssh_str_failure
+    add     x2, x2, :lo12:ssh_str_failure
     b       ssh_sftp_status
 
 ssh_sftp_notfound:                  // w0=id
     mov     w1, #2
-    ldr     x2, =ssh_str_no_such
+    adrp    x2, ssh_str_no_such
+    add     x2, x2, :lo12:ssh_str_no_such
     b       ssh_sftp_status
 
 ssh_sftp_perm:                      // w0=id
     mov     w1, #3
-    ldr     x2, =ssh_str_perm_denied
+    adrp    x2, ssh_str_perm_denied
+    add     x2, x2, :lo12:ssh_str_perm_denied
     b       ssh_sftp_status
 
 // ssh_sftp_attrs: x0=dirent288 (builder corrente)
@@ -3417,27 +3958,36 @@ ssh_sftp_handle_alloc:
     mov     w22, #0
 1:  cmp     w22, #16
     b.ge    9f
-    ldr     x0, =ssh_sftp_used
+    adrp    x0, ssh_sftp_used
+    add     x0, x0, :lo12:ssh_sftp_used
     ldrb    w0, [x0, x22]
     cbz     w0, 2f
     add     w22, w22, #1
     b       1b
-2:  ldr     x0, =ssh_sftp_used
+2:  adrp    x0, ssh_sftp_used
+    add     x0, x0, :lo12:ssh_sftp_used
     mov     w1, #1
     strb    w1, [x0, x22]
-    ldr     x0, =ssh_sftp_type
+    adrp    x0, ssh_sftp_type
+    add     x0, x0, :lo12:ssh_sftp_type
     str     w19, [x0, w22, uxtw #2]
-    ldr     x0, =ssh_sftp_flags
+    adrp    x0, ssh_sftp_flags
+    add     x0, x0, :lo12:ssh_sftp_flags
     str     w21, [x0, w22, uxtw #2]
-    ldr     x0, =ssh_sftp_index
+    adrp    x0, ssh_sftp_index
+    add     x0, x0, :lo12:ssh_sftp_index
     str     wzr, [x0, w22, uxtw #2]
-    ldr     x0, =ssh_sftp_cache_ptr
+    adrp    x0, ssh_sftp_cache_ptr
+    add     x0, x0, :lo12:ssh_sftp_cache_ptr
     str     xzr, [x0, w22, uxtw #3]
-    ldr     x0, =ssh_sftp_cache_size
+    adrp    x0, ssh_sftp_cache_size
+    add     x0, x0, :lo12:ssh_sftp_cache_size
     str     xzr, [x0, w22, uxtw #3]
-    ldr     x0, =ssh_sftp_cache_dirty
+    adrp    x0, ssh_sftp_cache_dirty
+    add     x0, x0, :lo12:ssh_sftp_cache_dirty
     str     wzr, [x0, w22, uxtw #2]
-    ldr     x0, =ssh_sftp_paths
+    adrp    x0, ssh_sftp_paths
+    add     x0, x0, :lo12:ssh_sftp_paths
     lsl     w9, w22, #10
     add     x0, x0, w9, uxtw
     mov     x1, x20
@@ -3470,7 +4020,8 @@ ssh_sftp_handle_get:
     sub     w1, w1, #1
     cmp     w1, #16
     b.hs    9f
-    ldr     x0, =ssh_sftp_used
+    adrp    x0, ssh_sftp_used
+    add     x0, x0, :lo12:ssh_sftp_used
     ldrb    w0, [x0, x1]
     cbz     w0, 9f
     mov     w0, w1
@@ -3480,7 +4031,8 @@ ssh_sftp_handle_get:
     ret
 
 ssh_sftp_handle_path:               // w0=indice -> x0=caminho
-    ldr     x1, =ssh_sftp_paths
+    adrp    x1, ssh_sftp_paths
+    add     x1, x1, :lo12:ssh_sftp_paths
     lsl     w0, w0, #10
     add     x0, x1, w0, uxtw
     ret
@@ -3497,10 +4049,12 @@ ssh_sftp_truncate:
     cmp     x20, x0
     b.hi    90f
     mov     x0, x19
-    ldr     x1, =ssh_dirent
+    adrp    x1, ssh_dirent
+    add     x1, x1, :lo12:ssh_dirent
     bl      fs_stat_path
     cbnz    w0, 90f
-    ldr     x0, =ssh_dirent
+    adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     ldr     x21, [x0, #256]         // tamanho atual
     cmp     x20, x21
     b.eq    80f
@@ -3551,24 +4105,30 @@ ssh_sftp_flush_handle:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     mov     w19, w0
-    ldr     x0, =ssh_sftp_cache_dirty
+    adrp    x0, ssh_sftp_cache_dirty
+    add     x0, x0, :lo12:ssh_sftp_cache_dirty
     ldr     w0, [x0, w19, uxtw #2]
     cbz     w0, 80f
     mov     w0, w19
     bl      ssh_sftp_handle_path
     mov     x1, x0
-    ldr     x0, =ssh_path_b
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
     mov     x2, #SSH_PATH_MAX
     bl      ssh_memcpy
-    ldr     x0, =ssh_path_b
-    ldr     x1, =ssh_sftp_cache_ptr
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
+    adrp    x1, ssh_sftp_cache_ptr
+    add     x1, x1, :lo12:ssh_sftp_cache_ptr
     ldr     x1, [x1, w19, uxtw #3]
-    ldr     x2, =ssh_sftp_cache_size
+    adrp    x2, ssh_sftp_cache_size
+    add     x2, x2, :lo12:ssh_sftp_cache_size
     ldr     x2, [x2, w19, uxtw #3]
     mov     w2, w2
     bl      fs_write_path
     cbnz    w0, 90f
-    ldr     x0, =ssh_sftp_cache_dirty
+    adrp    x0, ssh_sftp_cache_dirty
+    add     x0, x0, :lo12:ssh_sftp_cache_dirty
     str     wzr, [x0, w19, uxtw #2]
 80: mov     w0, #0
     b       99f
@@ -3585,7 +4145,8 @@ ssh_sftp_flush_all:
     mov     w20, #0
 1:  cmp     w19, #16
     b.ge    9f
-    ldr     x0, =ssh_sftp_used
+    adrp    x0, ssh_sftp_used
+    add     x0, x0, :lo12:ssh_sftp_used
     ldrb    w0, [x0, x19]
     cbz     w0, 2f
     mov     w0, w19
@@ -3602,15 +4163,19 @@ ssh_sftp_flush_all:
 ssh_sftp_cache_free:                // w0=indice
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
-    ldr     x0, =ssh_sftp_cache_ptr
+    adrp    x0, ssh_sftp_cache_ptr
+    add     x0, x0, :lo12:ssh_sftp_cache_ptr
     ldr     x0, [x0, w19, uxtw #3]
     cbz     x0, 1f
     bl      kfree
-    ldr     x0, =ssh_sftp_cache_ptr
+    adrp    x0, ssh_sftp_cache_ptr
+    add     x0, x0, :lo12:ssh_sftp_cache_ptr
     str     xzr, [x0, w19, uxtw #3]
-1:  ldr     x0, =ssh_sftp_cache_size
+1:  adrp    x0, ssh_sftp_cache_size
+    add     x0, x0, :lo12:ssh_sftp_cache_size
     str     xzr, [x0, w19, uxtw #3]
-    ldr     x0, =ssh_sftp_cache_dirty
+    adrp    x0, ssh_sftp_cache_dirty
+    add     x0, x0, :lo12:ssh_sftp_cache_dirty
     str     wzr, [x0, w19, uxtw #2]
     ldp     x19, x30, [sp], #16
     ret
@@ -3680,7 +4245,8 @@ ssh_sftp_packet:
     b.eq    sftp_extended
     mov     w0, w20
     mov     w1, #8
-    ldr     x2, =ssh_str_unsupported
+    adrp    x2, ssh_str_unsupported
+    add     x2, x2, :lo12:ssh_str_unsupported
     bl      ssh_sftp_status
     b       sftp_done
 sftp_init:
@@ -3688,27 +4254,33 @@ sftp_init:
     mov     w0, #2
     mov     w1, #3
     // VERSION nao tem id: construir a mao
-    ldr     x0, =ssh_sftp_buf
+    adrp    x0, ssh_sftp_buf
+    add     x0, x0, :lo12:ssh_sftp_buf
     mov     w1, #40000
     bl      ssh_build_init
     mov     w0, #2
     bl      ssh_put_u8
     mov     w0, #3
     bl      ssh_put_u32
-    ldr     x0, =ssh_str_ext_posix
+    adrp    x0, ssh_str_ext_posix
+    add     x0, x0, :lo12:ssh_str_ext_posix
     bl      ssh_put_cstr
-    ldr     x0, =ssh_str_one
+    adrp    x0, ssh_str_one
+    add     x0, x0, :lo12:ssh_str_one
     bl      ssh_put_cstr
-    ldr     x0, =ssh_str_ext_statvfs
+    adrp    x0, ssh_str_ext_statvfs
+    add     x0, x0, :lo12:ssh_str_ext_statvfs
     bl      ssh_put_cstr
-    ldr     x0, =ssh_str_two
+    adrp    x0, ssh_str_two
+    add     x0, x0, :lo12:ssh_str_two
     bl      ssh_put_cstr
     bl      ssh_sftp_send_built
     mov     w0, #0
     b       99f
 sftp_open:
     bl      ssh_sftp_flush_all
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     mov     w1, #SSH_PATH_MAX
     bl      ssh_get_copy
     cmp     w0, #0
@@ -3716,22 +4288,29 @@ sftp_open:
     bl      ssh_get_u32
     mov     w21, w0                 // pflags
     // attrs: ignorar resto
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_path_b
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_path_b
+    add     x1, x1, :lo12:ssh_path_b
     bl      ssh_normalize_path
     cbnz    w0, sftp_bad
-    ldr     x0, =ssh_path_b
-    ldr     x1, =ssh_dirent
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
+    adrp    x1, ssh_dirent
+    add     x1, x1, :lo12:ssh_dirent
     bl      fs_stat_path
     cbz     w0, 1f
     tst     w21, #8                 // CREAT
     b.eq    sftp_noent
-    ldr     x0, =ssh_path_b
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
     bl      fs_create_file
     cmp     w0, #0
     b.lt    sftp_fail
-    ldr     x0, =ssh_path_b
-    ldr     x1, =ssh_dirent
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
+    adrp    x1, ssh_dirent
+    add     x1, x1, :lo12:ssh_dirent
     bl      fs_stat_path
     cbnz    w0, sftp_fail
     b       2f
@@ -3739,20 +4318,24 @@ sftp_open:
     b.eq    2f
     tst     w21, #8
     b.ne    sftp_fail
-2:  ldr     x0, =ssh_dirent
+2:  adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     ldr     w0, [x0, #268]
     cmp     w0, #1
     b.eq    sftp_fail
     tst     w21, #16                // TRUNC
     b.eq    3f
     bl      ssh_sftp_cache_free_all
-    ldr     x0, =ssh_path_b
-    ldr     x1, =ssh_zero_byte
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
+    adrp    x1, ssh_zero_byte
+    add     x1, x1, :lo12:ssh_zero_byte
     mov     w2, #0
     bl      fs_write_path
     cbnz    w0, sftp_fail
 3:  mov     w0, #0
-    ldr     x1, =ssh_path_b
+    adrp    x1, ssh_path_b
+    add     x1, x1, :lo12:ssh_path_b
     mov     w2, w21
     bl      ssh_sftp_handle_alloc
     cmp     w0, #0
@@ -3764,7 +4347,8 @@ sftp_open:
     // handle = string de 4 bytes BE (indice+1)
     add     w0, w21, #1
     str     w0, [sp, #72]
-    ldr     x0, =ssh_tmp_be32
+    adrp    x0, ssh_tmp_be32
+    add     x0, x0, :lo12:ssh_tmp_be32
     ldr     w1, [sp, #72]
     lsr     w2, w1, #24
     strb    w2, [x0]
@@ -3786,7 +4370,8 @@ sftp_close:
     mov     w22, w0
     mov     w0, w21
     bl      ssh_sftp_cache_free
-    ldr     x1, =ssh_sftp_used
+    adrp    x1, ssh_sftp_used
+    add     x1, x1, :lo12:ssh_sftp_used
     strb    wzr, [x1, x21]
     cbnz    w22, sftp_fail
     mov     w0, w20
@@ -3806,7 +4391,8 @@ sftp_read:
     mov     w0, w21
     bl      ssh_sftp_flush_handle
     cbnz    w0, sftp_fail
-    mov     x0, #0xFFFFFFFF
+    movz    x0, #65535
+    movk    x0, #65535, lsl #16
     cmp     x22, x0
     b.hi    sftp_eof
     cmp     w23, #8192
@@ -3815,11 +4401,14 @@ sftp_read:
 1:  mov     w0, w21
     bl      ssh_sftp_handle_path
     mov     x1, x0
-    ldr     x0, =ssh_path_b
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
     mov     x2, #SSH_PATH_MAX
     bl      ssh_memcpy
-    ldr     x0, =ssh_path_b
-    ldr     x1, =ssh_io_buf
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
+    adrp    x1, ssh_io_buf
+    add     x1, x1, :lo12:ssh_io_buf
     mov     w2, w23
     mov     w3, w22
     bl      fs_read_at
@@ -3829,7 +4418,8 @@ sftp_read:
     mov     w0, #103
     mov     w1, w20
     bl      ssh_sftp_build
-    ldr     x0, =ssh_io_buf
+    adrp    x0, ssh_io_buf
+    add     x0, x0, :lo12:ssh_io_buf
     mov     w1, w23
     bl      ssh_put_string
     bl      ssh_sftp_send_built
@@ -3837,7 +4427,8 @@ sftp_read:
 sftp_eof:
     mov     w0, w20
     mov     w1, #1
-    ldr     x2, =ssh_str_eof
+    adrp    x2, ssh_str_eof
+    add     x2, x2, :lo12:ssh_str_eof
     bl      ssh_sftp_status
     b       sftp_done
 sftp_write:
@@ -3855,17 +4446,22 @@ sftp_write:
     mov     w0, w21
     bl      ssh_sftp_handle_path
     mov     x1, x0
-    ldr     x0, =ssh_path_b
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
     mov     x2, #SSH_PATH_MAX
     bl      ssh_memcpy
-    ldr     x0, =ssh_sftp_cache_ptr
+    adrp    x0, ssh_sftp_cache_ptr
+    add     x0, x0, :lo12:ssh_sftp_cache_ptr
     ldr     x25, [x0, w21, uxtw #3]
     cbnz    x25, 10f
-    ldr     x0, =ssh_path_b
-    ldr     x1, =ssh_dirent
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
+    adrp    x1, ssh_dirent
+    add     x1, x1, :lo12:ssh_dirent
     bl      fs_stat_path
     cbnz    w0, sftp_noent
-    ldr     x0, =ssh_dirent
+    adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     ldr     x25, [x0, #256]
     mov     x0, #SSH_FILE_MAX
     cmp     x25, x0
@@ -3873,25 +4469,31 @@ sftp_write:
     mov     x0, #SSH_FILE_MAX
     bl      kmalloc
     cbz     x0, sftp_fail
-    ldr     x1, =ssh_sftp_cache_ptr
+    adrp    x1, ssh_sftp_cache_ptr
+    add     x1, x1, :lo12:ssh_sftp_cache_ptr
     str     x0, [x1, w21, uxtw #3]
     mov     w1, #0
     mov     x2, #SSH_FILE_MAX
     bl      ssh_memset
-    ldr     x0, =ssh_sftp_cache_size
+    adrp    x0, ssh_sftp_cache_size
+    add     x0, x0, :lo12:ssh_sftp_cache_size
     str     x25, [x0, w21, uxtw #3]
     cbz     x25, 10f
-    ldr     x0, =ssh_path_b
-    ldr     x1, =ssh_sftp_cache_ptr
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
+    adrp    x1, ssh_sftp_cache_ptr
+    add     x1, x1, :lo12:ssh_sftp_cache_ptr
     ldr     x1, [x1, w21, uxtw #3]
     mov     w2, w25
     mov     w3, #0
     bl      fs_read_at
     cmp     w0, #0
     b.lt    sftp_fail
-10: ldr     x0, =ssh_sftp_cache_size
+10: adrp    x0, ssh_sftp_cache_size
+    add     x0, x0, :lo12:ssh_sftp_cache_size
     ldr     x25, [x0, w21, uxtw #3]
-    ldr     x0, =ssh_sftp_flags
+    adrp    x0, ssh_sftp_flags
+    add     x0, x0, :lo12:ssh_sftp_flags
     ldr     w0, [x0, w21, uxtw #2]
     tst     w0, #4                  // APPEND
     b.eq    1f
@@ -3900,7 +4502,8 @@ sftp_write:
     mov     x0, #SSH_FILE_MAX
     cmp     x26, x0
     b.hi    sftp_fail
-    ldr     x0, =ssh_sftp_cache_ptr
+    adrp    x0, ssh_sftp_cache_ptr
+    add     x0, x0, :lo12:ssh_sftp_cache_ptr
     ldr     x0, [x0, w21, uxtw #3]
     add     x0, x0, x22
     mov     x1, x23
@@ -3908,9 +4511,11 @@ sftp_write:
     bl      ssh_memcpy
     cmp     x26, x25
     b.le    2f
-    ldr     x0, =ssh_sftp_cache_size
+    adrp    x0, ssh_sftp_cache_size
+    add     x0, x0, :lo12:ssh_sftp_cache_size
     str     x26, [x0, w21, uxtw #3]
-2:  ldr     x0, =ssh_sftp_cache_dirty
+2:  adrp    x0, ssh_sftp_cache_dirty
+    add     x0, x0, :lo12:ssh_sftp_cache_dirty
     mov     w1, #1
     str     w1, [x0, w21, uxtw #2]
     mov     w0, w20
@@ -3918,23 +4523,29 @@ sftp_write:
     b       sftp_done
 sftp_stat:
     bl      ssh_sftp_flush_all
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     mov     w1, #SSH_PATH_MAX
     bl      ssh_get_copy
     cmp     w0, #0
     b.lt    sftp_bad
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_path_b
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_path_b
+    add     x1, x1, :lo12:ssh_path_b
     bl      ssh_normalize_path
     cbnz    w0, sftp_bad
-    ldr     x0, =ssh_path_b
-    ldr     x1, =ssh_dirent
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
+    adrp    x1, ssh_dirent
+    add     x1, x1, :lo12:ssh_dirent
     bl      fs_stat_path
     cbnz    w0, sftp_noent
     mov     w0, #105
     mov     w1, w20
     bl      ssh_sftp_build
-    ldr     x0, =ssh_dirent
+    adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     bl      ssh_sftp_attrs
     bl      ssh_sftp_send_built
     b       sftp_done
@@ -3948,28 +4559,35 @@ sftp_fstat:
     mov     w0, w21
     bl      ssh_sftp_handle_path
     mov     x1, x0
-    ldr     x0, =ssh_path_b
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
     mov     x2, #SSH_PATH_MAX
     bl      ssh_memcpy
-    ldr     x0, =ssh_path_b
-    ldr     x1, =ssh_dirent
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
+    adrp    x1, ssh_dirent
+    add     x1, x1, :lo12:ssh_dirent
     bl      fs_stat_path
     cbnz    w0, sftp_noent
     mov     w0, #105
     mov     w1, w20
     bl      ssh_sftp_build
-    ldr     x0, =ssh_dirent
+    adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     bl      ssh_sftp_attrs
     bl      ssh_sftp_send_built
     b       sftp_done
 sftp_setstat:
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     mov     w1, #SSH_PATH_MAX
     bl      ssh_get_copy
     cmp     w0, #0
     b.lt    sftp_bad
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_path_b
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_path_b
+    add     x1, x1, :lo12:ssh_path_b
     bl      ssh_normalize_path
     cbnz    w0, sftp_bad
     b       sftp_attrs_apply
@@ -3979,7 +4597,8 @@ sftp_fsetstat:
     b.lt    sftp_fail
     bl      ssh_sftp_handle_path
     mov     x1, x0
-    ldr     x0, =ssh_path_b
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
     mov     x2, #SSH_PATH_MAX
     bl      ssh_memcpy
 sftp_attrs_apply:
@@ -3992,7 +4611,8 @@ sftp_attrs_apply:
     bl      ssh_get_u64
     mov     x22, x0
     bl      ssh_sftp_flush_all
-    ldr     x0, =ssh_path_b
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
     mov     x1, x22
     bl      ssh_sftp_truncate
     cbnz    w0, sftp_fail
@@ -4001,25 +4621,32 @@ sftp_attrs_apply:
     bl      ssh_sftp_ok
     b       sftp_done
 sftp_opendir:
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     mov     w1, #SSH_PATH_MAX
     bl      ssh_get_copy
     cmp     w0, #0
     b.lt    sftp_bad
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_path_b
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_path_b
+    add     x1, x1, :lo12:ssh_path_b
     bl      ssh_normalize_path
     cbnz    w0, sftp_bad
-    ldr     x0, =ssh_path_b
-    ldr     x1, =ssh_dirent
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
+    adrp    x1, ssh_dirent
+    add     x1, x1, :lo12:ssh_dirent
     bl      fs_stat_path
     cbnz    w0, sftp_noent
-    ldr     x0, =ssh_dirent
+    adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     ldr     w0, [x0, #268]
     cmp     w0, #1
     b.ne    sftp_fail
     mov     w0, #1
-    ldr     x1, =ssh_path_b
+    adrp    x1, ssh_path_b
+    add     x1, x1, :lo12:ssh_path_b
     mov     w2, #0
     bl      ssh_sftp_handle_alloc
     cmp     w0, #0
@@ -4030,7 +4657,8 @@ sftp_opendir:
     bl      ssh_sftp_build
     add     w0, w21, #1
     str     w0, [sp, #72]
-    ldr     x0, =ssh_tmp_be32
+    adrp    x0, ssh_tmp_be32
+    add     x0, x0, :lo12:ssh_tmp_be32
     ldr     w1, [sp, #72]
     lsr     w2, w1, #24
     strb    w2, [x0]
@@ -4050,27 +4678,34 @@ sftp_readdir:
     mov     w21, w0
     bl      ssh_sftp_handle_path
     mov     x1, x0
-    ldr     x0, =ssh_path_b
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
     mov     x2, #SSH_PATH_MAX
     bl      ssh_memcpy
-    ldr     x0, =ssh_path_b
-    ldr     x1, =ssh_dirent
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
+    adrp    x1, ssh_dirent
+    add     x1, x1, :lo12:ssh_dirent
     bl      fs_stat_path
     cbnz    w0, sftp_noent
-    ldr     x0, =ssh_dirent
+    adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     ldr     w22, [x0, #264]         // id pasta
-    ldr     x0, =ssh_sftp_index
+    adrp    x0, ssh_sftp_index
+    add     x0, x0, :lo12:ssh_sftp_index
     ldr     w23, [x0, w21, uxtw #2] // slot inicial
     // contar primeiro (max 16) sem construir
     mov     w24, #0
     mov     w25, w23
-1:  ldr     x0, =fs_slots
+1:  adrp    x0, fs_slots
+    add     x0, x0, :lo12:fs_slots
     ldr     w0, [x0]
     cmp     w25, w0
     b.ge    2f
     cmp     w24, #16
     b.ge    2f
-    ldr     x0, =fs_table
+    adrp    x0, fs_table
+    add     x0, x0, :lo12:fs_table
     mov     w1, #288
     mul     w1, w25, w1
     add     x0, x0, w1, uxtw
@@ -4100,7 +4735,8 @@ sftp_readdir:
     mov     w25, w23
 3:  cmp     w26, w24
     b.ge    4f
-    ldr     x0, =fs_table
+    adrp    x0, fs_table
+    add     x0, x0, :lo12:fs_table
     mov     w1, #288
     mul     w1, w25, w1
     add     x23, x0, w1, uxtw
@@ -4117,7 +4753,8 @@ sftp_readdir:
     ldr     w25, [sp, #72]
     ldr     w26, [sp, #76]
     cbz     w0, 31f
-    ldr     x0, =fs_table
+    adrp    x0, fs_table
+    add     x0, x0, :lo12:fs_table
     mov     w1, #288
     mul     w1, w25, w1
     add     x23, x0, w1, uxtw
@@ -4128,41 +4765,50 @@ sftp_readdir:
     ldr     w0, [x23, #268]
     cmp     w0, #1
     b.ne    32f
-    ldr     x0, =ssh_str_ls_dir
+    adrp    x0, ssh_str_ls_dir
+    add     x0, x0, :lo12:ssh_str_ls_dir
     bl      ssh_text_add
     b       33f
-32: ldr     x0, =ssh_str_ls_file
+32: adrp    x0, ssh_str_ls_file
+    add     x0, x0, :lo12:ssh_str_ls_file
     bl      ssh_text_add
     ldr     x0, [x23, #256]
     bl      ssh_text_add_u64
-    ldr     x0, =ssh_str_ls_date
+    adrp    x0, ssh_str_ls_date
+    add     x0, x0, :lo12:ssh_str_ls_date
     bl      ssh_text_add
 33: mov     x0, x23
     bl      ssh_text_add
-    ldr     x0, =ssh_text_buf
+    adrp    x0, ssh_text_buf
+    add     x0, x0, :lo12:ssh_text_buf
     bl      ssh_put_cstr
     mov     x0, x23
     bl      ssh_sftp_attrs
     add     w26, w26, #1
 31: add     w25, w25, #1
     b       3b
-4:  ldr     x0, =ssh_sftp_index
+4:  adrp    x0, ssh_sftp_index
+    add     x0, x0, :lo12:ssh_sftp_index
     str     w25, [x0, w21, uxtw #2]
     bl      ssh_sftp_send_built
     b       sftp_done
 sftp_remove:
     bl      ssh_sftp_flush_all
     bl      ssh_sftp_cache_free_all
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     mov     w1, #SSH_PATH_MAX
     bl      ssh_get_copy
     cmp     w0, #0
     b.lt    sftp_bad
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_path_b
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_path_b
+    add     x1, x1, :lo12:ssh_path_b
     bl      ssh_normalize_path
     cbnz    w0, sftp_bad
-    ldr     x0, =ssh_path_b
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
     bl      fs_delete_tree
     cbnz    w0, sftp_fail
     mov     w0, w20
@@ -4170,16 +4816,20 @@ sftp_remove:
     b       sftp_done
 sftp_mkdir:
     bl      ssh_sftp_flush_all
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     mov     w1, #SSH_PATH_MAX
     bl      ssh_get_copy
     cmp     w0, #0
     b.lt    sftp_bad
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_path_b
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_path_b
+    add     x1, x1, :lo12:ssh_path_b
     bl      ssh_normalize_path
     cbnz    w0, sftp_bad
-    ldr     x0, =ssh_path_b
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
     bl      fs_mkdir
     cmp     w0, #0
     b.lt    sftp_fail
@@ -4187,13 +4837,16 @@ sftp_mkdir:
     bl      ssh_sftp_ok
     b       sftp_done
 sftp_realpath:
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     mov     w1, #SSH_PATH_MAX
     bl      ssh_get_copy
     cmp     w0, #0
     b.lt    sftp_bad
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_path_b
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_path_b
+    add     x1, x1, :lo12:ssh_path_b
     bl      ssh_normalize_path
     cbnz    w0, sftp_bad
     mov     w0, #104
@@ -4201,78 +4854,100 @@ sftp_realpath:
     bl      ssh_sftp_build
     mov     w0, #1
     bl      ssh_put_u32
-    ldr     x0, =ssh_path_b
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
     bl      ssh_put_cstr
-    ldr     x0, =ssh_path_b
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
     bl      ssh_put_cstr
     // attrs: stat se existir, senao pasta generica
-    ldr     x0, =ssh_path_b
-    ldr     x1, =ssh_dirent
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
+    adrp    x1, ssh_dirent
+    add     x1, x1, :lo12:ssh_dirent
     bl      fs_stat_path
     cbz     w0, 1f
-    ldr     x0, =ssh_dirent
+    adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     mov     w1, #0
     mov     x2, #288
     bl      ssh_memset
-    ldr     x0, =ssh_dirent
+    adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     mov     w1, #1
     str     w1, [x0, #268]
     mov     w1, #((7<<6)|5)
     strh    w1, [x0, #278]
-1:  ldr     x0, =ssh_dirent
+1:  adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     bl      ssh_sftp_attrs
     bl      ssh_sftp_send_built
     b       sftp_done
 sftp_rename:
     bl      ssh_sftp_flush_all
     bl      ssh_sftp_cache_free_all
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     mov     w1, #SSH_PATH_MAX
     bl      ssh_get_copy
     cmp     w0, #0
     b.lt    sftp_bad
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_path_b
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_path_b
+    add     x1, x1, :lo12:ssh_path_b
     bl      ssh_normalize_path
     cbnz    w0, sftp_bad
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     mov     w1, #SSH_PATH_MAX
     bl      ssh_get_copy
     cmp     w0, #0
     b.lt    sftp_bad
     // destino normalizado para ssh_job_path (temporario)
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_job_path
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_job_path
+    add     x1, x1, :lo12:ssh_job_path
     bl      ssh_normalize_path
     cbnz    w0, sftp_bad
-    ldr     x0, =ssh_path_b
-    ldr     x1, =ssh_job_path
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
+    adrp    x1, ssh_job_path
+    add     x1, x1, :lo12:ssh_job_path
     bl      fs_move
     cbnz    w0, sftp_fail
     mov     w0, w20
     bl      ssh_sftp_ok
     b       sftp_done
 sftp_extended:
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     mov     w1, #128
     bl      ssh_get_copy
     cmp     w0, #0
     b.lt    sftp_bad
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_str_ext_statvfs
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_str_ext_statvfs
+    add     x1, x1, :lo12:ssh_str_ext_statvfs
     bl      ssh_streq
     cbnz    w0, sftp_ext_statvfs
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_str_ext_posix
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_str_ext_posix
+    add     x1, x1, :lo12:ssh_str_ext_posix
     bl      ssh_streq
     cbnz    w0, sftp_rename
     mov     w0, w20
     mov     w1, #8
-    ldr     x2, =ssh_str_unsupported
+    adrp    x2, ssh_str_unsupported
+    add     x2, x2, :lo12:ssh_str_unsupported
     bl      ssh_sftp_status
     b       sftp_done
 sftp_ext_statvfs:
-    ldr     x0, =ssh_space_buf
+    adrp    x0, ssh_space_buf
+    add     x0, x0, :lo12:ssh_space_buf
     bl      fs_space_info
     cbnz    w0, sftp_fail
     mov     w0, #201
@@ -4282,24 +4957,30 @@ sftp_ext_statvfs:
     bl      ssh_put_u64              // f_bsize
     mov     x0, #512
     bl      ssh_put_u64              // f_frsize
-    ldr     x0, =ssh_space_buf
+    adrp    x0, ssh_space_buf
+    add     x0, x0, :lo12:ssh_space_buf
     ldr     x0, [x0, #48]
     bl      ssh_put_u64              // f_blocks
-    ldr     x0, =ssh_space_buf
+    adrp    x0, ssh_space_buf
+    add     x0, x0, :lo12:ssh_space_buf
     ldr     x0, [x0, #40]
     bl      ssh_put_u64              // f_bfree
-    ldr     x0, =ssh_space_buf
+    adrp    x0, ssh_space_buf
+    add     x0, x0, :lo12:ssh_space_buf
     ldr     x0, [x0, #40]
     bl      ssh_put_u64              // f_bavail
-    ldr     x0, =ssh_space_buf
+    adrp    x0, ssh_space_buf
+    add     x0, x0, :lo12:ssh_space_buf
     ldr     w0, [x0, #28]
     bl      ssh_put_u64              // f_files
-    ldr     x0, =ssh_space_buf
+    adrp    x0, ssh_space_buf
+    add     x0, x0, :lo12:ssh_space_buf
     ldr     w1, [x0, #28]
     ldr     w0, [x0, #24]
     sub     w0, w1, w0
     bl      ssh_put_u64              // f_ffree
-    ldr     x0, =ssh_space_buf
+    adrp    x0, ssh_space_buf
+    add     x0, x0, :lo12:ssh_space_buf
     ldr     w1, [x0, #28]
     ldr     w0, [x0, #24]
     sub     w0, w1, w0
@@ -4323,7 +5004,8 @@ sftp_fail:
 sftp_bad:
     mov     w0, w20
     mov     w1, #5
-    ldr     x2, =ssh_str_bad_msg
+    adrp    x2, ssh_str_bad_msg
+    add     x2, x2, :lo12:ssh_str_bad_msg
     bl      ssh_sftp_status
 sftp_done:
     bl      ssh_session_leave
@@ -4355,11 +5037,13 @@ sftp_data_proc_a:
     bl      ssh_tx_free
     cmp     w0, #16384
     b.lt    sftp_data_done_a
-    ldr     x0, =ssh_sftp_rx_len
+    adrp    x0, ssh_sftp_rx_len
+    add     x0, x0, :lo12:ssh_sftp_rx_len
     ldr     w22, [x0]
     cmp     w22, #4
     b.lt    sftp_data_done_a
-    ldr     x0, =ssh_sftp_rx
+    adrp    x0, ssh_sftp_rx
+    add     x0, x0, :lo12:ssh_sftp_rx
     ldrb    w1, [x0]
     lsl     w1, w1, #8
     ldrb    w2, [x0, #1]
@@ -4381,33 +5065,39 @@ sftp_data_proc_a:
     ldrb    w9, [x0, #4]            // tipo SFTP
     cmp     w9, #5                  // READ: resposta ate 8 KiB
     b.ne    sftp_data_go_a
-    ldr     x9, =ssh_chan_window
+    adrp    x9, ssh_chan_window
+    add     x9, x9, :lo12:ssh_chan_window
     ldr     w9, [x9]
     cmp     w9, #16384
     b.lt    sftp_data_done_a
-    ldr     x9, =ssh_out_len
+    adrp    x9, ssh_out_len
+    add     x9, x9, :lo12:ssh_out_len
     ldr     w9, [x9]
     cmp     w9, #65536
     b.hi    sftp_data_done_a
 sftp_data_go_a:
     str     w2, [sp, #48]
-    ldr     x0, =ssh_sftp_rx
+    adrp    x0, ssh_sftp_rx
+    add     x0, x0, :lo12:ssh_sftp_rx
     add     x0, x0, #4
     bl      ssh_sftp_packet
     cbnz    w0, sftp_data_fail
     ldr     w2, [sp, #48]
-    ldr     x0, =ssh_sftp_rx_len
+    adrp    x0, ssh_sftp_rx_len
+    add     x0, x0, :lo12:ssh_sftp_rx_len
     ldr     w22, [x0]
     sub     w22, w22, w2
     str     w22, [x0]
     cbz     w22, sftp_data_proc_a
-    ldr     x0, =ssh_sftp_rx
+    adrp    x0, ssh_sftp_rx
+    add     x0, x0, :lo12:ssh_sftp_rx
     add     x1, x0, w2, uxtw
     mov     w2, w22
     bl      ssh_memcpy
     b       sftp_data_proc_a
 sftp_data_done_a:
-    ldr     x0, =ssh_sftp_rx_len
+    adrp    x0, ssh_sftp_rx_len
+    add     x0, x0, :lo12:ssh_sftp_rx_len
     ldr     w22, [x0]
     mov     w9, #65536
     sub     w9, w9, w22             // capacidade livre
@@ -4418,14 +5108,16 @@ sftp_data_done_a:
     mov     w10, w9
 sftp_data_chunk:
     str     w10, [sp, #44]
-    ldr     x0, =ssh_sftp_rx
+    adrp    x0, ssh_sftp_rx
+    add     x0, x0, :lo12:ssh_sftp_rx
     add     x0, x0, w22, uxtw
     add     x1, x19, w21, uxtw
     mov     w2, w10
     bl      ssh_memcpy
     ldr     w10, [sp, #44]
     add     w21, w21, w10
-    ldr     x0, =ssh_sftp_rx_len
+    adrp    x0, ssh_sftp_rx_len
+    add     x0, x0, :lo12:ssh_sftp_rx_len
     ldr     w22, [x0]
     add     w22, w22, w10
     str     w22, [x0]
@@ -4436,11 +5128,13 @@ sftp_data_proc_b:
     bl      ssh_tx_free
     cmp     w0, #16384
     b.lt    sftp_data_done_b
-    ldr     x0, =ssh_sftp_rx_len
+    adrp    x0, ssh_sftp_rx_len
+    add     x0, x0, :lo12:ssh_sftp_rx_len
     ldr     w22, [x0]
     cmp     w22, #4
     b.lt    sftp_data_done_b
-    ldr     x0, =ssh_sftp_rx
+    adrp    x0, ssh_sftp_rx
+    add     x0, x0, :lo12:ssh_sftp_rx
     ldrb    w1, [x0]
     lsl     w1, w1, #8
     ldrb    w2, [x0, #1]
@@ -4462,27 +5156,32 @@ sftp_data_proc_b:
     ldrb    w9, [x0, #4]            // tipo SFTP
     cmp     w9, #5                  // READ: resposta ate 8 KiB
     b.ne    sftp_data_go_b
-    ldr     x9, =ssh_chan_window
+    adrp    x9, ssh_chan_window
+    add     x9, x9, :lo12:ssh_chan_window
     ldr     w9, [x9]
     cmp     w9, #16384
     b.lt    sftp_data_done_b
-    ldr     x9, =ssh_out_len
+    adrp    x9, ssh_out_len
+    add     x9, x9, :lo12:ssh_out_len
     ldr     w9, [x9]
     cmp     w9, #65536
     b.hi    sftp_data_done_b
 sftp_data_go_b:
     str     w2, [sp, #48]
-    ldr     x0, =ssh_sftp_rx
+    adrp    x0, ssh_sftp_rx
+    add     x0, x0, :lo12:ssh_sftp_rx
     add     x0, x0, #4
     bl      ssh_sftp_packet
     cbnz    w0, sftp_data_fail
     ldr     w2, [sp, #48]
-    ldr     x0, =ssh_sftp_rx_len
+    adrp    x0, ssh_sftp_rx_len
+    add     x0, x0, :lo12:ssh_sftp_rx_len
     ldr     w22, [x0]
     sub     w22, w22, w2
     str     w22, [x0]
     cbz     w22, sftp_data_proc_b
-    ldr     x0, =ssh_sftp_rx
+    adrp    x0, ssh_sftp_rx
+    add     x0, x0, :lo12:ssh_sftp_rx
     add     x1, x0, w2, uxtw
     mov     w2, w22
     bl      ssh_memcpy
@@ -4501,7 +5200,8 @@ sftp_data_ret:
 // ---------- SCP legado (-O) ----------
 ssh_scp_ack:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =ssh_zero_byte
+    adrp    x0, ssh_zero_byte
+    add     x0, x0, :lo12:ssh_zero_byte
     mov     w1, #1
     bl      ssh_chan_send
     ldp     x19, x30, [sp], #16
@@ -4509,12 +5209,14 @@ ssh_scp_ack:
 
 ssh_scp_fail_exit:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =ssh_str_scp_fail
+    adrp    x0, ssh_str_scp_fail
+    add     x0, x0, :lo12:ssh_str_scp_fail
     bl      ssh_chan_send_err
     mov     w0, #1
     bl      ssh_chan_exit_status
     bl      ssh_chan_close_send
-    ldr     x0, =ssh_scp_state
+    adrp    x0, ssh_scp_state
+    add     x0, x0, :lo12:ssh_scp_state
     str     wzr, [x0]
     ldp     x19, x30, [sp], #16
     ret
@@ -4527,40 +5229,51 @@ ssh_scp_start:
     mov     w19, w0
     mov     x20, x1
     mov     x0, x20
-    ldr     x1, =ssh_scp_target
+    adrp    x1, ssh_scp_target
+    add     x1, x1, :lo12:ssh_scp_target
     bl      ssh_normalize_path
     cbnz    w0, 90f
-    ldr     x0, =ssh_chan_mode
+    adrp    x0, ssh_chan_mode
+    add     x0, x0, :lo12:ssh_chan_mode
     mov     w1, #4
     str     w1, [x0]
     cbz     w19, 1f
     // source
     bl      ssh_session_apply
-    ldr     x0, =ssh_scp_target
-    ldr     x1, =ssh_dirent
+    adrp    x0, ssh_scp_target
+    add     x0, x0, :lo12:ssh_scp_target
+    adrp    x1, ssh_dirent
+    add     x1, x1, :lo12:ssh_dirent
     bl      fs_stat_path
     mov     w21, w0
     bl      ssh_session_leave
     cbnz    w21, 90f
-    ldr     x0, =ssh_dirent
+    adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     ldr     w0, [x0, #268]
     cmp     w0, #1
     b.eq    90f
-    ldr     x0, =ssh_job_path
-    ldr     x1, =ssh_scp_target
+    adrp    x0, ssh_job_path
+    add     x0, x0, :lo12:ssh_job_path
+    adrp    x1, ssh_scp_target
+    add     x1, x1, :lo12:ssh_scp_target
     mov     x2, #SSH_PATH_MAX
     bl      ssh_memcpy
-    ldr     x0, =ssh_scp_state
+    adrp    x0, ssh_scp_state
+    add     x0, x0, :lo12:ssh_scp_state
     mov     w1, #3
     str     w1, [x0]
-    ldr     x0, =ssh_scp_stage
+    adrp    x0, ssh_scp_stage
+    add     x0, x0, :lo12:ssh_scp_stage
     str     wzr, [x0]
     mov     w0, #0
     b       99f
-1:  ldr     x0, =ssh_scp_state
+1:  adrp    x0, ssh_scp_state
+    add     x0, x0, :lo12:ssh_scp_state
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =ssh_scp_line_len
+    adrp    x0, ssh_scp_line_len
+    add     x0, x0, :lo12:ssh_scp_line_len
     str     wzr, [x0]
     bl      ssh_scp_ack
     mov     w0, #0
@@ -4576,7 +5289,8 @@ ssh_scp_header:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x19, =ssh_scp_line
+    adrp    x19, ssh_scp_line
+    add     x19, x19, :lo12:ssh_scp_line
     ldrb    w0, [x19]
     cmp     w0, #'T'
     b.eq    80f
@@ -4620,13 +5334,16 @@ ssh_scp_header:
     b       33b
 34: // destino: se target for pasta, juntar nome
     bl      ssh_session_apply
-    ldr     x0, =ssh_scp_target
-    ldr     x1, =ssh_dirent
+    adrp    x0, ssh_scp_target
+    add     x0, x0, :lo12:ssh_scp_target
+    adrp    x1, ssh_dirent
+    add     x1, x1, :lo12:ssh_dirent
     bl      fs_stat_path
     mov     w9, w0
     bl      ssh_session_leave
     str     w9, [sp, #40]
-    ldr     x0, =ssh_scp_target
+    adrp    x0, ssh_scp_target
+    add     x0, x0, :lo12:ssh_scp_target
     bl      ssh_strlen
     str     w0, [sp, #44]
     mov     x0, x20
@@ -4637,11 +5354,14 @@ ssh_scp_header:
     cmp     w0, #1000
     b.hi    90f
     ldr     w9, [sp, #40]
-    ldr     x0, =ssh_scp_path
-    ldr     x1, =ssh_scp_target
+    adrp    x0, ssh_scp_path
+    add     x0, x0, :lo12:ssh_scp_path
+    adrp    x1, ssh_scp_target
+    add     x1, x1, :lo12:ssh_scp_target
     bl      ssh_append_str
     cbnz    w9, 35f
-    ldr     x1, =ssh_dirent
+    adrp    x1, ssh_dirent
+    add     x1, x1, :lo12:ssh_dirent
     ldr     w1, [x1, #268]
     cmp     w1, #1
     b.ne    35f
@@ -4654,30 +5374,37 @@ ssh_scp_header:
     cmp     w0, #'D'
     b.ne    4f
     bl      ssh_session_apply
-    ldr     x0, =ssh_scp_path
+    adrp    x0, ssh_scp_path
+    add     x0, x0, :lo12:ssh_scp_path
     bl      fs_mkdir
     bl      ssh_session_leave
     // pasta nova vira target dos proximos (recursivo simples)
-    ldr     x0, =ssh_scp_target
-    ldr     x1, =ssh_scp_path
+    adrp    x0, ssh_scp_target
+    add     x0, x0, :lo12:ssh_scp_target
+    adrp    x1, ssh_scp_path
+    add     x1, x1, :lo12:ssh_scp_path
     mov     x2, #SSH_PATH_MAX
     bl      ssh_memcpy
     b       80f
 4:  mov     x0, #SSH_FILE_MAX
     cmp     x21, x0
     b.hi    90f
-    ldr     x0, =ssh_scp_size
+    adrp    x0, ssh_scp_size
+    add     x0, x0, :lo12:ssh_scp_size
     str     x21, [x0]
-    ldr     x0, =ssh_scp_remaining
+    adrp    x0, ssh_scp_remaining
+    add     x0, x0, :lo12:ssh_scp_remaining
     str     x21, [x0]
     mov     x0, x21
     cbnz    x0, 41f
     mov     x0, #1
 41: bl      kmalloc
     cbz     x0, 90f
-    ldr     x1, =ssh_scp_buf
+    adrp    x1, ssh_scp_buf
+    add     x1, x1, :lo12:ssh_scp_buf
     str     x0, [x1]
-    ldr     x0, =ssh_scp_state
+    adrp    x0, ssh_scp_state
+    add     x0, x0, :lo12:ssh_scp_state
     mov     w1, #2
     str     w1, [x0]
 80: bl      ssh_scp_ack
@@ -4699,7 +5426,8 @@ ssh_scp_data:
     mov     w21, #0                 // indice
 1:  cmp     w21, w20
     b.ge    99f
-    ldr     x0, =ssh_scp_state
+    adrp    x0, ssh_scp_state
+    add     x0, x0, :lo12:ssh_scp_state
     ldr     w22, [x0]
     cmp     w22, #1
     b.eq    2f
@@ -4714,18 +5442,22 @@ ssh_scp_data:
     add     w21, w21, #1
     cmp     w0, #10
     b.eq    21f
-    ldr     x1, =ssh_scp_line_len
+    adrp    x1, ssh_scp_line_len
+    add     x1, x1, :lo12:ssh_scp_line_len
     ldr     w2, [x1]
     cmp     w2, #1000
     b.ge    90f
-    ldr     x3, =ssh_scp_line
+    adrp    x3, ssh_scp_line
+    add     x3, x3, :lo12:ssh_scp_line
     strb    w0, [x3, x2]
     add     w2, w2, #1
     str     w2, [x1]
     b       1b
-21: ldr     x1, =ssh_scp_line_len
+21: adrp    x1, ssh_scp_line_len
+    add     x1, x1, :lo12:ssh_scp_line_len
     ldr     w2, [x1]
-    ldr     x3, =ssh_scp_line
+    adrp    x3, ssh_scp_line
+    add     x3, x3, :lo12:ssh_scp_line
     strb    wzr, [x3, x2]
     str     wzr, [x1]
     str     w21, [sp, #40]
@@ -4733,18 +5465,22 @@ ssh_scp_data:
     ldr     w21, [sp, #40]
     cbnz    w0, 90f
     b       1b
-3:  ldr     x0, =ssh_scp_remaining
+3:  adrp    x0, ssh_scp_remaining
+    add     x0, x0, :lo12:ssh_scp_remaining
     ldr     x22, [x0]
     cbz     x22, 31f
     sub     w9, w20, w21
     cmp     x22, w9, uxtw
     b.le    32f
     mov     x22, x9
-32: ldr     x0, =ssh_scp_buf
+32: adrp    x0, ssh_scp_buf
+    add     x0, x0, :lo12:ssh_scp_buf
     ldr     x0, [x0]
-    ldr     x1, =ssh_scp_size
+    adrp    x1, ssh_scp_size
+    add     x1, x1, :lo12:ssh_scp_size
     ldr     x1, [x1]
-    ldr     x2, =ssh_scp_remaining
+    adrp    x2, ssh_scp_remaining
+    add     x2, x2, :lo12:ssh_scp_remaining
     ldr     x2, [x2]
     sub     x1, x1, x2
     add     x0, x0, x1
@@ -4756,12 +5492,14 @@ ssh_scp_data:
     ldr     w21, [sp, #40]
     ldr     x22, [sp, #48]
     add     w21, w21, w22
-    ldr     x0, =ssh_scp_remaining
+    adrp    x0, ssh_scp_remaining
+    add     x0, x0, :lo12:ssh_scp_remaining
     ldr     x1, [x0]
     sub     x1, x1, x22
     str     x1, [x0]
     cbnz     x1, 1b
-31: ldr     x0, =ssh_scp_state
+31: adrp    x0, ssh_scp_state
+    add     x0, x0, :lo12:ssh_scp_state
     mov     w1, #4
     str     w1, [x0]
     b       1b
@@ -4769,17 +5507,21 @@ ssh_scp_data:
     add     w21, w21, #1
     cbnz    w0, 90f
     bl      ssh_session_apply
-    ldr     x0, =ssh_scp_path
-    ldr     x1, =ssh_scp_buf
+    adrp    x0, ssh_scp_path
+    add     x0, x0, :lo12:ssh_scp_path
+    adrp    x1, ssh_scp_buf
+    add     x1, x1, :lo12:ssh_scp_buf
     ldr     x1, [x1]
-    ldr     x2, =ssh_scp_size
+    adrp    x2, ssh_scp_size
+    add     x2, x2, :lo12:ssh_scp_size
     ldr     w2, [x2]
     str     w21, [sp, #40]
     bl      fs_write_path
     ldr     w21, [sp, #40]
     mov     w22, w0
     bl      ssh_session_leave
-    ldr     x0, =ssh_scp_buf
+    adrp    x0, ssh_scp_buf
+    add     x0, x0, :lo12:ssh_scp_buf
     ldr     x0, [x0]
     cbz     x0, 41f
     str     w21, [sp, #40]
@@ -4787,10 +5529,12 @@ ssh_scp_data:
     bl      kfree
     ldr     w21, [sp, #40]
     ldr     w22, [sp, #44]
-    ldr     x0, =ssh_scp_buf
+    adrp    x0, ssh_scp_buf
+    add     x0, x0, :lo12:ssh_scp_buf
     str     xzr, [x0]
 41: cbnz    w22, 90f
-    ldr     x0, =ssh_scp_state
+    adrp    x0, ssh_scp_state
+    add     x0, x0, :lo12:ssh_scp_state
     mov     w1, #1
     str     w1, [x0]
     str     w21, [sp, #40]
@@ -4801,13 +5545,15 @@ ssh_scp_data:
     ldrb    w0, [x19, x21]
     add     w21, w21, #1
     cbnz    w0, 90f
-    ldr     x0, =ssh_scp_stage
+    adrp    x0, ssh_scp_stage
+    add     x0, x0, :lo12:ssh_scp_stage
     ldr     w22, [x0]
     cbz     w22, 51f
     cmp     w22, #1
     b.eq    52f
     // ack final: terminar
-    ldr     x0, =ssh_scp_state
+    adrp    x0, ssh_scp_state
+    add     x0, x0, :lo12:ssh_scp_state
     str     wzr, [x0]
     mov     w0, #0
     str     w21, [sp, #40]
@@ -4817,39 +5563,50 @@ ssh_scp_data:
     b       1b
 51: // enviar cabecalho C
     bl      ssh_text_reset
-    ldr     x0, =ssh_str_scp_c
+    adrp    x0, ssh_str_scp_c
+    add     x0, x0, :lo12:ssh_str_scp_c
     bl      ssh_text_add
     bl      ssh_session_apply
-    ldr     x0, =ssh_scp_target
-    ldr     x1, =ssh_dirent
+    adrp    x0, ssh_scp_target
+    add     x0, x0, :lo12:ssh_scp_target
+    adrp    x1, ssh_dirent
+    add     x1, x1, :lo12:ssh_dirent
     str     w21, [sp, #40]
     bl      fs_stat_path
     ldr     w21, [sp, #40]
     bl      ssh_session_leave
-    ldr     x0, =ssh_dirent
+    adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     ldr     x0, [x0, #256]
     str     w21, [sp, #40]
     bl      ssh_text_add_u64
     ldr     w21, [sp, #40]
-    ldr     x0, =ssh_str_space
+    adrp    x0, ssh_str_space
+    add     x0, x0, :lo12:ssh_str_space
     bl      ssh_text_add
-    ldr     x0, =ssh_dirent
+    adrp    x0, ssh_dirent
+    add     x0, x0, :lo12:ssh_dirent
     bl      ssh_text_add
-    ldr     x0, =ssh_str_nl
+    adrp    x0, ssh_str_nl
+    add     x0, x0, :lo12:ssh_str_nl
     bl      ssh_text_add
     str     w21, [sp, #40]
     bl      ssh_text_flush
     ldr     w21, [sp, #40]
-    ldr     x0, =ssh_scp_stage
+    adrp    x0, ssh_scp_stage
+    add     x0, x0, :lo12:ssh_scp_stage
     mov     w1, #1
     str     w1, [x0]
     b       1b
-52: ldr     x0, =ssh_job_offset
+52: adrp    x0, ssh_job_offset
+    add     x0, x0, :lo12:ssh_job_offset
     str     wzr, [x0]
-    ldr     x0, =ssh_job_kind
+    adrp    x0, ssh_job_kind
+    add     x0, x0, :lo12:ssh_job_kind
     mov     w1, #2
     str     w1, [x0]
-    ldr     x0, =ssh_scp_stage
+    adrp    x0, ssh_scp_stage
+    add     x0, x0, :lo12:ssh_scp_stage
     mov     w1, #2
     str     w1, [x0]
     b       1b
@@ -4871,10 +5628,12 @@ ssh_send_disconnect:                // w0=codigo x1=descricao
     bl      ssh_put_u32
     mov     x0, x20
     bl      ssh_put_cstr
-    ldr     x0, =ssh_str_empty
+    adrp    x0, ssh_str_empty
+    add     x0, x0, :lo12:ssh_str_empty
     bl      ssh_put_cstr
     bl      ssh_send_built
-    ldr     x0, =ssh_close_after_flush
+    adrp    x0, ssh_close_after_flush
+    add     x0, x0, :lo12:ssh_close_after_flush
     mov     w1, #1
     str     w1, [x0]
     ldr     x30, [sp, #16]
@@ -4885,50 +5644,61 @@ ssh_auth_failure:
     stp     x19, x30, [sp, #-16]!
     mov     w0, #51
     bl      ssh_build_packet
-    ldr     x0, =ssh_str_password
+    adrp    x0, ssh_str_password
+    add     x0, x0, :lo12:ssh_str_password
     bl      ssh_put_cstr
     mov     w0, #0
     bl      ssh_put_u8
     bl      ssh_send_built
-    ldr     x0, =ssh_auth_attempts
+    adrp    x0, ssh_auth_attempts
+    add     x0, x0, :lo12:ssh_auth_attempts
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
     cmp     w1, #SSH_AUTH_MAX
     b.lt    9f
     mov     w0, #14
-    ldr     x1, =ssh_str_too_many
+    adrp    x1, ssh_str_too_many
+    add     x1, x1, :lo12:ssh_str_too_many
     bl      ssh_send_disconnect
 9:  ldp     x19, x30, [sp], #16
     ret
 
 ssh_handle_service:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     mov     w1, #64
     bl      ssh_get_copy
     cmp     w0, #0
     b.lt    90f
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_str_userauth_svc
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_str_userauth_svc
+    add     x1, x1, :lo12:ssh_str_userauth_svc
     bl      ssh_streq
     cbnz    w0, 1f
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_str_connection_svc
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_str_connection_svc
+    add     x1, x1, :lo12:ssh_str_connection_svc
     bl      ssh_streq
     cbz    w0, 90f
-    ldr     x0, =ssh_authed
+    adrp    x0, ssh_authed
+    add     x0, x0, :lo12:ssh_authed
     ldr     w0, [x0]
     cbz    w0, 90f
 1:  mov     w0, #6
     bl      ssh_build_packet
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     bl      ssh_put_cstr
     bl      ssh_send_built
     mov     w0, #0
     b       99f
 90: mov     w0, #7
-    ldr     x1, =ssh_str_bad_service
+    adrp    x1, ssh_str_bad_service
+    add     x1, x1, :lo12:ssh_str_bad_service
     bl      ssh_send_disconnect
     mov     w0, #0
 99: ldp     x19, x30, [sp], #16
@@ -4938,30 +5708,36 @@ ssh_handle_auth:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =ssh_auth_user
+    adrp    x0, ssh_auth_user
+    add     x0, x0, :lo12:ssh_auth_user
     mov     w1, #64
     bl      ssh_get_copy
     cmp     w0, #0
     b.lt    90f
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     mov     w1, #64
     bl      ssh_get_copy             // servico
     cmp     w0, #0
     b.lt    90f
-    ldr     x0, =ssh_path_b
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
     mov     w1, #64
     bl      ssh_get_copy             // metodo
     cmp     w0, #0
     b.lt    90f
     bl      ssh_parse_ok
     cbz     w0, 90f
-    ldr     x0, =ssh_path_b
-    ldr     x1, =ssh_str_password
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
+    adrp    x1, ssh_str_password
+    add     x1, x1, :lo12:ssh_str_password
     bl      ssh_streq
     cbz    w0, 80f                  // none/publickey/etc: recusar
     bl      ssh_get_u8               // quer trocar senha?
     cbnz    w0, 80f
-    ldr     x0, =ssh_auth_pass
+    adrp    x0, ssh_auth_pass
+    add     x0, x0, :lo12:ssh_auth_pass
     mov     w1, #160
     bl      ssh_get_copy
     cmp     w0, #0
@@ -4970,15 +5746,19 @@ ssh_handle_auth:
     b.hi    80f
     bl      ssh_parse_ok
     cbz     w0, 90f
-    ldr     x0, =ssh_auth_pass
+    adrp    x0, ssh_auth_pass
+    add     x0, x0, :lo12:ssh_auth_pass
     bl      ssh_strlen
     mov     w2, w0
-    ldr     x0, =ssh_auth_user
-    ldr     x1, =ssh_auth_pass
+    adrp    x0, ssh_auth_user
+    add     x0, x0, :lo12:ssh_auth_user
+    adrp    x1, ssh_auth_pass
+    add     x1, x1, :lo12:ssh_auth_pass
     bl      ssh_auth_check
     mov     w19, w0                 // 0=sucesso
     // limpar copia da senha
-    ldr     x1, =ssh_auth_pass
+    adrp    x1, ssh_auth_pass
+    add     x1, x1, :lo12:ssh_auth_pass
     mov     w2, #0
 1:  cmp     w2, #160
     b.ge    2f
@@ -4986,7 +5766,8 @@ ssh_handle_auth:
     add     w2, w2, #1
     b       1b
 2:  cbnz    w19, 80f
-    ldr     x0, =ssh_authed
+    adrp    x0, ssh_authed
+    add     x0, x0, :lo12:ssh_authed
     mov     w1, #1
     str     w1, [x0]
     bl      ssh_home_init
@@ -5008,7 +5789,8 @@ ssh_handle_chan_open:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     mov     w1, #64
     bl      ssh_get_copy
     cmp     w0, #0
@@ -5021,46 +5803,65 @@ ssh_handle_chan_open:
     mov     w21, w0                 // max packet
     bl      ssh_parse_ok
     cbz     w0, 90f
-    ldr     x0, =ssh_authed
+    adrp    x0, ssh_authed
+    add     x0, x0, :lo12:ssh_authed
     ldr     w0, [x0]
     cbz     w0, 80f
-    ldr     x0, =ssh_chan_open
+    adrp    x0, ssh_chan_open
+    add     x0, x0, :lo12:ssh_chan_open
     ldr     w0, [x0]
     cbnz    w0, 80f
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_str_session
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_str_session
+    add     x1, x1, :lo12:ssh_str_session
     bl      ssh_streq
     cbz    w0, 80f
-    ldr     x0, =ssh_chan_remote
+    adrp    x0, ssh_chan_remote
+    add     x0, x0, :lo12:ssh_chan_remote
     str     w19, [x0]
-    ldr     x0, =ssh_chan_window
+    adrp    x0, ssh_chan_window
+    add     x0, x0, :lo12:ssh_chan_window
     str     w20, [x0]
-    ldr     x0, =ssh_chan_maxpkt
+    adrp    x0, ssh_chan_maxpkt
+    add     x0, x0, :lo12:ssh_chan_maxpkt
     str     w21, [x0]
-    ldr     x0, =ssh_chan_open
+    adrp    x0, ssh_chan_open
+    add     x0, x0, :lo12:ssh_chan_open
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =ssh_chan_mode
+    adrp    x0, ssh_chan_mode
+    add     x0, x0, :lo12:ssh_chan_mode
     str     wzr, [x0]
-    ldr     x0, =ssh_chan_close_sent
+    adrp    x0, ssh_chan_close_sent
+    add     x0, x0, :lo12:ssh_chan_close_sent
     str     wzr, [x0]
-    ldr     x0, =ssh_chan_eof_sent
+    adrp    x0, ssh_chan_eof_sent
+    add     x0, x0, :lo12:ssh_chan_eof_sent
     str     wzr, [x0]
-    ldr     x0, =ssh_chan_eof
+    adrp    x0, ssh_chan_eof
+    add     x0, x0, :lo12:ssh_chan_eof
     str     wzr, [x0]
-    ldr     x0, =ssh_out_head
+    adrp    x0, ssh_out_head
+    add     x0, x0, :lo12:ssh_out_head
     str     wzr, [x0]
-    ldr     x0, =ssh_out_len
+    adrp    x0, ssh_out_len
+    add     x0, x0, :lo12:ssh_out_len
     str     wzr, [x0]
-    ldr     x0, =ssh_win_pending
+    adrp    x0, ssh_win_pending
+    add     x0, x0, :lo12:ssh_win_pending
     str     wzr, [x0]
-    ldr     x0, =ssh_exit_pending
+    adrp    x0, ssh_exit_pending
+    add     x0, x0, :lo12:ssh_exit_pending
     str     wzr, [x0]
-    ldr     x0, =ssh_exit_sent
+    adrp    x0, ssh_exit_sent
+    add     x0, x0, :lo12:ssh_exit_sent
     str     wzr, [x0]
-    ldr     x0, =ssh_close_pending
+    adrp    x0, ssh_close_pending
+    add     x0, x0, :lo12:ssh_close_pending
     str     wzr, [x0]
-    ldr     x0, =ssh_line_len
+    adrp    x0, ssh_line_len
+    add     x0, x0, :lo12:ssh_line_len
     str     wzr, [x0]
     mov     w0, #91
     bl      ssh_build_packet
@@ -5081,9 +5882,11 @@ ssh_handle_chan_open:
     bl      ssh_put_u32
     mov     w0, #2
     bl      ssh_put_u32
-    ldr     x0, =ssh_str_chan_refused
+    adrp    x0, ssh_str_chan_refused
+    add     x0, x0, :lo12:ssh_str_chan_refused
     bl      ssh_put_cstr
-    ldr     x0, =ssh_str_empty
+    adrp    x0, ssh_str_empty
+    add     x0, x0, :lo12:ssh_str_empty
     bl      ssh_put_cstr
     bl      ssh_send_built
     mov     w0, #0
@@ -5099,7 +5902,8 @@ ssh_try_scp_exec:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x19, =ssh_cmd_buf
+    adrp    x19, ssh_cmd_buf
+    add     x19, x19, :lo12:ssh_cmd_buf
     ldrb    w0, [x19]
     cmp     w0, #'s'
     b.ne    90f
@@ -5157,7 +5961,8 @@ ssh_handle_chan_request:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     bl      ssh_get_u32              // destinatario
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     mov     w1, #64
     bl      ssh_get_copy
     cmp     w0, #0
@@ -5166,60 +5971,81 @@ ssh_handle_chan_request:
     mov     w19, w0                 // quer resposta
     bl      ssh_parse_ok
     cbz     w0, 90f
-    ldr     x0, =ssh_chan_open
+    adrp    x0, ssh_chan_open
+    add     x0, x0, :lo12:ssh_chan_open
     ldr     w0, [x0]
     cbz     w0, 80f
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_str_pty_req
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_str_pty_req
+    add     x1, x1, :lo12:ssh_str_pty_req
     bl      ssh_streq
     cbnz    w0, 10f
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_str_env
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_str_env
+    add     x1, x1, :lo12:ssh_str_env
     bl      ssh_streq
     cbnz    w0, 11f
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_str_shell_req
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_str_shell_req
+    add     x1, x1, :lo12:ssh_str_shell_req
     bl      ssh_streq
     cbnz    w0, 12f
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_str_exec_req
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_str_exec_req
+    add     x1, x1, :lo12:ssh_str_exec_req
     bl      ssh_streq
     cbnz    w0, 13f
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_str_subsystem
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_str_subsystem
+    add     x1, x1, :lo12:ssh_str_subsystem
     bl      ssh_streq
     cbnz    w0, 14f
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_str_window_change
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_str_window_change
+    add     x1, x1, :lo12:ssh_str_window_change
     bl      ssh_streq
     cbnz    w0, 15f
-    ldr     x0, =ssh_path_a
-    ldr     x1, =ssh_str_signal
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
+    adrp    x1, ssh_str_signal
+    add     x1, x1, :lo12:ssh_str_signal
     bl      ssh_streq
     cbnz    w0, 16f
     b       80f
-10: ldr     x0, =ssh_pty
+10: adrp    x0, ssh_pty
+    add     x0, x0, :lo12:ssh_pty
     mov     w1, #1
     str     w1, [x0]
     b       81f
 11: b       81f                      // env aceite (TERM etc.)
-12: ldr     x0, =ssh_chan_mode
+12: adrp    x0, ssh_chan_mode
+    add     x0, x0, :lo12:ssh_chan_mode
     ldr     w0, [x0]
     cbnz    w0, 80f
     mov     w1, #1
-    ldr     x0, =ssh_chan_mode
+    adrp    x0, ssh_chan_mode
+    add     x0, x0, :lo12:ssh_chan_mode
     str     w1, [x0]
     cbz     w19, 121f
     mov     w0, #1
     bl      ssh_chan_reply
-121:ldr     x0, =ssh_str_welcome
+121:adrp    x0, ssh_str_welcome
+    add     x0, x0, :lo12:ssh_str_welcome
     bl      ssh_chan_text
     bl      ssh_prompt
     b       99f
-13: ldr     x0, =ssh_chan_mode
+13: adrp    x0, ssh_chan_mode
+    add     x0, x0, :lo12:ssh_chan_mode
     ldr     w0, [x0]
     cbnz    w0, 80f
-    ldr     x0, =ssh_cmd_buf
+    adrp    x0, ssh_cmd_buf
+    add     x0, x0, :lo12:ssh_cmd_buf
     mov     w1, #1024
     bl      ssh_get_copy
     cmp     w0, #0
@@ -5229,7 +6055,8 @@ ssh_handle_chan_request:
     bl      ssh_chan_reply
 131:bl      ssh_try_scp_exec
     cbnz    w0, 99f
-    ldr     x0, =ssh_chan_mode
+    adrp    x0, ssh_chan_mode
+    add     x0, x0, :lo12:ssh_chan_mode
     mov     w1, #2
     str     w1, [x0]
     bl      ssh_run_command
@@ -5240,22 +6067,28 @@ ssh_handle_chan_request:
     mov     w0, #0
 132:bl      ssh_exec_finish
     b       99f
-14: ldr     x0, =ssh_path_b
+14: adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
     mov     w1, #64
     bl      ssh_get_copy
     cmp     w0, #0
     b.lt    80f
-    ldr     x0, =ssh_path_b
-    ldr     x1, =ssh_str_sftp
+    adrp    x0, ssh_path_b
+    add     x0, x0, :lo12:ssh_path_b
+    adrp    x1, ssh_str_sftp
+    add     x1, x1, :lo12:ssh_str_sftp
     bl      ssh_streq
     cbz    w0, 80f
-    ldr     x0, =ssh_chan_mode
+    adrp    x0, ssh_chan_mode
+    add     x0, x0, :lo12:ssh_chan_mode
     ldr     w0, [x0]
     cbnz    w0, 80f
     mov     w1, #3
-    ldr     x0, =ssh_chan_mode
+    adrp    x0, ssh_chan_mode
+    add     x0, x0, :lo12:ssh_chan_mode
     str     w1, [x0]
-    ldr     x0, =ssh_sftp_rx_len
+    adrp    x0, ssh_sftp_rx_len
+    add     x0, x0, :lo12:ssh_sftp_rx_len
     str     wzr, [x0]
     b       81f
 15: b       81f
@@ -5304,16 +6137,20 @@ ssh_shell_data:
     b.eq    6f
     cmp     w22, #32
     b.lt    1b
-    ldr     x0, =ssh_line_len
+    adrp    x0, ssh_line_len
+    add     x0, x0, :lo12:ssh_line_len
     ldr     w0, [x0]
     cmp     w0, #1000
     b.ge    1b
-    ldr     x1, =ssh_line_buf
+    adrp    x1, ssh_line_buf
+    add     x1, x1, :lo12:ssh_line_buf
     strb    w22, [x1, x0]
     add     w0, w0, #1
-    ldr     x1, =ssh_line_len
+    adrp    x1, ssh_line_len
+    add     x1, x1, :lo12:ssh_line_len
     str     w0, [x1]
-    ldr     x0, =ssh_pty
+    adrp    x0, ssh_pty
+    add     x0, x0, :lo12:ssh_pty
     ldr     w0, [x0]
     cbz     w0, 1b
     str     w21, [sp, #40]
@@ -5325,29 +6162,36 @@ ssh_shell_data:
     b       1b
 6:  mov     w22, #' '
     b       1b
-5:  ldr     x0, =ssh_line_len
+5:  adrp    x0, ssh_line_len
+    add     x0, x0, :lo12:ssh_line_len
     ldr     w0, [x0]
     cbz     w0, 1b
     sub     w0, w0, #1
-    ldr     x1, =ssh_line_len
+    adrp    x1, ssh_line_len
+    add     x1, x1, :lo12:ssh_line_len
     str     w0, [x1]
-    ldr     x0, =ssh_pty
+    adrp    x0, ssh_pty
+    add     x0, x0, :lo12:ssh_pty
     ldr     w0, [x0]
     cbz     w0, 1b
     str     w21, [sp, #40]
-    ldr     x0, =ssh_str_backspace
+    adrp    x0, ssh_str_backspace
+    add     x0, x0, :lo12:ssh_str_backspace
     bl      ssh_chan_text
     ldr     w21, [sp, #40]
     b       1b
-3:  ldr     x0, =ssh_line_len
+3:  adrp    x0, ssh_line_len
+    add     x0, x0, :lo12:ssh_line_len
     str     wzr, [x0]
     str     w21, [sp, #40]
-    ldr     x0, =ssh_str_crlf
+    adrp    x0, ssh_str_crlf
+    add     x0, x0, :lo12:ssh_str_crlf
     bl      ssh_chan_text
     bl      ssh_prompt
     ldr     w21, [sp, #40]
     b       1b
-4:  ldr     x0, =ssh_line_len
+4:  adrp    x0, ssh_line_len
+    add     x0, x0, :lo12:ssh_line_len
     ldr     w0, [x0]
     cbnz    w0, 1b
     str     w21, [sp, #40]
@@ -5357,21 +6201,28 @@ ssh_shell_data:
     ldr     w21, [sp, #40]
     b       99f
 2:  // executar linha (ignorar LF logo apos CR via linha vazia)
-    ldr     x0, =ssh_line_len
+    adrp    x0, ssh_line_len
+    add     x0, x0, :lo12:ssh_line_len
     ldr     w0, [x0]
-    ldr     x1, =ssh_line_buf
+    adrp    x1, ssh_line_buf
+    add     x1, x1, :lo12:ssh_line_buf
     strb    wzr, [x1, x0]
-    ldr     x0, =ssh_cmd_buf
-    ldr     x1, =ssh_line_buf
+    adrp    x0, ssh_cmd_buf
+    add     x0, x0, :lo12:ssh_cmd_buf
+    adrp    x1, ssh_line_buf
+    add     x1, x1, :lo12:ssh_line_buf
     mov     x2, #1024
     bl      ssh_memcpy
-    ldr     x0, =ssh_line_len
+    adrp    x0, ssh_line_len
+    add     x0, x0, :lo12:ssh_line_len
     str     wzr, [x0]
     str     w21, [sp, #40]
-    ldr     x0, =ssh_pty
+    adrp    x0, ssh_pty
+    add     x0, x0, :lo12:ssh_pty
     ldr     w0, [x0]
     cbz     w0, 21f
-    ldr     x0, =ssh_str_crlf
+    adrp    x0, ssh_str_crlf
+    add     x0, x0, :lo12:ssh_str_crlf
     bl      ssh_chan_text
 21: bl      ssh_run_command
     ldr     w21, [sp, #40]
@@ -5407,12 +6258,14 @@ ssh_handle_chan_data:
     bl      ssh_parse_ok
     cbz     w0, 90f
     // repor janela (diferido se TX cheio, nunca perdido)
-    ldr     x0, =ssh_win_pending
+    adrp    x0, ssh_win_pending
+    add     x0, x0, :lo12:ssh_win_pending
     ldr     w1, [x0]
     add     w1, w1, w20
     str     w1, [x0]
     bl      ssh_win_flush
-    ldr     x0, =ssh_chan_mode
+    adrp    x0, ssh_chan_mode
+    add     x0, x0, :lo12:ssh_chan_mode
     ldr     w0, [x0]
     cmp     w0, #1
     b.eq    1f
@@ -5446,134 +6299,190 @@ ssh_handle_chan_data:
 ssh_reset_client:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =ssh_scp_buf
+    adrp    x0, ssh_scp_buf
+    add     x0, x0, :lo12:ssh_scp_buf
     ldr     x0, [x0]
     cbz     x0, 1f
     bl      kfree
-    ldr     x0, =ssh_scp_buf
+    adrp    x0, ssh_scp_buf
+    add     x0, x0, :lo12:ssh_scp_buf
     str     xzr, [x0]
 1:  bl      ssh_sftp_cache_free_all
-    ldr     x0, =ssh_client_handle
+    adrp    x0, ssh_client_handle
+    add     x0, x0, :lo12:ssh_client_handle
     mov     w1, #-1
     str     w1, [x0]
-    ldr     x0, =ssh_state
+    adrp    x0, ssh_state
+    add     x0, x0, :lo12:ssh_state
     str     wzr, [x0]
-    ldr     x0, =ssh_kex_state
+    adrp    x0, ssh_kex_state
+    add     x0, x0, :lo12:ssh_kex_state
     str     wzr, [x0]
-    ldr     x0, =ssh_authed
+    adrp    x0, ssh_authed
+    add     x0, x0, :lo12:ssh_authed
     str     wzr, [x0]
-    ldr     x0, =ssh_auth_attempts
+    adrp    x0, ssh_auth_attempts
+    add     x0, x0, :lo12:ssh_auth_attempts
     str     wzr, [x0]
-    ldr     x0, =ssh_auth_uid
+    adrp    x0, ssh_auth_uid
+    add     x0, x0, :lo12:ssh_auth_uid
     str     wzr, [x0]
-    ldr     x0, =ssh_auth_role
+    adrp    x0, ssh_auth_role
+    add     x0, x0, :lo12:ssh_auth_role
     str     wzr, [x0]
-    ldr     x0, =ssh_chan_open
+    adrp    x0, ssh_chan_open
+    add     x0, x0, :lo12:ssh_chan_open
     str     wzr, [x0]
-    ldr     x0, =ssh_chan_mode
+    adrp    x0, ssh_chan_mode
+    add     x0, x0, :lo12:ssh_chan_mode
     str     wzr, [x0]
-    ldr     x0, =ssh_chan_remote
+    adrp    x0, ssh_chan_remote
+    add     x0, x0, :lo12:ssh_chan_remote
     str     wzr, [x0]
-    ldr     x0, =ssh_chan_window
+    adrp    x0, ssh_chan_window
+    add     x0, x0, :lo12:ssh_chan_window
     str     wzr, [x0]
-    ldr     x0, =ssh_chan_maxpkt
+    adrp    x0, ssh_chan_maxpkt
+    add     x0, x0, :lo12:ssh_chan_maxpkt
     str     wzr, [x0]
-    ldr     x0, =ssh_chan_close_sent
+    adrp    x0, ssh_chan_close_sent
+    add     x0, x0, :lo12:ssh_chan_close_sent
     str     wzr, [x0]
-    ldr     x0, =ssh_chan_eof
+    adrp    x0, ssh_chan_eof
+    add     x0, x0, :lo12:ssh_chan_eof
     str     wzr, [x0]
-    ldr     x0, =ssh_out_head
+    adrp    x0, ssh_out_head
+    add     x0, x0, :lo12:ssh_out_head
     str     wzr, [x0]
-    ldr     x0, =ssh_out_len
+    adrp    x0, ssh_out_len
+    add     x0, x0, :lo12:ssh_out_len
     str     wzr, [x0]
-    ldr     x0, =ssh_win_pending
+    adrp    x0, ssh_win_pending
+    add     x0, x0, :lo12:ssh_win_pending
     str     wzr, [x0]
-    ldr     x0, =ssh_exit_pending
+    adrp    x0, ssh_exit_pending
+    add     x0, x0, :lo12:ssh_exit_pending
     str     wzr, [x0]
-    ldr     x0, =ssh_exit_sent
+    adrp    x0, ssh_exit_sent
+    add     x0, x0, :lo12:ssh_exit_sent
     str     wzr, [x0]
-    ldr     x0, =ssh_close_pending
+    adrp    x0, ssh_close_pending
+    add     x0, x0, :lo12:ssh_close_pending
     str     wzr, [x0]
-    ldr     x0, =ssh_chan_eof_sent
+    adrp    x0, ssh_chan_eof_sent
+    add     x0, x0, :lo12:ssh_chan_eof_sent
     str     wzr, [x0]
-    ldr     x0, =ssh_enc_on
+    adrp    x0, ssh_enc_on
+    add     x0, x0, :lo12:ssh_enc_on
     str     wzr, [x0]
-    ldr     x0, =ssh_dec_on
+    adrp    x0, ssh_dec_on
+    add     x0, x0, :lo12:ssh_dec_on
     str     wzr, [x0]
-    ldr     x0, =ssh_seq_in
+    adrp    x0, ssh_seq_in
+    add     x0, x0, :lo12:ssh_seq_in
     str     wzr, [x0]
-    ldr     x0, =ssh_seq_out
+    adrp    x0, ssh_seq_out
+    add     x0, x0, :lo12:ssh_seq_out
     str     wzr, [x0]
-    ldr     x0, =ssh_strict
+    adrp    x0, ssh_strict
+    add     x0, x0, :lo12:ssh_strict
     str     wzr, [x0]
-    ldr     x0, =ssh_discard_guess
+    adrp    x0, ssh_discard_guess
+    add     x0, x0, :lo12:ssh_discard_guess
     str     wzr, [x0]
-    ldr     x0, =ssh_session_valid
+    adrp    x0, ssh_session_valid
+    add     x0, x0, :lo12:ssh_session_valid
     str     wzr, [x0]
-    ldr     x0, =ssh_rx_len
+    adrp    x0, ssh_rx_len
+    add     x0, x0, :lo12:ssh_rx_len
     str     wzr, [x0]
-    ldr     x0, =ssh_tx_head
+    adrp    x0, ssh_tx_head
+    add     x0, x0, :lo12:ssh_tx_head
     str     wzr, [x0]
-    ldr     x0, =ssh_tx_len
+    adrp    x0, ssh_tx_len
+    add     x0, x0, :lo12:ssh_tx_len
     str     wzr, [x0]
-    ldr     x0, =ssh_banner_len
+    adrp    x0, ssh_banner_len
+    add     x0, x0, :lo12:ssh_banner_len
     str     wzr, [x0]
-    ldr     x0, =ssh_line_len
+    adrp    x0, ssh_line_len
+    add     x0, x0, :lo12:ssh_line_len
     str     wzr, [x0]
-    ldr     x0, =ssh_argc
+    adrp    x0, ssh_argc
+    add     x0, x0, :lo12:ssh_argc
     str     wzr, [x0]
-    ldr     x0, =ssh_text_len
+    adrp    x0, ssh_text_len
+    add     x0, x0, :lo12:ssh_text_len
     str     wzr, [x0]
-    ldr     x0, =ssh_job_kind
+    adrp    x0, ssh_job_kind
+    add     x0, x0, :lo12:ssh_job_kind
     str     wzr, [x0]
-    ldr     x0, =ssh_job_offset
+    adrp    x0, ssh_job_offset
+    add     x0, x0, :lo12:ssh_job_offset
     str     wzr, [x0]
-    ldr     x0, =ssh_job_exit
+    adrp    x0, ssh_job_exit
+    add     x0, x0, :lo12:ssh_job_exit
     str     wzr, [x0]
-    ldr     x0, =ssh_scp_state
+    adrp    x0, ssh_scp_state
+    add     x0, x0, :lo12:ssh_scp_state
     str     wzr, [x0]
-    ldr     x0, =ssh_scp_stage
+    adrp    x0, ssh_scp_stage
+    add     x0, x0, :lo12:ssh_scp_stage
     str     wzr, [x0]
-    ldr     x0, =ssh_scp_line_len
+    adrp    x0, ssh_scp_line_len
+    add     x0, x0, :lo12:ssh_scp_line_len
     str     wzr, [x0]
-    ldr     x0, =ssh_sftp_rx_len
+    adrp    x0, ssh_sftp_rx_len
+    add     x0, x0, :lo12:ssh_sftp_rx_len
     str     wzr, [x0]
-    ldr     x0, =ssh_close_after_flush
+    adrp    x0, ssh_close_after_flush
+    add     x0, x0, :lo12:ssh_close_after_flush
     str     wzr, [x0]
-    ldr     x0, =ssh_pty
+    adrp    x0, ssh_pty
+    add     x0, x0, :lo12:ssh_pty
     str     wzr, [x0]
-    ldr     x0, =ssh_scp_size
+    adrp    x0, ssh_scp_size
+    add     x0, x0, :lo12:ssh_scp_size
     str     xzr, [x0]
-    ldr     x0, =ssh_scp_remaining
+    adrp    x0, ssh_scp_remaining
+    add     x0, x0, :lo12:ssh_scp_remaining
     str     xzr, [x0]
-    ldr     x0, =ssh_first_kex
+    adrp    x0, ssh_first_kex
+    add     x0, x0, :lo12:ssh_first_kex
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =ssh_auth_name
+    adrp    x0, ssh_auth_name
+    add     x0, x0, :lo12:ssh_auth_name
     mov     w1, #0
     mov     x2, #32
     bl      ssh_memset
-    ldr     x0, =ssh_auth_user
+    adrp    x0, ssh_auth_user
+    add     x0, x0, :lo12:ssh_auth_user
     mov     w1, #0
     mov     x2, #64
     bl      ssh_memset
-    ldr     x0, =ssh_auth_pass
+    adrp    x0, ssh_auth_pass
+    add     x0, x0, :lo12:ssh_auth_pass
     mov     w1, #0
     mov     x2, #160
     bl      ssh_memset
-    ldr     x0, =ssh_sftp_used
+    adrp    x0, ssh_sftp_used
+    add     x0, x0, :lo12:ssh_sftp_used
     mov     w1, #0
     mov     x2, #16
     bl      ssh_memset
-    ldr     x0, =ssh_sftp_type
+    adrp    x0, ssh_sftp_type
+    add     x0, x0, :lo12:ssh_sftp_type
     mov     w1, #0
     mov     x2, #64
     bl      ssh_memset
-    ldr     x0, =ssh_sftp_flags
+    adrp    x0, ssh_sftp_flags
+    add     x0, x0, :lo12:ssh_sftp_flags
     mov     w1, #0
     mov     x2, #64
     bl      ssh_memset
-    ldr     x0, =ssh_sftp_index
+    adrp    x0, ssh_sftp_index
+    add     x0, x0, :lo12:ssh_sftp_index
     mov     w1, #0
     mov     x2, #64
     bl      ssh_memset
@@ -5583,7 +6492,8 @@ ssh_reset_client:
 
 ssh_close_client:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =ssh_client_handle
+    adrp    x0, ssh_client_handle
+    add     x0, x0, :lo12:ssh_client_handle
     ldr     w0, [x0]
     cmp     w0, #0
     b.lt    1f
@@ -5609,7 +6519,8 @@ ssh_dispatch:
     b.eq    80f
     cmp     w21, #4
     b.eq    80f
-    ldr     x0, =ssh_kex_state
+    adrp    x0, ssh_kex_state
+    add     x0, x0, :lo12:ssh_kex_state
     ldr     w22, [x0]
     cmp     w22, #3
     b.eq    1f
@@ -5622,18 +6533,21 @@ ssh_dispatch:
     mov     w1, w20
     bl      ssh_handle_kexinit
     cbnz    w0, 90f
-    ldr     x0, =ssh_kex_state
+    adrp    x0, ssh_kex_state
+    add     x0, x0, :lo12:ssh_kex_state
     mov     w1, #1
     str     w1, [x0]
     b       80f
 11: cmp     w22, #1
     b.ne    12f
-    ldr     x0, =ssh_discard_guess
+    adrp    x0, ssh_discard_guess
+    add     x0, x0, :lo12:ssh_discard_guess
     ldr     w0, [x0]
     cbz     w0, 111f
     str     wzr, [x0]
     // descartar palpite: repor como a aguardar KEXDH
-    ldr     x0, =ssh_discard_guess
+    adrp    x0, ssh_discard_guess
+    add     x0, x0, :lo12:ssh_discard_guess
     str     wzr, [x0]
     b       80f
 111:cmp     w21, #30
@@ -5642,14 +6556,16 @@ ssh_dispatch:
     mov     w1, w20
     bl      ssh_handle_kexdh
     cbnz    w0, 90f
-    ldr     x0, =ssh_kex_state
+    adrp    x0, ssh_kex_state
+    add     x0, x0, :lo12:ssh_kex_state
     mov     w1, #2
     str     w1, [x0]
     b       80f
 12: cmp     w21, #21
     b.ne    90f
     bl      ssh_handle_newkeys
-    ldr     x0, =ssh_kex_state
+    adrp    x0, ssh_kex_state
+    add     x0, x0, :lo12:ssh_kex_state
     mov     w1, #3
     str     w1, [x0]
     b       80f
@@ -5662,7 +6578,8 @@ ssh_dispatch:
     cbnz    w0, 90f
     bl      ssh_send_kexinit
     cbnz    w0, 90f
-    ldr     x0, =ssh_kex_state
+    adrp    x0, ssh_kex_state
+    add     x0, x0, :lo12:ssh_kex_state
     mov     w1, #1
     str     w1, [x0]
     b       80f
@@ -5694,7 +6611,8 @@ ssh_dispatch:
     b.ne    26f
     bl      ssh_get_u32
     bl      ssh_get_u32
-    ldr     x1, =ssh_chan_window
+    adrp    x1, ssh_chan_window
+    add     x1, x1, :lo12:ssh_chan_window
     ldr     w2, [x1]
     add     w2, w2, w0
     str     w2, [x1]
@@ -5706,14 +6624,17 @@ ssh_dispatch:
     // respostas pendentes; SFTP com pacotes por processar e
     // exec com job a correr fecham quando terminarem (o
     // cliente espera o nosso EOF para sair).
-    ldr     x0, =ssh_chan_eof
+    adrp    x0, ssh_chan_eof
+    add     x0, x0, :lo12:ssh_chan_eof
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =ssh_chan_mode
+    adrp    x0, ssh_chan_mode
+    add     x0, x0, :lo12:ssh_chan_mode
     ldr     w0, [x0]
     cmp     w0, #3
     b.ne    261f
-    ldr     x0, =ssh_sftp_rx_len
+    adrp    x0, ssh_sftp_rx_len
+    add     x0, x0, :lo12:ssh_sftp_rx_len
     ldr     w0, [x0]
     cbnz    w0, 262f
     mov     w0, #0
@@ -5721,7 +6642,8 @@ ssh_dispatch:
     b       263f
 261:cmp     w0, #2
     b.ne    263f
-    ldr     x0, =ssh_job_kind
+    adrp    x0, ssh_job_kind
+    add     x0, x0, :lo12:ssh_job_kind
     ldr     w0, [x0]
     cbnz    w0, 262f
 263:// exit-status antes de EOF/close (scp/sftp esperam; guarda
@@ -5736,12 +6658,15 @@ ssh_dispatch:
     bl      ssh_chan_close_send
     // so fechar o canal quando EOF/close foram mesmo enfileirados;
     // se ficou close_pending, o poll repete com o canal aberto.
-    ldr     x0, =ssh_chan_close_sent
+    adrp    x0, ssh_chan_close_sent
+    add     x0, x0, :lo12:ssh_chan_close_sent
     ldr     w0, [x0]
     cbz     w0, 271f
-    ldr     x0, =ssh_chan_open
+    adrp    x0, ssh_chan_open
+    add     x0, x0, :lo12:ssh_chan_open
     str     wzr, [x0]
-    ldr     x0, =ssh_close_after_flush
+    adrp    x0, ssh_close_after_flush
+    add     x0, x0, :lo12:ssh_close_after_flush
     mov     w1, #1
     str     w1, [x0]
 271:
@@ -5750,7 +6675,8 @@ ssh_dispatch:
 28: cmp     w21, #80
     b.ne    29f
     // pedido global: ler nome/quer-resposta, recusar
-    ldr     x0, =ssh_path_a
+    adrp    x0, ssh_path_a
+    add     x0, x0, :lo12:ssh_path_a
     mov     w1, #64
     bl      ssh_get_copy
     bl      ssh_get_u8
@@ -5767,7 +6693,8 @@ ssh_dispatch:
 30: // nao implementado
     mov     w0, #4
     bl      ssh_build_packet
-    ldr     x0, =ssh_seq_in
+    adrp    x0, ssh_seq_in
+    add     x0, x0, :lo12:ssh_seq_in
     ldr     w0, [x0]
     sub     w0, w0, #1
     bl      ssh_put_u32
@@ -5776,7 +6703,8 @@ ssh_dispatch:
 79: cbnz    w0, 90f
 80: mov     w0, #0
     b       99f
-91: ldr     x0, =ssh_close_after_flush
+91: adrp    x0, ssh_close_after_flush
+    add     x0, x0, :lo12:ssh_close_after_flush
     mov     w1, #1
     str     w1, [x0]
     mov     w0, #0
@@ -5794,12 +6722,15 @@ ssh_process_rx:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-1:  ldr     x0, =ssh_state
+1:  adrp    x0, ssh_state
+    add     x0, x0, :lo12:ssh_state
     ldr     w0, [x0]
     cbnz    w0, 2f
     // banner: procurar LF
-    ldr     x19, =ssh_rx_buf
-    ldr     x0, =ssh_rx_len
+    adrp    x19, ssh_rx_buf
+    add     x19, x19, :lo12:ssh_rx_buf
+    adrp    x0, ssh_rx_len
+    add     x0, x0, :lo12:ssh_rx_len
     ldr     w20, [x0]
     mov     w21, #0
 11: cmp     w21, w20
@@ -5833,38 +6764,46 @@ ssh_process_rx:
     b.ne    14f
     cmp     w22, #255
     b.hi    90f
-    ldr     x0, =ssh_v_c
+    adrp    x0, ssh_v_c
+    add     x0, x0, :lo12:ssh_v_c
     mov     x1, x19
     mov     w2, w22
     bl      ssh_memcpy
-    ldr     x0, =ssh_v_c
+    adrp    x0, ssh_v_c
+    add     x0, x0, :lo12:ssh_v_c
     strb    wzr, [x0, x22]
-    ldr     x0, =ssh_state
+    adrp    x0, ssh_state
+    add     x0, x0, :lo12:ssh_state
     mov     w1, #1
     str     w1, [x0]
 14: // consumir linha
     add     w21, w21, #1
-    ldr     x0, =ssh_rx_len
+    adrp    x0, ssh_rx_len
+    add     x0, x0, :lo12:ssh_rx_len
     ldr     w20, [x0]
     sub     w20, w20, w21
     str     w20, [x0]
     cbz     w20, 1b
-    ldr     x0, =ssh_rx_buf
+    adrp    x0, ssh_rx_buf
+    add     x0, x0, :lo12:ssh_rx_buf
     add     x1, x0, w21, uxtw
     mov     w2, w20
     bl      ssh_memcpy
     b       1b
-2:  ldr     x0, =ssh_dec_on
+2:  adrp    x0, ssh_dec_on
+    add     x0, x0, :lo12:ssh_dec_on
     ldr     w0, [x0]
     cbz     w0, 201f
     bl      ssh_tx_free
     cmp     w0, #16384
     b.lt    80f
-201:ldr     x0, =ssh_rx_len
+201:adrp    x0, ssh_rx_len
+    add     x0, x0, :lo12:ssh_rx_len
     ldr     w20, [x0]
     cmp     w20, #4
     b.lt    80f
-    ldr     x19, =ssh_rx_buf
+    adrp    x19, ssh_rx_buf
+    add     x19, x19, :lo12:ssh_rx_buf
     ldrb    w21, [x19]
     lsl     w21, w21, #8
     ldrb    w0, [x19, #1]
@@ -5880,27 +6819,33 @@ ssh_process_rx:
     cmp     w21, #SSH_PKT_MAX
     b.hi    90f
     add     w22, w21, #4            // total claro
-    ldr     x0, =ssh_dec_on
+    adrp    x0, ssh_dec_on
+    add     x0, x0, :lo12:ssh_dec_on
     ldr     w0, [x0]
     cbz     w0, 21f
     add     w22, w22, #16
 21: cmp     w20, w22
     b.lt    80f
-    ldr     x0, =ssh_dec_on
+    adrp    x0, ssh_dec_on
+    add     x0, x0, :lo12:ssh_dec_on
     ldr     w0, [x0]
     cbz     w0, 22f
     // decifrar para ssh_plain_buf
-    ldr     x0, =ssh_recv_key
-    ldr     x1, =ssh_recv_iv
+    adrp    x0, ssh_recv_key
+    add     x0, x0, :lo12:ssh_recv_key
+    adrp    x1, ssh_recv_iv
+    add     x1, x1, :lo12:ssh_recv_iv
     mov     x2, x19
     mov     w3, #4
     add     x4, x19, #4
     sub     w5, w21, #0
-    ldr     x6, =ssh_plain_buf
+    adrp    x6, ssh_plain_buf
+    add     x6, x6, :lo12:ssh_plain_buf
     add     x6, x6, #4
     add     x7, x19, w22, uxtw
     sub     x7, x7, #16
-    ldr     x9, =ssh_recv_keylen
+    adrp    x9, ssh_recv_keylen
+    add     x9, x9, :lo12:ssh_recv_keylen
     ldr     w9, [x9]
     str     w21, [sp, #40]
     str     w22, [sp, #44]
@@ -5912,13 +6857,16 @@ ssh_process_rx:
 212:ldr     w21, [sp, #40]
     ldr     w22, [sp, #44]
     cbnz    w0, 90f
-    ldr     x0, =ssh_plain_buf
+    adrp    x0, ssh_plain_buf
+    add     x0, x0, :lo12:ssh_plain_buf
     mov     x1, x19
     mov     x2, #4
     bl      ssh_memcpy
-    ldr     x0, =ssh_recv_iv
+    adrp    x0, ssh_recv_iv
+    add     x0, x0, :lo12:ssh_recv_iv
     bl      ssh_iv_inc
-    ldr     x19, =ssh_plain_buf
+    adrp    x19, ssh_plain_buf
+    add     x19, x19, :lo12:ssh_plain_buf
 22: ldrb    w0, [x19, #4]           // padding_length
     cmp     w0, #4
     b.lt    90f
@@ -5932,16 +6880,19 @@ ssh_process_rx:
     bl      ssh_dispatch
     ldr     w22, [sp, #40]
     cbnz    w0, 90f
-    ldr     x0, =ssh_seq_in
+    adrp    x0, ssh_seq_in
+    add     x0, x0, :lo12:ssh_seq_in
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
-    ldr     x0, =ssh_rx_len
+    adrp    x0, ssh_rx_len
+    add     x0, x0, :lo12:ssh_rx_len
     ldr     w20, [x0]
     sub     w20, w20, w22
     str     w20, [x0]
     cbz     w20, 1b
-    ldr     x0, =ssh_rx_buf
+    adrp    x0, ssh_rx_buf
+    add     x0, x0, :lo12:ssh_rx_buf
     add     x1, x0, w22, uxtw
     mov     w2, w20
     bl      ssh_memcpy
@@ -5961,7 +6912,8 @@ ssh_process_rx:
 ssh_client_dead:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =ssh_client_handle
+    adrp    x0, ssh_client_handle
+    add     x0, x0, :lo12:ssh_client_handle
     ldr     w19, [x0]
     cmp     w19, #0
     b.lt    80f
@@ -5974,20 +6926,25 @@ ssh_client_dead:
     cbz     w0, 80f
     cmp     w20, #3
     b.eq    82f
-    ldr     x0, =ssh_close_after_flush
+    adrp    x0, ssh_close_after_flush
+    add     x0, x0, :lo12:ssh_close_after_flush
     ldr     w0, [x0]
     cbz     w0, 80f
 82: // par em EOF mas ainda pode receber: so libertar depois de
     // drenar fila de canal e TX, senao truncava pacotes (MAC).
-    ldr     x0, =ssh_out_len
+    adrp    x0, ssh_out_len
+    add     x0, x0, :lo12:ssh_out_len
     ldr     w0, [x0]
-    ldr     x1, =ssh_out_head
+    adrp    x1, ssh_out_head
+    add     x1, x1, :lo12:ssh_out_head
     ldr     w1, [x1]
     cmp     w0, w1
     b.ne    80f
-    ldr     x0, =ssh_tx_len
+    adrp    x0, ssh_tx_len
+    add     x0, x0, :lo12:ssh_tx_len
     ldr     w0, [x0]
-    ldr     x1, =ssh_tx_head
+    adrp    x1, ssh_tx_head
+    add     x1, x1, :lo12:ssh_tx_head
     ldr     w1, [x1]
     cmp     w0, w1
     b.ne    80f
@@ -6004,13 +6961,17 @@ ssh_poll:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     // reconciliar escuta
-    ldr     x0, =cfg_ssh_on
+    adrp    x0, cfg_ssh_on
+    add     x0, x0, :lo12:cfg_ssh_on
     ldr     w19, [x0]
-    ldr     x0, =cfg_ssh_port
+    adrp    x0, cfg_ssh_port
+    add     x0, x0, :lo12:cfg_ssh_port
     ldr     w20, [x0]
-    ldr     x0, =ssh_listening
+    adrp    x0, ssh_listening
+    add     x0, x0, :lo12:ssh_listening
     ldr     w21, [x0]
-    ldr     x0, =ssh_listen_port
+    adrp    x0, ssh_listen_port
+    add     x0, x0, :lo12:ssh_listen_port
     ldr     w22, [x0]
     cbz     w19, 10f
     cbz     w21, 11f
@@ -6018,23 +6979,27 @@ ssh_poll:
     b.eq    12f
     bl      ssh_close_client
     bl      tcp_unlisten
-    ldr     x0, =ssh_listening
+    adrp    x0, ssh_listening
+    add     x0, x0, :lo12:ssh_listening
     str     wzr, [x0]
 11: bl      ssh_hostkey_load
     cbnz    w0, 99f
     mov     w0, w20
     bl      tcp_listen
     cbnz    w0, 99f
-    ldr     x0, =ssh_listening
+    adrp    x0, ssh_listening
+    add     x0, x0, :lo12:ssh_listening
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =ssh_listen_port
+    adrp    x0, ssh_listen_port
+    add     x0, x0, :lo12:ssh_listen_port
     str     w20, [x0]
     b       12f
 10: cbz     w21, 99f
     bl      ssh_close_client
     bl      tcp_unlisten
-    ldr     x0, =ssh_listening
+    adrp    x0, ssh_listening
+    add     x0, x0, :lo12:ssh_listening
     str     wzr, [x0]
     b       99f
 12: // drenar respostas pendentes antes de libertar/aceitar outro
@@ -6048,47 +7013,59 @@ ssh_poll:
     cmp     w0, #0
     b.lt    20f
     mov     w19, w0
-    ldr     x0, =ssh_client_handle
+    adrp    x0, ssh_client_handle
+    add     x0, x0, :lo12:ssh_client_handle
     ldr     w0, [x0]
     cmp     w0, #0
     b.ge    13f
     bl      ssh_reset_client
-    ldr     x0, =ssh_client_handle
+    adrp    x0, ssh_client_handle
+    add     x0, x0, :lo12:ssh_client_handle
     str     w19, [x0]
     bl      net_now_ms
-    ldr     x1, =ssh_accept_ms
+    adrp    x1, ssh_accept_ms
+    add     x1, x1, :lo12:ssh_accept_ms
     str     x0, [x1]
-    ldr     x1, =ssh_activity_ms
+    adrp    x1, ssh_activity_ms
+    add     x1, x1, :lo12:ssh_activity_ms
     str     x0, [x1]
-    ldr     x0, =ssh_str_banner_crlf
+    adrp    x0, ssh_str_banner_crlf
+    add     x0, x0, :lo12:ssh_str_banner_crlf
     bl      ssh_strlen
     mov     w1, w0
-    ldr     x0, =ssh_str_banner_crlf
+    adrp    x0, ssh_str_banner_crlf
+    add     x0, x0, :lo12:ssh_str_banner_crlf
     bl      ssh_queue_raw
     bl      ssh_send_kexinit
     b       20f
 13: mov     w0, w19                 // um cliente de cada vez
     bl      tcp_conn_close
-20: ldr     x0, =ssh_client_handle
+20: adrp    x0, ssh_client_handle
+    add     x0, x0, :lo12:ssh_client_handle
     ldr     w19, [x0]
     cmp     w19, #0
     b.lt    99f
     // prazos
     bl      net_now_ms
     mov     x20, x0
-    ldr     x0, =ssh_authed
+    adrp    x0, ssh_authed
+    add     x0, x0, :lo12:ssh_authed
     ldr     w0, [x0]
     cbnz    w0, 21f
-    ldr     x0, =ssh_accept_ms
+    adrp    x0, ssh_accept_ms
+    add     x0, x0, :lo12:ssh_accept_ms
     ldr     x0, [x0]
     sub     x0, x20, x0
-    ldr     x1, =120000
+    movz    x1, #54464
+    movk    x1, #1, lsl #16
     cmp     x0, x1
     b.hi    90f
-21: ldr     x0, =ssh_activity_ms
+21: adrp    x0, ssh_activity_ms
+    add     x0, x0, :lo12:ssh_activity_ms
     ldr     x0, [x0]
     sub     x0, x20, x0
-    ldr     x1, =1800000
+    movz    x1, #30528
+    movk    x1, #27, lsl #16
     cmp     x0, x1
     b.hi    90f
     // retomar pacotes ja em buffer (backpressure/RX cheio):
@@ -6099,7 +7076,8 @@ ssh_poll:
     mov     w21, #0
 22: cmp     w21, #8
     b.ge    30f
-    ldr     x0, =ssh_rx_len
+    adrp    x0, ssh_rx_len
+    add     x0, x0, :lo12:ssh_rx_len
     ldr     w22, [x0]
     mov     w0, #SSH_RX_SIZE
     sub     w0, w0, w22
@@ -6109,7 +7087,8 @@ ssh_poll:
     mov     w0, #4096
 23: mov     w2, w0
     mov     w0, w19
-    ldr     x1, =ssh_rx_buf
+    adrp    x1, ssh_rx_buf
+    add     x1, x1, :lo12:ssh_rx_buf
     add     x1, x1, w22, uxtw
     str     w21, [sp, #40]
     bl      tcp_conn_recv
@@ -6117,12 +7096,14 @@ ssh_poll:
     cmp     w0, #0
     b.lt    90f
     cbz     w0, 30f
-    ldr     x1, =ssh_rx_len
+    adrp    x1, ssh_rx_len
+    add     x1, x1, :lo12:ssh_rx_len
     ldr     w22, [x1]
     add     w22, w22, w0
     str     w22, [x1]
     bl      net_now_ms
-    ldr     x1, =ssh_activity_ms
+    adrp    x1, ssh_activity_ms
+    add     x1, x1, :lo12:ssh_activity_ms
     str     x0, [x1]
     str     w21, [sp, #40]
     bl      ssh_process_rx
@@ -6130,18 +7111,22 @@ ssh_poll:
     cbnz    w0, 90f
     add     w21, w21, #1
     b       22b
-30: ldr     x0, =ssh_chan_mode
+30: adrp    x0, ssh_chan_mode
+    add     x0, x0, :lo12:ssh_chan_mode
     ldr     w0, [x0]
     cmp     w0, #3
     b.ne    3010f
-    ldr     x0, =ssh_sftp_rx
+    adrp    x0, ssh_sftp_rx
+    add     x0, x0, :lo12:ssh_sftp_rx
     mov     w1, #0
     bl      ssh_sftp_data
     cbnz    w0, 90f
-    ldr     x0, =ssh_chan_eof
+    adrp    x0, ssh_chan_eof
+    add     x0, x0, :lo12:ssh_chan_eof
     ldr     w0, [x0]
     cbz     w0, 3010f
-    ldr     x0, =ssh_sftp_rx_len
+    adrp    x0, ssh_sftp_rx_len
+    add     x0, x0, :lo12:ssh_sftp_rx_len
     ldr     w0, [x0]
     cbnz    w0, 3010f
     mov     w0, #0
@@ -6150,21 +7135,26 @@ ssh_poll:
 3010:
     bl      ssh_job_poll
     bl      ssh_out_flush
-    ldr     x0, =ssh_out_len
+    adrp    x0, ssh_out_len
+    add     x0, x0, :lo12:ssh_out_len
     ldr     w0, [x0]
-    ldr     x1, =ssh_out_head
+    adrp    x1, ssh_out_head
+    add     x1, x1, :lo12:ssh_out_head
     ldr     w1, [x1]
     cmp     w0, w1
     b.ne    3020f
-    ldr     x0, =ssh_exit_pending
+    adrp    x0, ssh_exit_pending
+    add     x0, x0, :lo12:ssh_exit_pending
     ldr     w0, [x0]
     cbz     w0, 3011f
     str     wzr, [x0]
-    ldr     x0, =ssh_exit_code
+    adrp    x0, ssh_exit_code
+    add     x0, x0, :lo12:ssh_exit_code
     ldr     w0, [x0]
     bl      ssh_chan_exit_status
 3011:
-    ldr     x0, =ssh_close_pending
+    adrp    x0, ssh_close_pending
+    add     x0, x0, :lo12:ssh_close_pending
     ldr     w0, [x0]
     cbz     w0, 3020f
     str     wzr, [x0]
@@ -6177,22 +7167,28 @@ ssh_poll:
     mov     w0, w19
     bl      tcp_conn_eof
     cbz     w0, 301f
-    ldr     x0, =ssh_tx_len
+    adrp    x0, ssh_tx_len
+    add     x0, x0, :lo12:ssh_tx_len
     ldr     w0, [x0]
     cbnz    w0, 301f
-    ldr     x0, =ssh_out_len
+    adrp    x0, ssh_out_len
+    add     x0, x0, :lo12:ssh_out_len
     ldr     w0, [x0]
-    ldr     x1, =ssh_out_head
+    adrp    x1, ssh_out_head
+    add     x1, x1, :lo12:ssh_out_head
     ldr     w1, [x1]
     cmp     w0, w1
     b.ne    301f
-    ldr     x0, =ssh_exit_pending
+    adrp    x0, ssh_exit_pending
+    add     x0, x0, :lo12:ssh_exit_pending
     ldr     w0, [x0]
     cbnz    w0, 301f
-    ldr     x0, =ssh_close_pending
+    adrp    x0, ssh_close_pending
+    add     x0, x0, :lo12:ssh_close_pending
     ldr     w0, [x0]
     cbnz    w0, 301f
-    ldr     x0, =ssh_job_kind
+    adrp    x0, ssh_job_kind
+    add     x0, x0, :lo12:ssh_job_kind
     ldr     w0, [x0]
     cbnz    w0, 301f
     b       90f
@@ -6203,25 +7199,32 @@ ssh_poll:
     b.eq    31f
     cmp     w0, #0
     b.ne    32f
-31: ldr     x0, =ssh_tx_len
+31: adrp    x0, ssh_tx_len
+    add     x0, x0, :lo12:ssh_tx_len
     ldr     w0, [x0]
     cbz     w0, 90f
-32: ldr     x0, =ssh_close_after_flush
+32: adrp    x0, ssh_close_after_flush
+    add     x0, x0, :lo12:ssh_close_after_flush
     ldr     w0, [x0]
     cbz     w0, 99f
-    ldr     x0, =ssh_out_len
+    adrp    x0, ssh_out_len
+    add     x0, x0, :lo12:ssh_out_len
     ldr     w0, [x0]
-    ldr     x1, =ssh_out_head
+    adrp    x1, ssh_out_head
+    add     x1, x1, :lo12:ssh_out_head
     ldr     w1, [x1]
     cmp     w0, w1
     b.ne    99f
-    ldr     x0, =ssh_exit_pending
+    adrp    x0, ssh_exit_pending
+    add     x0, x0, :lo12:ssh_exit_pending
     ldr     w0, [x0]
     cbnz    w0, 99f
-    ldr     x0, =ssh_close_pending
+    adrp    x0, ssh_close_pending
+    add     x0, x0, :lo12:ssh_close_pending
     ldr     w0, [x0]
     cbnz    w0, 99f
-    ldr     x0, =ssh_tx_len
+    adrp    x0, ssh_tx_len
+    add     x0, x0, :lo12:ssh_tx_len
     ldr     w0, [x0]
     cbnz    w0, 99f
 90: bl      ssh_close_client
@@ -6233,8 +7236,8 @@ ssh_poll:
 // ---------- dados ----------
 .section .rodata,"a",@progbits
 .align 3
-ssh_str_banner:       .asciz "SSH-2.0-PiOS-ASM_0.12"
-ssh_str_banner_crlf:  .asciz "SSH-2.0-PiOS-ASM_0.12\r\n"
+ssh_str_banner:       .asciz "SSH-2.0-PiOS-ASM_0.13"
+ssh_str_banner_crlf:  .asciz "SSH-2.0-PiOS-ASM_0.13\r\n"
 ssh_str_kex_list:     .asciz "curve25519-sha256,curve25519-sha256@libssh.org,kex-strict-s-v00@openssh.com"
 ssh_str_curve:        .asciz "curve25519-sha256"
 ssh_str_curve_libssh: .asciz "curve25519-sha256@libssh.org"
@@ -6278,7 +7281,7 @@ ssh_str_backspace:    .asciz "\b \b"
 ssh_str_clear:        .asciz "\x1b[2J\x1b[H"
 ssh_str_prompt_mid:   .asciz "@pios:"
 ssh_str_prompt_end:   .asciz "$ "
-ssh_str_welcome:      .asciz "PiOS-ASM 0.12 - SSH (digite help)\r\n"
+ssh_str_welcome:      .asciz "PiOS-ASM 0.13 - SSH (digite help)\r\n"
 ssh_str_shell_prefix: .asciz "pios-sh: "
 ssh_str_cmd_unknown:  .asciz ": comando nao encontrado\n"
 ssh_str_hostname_nl:  .asciz "pios\n"
@@ -6289,7 +7292,7 @@ ssh_str_role_mid:     .asciz " ("
 ssh_str_admin:       .asciz "administrador"
 ssh_str_guard:       .asciz "guard"
 ssh_str_rparen_nl:    .asciz ")\n"
-ssh_str_uname:        .asciz "PiOS-ASM 0.12 aarch64\n"
+ssh_str_uname:        .asciz "PiOS-ASM 0.13 aarch64\n"
 ssh_str_uptime_pre:   .asciz "up "
 ssh_str_uptime_post:  .asciz " s\n"
 ssh_str_date_none:    .asciz "relogio ainda nao acertado pela rede"

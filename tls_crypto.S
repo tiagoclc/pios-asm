@@ -194,7 +194,8 @@ tc_sha256_block:                    // x0=estado32 x1=bloco64
     orr     w10, w10, w11           // ch
     add     w9, w9, w10
     add     w9, w9, w28
-    ldr     x10, =tc_sha256_k
+    adrp    x10, tc_sha256_k
+    add     x10, x10, :lo12:tc_sha256_k
     ldr     w10, [x10, w20, uxtw #2]
     add     w9, w9, w10
     add     x10, sp, #80
@@ -307,7 +308,8 @@ tc_sha512_block:                    // x0=estado64 x1=bloco128
     orr     x10, x10, x11
     add     x9, x9, x10
     add     x9, x9, x28
-    ldr     x10, =tc_sha512_k
+    adrp    x10, tc_sha512_k
+    add     x10, x10, :lo12:tc_sha512_k
     ldr     x10, [x10, w20, uxtw #3]
     add     x9, x9, x10
     add     x10, sp, #80
@@ -386,7 +388,8 @@ tc_hash_init:
     str     xzr, [x0, #64]
     cmp     w1, #256
     b.ne    1f
-    ldr     x2, =tc_sha256_h0
+    adrp    x2, tc_sha256_h0
+    add     x2, x2, :lo12:tc_sha256_h0
     mov     w3, #0
 4:  ldr     w4, [x2, x3]
     str     w4, [x0, x3]
@@ -396,9 +399,11 @@ tc_hash_init:
     ret
 1:  cmp     w1, #384
     b.ne    2f
-    ldr     x2, =tc_sha384_h0
+    adrp    x2, tc_sha384_h0
+    add     x2, x2, :lo12:tc_sha384_h0
     b       3f
-2:  ldr     x2, =tc_sha512_h0
+2:  adrp    x2, tc_sha512_h0
+    add     x2, x2, :lo12:tc_sha512_h0
 3:  mov     w3, #0
 5:  ldr     x4, [x2, x3]
     str     x4, [x0, x3]
@@ -981,7 +986,8 @@ tc_aes_expand:
     msub    w15, w15, w2, w11
     cbnz    w15, 5f
     // RotWord+SubWord+rcon: bytes de temp: b0 b1 b2 b3 (LE)
-    ldr     x16, =tc_aes_sbox
+    adrp    x16, tc_aes_sbox
+    add     x16, x16, :lo12:tc_aes_sbox
     lsr     w17, w14, #8
     and     w17, w17, #0xff
     ldrb    w17, [x16, x17]
@@ -1010,7 +1016,8 @@ tc_aes_expand:
     b.ne    7f
     cmp     w15, #4
     b.ne    7f
-    ldr     x16, =tc_aes_sbox       // SubWord (AES-256)
+    adrp    x16, tc_aes_sbox
+    add     x16, x16, :lo12:tc_aes_sbox       // SubWord (AES-256)
     mov     w15, w14                // copia do temp
     mov     w17, #0
     mov     w18, #0
@@ -1086,7 +1093,8 @@ tc_aes_addround:
 2:  ret
 
 tc_aes_subshift:
-    ldr     x10, =tc_aes_sbox
+    adrp    x10, tc_aes_sbox
+    add     x10, x10, :lo12:tc_aes_sbox
     add     x11, sp, #48            // estado
     add     x12, sp, #64            // tmp [sp+64..79]
     mov     w13, #0                 // i = linha+4*coluna
@@ -2956,27 +2964,31 @@ p256_public:
 tls_p256_public:
     mov     x2, x1
     mov     x1, x0
-    ldr     x0, =tc_p256_params
+    adrp    x0, tc_p256_params
+    add     x0, x0, :lo12:tc_p256_params
     b       tc_ec_public
 p384_public:
 tls_p384_public:
     mov     x2, x1
     mov     x1, x0
-    ldr     x0, =tc_p384_params
+    adrp    x0, tc_p384_params
+    add     x0, x0, :lo12:tc_p384_params
     b       tc_ec_public
 p256_ecdh:
 tls_p256_ecdh:
     mov     x3, x2
     mov     x2, x1
     mov     x1, x0
-    ldr     x0, =tc_p256_params
+    adrp    x0, tc_p256_params
+    add     x0, x0, :lo12:tc_p256_params
     b       tc_ec_ecdh
 p384_ecdh:
 tls_p384_ecdh:
     mov     x3, x2
     mov     x2, x1
     mov     x1, x0
-    ldr     x0, =tc_p384_params
+    adrp    x0, tc_p384_params
+    add     x0, x0, :lo12:tc_p384_params
     b       tc_ec_ecdh
 
 // tc_mod_reduce_once: x0=valor x1=ec (valor < 2*ordem)
@@ -3163,7 +3175,8 @@ tls_ecdsa_p256_verify:
     mov     x3, x2
     mov     x2, x1
     mov     x1, x0
-    ldr     x0, =tc_p256_params
+    adrp    x0, tc_p256_params
+    add     x0, x0, :lo12:tc_p256_params
     b       tc_ecdsa_verify
 ecdsa_p384_verify:
 tls_ecdsa_p384_verify:
@@ -3172,7 +3185,8 @@ tls_ecdsa_p384_verify:
     mov     x3, x2
     mov     x2, x1
     mov     x1, x0
-    ldr     x0, =tc_p384_params
+    adrp    x0, tc_p384_params
+    add     x0, x0, :lo12:tc_p384_params
     b       tc_ecdsa_verify
 
 // tc_der_int: x0=der x1=pos x2=derlen x3=coord x4=saida coord
@@ -3309,7 +3323,8 @@ tls_ecdsa_p256_verify_der:
     mov     x3, x2
     mov     x2, x1
     mov     x1, x0
-    ldr     x0, =tc_p256_params
+    adrp    x0, tc_p256_params
+    add     x0, x0, :lo12:tc_p256_params
     b       tc_ecdsa_verify_der
 ecdsa_p384_verify_der:
 tls_ecdsa_p384_verify_der:
@@ -3318,7 +3333,8 @@ tls_ecdsa_p384_verify_der:
     mov     x3, x2
     mov     x2, x1
     mov     x1, x0
-    ldr     x0, =tc_p384_params
+    adrp    x0, tc_p384_params
+    add     x0, x0, :lo12:tc_p384_params
     b       tc_ecdsa_verify_der
 
 .section .rodata,"a",@progbits
@@ -3499,11 +3515,14 @@ rsa_verify_pkcs1:
     b.eq    3f
     cmp     w21, #384
     b.eq    4f
-    ldr     x11, =tc_di_sha512
+    adrp    x11, tc_di_sha512
+    add     x11, x11, :lo12:tc_di_sha512
     b       5f
-3:  ldr     x11, =tc_di_sha256
+3:  adrp    x11, tc_di_sha256
+    add     x11, x11, :lo12:tc_di_sha256
     b       5f
-4:  ldr     x11, =tc_di_sha384
+4:  adrp    x11, tc_di_sha384
+    add     x11, x11, :lo12:tc_di_sha384
 5:  ldr     x9, [sp, #40]
     add     x0, sp, #96
     add     x0, x0, x9
@@ -3798,15 +3817,18 @@ tc_ed_setup:                        // x0=edctx
     sub     sp, sp, #48
     stp     x19, x30, [sp]
     mov     x19, x0
-    ldr     x1, =tc_ed_p
+    adrp    x1, tc_ed_p
+    add     x1, x1, :lo12:tc_ed_p
     mov     x2, #4
     bl      tc_mont_setup
     add     x0, x19, #64
-    ldr     x1, =tc_ed_2d
+    adrp    x1, tc_ed_2d
+    add     x1, x1, :lo12:tc_ed_2d
     mov     x2, x19
     bl      tc_mont_to
     add     x0, x19, #96
-    ldr     x1, =tc_ed_i
+    adrp    x1, tc_ed_i
+    add     x1, x1, :lo12:tc_ed_i
     mov     x2, x19
     bl      tc_mont_to
     ldp     x19, x30, [sp]
@@ -4101,7 +4123,8 @@ tc_ed_decompress:
     mov     x3, #32
     bl      tc_bn_from_le
     add     x0, sp, #96             // y < p?
-    ldr     x1, =tc_ed_p
+    adrp    x1, tc_ed_p
+    add     x1, x1, :lo12:tc_ed_p
     mov     x2, #4
     bl      tc_bn_cmp
     cmp     w0, #0
@@ -4161,7 +4184,8 @@ tc_ed_decompress:
     bl      tc_mont_mul
     add     x0, sp, #256            // x=xx^((p+3)/8)
     add     x1, sp, #224
-    ldr     x2, =tc_ed_exp_sqrt
+    adrp    x2, tc_ed_exp_sqrt
+    add     x2, x2, :lo12:tc_ed_exp_sqrt
     mov     x3, #255
     mov     x4, x21
     bl      tc_bn_powmod_mont
@@ -4322,7 +4346,8 @@ tls_ed25519_verify:
     mov     x3, #32
     bl      tc_bn_from_le
     add     x0, sp, #1216           // S<L?
-    ldr     x1, =tc_ed_l
+    adrp    x1, tc_ed_l
+    add     x1, x1, :lo12:tc_ed_l
     mov     x2, #4
     bl      tc_bn_cmp
     cmp     w0, #0
@@ -4377,14 +4402,16 @@ tls_ed25519_verify:
     orr     x13, x13, x12
     str     x13, [x10]
     add     x0, sp, #1184           // k>=L?
-    ldr     x1, =tc_ed_l
+    adrp    x1, tc_ed_l
+    add     x1, x1, :lo12:tc_ed_l
     mov     x2, #4
     bl      tc_bn_cmp
     cmp     w0, #0
     b.lt    4f
     add     x0, sp, #1184
     mov     x1, x0
-    ldr     x2, =tc_ed_l
+    adrp    x2, tc_ed_l
+    add     x2, x2, :lo12:tc_ed_l
     mov     x3, #4
     bl      tc_bn_sub
 4:  ldr     x9, [sp, #40]
@@ -4395,11 +4422,13 @@ tls_ed25519_verify:
     mov     x1, #16
     bl      tc_bn_zero
     add     x0, sp, #608            // Bx mont
-    ldr     x1, =tc_ed_bx
+    adrp    x1, tc_ed_bx
+    add     x1, x1, :lo12:tc_ed_bx
     add     x2, sp, #96
     bl      tc_mont_to
     add     x0, sp, #640            // By mont
-    ldr     x1, =tc_ed_by
+    adrp    x1, tc_ed_by
+    add     x1, x1, :lo12:tc_ed_by
     add     x2, sp, #96
     bl      tc_mont_to
     add     x0, sp, #1456           // t=1
@@ -4501,11 +4530,13 @@ tc_ed_base:
     mov     x1, #16
     bl      tc_bn_zero
     mov     x0, x19                 // Bx mont
-    ldr     x1, =tc_ed_bx
+    adrp    x1, tc_ed_bx
+    add     x1, x1, :lo12:tc_ed_bx
     mov     x2, x20
     bl      tc_mont_to
     add     x0, x19, #32            // By mont
-    ldr     x1, =tc_ed_by
+    adrp    x1, tc_ed_by
+    add     x1, x1, :lo12:tc_ed_by
     mov     x2, x20
     bl      tc_mont_to
     add     x0, sp, #48             // t=1
@@ -4615,7 +4646,8 @@ tc_ed_reduce_l:
     str     x12, [x19]
     add     x0, sp, #48             // tmp = dst-L
     mov     x1, x19
-    ldr     x2, =tc_ed_l
+    adrp    x2, tc_ed_l
+    add     x2, x2, :lo12:tc_ed_l
     mov     x3, #4
     bl      tc_bn_sub               // w0=borrow (dst<L)
     eor     w9, w0, #1              // 1 se dst>=L
@@ -4637,7 +4669,8 @@ tc_ed_reduce_l:
 tc_ed_addmod_l:
     sub     sp, sp, #64
     str     x30, [sp]
-    ldr     x9, =tc_ed_l
+    adrp    x9, tc_ed_l
+    add     x9, x9, :lo12:tc_ed_l
     str     x9, [sp, #32]
     mov     x9, #4
     str     x9, [sp, #40]

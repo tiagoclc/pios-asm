@@ -254,9 +254,11 @@ wload16be:
     ret
 // wcrc32: x0=buf x1=len -> w0 CRC32 IEEE (CLM) [HW formato]
 wcrc32:
-    mov     w2, #0xFFFFFFFF
+    movz    w2, #65535
+    movk    w2, #65535, lsl #16
     mov     x3, #0
-    ldr     w5, =0xEDB88320
+    movz    w5, #33568
+    movk    w5, #60856, lsl #16
 1:  cmp     x3, x1
     b.ge    3f
     ldrb    w4, [x0, x3]
@@ -278,7 +280,8 @@ wcrc32:
 // ============================================================
 // wops_fn: w0=indice -> x0=ponteiro ou 0
 wops_fn:
-    ldr     x1, =wifi_ops
+    adrp    x1, wifi_ops
+    add     x1, x1, :lo12:wifi_ops
     ldr     x1, [x1]
     cbz     x1, 1f
     ldr     x0, [x1, w0, uxtw #3]
@@ -349,7 +352,8 @@ wdelay:
     ldp     x19, x30, [sp], #16
     ret
 1:  // sem delay: avancar relogio interno + espera ocupada curta
-    ldr     x0, =wifi_fake_ms
+    adrp    x0, wifi_fake_ms
+    add     x0, x0, :lo12:wifi_fake_ms
     ldr     x1, [x0]
     add     x1, x1, x19
     str     x1, [x0]
@@ -368,7 +372,8 @@ wnow:
     blr     x0
     ldp     x19, x30, [sp], #16
     ret
-1:  ldr     x0, =wifi_fake_ms
+1:  adrp    x0, wifi_fake_ms
+    add     x0, x0, :lo12:wifi_fake_ms
     ldr     x1, [x0]
     add     x1, x1, #1
     str     x1, [x0]
@@ -400,12 +405,14 @@ wexpired:
 
 // wset_err: w0=codigo -> w0 mesmo, guarda wifi_drv_last_err
 wset_err:
-    ldr     x1, =wifi_drv_last_err
+    adrp    x1, wifi_drv_last_err
+    add     x1, x1, :lo12:wifi_drv_last_err
     str     w0, [x1]
     ret
 // wset_state: w0=estado
 wset_state:
-    ldr     x1, =wifi_drv_state
+    adrp    x1, wifi_drv_state
+    add     x1, x1, :lo12:wifi_drv_state
     str     w0, [x1]
     ret
 
@@ -414,7 +421,8 @@ wset_state:
 // ============================================================
 wifi_drv_set_ops:
     cbz     x0, 1f
-    ldr     x1, =wifi_ops
+    adrp    x1, wifi_ops
+    add     x1, x1, :lo12:wifi_ops
     str     x0, [x1]
     mov     w0, #WIFI_OK
     ret
@@ -424,18 +432,23 @@ wifi_drv_set_ops:
 wifi_drv_clear:
     stp     x19, x30, [sp, #-16]!
     // zerar bloco de estado (wifi_state_begin..end)
-    ldr     x0, =wifi_state_begin
-    ldr     x1, =wifi_state_end
+    adrp    x0, wifi_state_begin
+    add     x0, x0, :lo12:wifi_state_begin
+    adrp    x1, wifi_state_end
+    add     x1, x1, :lo12:wifi_state_end
     sub     x2, x1, x0
     mov     w1, #0
     bl      wmemset
-    ldr     x0, =wifi_bp_win
+    adrp    x0, wifi_bp_win
+    add     x0, x0, :lo12:wifi_bp_win
     mov     w1, #-1
     str     w1, [x0]
-    ldr     x0, =wifi_drv_tx_max
+    adrp    x0, wifi_drv_tx_max
+    add     x0, x0, :lo12:wifi_drv_tx_max
     mov     w1, #1              // credito inicial p/ 1o controlo
     str     w1, [x0]
-    ldr     x0, =wifi_drv_rssi
+    adrp    x0, wifi_drv_rssi
+    add     x0, x0, :lo12:wifi_drv_rssi
     mov     w1, #-999
     str     w1, [x0]
     ldp     x19, x30, [sp], #16
@@ -449,13 +462,15 @@ wifi_drv_clear:
 wbp_window:
     stp     x19, x30, [sp, #-16]!
     and     w19, w0, #0xFFFF8000
-    ldr     x1, =wifi_bp_win
+    adrp    x1, wifi_bp_win
+    add     x1, x1, :lo12:wifi_bp_win
     ldr     w2, [x1]
     cmp     w2, w19
     b.eq    wbp_window_ok
     mov     x0, #1              // rw=1
     mov     x1, #1              // func1
-    ldr     x2, =WIFI_F1_SBADDRLOW
+    movz    x2, #10
+    movk    x2, #1, lsl #16
     lsr     x3, x19, #8
     and     x3, x3, #0xFF
     mov     x4, #0
@@ -463,7 +478,8 @@ wbp_window:
     cbnz    w0, wbp_window_ret
     mov     x0, #1
     mov     x1, #1
-    ldr     x2, =WIFI_F1_SBADDRMID
+    movz    x2, #11
+    movk    x2, #1, lsl #16
     lsr     x3, x19, #16
     and     x3, x3, #0xFF
     mov     x4, #0
@@ -471,13 +487,15 @@ wbp_window:
     cbnz    w0, wbp_window_ret
     mov     x0, #1
     mov     x1, #1
-    ldr     x2, =WIFI_F1_SBADDRHIGH
+    movz    x2, #12
+    movk    x2, #1, lsl #16
     lsr     x3, x19, #24
     and     x3, x3, #0xFF
     mov     x4, #0
     bl      wcmd52
     cbnz    w0, wbp_window_ret
-    ldr     x1, =wifi_bp_win
+    adrp    x1, wifi_bp_win
+    add     x1, x1, :lo12:wifi_bp_win
     str     w19, [x1]
 wbp_window_ok:
     mov     w0, #WIFI_OK
@@ -535,7 +553,8 @@ wbp_read32:
     stp     x19, x30, [sp, #-16]!
     mov     x1, x0
     mov     x0, #0
-    ldr     x2, =wifi_bp_tmp
+    adrp    x2, wifi_bp_tmp
+    add     x2, x2, :lo12:wifi_bp_tmp
     mov     x3, #4
     bl      wbp_mem
     ldp     x19, x30, [sp], #16
@@ -543,11 +562,13 @@ wbp_read32:
 // wbp_write32: x0=addr w1=valor
 wbp_write32:
     stp     x19, x30, [sp, #-16]!
-    ldr     x2, =wifi_bp_tmp
+    adrp    x2, wifi_bp_tmp
+    add     x2, x2, :lo12:wifi_bp_tmp
     str     w1, [x2]
     mov     x1, x0
     mov     x0, #1
-    ldr     x2, =wifi_bp_tmp
+    adrp    x2, wifi_bp_tmp
+    add     x2, x2, :lo12:wifi_bp_tmp
     mov     x3, #4
     bl      wbp_mem
     ldp     x19, x30, [sp], #16
@@ -564,7 +585,8 @@ wcore_disable:
     add     x0, x19, #WIFI_WRAP_RESETCTL
     bl      wbp_read32
     cbnz    w0, wcore_dis_ret
-    ldr     x0, =wifi_bp_tmp
+    adrp    x0, wifi_bp_tmp
+    add     x0, x0, :lo12:wifi_bp_tmp
     ldr     w0, [x0]
     tst     w0, #1
     b.ne    wcore_dis_ok        // ja em reset
@@ -595,7 +617,8 @@ wcore_enable:
     add     x0, x19, #WIFI_WRAP_RESETCTL
     bl      wbp_read32
     cbnz    w0, wcore_en_ret
-    ldr     x0, =wifi_bp_tmp
+    adrp    x0, wifi_bp_tmp
+    add     x0, x0, :lo12:wifi_bp_tmp
     ldr     w0, [x0]
     tst     w0, #1
     b.ne    1f
@@ -623,7 +646,8 @@ wcore_enable:
 2:  add     x0, x19, #WIFI_WRAP_IOSTAT
     bl      wbp_read32
     cbnz    w0, wcore_en_ret
-    ldr     x0, =wifi_bp_tmp
+    adrp    x0, wifi_bp_tmp
+    add     x0, x0, :lo12:wifi_bp_tmp
     ldr     w0, [x0]
     tst     w0, #WIFI_IOSTAT_CLK
     b.ne    wcore_en_ok
@@ -631,7 +655,8 @@ wcore_enable:
     bl      wdelay
     subs    w21, w21, #1
     b.ne    2b
-    ldr     x0, =wifi_drv_warn
+    adrp    x0, wifi_drv_warn
+    add     x0, x0, :lo12:wifi_drv_warn
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -648,46 +673,57 @@ wkso_ht:
     // SLEEPCSR |= KSO
     mov     x0, #0
     mov     x1, #1
-    ldr     x2, =WIFI_F1_SLEEPCSR
+    movz    x2, #15
+    movk    x2, #1, lsl #16
     mov     x3, #0
-    ldr     x4, =wifi_cmd52_byte
+    adrp    x4, wifi_cmd52_byte
+    add     x4, x4, :lo12:wifi_cmd52_byte
     bl      wcmd52
     cbnz    w0, wkso_ret
-    ldr     x0, =wifi_cmd52_byte
+    adrp    x0, wifi_cmd52_byte
+    add     x0, x0, :lo12:wifi_cmd52_byte
     ldrb    w3, [x0]
     orr     w3, w3, #1
     mov     x0, #1
     mov     x1, #1
-    ldr     x2, =WIFI_F1_SLEEPCSR
+    movz    x2, #15
+    movk    x2, #1, lsl #16
     mov     x4, #0
     bl      wcmd52
     cbnz    w0, wkso_ret
     // CHIPCLKCSR |= HT_AVAIL_REQ, esperar HT_AVAIL (100ms)
     mov     x0, #0
     mov     x1, #1
-    ldr     x2, =WIFI_F1_CHIPCLKCSR
+    movz    x2, #14
+    movk    x2, #1, lsl #16
     mov     x3, #0
-    ldr     x4, =wifi_cmd52_byte
+    adrp    x4, wifi_cmd52_byte
+    add     x4, x4, :lo12:wifi_cmd52_byte
     bl      wcmd52
     cbnz    w0, wkso_ret
-    ldr     x0, =wifi_cmd52_byte
+    adrp    x0, wifi_cmd52_byte
+    add     x0, x0, :lo12:wifi_cmd52_byte
     ldrb    w3, [x0]
     orr     w3, w3, #WIFI_CLK_HT_REQ
     mov     x0, #1
     mov     x1, #1
-    ldr     x2, =WIFI_F1_CHIPCLKCSR
+    movz    x2, #14
+    movk    x2, #1, lsl #16
     mov     x4, #0
     bl      wcmd52
     cbnz    w0, wkso_ret
     mov     w19, #100
 1:  mov     x0, #0
     mov     x1, #1
-    ldr     x2, =WIFI_F1_CHIPCLKCSR
+    movz    x2, #14
+    movk    x2, #1, lsl #16
     mov     x3, #0
-    ldr     x4, =wifi_cmd52_byte
+    adrp    x4, wifi_cmd52_byte
+    add     x4, x4, :lo12:wifi_cmd52_byte
     bl      wcmd52
     cbnz    w0, wkso_ret
-    ldr     x0, =wifi_cmd52_byte
+    adrp    x0, wifi_cmd52_byte
+    add     x0, x0, :lo12:wifi_cmd52_byte
     ldrb    w0, [x0]
     tst     w0, #WIFI_CLK_HT_AVAIL
     b.ne    wkso_ok
@@ -695,7 +731,8 @@ wkso_ht:
     bl      wdelay
     subs    w19, w19, #1
     b.ne    1b
-    ldr     x0, =wifi_drv_warn   // HT nao confirmado: seguir
+    adrp    x0, wifi_drv_warn
+    add     x0, x0, :lo12:wifi_drv_warn   // HT nao confirmado: seguir
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -727,28 +764,31 @@ wifi_drv_probe_chip:
     bl      wkso_ht
     cbnz    w0, wprobe_ret
     // chipcommon id
-    ldr     x0, =WIFI_CC_BASE
+    mov     x0, #0x18000000
     bl      wbp_read32
     cbnz    w0, wprobe_ret
-    ldr     x0, =wifi_bp_tmp
+    adrp    x0, wifi_bp_tmp
+    add     x0, x0, :lo12:wifi_bp_tmp
     ldr     w19, [x0]           // registo id completo
     and     w20, w19, #0xFFFF   // chip id bruto
     lsr     w21, w19, #16
     and     w21, w21, #0xF      // revisao
-    ldr     x0, =wifi_drv_chip_id
+    adrp    x0, wifi_drv_chip_id
+    add     x0, x0, :lo12:wifi_drv_chip_id
     str     w20, [x0]
-    ldr     x0, =wifi_drv_chip_rev
+    adrp    x0, wifi_drv_chip_rev
+    add     x0, x0, :lo12:wifi_drv_chip_rev
     str     w21, [x0]
     // familia + ramsize (brcmfmac chip table) [HW]
     mov     w22, #0             // familia
     mov     w23, #0             // ramsize
-    ldr     w0, =0x4330
+    movz    w0, #17200
     cmp     w20, w0
     b.ne    1f
     mov     w22, #43430         // CYW43438 Pi3B/ZeroW
     mov     w23, #0x80000
     b       wprobe_family
-1:  ldr     w0, =0x4345
+1:  movz    w0, #17221
     cmp     w20, w0
     b.ne    2f
     mov     w22, #43455         // CYW43455 Pi3B+/4/5
@@ -757,21 +797,25 @@ wifi_drv_probe_chip:
     mov     w22, #43456
 11: mov     w23, #0xC0000
     b       wprobe_family
-2:  ldr     w0, =0x4336
+2:  movz    w0, #17206
     cmp     w20, w0
     b.ne    wprobe_unknown
     mov     w22, #43436         // Zero 2W [HW confirmar]
     mov     w23, #0x80000
 wprobe_family:
-    ldr     x0, =wifi_drv_chip_family
+    adrp    x0, wifi_drv_chip_family
+    add     x0, x0, :lo12:wifi_drv_chip_family
     str     w22, [x0]
-    ldr     x0, =wifi_drv_ramsize
+    adrp    x0, wifi_drv_ramsize
+    add     x0, x0, :lo12:wifi_drv_ramsize
     str     w23, [x0]
     // EROM pointer
-    ldr     x0, =(WIFI_CC_BASE + WIFI_CC_EROMPTR)
+    movz    x0, #252
+    movk    x0, #6144, lsl #16
     bl      wbp_read32
     cbnz    w0, wprobe_ret
-    ldr     x0, =wifi_bp_tmp
+    adrp    x0, wifi_bp_tmp
+    add     x0, x0, :lo12:wifi_bp_tmp
     ldr     w24, [x0]           // cursor EROM
     cbz     w24, wprobe_unknown
     mov     w25, #0             // partnum atual
@@ -782,7 +826,8 @@ wprobe_erom:
     mov     x0, x24
     bl      wbp_read32
     cbnz    w0, wprobe_ret
-    ldr     x0, =wifi_bp_tmp
+    adrp    x0, wifi_bp_tmp
+    add     x0, x0, :lo12:wifi_bp_tmp
     ldr     w19, [x0]           // descritor
     add     w24, w24, #4
     and     w0, w19, #0xF       // tipo
@@ -812,23 +857,28 @@ wprobe_addr:
     mov     x0, #0              // ptr destino
     cmp     w25, #WIFI_CORE_CC
     b.ne    1f
-    ldr     x0, =wifi_core_cc
+    adrp    x0, wifi_core_cc
+    add     x0, x0, :lo12:wifi_core_cc
     b       wprobe_store
 1:  cmp     w25, #WIFI_CORE_SOCRAM
     b.ne    2f
-    ldr     x0, =wifi_core_socram
+    adrp    x0, wifi_core_socram
+    add     x0, x0, :lo12:wifi_core_socram
     b       wprobe_store
 2:  cmp     w25, #WIFI_CORE_D11
     b.ne    3f
-    ldr     x0, =wifi_core_d11
+    adrp    x0, wifi_core_d11
+    add     x0, x0, :lo12:wifi_core_d11
     b       wprobe_store
 3:  cmp     w25, #WIFI_CORE_SDIODEV
     b.ne    4f
-    ldr     x0, =wifi_core_sdiodev
+    adrp    x0, wifi_core_sdiodev
+    add     x0, x0, :lo12:wifi_core_sdiodev
     b       wprobe_store
 4:  cmp     w25, #WIFI_CORE_PMU
     b.ne    5f
-    ldr     x0, =wifi_core_pmu
+    adrp    x0, wifi_core_pmu
+    add     x0, x0, :lo12:wifi_core_pmu
     b       wprobe_store
 5:  cmp     w25, #WIFI_CORE_ARM_CM3
     b.eq    wprobe_arm
@@ -837,9 +887,11 @@ wprobe_addr:
     cmp     w25, #WIFI_CORE_ARM_CA7
     b.ne    wprobe_erom
 wprobe_arm:
-    ldr     x0, =wifi_drv_arm_core_id
+    adrp    x0, wifi_drv_arm_core_id
+    add     x0, x0, :lo12:wifi_drv_arm_core_id
     str     w25, [x0]
-    ldr     x0, =wifi_core_arm
+    adrp    x0, wifi_core_arm
+    add     x0, x0, :lo12:wifi_core_arm
 wprobe_store:
     // cada core guarda base(+0) e wrapper(+4)
     cmp     w21, #2
@@ -852,10 +904,12 @@ wprobe_store:
     b       wprobe_erom
 wprobe_erom_done:
     // ARM + D11 obrigatorios; SOCRAM desejavel
-    ldr     x0, =wifi_core_arm
+    adrp    x0, wifi_core_arm
+    add     x0, x0, :lo12:wifi_core_arm
     ldr     w0, [x0, #4]        // wrapper ARM
     cbz     w0, wprobe_unknown
-    ldr     x0, =wifi_core_d11
+    adrp    x0, wifi_core_d11
+    add     x0, x0, :lo12:wifi_core_d11
     ldr     w0, [x0, #4]
     cbz     w0, wprobe_unknown
     mov     w0, #WIFI_ST_PROBED
@@ -895,23 +949,28 @@ wsdpcm_send:
     cmp     x21, #WIFI_FRAME_MAX
     b.gt    wsdpcm_einval
     // credito
-    ldr     x0, =wifi_drv_tx_seq
+    adrp    x0, wifi_drv_tx_seq
+    add     x0, x0, :lo12:wifi_drv_tx_seq
     ldr     w0, [x0]
-    ldr     x1, =wifi_drv_tx_max
+    adrp    x1, wifi_drv_tx_max
+    add     x1, x1, :lo12:wifi_drv_tx_max
     ldr     w1, [x1]
     cmp     w0, w1
     b.eq    wsdpcm_eflow
     cmp     w19, #WIFI_CH_DATA
     b.ne    1f
-    ldr     x0, =wifi_fcmask
+    adrp    x0, wifi_fcmask
+    add     x0, x0, :lo12:wifi_fcmask
     ldr     w0, [x0]
     tst     w0, #1
     b.ne    wsdpcm_eflow
-1:  ldr     x0, =wifi_tx_buf
+1:  adrp    x0, wifi_tx_buf
+    add     x0, x0, :lo12:wifi_tx_buf
     strh    w21, [x0]           // len
     mvn     w1, w21
     strh    w1, [x0, #2]        // ~len
-    ldr     x1, =wifi_drv_tx_seq
+    adrp    x1, wifi_drv_tx_seq
+    add     x1, x1, :lo12:wifi_drv_tx_seq
     ldr     w2, [x1]
     strb    w2, [x0, #4]        // seq
     strb    w19, [x0, #5]       // canal
@@ -922,17 +981,20 @@ wsdpcm_send:
     mov     x0, #1              // rw=1
     mov     x1, #2              // func2
     mov     x2, #WIFI_F2_FRAMEADDR
-    ldr     x3, =wifi_tx_buf
+    adrp    x3, wifi_tx_buf
+    add     x3, x3, :lo12:wifi_tx_buf
     mov     x4, x21
     mov     x5, #0              // FIFO: sem incrementar
     bl      wcmd53
     cbnz    w0, wsdpcm_ret
-    ldr     x0, =wifi_drv_tx_seq
+    adrp    x0, wifi_drv_tx_seq
+    add     x0, x0, :lo12:wifi_drv_tx_seq
     ldr     w1, [x0]
     add     w1, w1, #1
     and     w1, w1, #0xFF
     str     w1, [x0]
-    ldr     x0, =wifi_drv_tx_frames
+    adrp    x0, wifi_drv_tx_frames
+    add     x0, x0, :lo12:wifi_drv_tx_frames
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -954,9 +1016,11 @@ wsdpcm_ret:
 wwait_credit:
     stp     x19, x30, [sp, #-16]!
     mov     x19, x0
-1:  ldr     x0, =wifi_drv_tx_seq
+1:  adrp    x0, wifi_drv_tx_seq
+    add     x0, x0, :lo12:wifi_drv_tx_seq
     ldr     w0, [x0]
-    ldr     x1, =wifi_drv_tx_max
+    adrp    x1, wifi_drv_tx_max
+    add     x1, x1, :lo12:wifi_drv_tx_max
     ldr     w1, [x1]
     cmp     w0, w1
     b.ne    wwait_ok
@@ -993,10 +1057,12 @@ wpoll_one:
     mov     x1, #0              // func0 CCCR
     mov     x2, #WIFI_CCCR_INT
     mov     x3, #0
-    ldr     x4, =wifi_cmd52_byte
+    adrp    x4, wifi_cmd52_byte
+    add     x4, x4, :lo12:wifi_cmd52_byte
     bl      wcmd52
     cbnz    w0, wpoll_ret
-    ldr     x0, =wifi_cmd52_byte
+    adrp    x0, wifi_cmd52_byte
+    add     x0, x0, :lo12:wifi_cmd52_byte
     ldrb    w0, [x0]
     tst     w0, #4              // F2 pendente
     b.eq    wpoll_none
@@ -1004,12 +1070,14 @@ wpoll_one:
     mov     x0, #0
     mov     x1, #2
     mov     x2, #WIFI_F2_FRAMEADDR
-    ldr     x3, =wifi_rx_buf
+    adrp    x3, wifi_rx_buf
+    add     x3, x3, :lo12:wifi_rx_buf
     mov     x4, #WIFI_SDPCM_HDR
     mov     x5, #0
     bl      wcmd53
     cbnz    w0, wpoll_ret
-    ldr     x0, =wifi_rx_buf
+    adrp    x0, wifi_rx_buf
+    add     x0, x0, :lo12:wifi_rx_buf
     ldrh    w19, [x0]           // len total
     ldrh    w1, [x0, #2]
     mvn     w1, w1
@@ -1018,7 +1086,7 @@ wpoll_one:
     b.ne    wpoll_proto
     cmp     w19, #WIFI_SDPCM_HDR
     b.lt    wpoll_proto
-    ldr     w1, =WIFI_RXBUF_LEN
+    mov     w1, #16384
     cmp     w19, w1
     b.gt    wpoll_drain
     sub     x20, x19, #WIFI_SDPCM_HDR
@@ -1026,14 +1094,16 @@ wpoll_one:
     mov     x0, #0
     mov     x1, #2
     mov     x2, #WIFI_F2_FRAMEADDR
-    ldr     x3, =wifi_rx_buf
+    adrp    x3, wifi_rx_buf
+    add     x3, x3, :lo12:wifi_rx_buf
     add     x3, x3, #WIFI_SDPCM_HDR
     mov     x4, x20
     mov     x5, #0
     bl      wcmd53
     cbnz    w0, wpoll_ret
 wpoll_process:
-    ldr     x0, =wifi_rx_buf
+    adrp    x0, wifi_rx_buf
+    add     x0, x0, :lo12:wifi_rx_buf
     mov     x1, x19
     bl      wsdpcm_process
     cbnz    w0, wpoll_ret
@@ -1047,11 +1117,12 @@ wpoll_drain:
     mov     x21, x20
     cmp     x21, #WIFI_RXBUF_LEN
     b.le    2f
-    ldr     x21, =WIFI_RXBUF_LEN
+    mov     x21, #16384
 2:  mov     x0, #0
     mov     x1, #2
     mov     x2, #WIFI_F2_FRAMEADDR
-    ldr     x3, =wifi_rx_buf
+    adrp    x3, wifi_rx_buf
+    add     x3, x3, :lo12:wifi_rx_buf
     mov     x4, x21
     mov     x5, #0
     bl      wcmd53
@@ -1062,7 +1133,8 @@ wpoll_none:
     mov     w0, #0
     b       wpoll_ret
 wpoll_proto:
-    ldr     x0, =wifi_drv_rx_errors
+    adrp    x0, wifi_drv_rx_errors
+    add     x0, x0, :lo12:wifi_drv_rx_errors
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -1098,20 +1170,24 @@ wsdpcm_process:
     b.gt    wsdpcm_p_proto
     // janela/fcmask sempre atualizam flow-control TX
     ldrb    w0, [x19, #9]       // janela
-    ldr     x1, =wifi_drv_tx_max
+    adrp    x1, wifi_drv_tx_max
+    add     x1, x1, :lo12:wifi_drv_tx_max
     str     w0, [x1]
     ldrb    w0, [x19, #8]       // fcmask
-    ldr     x1, =wifi_fcmask
+    adrp    x1, wifi_fcmask
+    add     x1, x1, :lo12:wifi_fcmask
     str     w0, [x1]
     cmp     w21, #WIFI_CH_GLOM
     b.eq    wsdpcm_p_glom
     // sequencia RX (glom: so subframes contam [HW])
     ldrb    w0, [x19, #4]
-    ldr     x1, =wifi_drv_rx_seq
+    adrp    x1, wifi_drv_rx_seq
+    add     x1, x1, :lo12:wifi_drv_rx_seq
     ldr     w2, [x1]
     cmp     w0, w2
     b.eq    1f
-    ldr     x3, =wifi_drv_rx_errors
+    adrp    x3, wifi_drv_rx_errors
+    add     x3, x3, :lo12:wifi_drv_rx_errors
     ldr     w4, [x3]
     add     w4, w4, #1
     str     w4, [x3]            // dessincronia: contar, aceitar
@@ -1167,7 +1243,8 @@ wsdpcm_p_ok:
     mov     w0, #WIFI_OK
     b       wsdpcm_p_ret
 wsdpcm_p_proto:
-    ldr     x0, =wifi_drv_rx_errors
+    adrp    x0, wifi_drv_rx_errors
+    add     x0, x0, :lo12:wifi_drv_rx_errors
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -1191,20 +1268,25 @@ wbcdc_resp_store:
     cmp     x20, #WIFI_IOCTL_MAX
     b.le    1f
     mov     x20, #WIFI_IOCTL_MAX
-1:  ldr     x0, =wifi_bcdc_resp
+1:  adrp    x0, wifi_bcdc_resp
+    add     x0, x0, :lo12:wifi_bcdc_resp
     mov     x1, x19
     mov     x2, x20
     bl      wmemcpy
-    ldr     x0, =wifi_bcdc_resp_len
+    adrp    x0, wifi_bcdc_resp_len
+    add     x0, x0, :lo12:wifi_bcdc_resp_len
     str     w20, [x0]
     ldr     w0, [x19, #8]       // flags
-    ldr     x1, =wifi_bcdc_resp_flags
+    adrp    x1, wifi_bcdc_resp_flags
+    add     x1, x1, :lo12:wifi_bcdc_resp_flags
     str     w0, [x1]
     lsr     w0, w0, #16         // req id
-    ldr     x1, =wifi_bcdc_resp_id
+    adrp    x1, wifi_bcdc_resp_id
+    add     x1, x1, :lo12:wifi_bcdc_resp_id
     str     w0, [x1]
     ldr     w0, [x19, #12]      // status
-    ldr     x1, =wifi_bcdc_resp_status
+    adrp    x1, wifi_bcdc_resp_status
+    add     x1, x1, :lo12:wifi_bcdc_resp_status
     str     w0, [x1]
     mov     w0, #WIFI_OK
     b       wbcdc_store_ret
@@ -1235,7 +1317,8 @@ wdata_rx:
     b.lt    wdata_proto
     cmp     x22, #(WIFI_RXQ_ENT - 8)
     b.gt    wdata_proto
-    ldr     x0, =wifi_drv_rx_frames
+    adrp    x0, wifi_drv_rx_frames
+    add     x0, x0, :lo12:wifi_drv_rx_frames
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -1250,9 +1333,11 @@ wdata_rx:
     mov     w0, #WIFI_OK
     b       wdata_ret
 wdata_queue:
-    ldr     x0, =wifi_rxq_head
+    adrp    x0, wifi_rxq_head
+    add     x0, x0, :lo12:wifi_rxq_head
     ldr     w1, [x0]
-    ldr     x0, =wifi_rxq_tail
+    adrp    x0, wifi_rxq_tail
+    add     x0, x0, :lo12:wifi_rxq_tail
     ldr     w2, [x0]
     add     w3, w1, #1
     and     w3, w3, #(WIFI_RXQ_N - 1)
@@ -1261,7 +1346,8 @@ wdata_queue:
     // slot = head * WIFI_RXQ_ENT ; +0 len, +8 dados
     mov     x0, #WIFI_RXQ_ENT
     mul     x0, x0, x1
-    ldr     x4, =wifi_rxq
+    adrp    x4, wifi_rxq
+    add     x4, x4, :lo12:wifi_rxq
     add     x0, x0, x4
     str     w22, [x0]
     add     x0, x0, #8
@@ -1270,12 +1356,14 @@ wdata_queue:
     str     w3, [sp, #40]       // wmemcpy destroi x3
     bl      wmemcpy
     ldr     w3, [sp, #40]
-    ldr     x0, =wifi_rxq_head
+    adrp    x0, wifi_rxq_head
+    add     x0, x0, :lo12:wifi_rxq_head
     str     w3, [x0]
     mov     w0, #WIFI_OK
     b       wdata_ret
 wdata_full:
-    ldr     x0, =wifi_drv_rx_drops
+    adrp    x0, wifi_drv_rx_drops
+    add     x0, x0, :lo12:wifi_drv_rx_drops
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -1283,7 +1371,8 @@ wdata_full:
     bl      wset_err
     b       wdata_ret
 wdata_proto:
-    ldr     x0, =wifi_drv_rx_errors
+    adrp    x0, wifi_drv_rx_errors
+    add     x0, x0, :lo12:wifi_drv_rx_errors
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -1321,15 +1410,18 @@ wifi_drv_recv:
     stp     x21, x30, [sp, #16]
     mov     x19, x0
     mov     x20, x1
-    ldr     x0, =wifi_rxq_tail
+    adrp    x0, wifi_rxq_tail
+    add     x0, x0, :lo12:wifi_rxq_tail
     ldr     w21, [x0]
-    ldr     x0, =wifi_rxq_head
+    adrp    x0, wifi_rxq_head
+    add     x0, x0, :lo12:wifi_rxq_head
     ldr     w0, [x0]
     cmp     w21, w0
     b.eq    wrecv_none
     mov     x0, #WIFI_RXQ_ENT
     mul     x0, x0, x21
-    ldr     x1, =wifi_rxq
+    adrp    x1, wifi_rxq
+    add     x1, x1, :lo12:wifi_rxq
     add     x0, x0, x1          // slot
     ldr     w2, [x0]            // len
     cmp     x2, x20
@@ -1340,7 +1432,8 @@ wifi_drv_recv:
     bl      wmemcpy
     add     w21, w21, #1
     and     w21, w21, #(WIFI_RXQ_N - 1)
-    ldr     x0, =wifi_rxq_tail
+    adrp    x0, wifi_rxq_tail
+    add     x0, x0, :lo12:wifi_rxq_tail
     str     w21, [x0]
     ldr     w0, [sp, #32]
     b       wrecv_ret
@@ -1372,18 +1465,20 @@ wbcdc:
     mov     x0, x4
     bl      wdeadline
     mov     x24, x0             // prazo
-    ldr     x0, =(WIFI_IOCTL_MAX - WIFI_BCDC_HDR)
+    movz    x0, #8176
     cmp     x22, x0
     b.gt    wbcdc_einval
     cbz     x21, 1f
     b       2f
 1:  cbnz    x22, wbcdc_einval
 2:  // montar mensagem em wifi_tx_buf+12
-    ldr     x0, =wifi_tx_buf
+    adrp    x0, wifi_tx_buf
+    add     x0, x0, :lo12:wifi_tx_buf
     add     x0, x0, #WIFI_SDPCM_HDR
     str     w19, [x0]
     str     w22, [x0, #4]
-    ldr     x1, =wifi_bcdc_reqid
+    adrp    x1, wifi_bcdc_reqid
+    add     x1, x1, :lo12:wifi_bcdc_reqid
     ldr     w2, [x1]
     add     w2, w2, #1
     and     w2, w2, #0xFFFF
@@ -1401,7 +1496,8 @@ wbcdc:
     mov     x1, x21
     mov     x2, x22
     bl      wmemcpy
-5:  ldr     x0, =wifi_bcdc_resp_id
+5:  adrp    x0, wifi_bcdc_resp_id
+    add     x0, x0, :lo12:wifi_bcdc_resp_id
     mov     w1, #-1
     str     w1, [x0]
     // enviar (esperar credito se preciso)
@@ -1417,7 +1513,8 @@ wbcdc_send:
     cbnz    w0, wbcdc_ret
     b       wbcdc_send
 wbcdc_wait:
-    ldr     x0, =wifi_bcdc_resp_id
+    adrp    x0, wifi_bcdc_resp_id
+    add     x0, x0, :lo12:wifi_bcdc_resp_id
     ldr     w0, [x0]
     cmp     w0, w25
     b.eq    wbcdc_got
@@ -1431,16 +1528,20 @@ wbcdc_wait:
     bl      wdelay
     b       wbcdc_wait
 wbcdc_got:
-    ldr     x0, =wifi_bcdc_resp_status
+    adrp    x0, wifi_bcdc_resp_status
+    add     x0, x0, :lo12:wifi_bcdc_resp_status
     ldr     w26, [x0]
-    ldr     x0, =wifi_drv_last_bcdc_status
+    adrp    x0, wifi_drv_last_bcdc_status
+    add     x0, x0, :lo12:wifi_drv_last_bcdc_status
     str     w26, [x0]
-    ldr     x0, =wifi_bcdc_resp_flags
+    adrp    x0, wifi_bcdc_resp_flags
+    add     x0, x0, :lo12:wifi_bcdc_resp_flags
     ldr     w0, [x0]
     tst     w0, #WIFI_BCDC_ERROR
     b.ne    wbcdc_status_err
     cbnz    w26, wbcdc_status_err
-    ldr     x0, =wifi_bcdc_resp_len
+    adrp    x0, wifi_bcdc_resp_len
+    add     x0, x0, :lo12:wifi_bcdc_resp_len
     ldr     w0, [x0]
     sub     x26, x0, #WIFI_BCDC_HDR   // payload len
     cmp     x26, #0
@@ -1451,7 +1552,8 @@ wbcdc_got:
     cmp     x26, x22
     csel    x2, x22, x26, gt
     mov     x0, x21
-    ldr     x1, =wifi_bcdc_resp
+    adrp    x1, wifi_bcdc_resp
+    add     x1, x1, :lo12:wifi_bcdc_resp
     add     x1, x1, #WIFI_BCDC_HDR
     bl      wmemcpy
 wbcdc_ok:
@@ -1493,14 +1595,16 @@ wiovar:
     mov     x25, x0             // nome len
     add     x0, x25, #1
     add     x0, x0, x22
-    ldr     x1, =(WIFI_IOCTL_MAX - WIFI_BCDC_HDR)
+    movz    x1, #8176
     cmp     x0, x1
     b.gt    wiovar_einval
-    ldr     x0, =wifi_iovar_buf
+    adrp    x0, wifi_iovar_buf
+    add     x0, x0, :lo12:wifi_iovar_buf
     mov     x1, x19
     mov     x2, x25
     bl      wmemcpy
-    ldr     x0, =wifi_iovar_buf
+    adrp    x0, wifi_iovar_buf
+    add     x0, x0, :lo12:wifi_iovar_buf
     add     x0, x0, x25
     strb    wzr, [x0]
     cbz     x22, 1f
@@ -1514,7 +1618,8 @@ wiovar:
     b       3f
 2:  mov     w0, #WIFI_WLC_GET_VAR
 3:  mov     x1, x20
-    ldr     x2, =wifi_iovar_buf
+    adrp    x2, wifi_iovar_buf
+    add     x2, x2, :lo12:wifi_iovar_buf
     add     x3, x25, #1
     add     x3, x3, x22
     mov     x4, x23
@@ -1529,7 +1634,8 @@ wiovar:
     cmp     x26, x22
     csel    x2, x22, x26, gt
     mov     x0, x21
-    ldr     x1, =wifi_iovar_buf
+    adrp    x1, wifi_iovar_buf
+    add     x1, x1, :lo12:wifi_iovar_buf
     bl      wmemcpy
 wiovar_ok:
     mov     w0, #WIFI_OK
@@ -1580,7 +1686,8 @@ wiovar_int_get:
 
 // API generica
 wifi_drv_ioctl:
-    ldr     x6, =wifi_drv_state
+    adrp    x6, wifi_drv_state
+    add     x6, x6, :lo12:wifi_drv_state
     ldr     w6, [x6]
     cmp     w6, #WIFI_ST_FW
     b.lt    1f
@@ -1632,21 +1739,25 @@ wclm_loop:
     cmp     x0, x20
     b.lt    3f
     orr     w23, w23, #2        // end
-3:  ldr     x0, =wifi_clm_buf
+3:  adrp    x0, wifi_clm_buf
+    add     x0, x0, :lo12:wifi_clm_buf
     strh    w23, [x0]
     strh    w22, [x0, #2]
     add     x0, x19, x21
     mov     x1, x22
     bl      wcrc32
-    ldr     x1, =wifi_clm_buf
+    adrp    x1, wifi_clm_buf
+    add     x1, x1, :lo12:wifi_clm_buf
     str     w0, [x1, #4]
     add     x0, x1, #8
     add     x1, x19, x21
     mov     x2, x22
     bl      wmemcpy
-    ldr     x0, =str_clmload
+    adrp    x0, str_clmload
+    add     x0, x0, :lo12:str_clmload
     mov     x1, #1
-    ldr     x2, =wifi_clm_buf
+    adrp    x2, wifi_clm_buf
+    add     x2, x2, :lo12:wifi_clm_buf
     add     x3, x22, #8
     mov     x4, #2000
     mov     x5, #0
@@ -1676,7 +1787,8 @@ wifi_drv_load_firmware:
     mov     x22, x3             // nvram len
     mov     x23, x4             // clm
     mov     x24, x5             // clm len
-    ldr     x0, =wifi_drv_state
+    adrp    x0, wifi_drv_state
+    add     x0, x0, :lo12:wifi_drv_state
     ldr     w0, [x0]
     cmp     w0, #WIFI_ST_PROBED
     b.lt    wload_enodev
@@ -1686,7 +1798,8 @@ wifi_drv_load_firmware:
     b.lt    wload_efw          // firmware real tem ~400KB+
     cmp     x22, #16
     b.lt    wload_efw
-    ldr     x0, =wifi_drv_ramsize
+    adrp    x0, wifi_drv_ramsize
+    add     x0, x0, :lo12:wifi_drv_ramsize
     ldr     w25, [x0]           // ramsize
     add     x0, x22, #3
     and     x26, x0, #~3        // nvram alinhado
@@ -1695,15 +1808,18 @@ wifi_drv_load_firmware:
     cmp     x0, x25
     b.gt    wload_efw
     // passive: D11 e ARM em reset, SOCRAM ligado p/ RAM
-    ldr     x0, =wifi_core_d11
+    adrp    x0, wifi_core_d11
+    add     x0, x0, :lo12:wifi_core_d11
     ldr     w0, [x0, #4]
     bl      wcore_disable
     cbnz    w0, wload_ret
-    ldr     x0, =wifi_core_arm
+    adrp    x0, wifi_core_arm
+    add     x0, x0, :lo12:wifi_core_arm
     ldr     w0, [x0, #4]
     bl      wcore_disable
     cbnz    w0, wload_ret
-    ldr     x0, =wifi_core_socram
+    adrp    x0, wifi_core_socram
+    add     x0, x0, :lo12:wifi_core_socram
     ldr     w0, [x0, #4]
     cbz     w0, 1f
     mov     w1, #0
@@ -1722,7 +1838,8 @@ wifi_drv_load_firmware:
     mov     x0, #0
     bl      wbp_read32
     cbnz    w0, wload_ret
-    ldr     x0, =wifi_bp_tmp
+    adrp    x0, wifi_bp_tmp
+    add     x0, x0, :lo12:wifi_bp_tmp
     ldr     w0, [x0]
     ldr     w1, [x19]
     cmp     w0, w1
@@ -1732,7 +1849,8 @@ wifi_drv_load_firmware:
     str     x0, [sp, #88]
     bl      wbp_read32
     cbnz    w0, wload_ret
-    ldr     x0, =wifi_bp_tmp
+    adrp    x0, wifi_bp_tmp
+    add     x0, x0, :lo12:wifi_bp_tmp
     ldr     w0, [x0]
     ldr     x1, [sp, #88]
     ldr     w1, [x19, x1]
@@ -1753,7 +1871,8 @@ wifi_drv_load_firmware:
     ldr     x0, [sp, #88]
     add     x1, x0, x22
     mov     x0, #1
-    ldr     x2, =wifi_zero_buf
+    adrp    x2, wifi_zero_buf
+    add     x2, x2, :lo12:wifi_zero_buf
     sub     x3, x26, x22
     bl      wbp_mem
     cbnz    w0, wload_ret
@@ -1764,17 +1883,22 @@ wifi_drv_load_firmware:
     bl      wbp_write32
     cbnz    w0, wload_ret
     // sequencias SDPCM/BCDC recomecam com o firmware
-    ldr     x0, =wifi_drv_tx_seq
+    adrp    x0, wifi_drv_tx_seq
+    add     x0, x0, :lo12:wifi_drv_tx_seq
     str     wzr, [x0]
-    ldr     x0, =wifi_drv_tx_max
+    adrp    x0, wifi_drv_tx_max
+    add     x0, x0, :lo12:wifi_drv_tx_max
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =wifi_drv_rx_seq
+    adrp    x0, wifi_drv_rx_seq
+    add     x0, x0, :lo12:wifi_drv_rx_seq
     str     wzr, [x0]
-    ldr     x0, =wifi_fcmask
+    adrp    x0, wifi_fcmask
+    add     x0, x0, :lo12:wifi_fcmask
     str     wzr, [x0]
     // libertar ARM (firmware arranca; D11 e dele)
-    ldr     x0, =wifi_core_arm
+    adrp    x0, wifi_core_arm
+    add     x0, x0, :lo12:wifi_core_arm
     ldr     w0, [x0, #4]
     mov     w1, #0
     bl      wcore_enable
@@ -1788,10 +1912,12 @@ wload_f2:
     mov     x1, #0
     mov     x2, #WIFI_CCCR_IOR
     mov     x3, #0
-    ldr     x4, =wifi_cmd52_byte
+    adrp    x4, wifi_cmd52_byte
+    add     x4, x4, :lo12:wifi_cmd52_byte
     bl      wcmd52
     cbnz    w0, wload_ret
-    ldr     x0, =wifi_cmd52_byte
+    adrp    x0, wifi_cmd52_byte
+    add     x0, x0, :lo12:wifi_cmd52_byte
     ldrb    w0, [x0]
     tst     w0, #4
     b.ne    wload_f2_ok
@@ -1813,9 +1939,11 @@ wload_f2_ok:
     mov     w0, #WIFI_ST_FW
     bl      wset_state
     // "ver": prova BCDC vivo (retry ate 2s no wbcdc)
-    ldr     x0, =str_ver
+    adrp    x0, str_ver
+    add     x0, x0, :lo12:str_ver
     mov     x1, #0
-    ldr     x2, =wifi_drv_fw_ver
+    adrp    x2, wifi_drv_fw_ver
+    add     x2, x2, :lo12:wifi_drv_fw_ver
     mov     x3, #127
     mov     x4, #2000
     add     x5, sp, #88
@@ -1825,14 +1953,17 @@ wload_f2_ok:
     cmp     w0, #127
     b.le    3f
     mov     w0, #127
-3:  ldr     x1, =wifi_drv_fw_ver
+3:  adrp    x1, wifi_drv_fw_ver
+    add     x1, x1, :lo12:wifi_drv_fw_ver
     strb    wzr, [x1, x0]
     // event_msgs ext: ver1 len16 mascara dos eventos usados
-    ldr     x0, =wifi_evt_mask
+    adrp    x0, wifi_evt_mask
+    add     x0, x0, :lo12:wifi_evt_mask
     mov     w1, #0
     mov     x2, #18
     bl      wmemset
-    ldr     x0, =wifi_evt_mask
+    adrp    x0, wifi_evt_mask
+    add     x0, x0, :lo12:wifi_evt_mask
     mov     w1, #1
     strb    w1, [x0]            // ver
     mov     w1, #16
@@ -1851,22 +1982,27 @@ wload_f2_ok:
     strb    w1, [x0, #8]
     mov     w1, #0x20           // 69
     strb    w1, [x0, #10]
-    ldr     x0, =str_event_msgs
+    adrp    x0, str_event_msgs
+    add     x0, x0, :lo12:str_event_msgs
     mov     x1, #1
-    ldr     x2, =wifi_evt_mask
+    adrp    x2, wifi_evt_mask
+    add     x2, x2, :lo12:wifi_evt_mask
     mov     x3, #18
     mov     x4, #2000
     mov     x5, #0
     bl      wiovar
     cbnz    w0, wload_ret
-    ldr     x0, =str_mpc
+    adrp    x0, str_mpc
+    add     x0, x0, :lo12:str_mpc
     mov     w1, #0              // sem power-save agressivo
     bl      wiovar_int_set
     cbnz    w0, wload_ret
     // MAC do firmware/NVRAM
-    ldr     x0, =str_cur_etheraddr
+    adrp    x0, str_cur_etheraddr
+    add     x0, x0, :lo12:str_cur_etheraddr
     mov     x1, #0
-    ldr     x2, =wifi_drv_mac
+    adrp    x2, wifi_drv_mac
+    add     x2, x2, :lo12:wifi_drv_mac
     mov     x3, #6
     mov     x4, #2000
     mov     x5, #0
@@ -1909,7 +2045,8 @@ wload_ret:
 // ============================================================
 wifi_drv_up:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =wifi_drv_state
+    adrp    x0, wifi_drv_state
+    add     x0, x0, :lo12:wifi_drv_state
     ldr     w0, [x0]
     cmp     w0, #WIFI_ST_FW
     b.lt    wup_enolink
@@ -1925,11 +2062,13 @@ wifi_drv_up:
     mov     x5, #0
     bl      wbcdc
     cbnz    w0, wup_ret
-    ldr     x0, =str_infra
+    adrp    x0, str_infra
+    add     x0, x0, :lo12:str_infra
     mov     w1, #1
     bl      wiovar_int_set
     cbnz    w0, wup_ret
-    ldr     x0, =str_auth
+    adrp    x0, str_auth
+    add     x0, x0, :lo12:str_auth
     mov     w1, #0              // open auth (802.11)
     bl      wiovar_int_set
     cbnz    w0, wup_ret
@@ -1947,7 +2086,8 @@ wup_ret:
 
 wifi_drv_down:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =wifi_drv_state
+    adrp    x0, wifi_drv_state
+    add     x0, x0, :lo12:wifi_drv_state
     ldr     w0, [x0]
     cmp     w0, #WIFI_ST_FW
     b.lt    wdown_ok
@@ -1960,7 +2100,8 @@ wifi_drv_down:
     bl      wbcdc
     // mesmo se falhar, estado local desce (dito no retorno)
     mov     x19, x0
-    ldr     x0, =wifi_drv_link
+    adrp    x0, wifi_drv_link
+    add     x0, x0, :lo12:wifi_drv_link
     str     wzr, [x0]
     mov     w0, #WIFI_ST_FW
     bl      wset_state
@@ -1975,7 +2116,8 @@ wdown_ret:
 wifi_drv_stop:
     stp     x19, x30, [sp, #-16]!
     bl      wifi_drv_down
-    ldr     x0, =wifi_core_arm
+    adrp    x0, wifi_core_arm
+    add     x0, x0, :lo12:wifi_core_arm
     ldr     w0, [x0, #4]
     cbz     w0, 1f
     bl      wcore_disable
@@ -2008,7 +2150,8 @@ wifi_drv_set_country:
     strb    w1, [x3, #9]
     mov     w1, #-1
     str     w1, [x3, #4]
-    ldr     x0, =str_country
+    adrp    x0, str_country
+    add     x0, x0, :lo12:str_country
     mov     x1, #1
     add     x2, sp, #16
     mov     x3, #12
@@ -2028,7 +2171,8 @@ wifi_drv_set_mac:
     stp     x19, x30, [sp, #-16]!
     mov     x19, x0
     cbz     x19, wsetmac_einval
-    ldr     x0, =str_cur_etheraddr
+    adrp    x0, str_cur_etheraddr
+    add     x0, x0, :lo12:str_cur_etheraddr
     mov     x1, #1
     mov     x2, x19
     mov     x3, #6
@@ -2036,7 +2180,8 @@ wifi_drv_set_mac:
     mov     x5, #0
     bl      wiovar
     cbnz    w0, wsetmac_ret
-    ldr     x0, =wifi_drv_mac
+    adrp    x0, wifi_drv_mac
+    add     x0, x0, :lo12:wifi_drv_mac
     mov     x1, x19
     mov     x2, #6
     bl      wmemcpy
@@ -2053,7 +2198,8 @@ wsetmac_ret:
 wifi_drv_get_mac:
     cbz     x0, 1f
     mov     x2, #6
-    ldr     x1, =wifi_drv_mac
+    adrp    x1, wifi_drv_mac
+    add     x1, x1, :lo12:wifi_drv_mac
     b       wmemcpy_tail
 1:  mov     w0, #WIFI_EINVAL
     b       wset_err
@@ -2067,7 +2213,8 @@ wmemcpy_tail:
 // wifi_drv_get_rssi -> w0 dBm; erro: WIFI_E* e last_err
 wifi_drv_get_rssi:
     stp     x19, x30, [sp, #-32]!
-    ldr     x0, =wifi_drv_link
+    adrp    x0, wifi_drv_link
+    add     x0, x0, :lo12:wifi_drv_link
     ldr     w0, [x0]
     cbz     w0, wrssi_enolink
     str     wzr, [sp, #16]
@@ -2080,9 +2227,11 @@ wifi_drv_get_rssi:
     bl      wbcdc
     cbnz    w0, wrssi_ret
     ldr     w0, [sp, #16]
-    ldr     x1, =wifi_drv_rssi
+    adrp    x1, wifi_drv_rssi
+    add     x1, x1, :lo12:wifi_drv_rssi
     str     w0, [x1]
-    ldr     x1, =wifi_drv_last_err
+    adrp    x1, wifi_drv_last_err
+    add     x1, x1, :lo12:wifi_drv_last_err
     str     wzr, [x1]
     b       wrssi_ret
 wrssi_enolink:
@@ -2123,15 +2272,19 @@ wevent_process:
     add     x0, x21, #8
     bl      wload32be
     mov     w24, w0             // status
-    ldr     x0, =wifi_drv_last_event
+    adrp    x0, wifi_drv_last_event
+    add     x0, x0, :lo12:wifi_drv_last_event
     str     w23, [x0]
-    ldr     x0, =wifi_drv_last_event_status
+    adrp    x0, wifi_drv_last_event_status
+    add     x0, x0, :lo12:wifi_drv_last_event_status
     str     w24, [x0]
     add     x0, x21, #12
     bl      wload32be
-    ldr     x1, =wifi_drv_last_event_reason
+    adrp    x1, wifi_drv_last_event_reason
+    add     x1, x1, :lo12:wifi_drv_last_event_reason
     str     w0, [x1]
-    ldr     x0, =wifi_drv_event_count
+    adrp    x0, wifi_drv_event_count
+    add     x0, x0, :lo12:wifi_drv_event_count
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -2158,36 +2311,45 @@ wevent_link:
     tst     w22, #1             // LINK flag
     b.eq    wevent_link_down
     cbnz    w24, wevent_link_down
-    ldr     x0, =wifi_drv_link
+    adrp    x0, wifi_drv_link
+    add     x0, x0, :lo12:wifi_drv_link
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =wifi_drv_bssid
+    adrp    x0, wifi_drv_bssid
+    add     x0, x0, :lo12:wifi_drv_bssid
     add     x1, x21, #24        // addr do AP
     mov     x2, #6
     bl      wmemcpy
-    ldr     x0, =wifi_join_result
+    adrp    x0, wifi_join_result
+    add     x0, x0, :lo12:wifi_join_result
     mov     w1, #1
     str     w1, [x0]
     b       wevent_ok
 wevent_link_down:
-    ldr     x0, =wifi_drv_link
+    adrp    x0, wifi_drv_link
+    add     x0, x0, :lo12:wifi_drv_link
     str     wzr, [x0]
-    ldr     x0, =wifi_drv_state
+    adrp    x0, wifi_drv_state
+    add     x0, x0, :lo12:wifi_drv_state
     ldr     w0, [x0]
     cmp     w0, #WIFI_ST_JOIN
     b.ne    wevent_ok
-    ldr     x0, =wifi_join_result
+    adrp    x0, wifi_join_result
+    add     x0, x0, :lo12:wifi_join_result
     mov     w1, #-1
     str     w1, [x0]
     b       wevent_ok
 wevent_down:
-    ldr     x0, =wifi_drv_link
+    adrp    x0, wifi_drv_link
+    add     x0, x0, :lo12:wifi_drv_link
     str     wzr, [x0]
-    ldr     x0, =wifi_drv_state
+    adrp    x0, wifi_drv_state
+    add     x0, x0, :lo12:wifi_drv_state
     ldr     w0, [x0]
     cmp     w0, #WIFI_ST_JOIN
     b.ne    1f
-    ldr     x0, =wifi_join_result
+    adrp    x0, wifi_join_result
+    add     x0, x0, :lo12:wifi_join_result
     mov     w1, #-1
     str     w1, [x0]
     b       wevent_ok
@@ -2200,11 +2362,13 @@ wevent_joinstep:
     cbz     w24, wevent_ok      // sucesso: seguir
     cmp     w24, #WIFI_ESTAT_PARTIAL
     b.eq    wevent_ok
-    ldr     x0, =wifi_drv_state
+    adrp    x0, wifi_drv_state
+    add     x0, x0, :lo12:wifi_drv_state
     ldr     w0, [x0]
     cmp     w0, #WIFI_ST_JOIN
     b.ne    wevent_ok
-    ldr     x0, =wifi_join_result
+    adrp    x0, wifi_join_result
+    add     x0, x0, :lo12:wifi_join_result
     mov     w1, #-1
     str     w1, [x0]
     b       wevent_ok
@@ -2223,7 +2387,8 @@ wevent_ok:
     mov     w0, #WIFI_OK
     b       wevent_ret
 wevent_proto:
-    ldr     x0, =wifi_drv_rx_errors
+    adrp    x0, wifi_drv_rx_errors
+    add     x0, x0, :lo12:wifi_drv_rx_errors
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -2364,9 +2529,11 @@ wie_next:
     mov     x9, x13
     b       wie_loop
 wie_done:
-    ldr     x0, =wifi_ie_akm
+    adrp    x0, wifi_ie_akm
+    add     x0, x0, :lo12:wifi_ie_akm
     str     w22, [x0]
-    ldr     x0, =wifi_ie_cipher
+    adrp    x0, wifi_ie_cipher
+    add     x0, x0, :lo12:wifi_ie_cipher
     str     w23, [x0]
     cbz     w24, wie_norsn
     tst     w22, #(1 << 8)      // SAE
@@ -2430,7 +2597,8 @@ wescan_bss:
     cmp     x26, x24
     b.gt    wescan_proto
     // destino: existente por BSSID ou novo slot
-    ldr     x0, =wifi_drv_scan_count
+    adrp    x0, wifi_drv_scan_count
+    add     x0, x0, :lo12:wifi_drv_scan_count
     ldr     w9, [x0]
     mov     x10, #0             // indice procura
     mov     x11, #0             // entrada destino
@@ -2439,7 +2607,8 @@ wescan_find:
     b.ge    wescan_new
     mov     x12, #WIFI_SCAN_ENT
     mul     x12, x12, x10
-    ldr     x13, =wifi_drv_scan_results
+    adrp    x13, wifi_drv_scan_results
+    add     x13, x13, :lo12:wifi_drv_scan_results
     add     x12, x12, x13
     // comparar bssid entrada+33 com bss+8
     mov     x14, #0
@@ -2461,10 +2630,12 @@ wescan_new:
     b.ge    wescan_next_bss     // cheio: ignorar novos
     mov     x12, #WIFI_SCAN_ENT
     mul     x12, x12, x9
-    ldr     x13, =wifi_drv_scan_results
+    adrp    x13, wifi_drv_scan_results
+    add     x13, x13, :lo12:wifi_drv_scan_results
     add     x11, x12, x13
     add     w9, w9, #1
-    ldr     x0, =wifi_drv_scan_count
+    adrp    x0, wifi_drv_scan_count
+    add     x0, x0, :lo12:wifi_drv_scan_count
     str     w9, [x0]
 wescan_fill:
     mov     x0, x11
@@ -2510,10 +2681,12 @@ wescan_fill:
     bl      wie_security
     ldr     x11, [sp, #72]
     strb    w0, [x11, #39]
-    ldr     x0, =wifi_ie_akm
+    adrp    x0, wifi_ie_akm
+    add     x0, x0, :lo12:wifi_ie_akm
     ldr     w0, [x0]
     str     w0, [x11, #48]
-    ldr     x0, =wifi_ie_cipher
+    adrp    x0, wifi_ie_cipher
+    add     x0, x0, :lo12:wifi_ie_cipher
     ldr     w0, [x0]
     str     w0, [x11, #52]
     b       wescan_next_bss
@@ -2539,7 +2712,8 @@ wescan_final_check:
     lsr     w0, w0, #16
     cbnz    w0, wescan_ok       // ainda podem vir mais
 wescan_done:
-    ldr     x0, =wifi_scan_done
+    adrp    x0, wifi_scan_done
+    add     x0, x0, :lo12:wifi_scan_done
     mov     w1, #1
     str     w1, [x0]
 wescan_ok:
@@ -2568,22 +2742,28 @@ wifi_drv_scan:
     mov     x19, #10000
 1:  bl      wifi_drv_up
     cbnz    w0, wscan_ret
-    ldr     x0, =wifi_drv_link
+    adrp    x0, wifi_drv_link
+    add     x0, x0, :lo12:wifi_drv_link
     ldr     w20, [x0]           // estava ligado?
-    ldr     x0, =wifi_drv_scan_count
+    adrp    x0, wifi_drv_scan_count
+    add     x0, x0, :lo12:wifi_drv_scan_count
     str     wzr, [x0]
-    ldr     x0, =wifi_scan_done
+    adrp    x0, wifi_scan_done
+    add     x0, x0, :lo12:wifi_scan_done
     str     wzr, [x0]
     // escan params [HW layout wl_scan_params]
-    ldr     x0, =wifi_escan_buf
+    adrp    x0, wifi_escan_buf
+    add     x0, x0, :lo12:wifi_escan_buf
     mov     w1, #0
     mov     x2, #80
     bl      wmemset
-    ldr     x0, =wifi_escan_buf
+    adrp    x0, wifi_escan_buf
+    add     x0, x0, :lo12:wifi_escan_buf
     mov     w1, #1
     str     w1, [x0]            // version
     strh    w1, [x0, #4]        // action START
-    ldr     x1, =wifi_scan_sync
+    adrp    x1, wifi_scan_sync
+    add     x1, x1, :lo12:wifi_scan_sync
     ldr     w2, [x1]
     add     w2, w2, #1
     str     w2, [x1]
@@ -2604,9 +2784,11 @@ wifi_drv_scan:
     str     w1, [x0, #64]       // home_time
     mov     w0, #WIFI_ST_SCAN
     bl      wset_state
-    ldr     x0, =str_escan
+    adrp    x0, str_escan
+    add     x0, x0, :lo12:str_escan
     mov     x1, #1
-    ldr     x2, =wifi_escan_buf
+    adrp    x2, wifi_escan_buf
+    add     x2, x2, :lo12:wifi_escan_buf
     mov     x3, #80             // struct escan completa
     mov     x4, #2000
     mov     x5, #0
@@ -2616,7 +2798,8 @@ wifi_drv_scan:
     bl      wdeadline
     mov     x21, x0
 wscan_wait:
-    ldr     x0, =wifi_scan_done
+    adrp    x0, wifi_scan_done
+    add     x0, x0, :lo12:wifi_scan_done
     ldr     w0, [x0]
     cbnz    w0, wscan_done
     bl      wpoll_one
@@ -2633,12 +2816,15 @@ wscan_done:
     b       wscan_restore
 wscan_timeout:
     // abort best effort (action 2, mesmo sync)
-    ldr     x0, =wifi_escan_buf
+    adrp    x0, wifi_escan_buf
+    add     x0, x0, :lo12:wifi_escan_buf
     mov     w1, #2
     strh    w1, [x0, #4]
-    ldr     x0, =str_escan
+    adrp    x0, str_escan
+    add     x0, x0, :lo12:str_escan
     mov     x1, #1
-    ldr     x2, =wifi_escan_buf
+    adrp    x2, wifi_escan_buf
+    add     x2, x2, :lo12:wifi_escan_buf
     mov     x3, #80             // struct escan completa
     mov     x4, #500
     mov     x5, #0
@@ -2704,16 +2890,19 @@ wjoin_pass_check:
 wjoin_sec_ok:
     bl      wifi_drv_up
     cbnz    w0, wjoin_ret
-    ldr     x0, =wifi_drv_link
+    adrp    x0, wifi_drv_link
+    add     x0, x0, :lo12:wifi_drv_link
     ldr     w0, [x0]
     cbz     w0, 2f
     bl      wifi_drv_disconnect
 2:  // infra/auth
-    ldr     x0, =str_infra
+    adrp    x0, str_infra
+    add     x0, x0, :lo12:str_infra
     mov     w1, #1
     bl      wiovar_int_set
     cbnz    w0, wjoin_ret
-    ldr     x0, =str_auth
+    adrp    x0, str_auth
+    add     x0, x0, :lo12:str_auth
     mov     w1, #0
     bl      wiovar_int_set
     cbnz    w0, wjoin_ret
@@ -2729,25 +2918,30 @@ wjoin_sec_ok:
     b       wjoin_set_sec
 3:  cmp     w23, #WIFI_SEC_WPA3
     b.ne    4f
-    ldr     w26, =WIFI_WPA_AUTH_SAE
+    mov     w26, #0x40000
     b       wjoin_set_sec
-4:  ldr     w26, =(WIFI_WPA_AUTH_SAE | WIFI_WPA_AUTH_PSK2)
+4:  movz    w26, #128
+    movk    w26, #4, lsl #16
 wjoin_set_sec:
-    ldr     x0, =str_wsec
+    adrp    x0, str_wsec
+    add     x0, x0, :lo12:str_wsec
     mov     w1, w25
     bl      wiovar_int_set
     cbnz    w0, wjoin_ret
-    ldr     x0, =str_wpa_auth
+    adrp    x0, str_wpa_auth
+    add     x0, x0, :lo12:str_wpa_auth
     mov     w1, w26
     bl      wiovar_int_set
     cbnz    w0, wjoin_ret
-    ldr     x0, =str_sup_wpa
+    adrp    x0, str_sup_wpa
+    add     x0, x0, :lo12:str_sup_wpa
     cmp     w23, #WIFI_SEC_OPEN
     mov     w1, #1
     csel    w1, wzr, w1, eq
     bl      wiovar_int_set
     cbnz    w0, wjoin_ret
-    ldr     x0, =str_mfp
+    adrp    x0, str_mfp
+    add     x0, x0, :lo12:str_mfp
     mov     w1, #0
     cmp     w23, #WIFI_SEC_WPA3
     b.ne    5f
@@ -2764,11 +2958,13 @@ wjoin_set_sec:
     cmp     w23, #WIFI_SEC_MIXED
     b.ne    wjoin_sae_check
 wjoin_pmk:
-    ldr     x0, =wifi_pmk_buf
+    adrp    x0, wifi_pmk_buf
+    add     x0, x0, :lo12:wifi_pmk_buf
     mov     w1, #0
     mov     x2, #68
     bl      wmemset
-    ldr     x0, =wifi_pmk_buf
+    adrp    x0, wifi_pmk_buf
+    add     x0, x0, :lo12:wifi_pmk_buf
     strh    w22, [x0]           // key_len
     mov     w1, #1              // flags: passphrase [HW]
     strh    w1, [x0, #2]
@@ -2776,9 +2972,11 @@ wjoin_pmk:
     mov     x1, x21
     mov     x2, x22
     bl      wmemcpy
-    ldr     x0, =str_wsec_pmk
+    adrp    x0, str_wsec_pmk
+    add     x0, x0, :lo12:str_wsec_pmk
     mov     x1, #1
-    ldr     x2, =wifi_pmk_buf
+    adrp    x2, wifi_pmk_buf
+    add     x2, x2, :lo12:wifi_pmk_buf
     mov     x3, #68
     mov     x4, #2000
     mov     x5, #0
@@ -2790,7 +2988,8 @@ wjoin_sae_check:
     cmp     w23, #WIFI_SEC_MIXED
     b.ne    wjoin_ssid
 wjoin_sae:
-    ldr     x0, =str_sae_password
+    adrp    x0, str_sae_password
+    add     x0, x0, :lo12:str_sae_password
     mov     x1, #1
     mov     x2, x21
     mov     x3, x22
@@ -2800,26 +2999,32 @@ wjoin_sae:
     cbnz    w0, wjoin_ret
 wjoin_ssid:
     // guardar ssid + resultado pendente antes do ioctl
-    ldr     x0, =wifi_drv_ssid
+    adrp    x0, wifi_drv_ssid
+    add     x0, x0, :lo12:wifi_drv_ssid
     mov     w1, #0
     mov     x2, #33
     bl      wmemset
-    ldr     x0, =wifi_drv_ssid
+    adrp    x0, wifi_drv_ssid
+    add     x0, x0, :lo12:wifi_drv_ssid
     mov     x1, x19
     mov     x2, x20
     bl      wmemcpy
-    ldr     x0, =wifi_drv_ssid_len
+    adrp    x0, wifi_drv_ssid_len
+    add     x0, x0, :lo12:wifi_drv_ssid_len
     str     w20, [x0]
-    ldr     x0, =wifi_join_result
+    adrp    x0, wifi_join_result
+    add     x0, x0, :lo12:wifi_join_result
     str     wzr, [x0]
     mov     w0, #WIFI_ST_JOIN
     bl      wset_state
     // WLC_SET_SSID: {ssid_len u32, ssid[32]}
-    ldr     x0, =wifi_ssid_buf
+    adrp    x0, wifi_ssid_buf
+    add     x0, x0, :lo12:wifi_ssid_buf
     mov     w1, #0
     mov     x2, #36
     bl      wmemset
-    ldr     x0, =wifi_ssid_buf
+    adrp    x0, wifi_ssid_buf
+    add     x0, x0, :lo12:wifi_ssid_buf
     str     w20, [x0]
     add     x0, x0, #4
     mov     x1, x19
@@ -2827,7 +3032,8 @@ wjoin_ssid:
     bl      wmemcpy
     mov     w0, #WIFI_WLC_SET_SSID
     mov     x1, #1
-    ldr     x2, =wifi_ssid_buf
+    adrp    x2, wifi_ssid_buf
+    add     x2, x2, :lo12:wifi_ssid_buf
     mov     x3, #36
     mov     x4, #2000
     mov     x5, #0
@@ -2837,7 +3043,8 @@ wjoin_ssid:
     bl      wdeadline
     mov     x25, x0
 wjoin_wait:
-    ldr     x0, =wifi_join_result
+    adrp    x0, wifi_join_result
+    add     x0, x0, :lo12:wifi_join_result
     ldr     w0, [x0]
     cmp     w0, #1
     b.eq    wjoin_linked
@@ -2890,21 +3097,25 @@ wjoin_ret:
 
 wifi_drv_disconnect:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =wifi_drv_state
+    adrp    x0, wifi_drv_state
+    add     x0, x0, :lo12:wifi_drv_state
     ldr     w0, [x0]
     cmp     w0, #WIFI_ST_FW
     b.lt    wdisc_ok
     mov     w0, #WIFI_WLC_DISASSOC
     mov     x1, #1
-    ldr     x2, =wifi_drv_bssid
+    adrp    x2, wifi_drv_bssid
+    add     x2, x2, :lo12:wifi_drv_bssid
     mov     x3, #6
     mov     x4, #1000
     mov     x5, #0
     bl      wbcdc
     mov     x19, x0             // erro dito, estado desce na mesma
-    ldr     x0, =wifi_drv_link
+    adrp    x0, wifi_drv_link
+    add     x0, x0, :lo12:wifi_drv_link
     str     wzr, [x0]
-    ldr     x0, =wifi_drv_state
+    adrp    x0, wifi_drv_state
+    add     x0, x0, :lo12:wifi_drv_state
     ldr     w0, [x0]
     cmp     w0, #WIFI_ST_FW
     b.le    1f
@@ -2931,15 +3142,18 @@ wifi_drv_tx:
     b.lt    wtx_einval
     cmp     x20, #1518
     b.gt    wtx_einval
-    ldr     x0, =wifi_drv_link
+    adrp    x0, wifi_drv_link
+    add     x0, x0, :lo12:wifi_drv_link
     ldr     w0, [x0]
     cbz     w0, wtx_enolink
-    ldr     x0, =wifi_tx_buf
+    adrp    x0, wifi_tx_buf
+    add     x0, x0, :lo12:wifi_tx_buf
     add     x0, x0, #(WIFI_SDPCM_HDR + 4)
     mov     x1, x19
     mov     x2, x20
     bl      wmemcpy
-    ldr     x0, =wifi_tx_buf
+    adrp    x0, wifi_tx_buf
+    add     x0, x0, :lo12:wifi_tx_buf
     add     x0, x0, #WIFI_SDPCM_HDR
     mov     w1, #0x20           // BCDC ver2<<4 [HW]
     strb    w1, [x0]
@@ -2972,7 +3186,8 @@ wifi_drv_status:
     mov     x2, #64
     bl      wmemset
     .macro WSTAT off, sym
-    ldr     x0, =\sym
+    adrp    x0, \sym
+    add     x0, x0, :lo12:\sym
     ldr     w0, [x0]
     str     w0, [x19, #\off]
     .endm
@@ -2991,7 +3206,8 @@ wifi_drv_status:
     WSTAT 48, wifi_drv_rx_errors
     WSTAT 52, wifi_drv_last_err
     add     x0, x19, #56
-    ldr     x1, =wifi_drv_mac
+    adrp    x1, wifi_drv_mac
+    add     x1, x1, :lo12:wifi_drv_mac
     mov     x2, #6
     bl      wmemcpy
     mov     w0, #WIFI_OK

@@ -30,11 +30,13 @@
 // (Ativada sem cabo e cabo com rede desativada dao os dois
 // 0: para a barra, nao ha LAN utilizavel em nenhum dos casos.)
 topbar_state_lan:
-    ldr     x0, =cfg_net_on
+    adrp    x0, cfg_net_on
+    add     x0, x0, :lo12:cfg_net_on
     ldr     w0, [x0]
     cmp     w0, #0
     cset    w2, ne                  // w2 = cfg_net_on != 0
-    ldr     x0, =net_link
+    adrp    x0, net_link
+    add     x0, x0, :lo12:net_link
     ldr     w0, [x0]
     cmp     w0, #0
     cset    w0, ne                  // w0 = net_link != 0
@@ -49,17 +51,21 @@ topbar_state_lan:
 topbar_state_wifi:
     stp     x19, x30, [sp, #-16]!
     mov     w0, #1
-    ldr     x1, =wifi_in_topbar
+    adrp    x1, wifi_in_topbar
+    add     x1, x1, :lo12:wifi_in_topbar
     str     w0, [x1]
     bl      wifi_tick
-    ldr     x1, =wifi_in_topbar
+    adrp    x1, wifi_in_topbar
+    add     x1, x1, :lo12:wifi_in_topbar
     str     wzr, [x1]
-    ldr     x0, =wifi_connected
+    adrp    x0, wifi_connected
+    add     x0, x0, :lo12:wifi_connected
     ldr     w0, [x0]
     cbz     w0, 1f
     mov     w0, #1                  // conectado
     b       2f
-1:  ldr     x0, =wifi_driver_present
+1:  adrp    x0, wifi_driver_present
+    add     x0, x0, :lo12:wifi_driver_present
     ldr     w0, [x0]
     cbz     w0, 3f
     mov     w0, #0                  // pronto, desligado
@@ -76,10 +82,12 @@ topbar_state_wifi:
 //   2 se cfg_bt_on != 0 mas bt_present == 0 (ligado nas
 //     Configuracoes, mas o controlador nao respondeu).
 topbar_state_bt:
-    ldr     x0, =cfg_bt_on
+    adrp    x0, cfg_bt_on
+    add     x0, x0, :lo12:cfg_bt_on
     ldr     w0, [x0]
     cbz     w0, 2f                  // desligado: devolve 0
-    ldr     x0, =bt_present
+    adrp    x0, bt_present
+    add     x0, x0, :lo12:bt_present
     ldr     w0, [x0]
     cbz     w0, 1f
     mov     w0, #1                  // ligado e presente

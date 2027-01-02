@@ -234,13 +234,15 @@ ww_sha1_block:                      // x0=estado x1=bloco64
     and     w9, w22, w23            // f=Ch, k=5a827999
     bic     w10, w24, w22
     orr     w9, w9, w10
-    ldr     w11, =0x5a827999
+    movz    w11, #31129
+    movk    w11, #23170, lsl #16
     b       8f
 5:  cmp     w26, #40
     b.ge    6f
     eor     w9, w22, w23            // f=Parity
     eor     w9, w9, w24
-    ldr     w11, =0x6ed9eba1
+    movz    w11, #60321
+    movk    w11, #28377, lsl #16
     b       8f
 6:  cmp     w26, #60
     b.ge    7f
@@ -249,11 +251,13 @@ ww_sha1_block:                      // x0=estado x1=bloco64
     orr     w9, w9, w10
     and     w10, w23, w24
     orr     w9, w9, w10
-    ldr     w11, =0x8f1bbcdc
+    movz    w11, #48348
+    movk    w11, #36635, lsl #16
     b       8f
 7:  eor     w9, w22, w23
     eor     w9, w9, w24
-    ldr     w11, =0xca62c1d6
+    movz    w11, #49622
+    movk    w11, #51810, lsl #16
 8:  ror     w12, w21, #27           // rol(a,5)
     add     w12, w12, w9
     add     w12, w12, w25
@@ -292,15 +296,20 @@ ww_sha1_block:                      // x0=estado x1=bloco64
     ret
 
 ww_sha1_init:                       // x0=ctx
-    ldr     w9, =0x67452301
+    movz    w9, #8961
+    movk    w9, #26437, lsl #16
     str     w9, [x0]
-    ldr     w9, =0xefcdab89
+    movz    w9, #43913
+    movk    w9, #61389, lsl #16
     str     w9, [x0, #4]
-    ldr     w9, =0x98badcfe
+    movz    w9, #56574
+    movk    w9, #39098, lsl #16
     str     w9, [x0, #8]
-    ldr     w9, =0x10325476
+    movz    w9, #21622
+    movk    w9, #4146, lsl #16
     str     w9, [x0, #12]
-    ldr     w9, =0xc3d2e1f0
+    movz    w9, #57840
+    movk    w9, #50130, lsl #16
     str     w9, [x0, #16]
     str     xzr, [x0, #32]          // total
     str     wzr, [x0, #104]         // buflen
@@ -577,7 +586,8 @@ wifi_pbkdf2_hmac_sha1:
     cbz     x3, 1f
     cbz     x2, 90f
 1:  cbz     x4, 90f
-    ldr     x9, =1000000
+    movz    x9, #16960
+    movk    x9, #15, lsl #16
     cmp     x4, x9
     b.hi    90f
     cmp     x6, #1
@@ -714,7 +724,8 @@ wifi_wpa_pmkid:                     // x0=pmk32 x1=aa x2=spa
     mov     x21, x2
     mov     x22, x3
     add     x0, sp, #320
-    ldr     x1, =ww_str_pmk_name
+    adrp    x1, ww_str_pmk_name
+    add     x1, x1, :lo12:ww_str_pmk_name
     mov     x2, #8
     bl      tc_memcpy
     add     x0, sp, #328
@@ -1043,7 +1054,8 @@ ww_ptk_common:
     bl      ww_ptk_context
     mov     x0, x19
     mov     x1, #32
-    ldr     x2, =ww_str_pairwise
+    adrp    x2, ww_str_pairwise
+    add     x2, x2, :lo12:ww_str_pairwise
     mov     x3, #22
     add     x4, sp, #96
     mov     x5, #76
@@ -1131,7 +1143,7 @@ wifi_wpa_mic_hmac_sha1:             // x0=kck16 x1=eapol
     cbz     x3, 90f
     cmp     x2, #1
     b.lo    90f
-    ldr     x9, =8192
+    movz    x9, #8192
     cmp     x2, x9
     b.hi    90f
     // frame 512: regs[0..63] ctx[64..319] digest[320..339]
@@ -1177,7 +1189,7 @@ wifi_wpa_mic_cmac:                  // x0=kck16 x1=eapol
     cbz     x3, 90f
     cmp     x2, #1
     b.lo    90f
-    ldr     x9, =8192
+    movz    x9, #8192
     cmp     x2, x9
     b.hi    90f
     mov     x4, x3
@@ -1392,7 +1404,8 @@ ww_aes_invsub:                      // S-box inversa por procura
     b.ge    9f
     add     x11, sp, #64
     ldrb    w14, [x11, x13]         // byte a inverter
-    ldr     x10, =tc_aes_sbox
+    adrp    x10, tc_aes_sbox
+    add     x10, x10, :lo12:tc_aes_sbox
     mov     w15, #0
 2:  ldrb    w16, [x10, x15]
     cmp     w16, w14
@@ -1437,7 +1450,8 @@ ww_aes_invmix:                      // matriz 14 11 13 9 / ...
     ldr     w12, [sp, #108]
     sub     w17, w8, w12
     and     w17, w17, #3            // posicao no padrao
-    ldr     x10, =ww_invmix_coef
+    adrp    x10, ww_invmix_coef
+    add     x10, x10, :lo12:ww_invmix_coef
     ldrb    w1, [x10, x17]          // coeficiente
     add     x11, sp, #80
     ldrb    w0, [x11, x8]
@@ -1674,7 +1688,10 @@ wifi_wpa_gtk_wrap:                  // x0=kek x1=keklen
     mov     w22, w0                 // Nr
     lsr     x23, x20, #3            // n semiblocos
     add     x0, sp, #336            // A=A6A6A6A6A6A6A6A6
-    ldr     x9, =0xa6a6a6a6a6a6a6a6
+    movz    x9, #42662
+    movk    x9, #42662, lsl #16
+    movk    x9, #42662, lsl #32
+    movk    x9, #42662, lsl #48
     str     x9, [x0]
     add     x0, sp, #344            // R[1..n]=claro
     mov     x1, x19
@@ -1811,7 +1828,10 @@ wifi_wpa_gtk_unwrap:                // x0=kek x1=keklen
     b       1b
 9:  add     x10, sp, #336           // A == A6A6...?
     ldr     x11, [x10]
-    ldr     x12, =0xa6a6a6a6a6a6a6a6
+    movz    x12, #42662
+    movk    x12, #42662, lsl #16
+    movk    x12, #42662, lsl #32
+    movk    x12, #42662, lsl #48
     cmp     x11, x12
     b.ne    92f
     mov     x0, x21
@@ -2370,7 +2390,8 @@ wifi_sae_pt_h2e:
                                     // ao SHA-256)
     add     x28, sp, #128           // ec
     mov     x0, x28
-    ldr     x1, =tc_p256_params
+    adrp    x1, tc_p256_params
+    add     x1, x1, :lo12:tc_p256_params
     bl      tc_ec_setup
     add     x0, sp, #288            // ikm=senha||id
     mov     x1, x19
@@ -2389,9 +2410,11 @@ wifi_sae_pt_h2e:
     add     x2, sp, #288
     add     x3, x20, x22
     cbz     w26, 3f
-    ldr     x4, =ww_str_h2e_u2
+    adrp    x4, ww_str_h2e_u2
+    add     x4, x4, :lo12:ww_str_h2e_u2
     b       4f
-3:  ldr     x4, =ww_str_h2e_u1
+3:  adrp    x4, ww_str_h2e_u1
+    add     x4, x4, :lo12:ww_str_h2e_u1
 4:  mov     x5, #25
     add     x6, sp, #384
     mov     x7, #48
@@ -2459,7 +2482,8 @@ wifi_sae_pwe_h2e:                   // x0=pt64 x1=mac_a
     mov     w23, #-1
     add     x28, sp, #128
     mov     x0, x28
-    ldr     x1, =tc_p256_params
+    adrp    x1, tc_p256_params
+    add     x1, x1, :lo12:tc_p256_params
     bl      tc_ec_setup
     mov     x0, x19                 // PT valido?
     mov     x1, x28
@@ -2583,7 +2607,8 @@ wifi_sae_pwe_hnp:
     mov     x25, x6
     add     x28, sp, #128
     mov     x0, x28
-    ldr     x1, =tc_p256_params
+    adrp    x1, tc_p256_params
+    add     x1, x1, :lo12:tc_p256_params
     bl      tc_ec_setup
     mov     x0, x23                 // chave=max||min
     mov     x1, x24
@@ -2642,9 +2667,11 @@ wifi_sae_pwe_hnp:
     bl      tls_hmac_sha256
     add     x0, sp, #400            // pwd_value=KDF-256(seed,
     mov     x1, #32                 //  "SAE Hunting and
-    ldr     x2, =ww_str_sae_hnp     //  Pecking",p)
+    adrp    x2, ww_str_sae_hnp
+    add     x2, x2, :lo12:ww_str_sae_hnp     //  Pecking",p)
     mov     x3, #23
-    ldr     x4, =ww_p256_prime_be
+    adrp    x4, ww_p256_prime_be
+    add     x4, x4, :lo12:ww_p256_prime_be
     mov     x5, #32
     add     x6, sp, #432
     mov     x7, #32
@@ -2784,7 +2811,8 @@ wifi_sae_commit:
     mov     w25, #-1
     add     x28, sp, #128
     mov     x0, x28
-    ldr     x1, =tc_p256_params
+    adrp    x1, tc_p256_params
+    add     x1, x1, :lo12:tc_p256_params
     bl      tc_ec_setup
     mov     x0, x19
     mov     x1, x28
@@ -2870,7 +2898,8 @@ wifi_sae_commit_validate:
     mov     w23, #-1
     add     x28, sp, #128
     mov     x0, x28
-    ldr     x1, =tc_p256_params
+    adrp    x1, tc_p256_params
+    add     x1, x1, :lo12:tc_p256_params
     bl      tc_ec_setup
     add     x0, sp, #432
     mov     x1, x21
@@ -2935,7 +2964,8 @@ wifi_sae_shared_secret:
     mov     w25, #-1
     add     x28, sp, #128
     mov     x0, x28
-    ldr     x1, =tc_p256_params
+    adrp    x1, tc_p256_params
+    add     x1, x1, :lo12:tc_p256_params
     bl      tc_ec_setup
     mov     x0, x19
     mov     x1, x28
@@ -3031,7 +3061,8 @@ wifi_sae_kck_pmk:
     mov     w25, #-1
     add     x28, sp, #128
     mov     x0, x28
-    ldr     x1, =tc_p256_params
+    adrp    x1, tc_p256_params
+    add     x1, x1, :lo12:tc_p256_params
     bl      tc_ec_setup
     add     x0, sp, #288
     mov     x1, x20
@@ -3068,7 +3099,8 @@ wifi_sae_kck_pmk:
     bl      tls_hmac_sha256
     add     x0, sp, #464            // KCK||PMK=KDF-512(...)
     mov     x1, #32
-    ldr     x2, =ww_str_sae_kck
+    adrp    x2, ww_str_sae_kck
+    add     x2, x2, :lo12:ww_str_sae_kck
     mov     x3, #15
     add     x4, sp, #432
     mov     x5, #32
@@ -3116,7 +3148,7 @@ wifi_sae_confirm:
     cbz     x6, 90f
     cmp     w1, #1
     b.lo    90f
-    ldr     w9, =65535
+    movz    w9, #65535
     cmp     w1, w9
     b.hi    90f
     // frame 512: regs[0..127] msg[128..321]

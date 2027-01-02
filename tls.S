@@ -251,41 +251,50 @@ tls_strlen:
 
 // Leitor com limites: tls_rd_ptr/tls_rd_end/tls_rd_err
 tls_rd_init:                        // x0=ptr x1=len
-    ldr     x9, =tls_rd_ptr
+    adrp    x9, tls_rd_ptr
+    add     x9, x9, :lo12:tls_rd_ptr
     str     x0, [x9]
     add     x10, x0, x1
-    ldr     x9, =tls_rd_end
+    adrp    x9, tls_rd_end
+    add     x9, x9, :lo12:tls_rd_end
     str     x10, [x9]
-    ldr     x9, =tls_rd_err
+    adrp    x9, tls_rd_err
+    add     x9, x9, :lo12:tls_rd_err
     str     wzr, [x9]
     ret
 
 tls_rremain:                        // -> w0 bytes restantes
-    ldr     x9, =tls_rd_end
+    adrp    x9, tls_rd_end
+    add     x9, x9, :lo12:tls_rd_end
     ldr     x9, [x9]
-    ldr     x10, =tls_rd_ptr
+    adrp    x10, tls_rd_ptr
+    add     x10, x10, :lo12:tls_rd_ptr
     ldr     x10, [x10]
     sub     x9, x9, x10
     mov     w0, w9
     ret
 
 tls_rptr:                           // -> x0 cursor
-    ldr     x0, =tls_rd_ptr
+    adrp    x0, tls_rd_ptr
+    add     x0, x0, :lo12:tls_rd_ptr
     ldr     x0, [x0]
     ret
 
 // tls_rneed: x0=n -> w0=0 ok/-1 (marca tls_rd_err)
 tls_rneed:
-    ldr     x9, =tls_rd_ptr
+    adrp    x9, tls_rd_ptr
+    add     x9, x9, :lo12:tls_rd_ptr
     ldr     x9, [x9]
     add     x9, x9, x0
-    ldr     x10, =tls_rd_end
+    adrp    x10, tls_rd_end
+    add     x10, x10, :lo12:tls_rd_end
     ldr     x10, [x10]
     cmp     x9, x10
     b.hi    1f
     mov     w0, #0
     ret
-1:  ldr     x9, =tls_rd_err
+1:  adrp    x9, tls_rd_err
+    add     x9, x9, :lo12:tls_rd_err
     mov     w10, #1
     str     w10, [x9]
     mov     w0, #-1
@@ -296,7 +305,8 @@ tls_r8:                             // -> w0 byte ou -1
     mov     x0, #1
     bl      tls_rneed
     cbnz    w0, 9f
-    ldr     x9, =tls_rd_ptr
+    adrp    x9, tls_rd_ptr
+    add     x9, x9, :lo12:tls_rd_ptr
     ldr     x10, [x9]
     ldrb    w0, [x10]
     add     x10, x10, #1
@@ -309,7 +319,8 @@ tls_r16:                            // -> w0 u16 BE ou -1
     mov     x0, #2
     bl      tls_rneed
     cbnz    w0, 9f
-    ldr     x9, =tls_rd_ptr
+    adrp    x9, tls_rd_ptr
+    add     x9, x9, :lo12:tls_rd_ptr
     ldr     x10, [x9]
     ldrb    w0, [x10]
     ldrb    w11, [x10, #1]
@@ -325,7 +336,8 @@ tls_r24:                            // -> w0 u24 BE ou -1
     mov     x0, #3
     bl      tls_rneed
     cbnz    w0, 9f
-    ldr     x9, =tls_rd_ptr
+    adrp    x9, tls_rd_ptr
+    add     x9, x9, :lo12:tls_rd_ptr
     ldr     x10, [x9]
     ldrb    w0, [x10]
     ldrb    w11, [x10, #1]
@@ -345,7 +357,8 @@ tls_rskip:                          // x0=n -> w0=0/-1
     mov     x20, x0
     bl      tls_rneed
     cbnz    w0, 9f
-    ldr     x9, =tls_rd_ptr
+    adrp    x9, tls_rd_ptr
+    add     x9, x9, :lo12:tls_rd_ptr
     ldr     x10, [x9]
     add     x10, x10, x20
     str     x10, [x9]
@@ -362,14 +375,16 @@ tls_rbytes:                         // x0=dst x1=n -> w0=0/-1
     mov     x0, x1
     bl      tls_rneed
     cbnz    w0, 9f
-    ldr     x9, =tls_rd_ptr
+    adrp    x9, tls_rd_ptr
+    add     x9, x9, :lo12:tls_rd_ptr
     ldr     x21, [x9]
     mov     x0, x19
     mov     x1, x21
     mov     x2, x20
     bl      tls_copy
     add     x21, x21, x20
-    ldr     x9, =tls_rd_ptr
+    adrp    x9, tls_rd_ptr
+    add     x9, x9, :lo12:tls_rd_ptr
     str     x21, [x9]
     mov     w0, #0
 9:  ldp     x21, x30, [sp, #16]
@@ -378,26 +393,33 @@ tls_rbytes:                         // x0=dst x1=n -> w0=0/-1
 
 // Construtor com limites: tls_bld_start/ptr/end/err
 tls_bld_init:                       // x0=ptr x1=cap
-    ldr     x9, =tls_bld_start
+    adrp    x9, tls_bld_start
+    add     x9, x9, :lo12:tls_bld_start
     str     x0, [x9]
-    ldr     x9, =tls_bld_ptr
+    adrp    x9, tls_bld_ptr
+    add     x9, x9, :lo12:tls_bld_ptr
     str     x0, [x9]
     add     x10, x0, x1
-    ldr     x9, =tls_bld_end
+    adrp    x9, tls_bld_end
+    add     x9, x9, :lo12:tls_bld_end
     str     x10, [x9]
-    ldr     x9, =tls_bld_err
+    adrp    x9, tls_bld_err
+    add     x9, x9, :lo12:tls_bld_err
     str     wzr, [x9]
     ret
 
 tls_bld_now:                        // -> x0 cursor
-    ldr     x0, =tls_bld_ptr
+    adrp    x0, tls_bld_ptr
+    add     x0, x0, :lo12:tls_bld_ptr
     ldr     x0, [x0]
     ret
 
 tls_bld_len:                        // -> w0 bytes escritos
-    ldr     x9, =tls_bld_ptr
+    adrp    x9, tls_bld_ptr
+    add     x9, x9, :lo12:tls_bld_ptr
     ldr     x9, [x9]
-    ldr     x10, =tls_bld_start
+    adrp    x10, tls_bld_start
+    add     x10, x10, :lo12:tls_bld_start
     ldr     x10, [x10]
     sub     x9, x9, x10
     mov     w0, w9
@@ -405,16 +427,19 @@ tls_bld_len:                        // -> w0 bytes escritos
 
 // tls_bneed: x0=n -> w0=0/-1 (marca tls_bld_err)
 tls_bneed:
-    ldr     x9, =tls_bld_ptr
+    adrp    x9, tls_bld_ptr
+    add     x9, x9, :lo12:tls_bld_ptr
     ldr     x9, [x9]
     add     x9, x9, x0
-    ldr     x10, =tls_bld_end
+    adrp    x10, tls_bld_end
+    add     x10, x10, :lo12:tls_bld_end
     ldr     x10, [x10]
     cmp     x9, x10
     b.hi    1f
     mov     w0, #0
     ret
-1:  ldr     x9, =tls_bld_err
+1:  adrp    x9, tls_bld_err
+    add     x9, x9, :lo12:tls_bld_err
     mov     w10, #1
     str     w10, [x9]
     mov     w0, #-1
@@ -426,7 +451,8 @@ tls_b8:                             // w0=byte
     mov     x0, #1
     bl      tls_bneed
     cbnz    w0, 9f
-    ldr     x9, =tls_bld_ptr
+    adrp    x9, tls_bld_ptr
+    add     x9, x9, :lo12:tls_bld_ptr
     ldr     x10, [x9]
     strb    w19, [x10]
     add     x10, x10, #1
@@ -440,7 +466,8 @@ tls_b16:                            // w0=u16 BE
     mov     x0, #2
     bl      tls_bneed
     cbnz    w0, 9f
-    ldr     x9, =tls_bld_ptr
+    adrp    x9, tls_bld_ptr
+    add     x9, x9, :lo12:tls_bld_ptr
     ldr     x10, [x9]
     lsr     w11, w19, #8
     strb    w11, [x10]
@@ -456,7 +483,8 @@ tls_b24:                            // w0=u24 BE
     mov     x0, #3
     bl      tls_bneed
     cbnz    w0, 9f
-    ldr     x9, =tls_bld_ptr
+    adrp    x9, tls_bld_ptr
+    add     x9, x9, :lo12:tls_bld_ptr
     ldr     x10, [x9]
     lsr     w11, w19, #16
     strb    w11, [x10]
@@ -476,14 +504,16 @@ tls_bbytes:                         // x0=src x1=n
     mov     x0, x1
     bl      tls_bneed
     cbnz    w0, 9f
-    ldr     x9, =tls_bld_ptr
+    adrp    x9, tls_bld_ptr
+    add     x9, x9, :lo12:tls_bld_ptr
     ldr     x21, [x9]
     mov     x0, x21
     mov     x1, x19
     mov     x2, x20
     bl      tls_copy
     add     x21, x21, x20
-    ldr     x9, =tls_bld_ptr
+    adrp    x9, tls_bld_ptr
+    add     x9, x9, :lo12:tls_bld_ptr
     str     x21, [x9]
 9:  ldp     x21, x30, [sp, #16]
     ldp     x19, x20, [sp], #48
@@ -534,26 +564,31 @@ tls_hw_rng:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x30, [sp, #16]
     mov     x19, x0                 // dst
-    ldr     x9, =hal_board
+    adrp    x9, hal_board
+    add     x9, x9, :lo12:hal_board
     ldr     w9, [x9]
     cmp     w9, #3
     b.eq    1f
     cmp     w9, #4
     b.ne    8f
-    ldr     x20, =0xFE104000        // Pi 4 BCM2711
+    movz    x20, #16384        // Pi 4 BCM2711
+    movk    x20, #65040, lsl #16
     b       2f
-1:  ldr     x20, =0x3F104000        // Pi 3 BCM2837
+1:  movz    x20, #16384        // Pi 3 BCM2837
+    movk    x20, #16144, lsl #16
 2:  ldr     w9, [x20]               // CTRL
     tst     w9, #1
     b.ne    3f
-    ldr     w9, =0x40000            // warmup
+    movz    w9, #0            // warmup
+    movk    w9, #4, lsl #16
     str     w9, [x20, #4]           // STATUS
     mov     w9, #1
     str     w9, [x20]               // CTRL enable
 3:  mov     w21, #0                 // palavras lidas
 4:  cmp     w21, #16
     b.ge    6f
-    ldr     x9, =2000000            // timeout em voltas
+    movz    x9, #33920            // timeout em voltas
+    movk    x9, #30, lsl #16
 5:  ldr     w10, [x20, #4]          // STATUS
     lsr     w10, w10, #24
     cbnz    w10, 55f
@@ -596,26 +631,31 @@ tls_entropy:
     cbz     x19, 90f
     cmp     w20, #0
     b.le    90f
-    ldr     x9, =tls_entropy_hook
+    adrp    x9, tls_entropy_hook
+    add     x9, x9, :lo12:tls_entropy_hook
     ldr     x9, [x9]
     cbz     x9, 1f
     mov     x0, x19
     mov     w1, w20
     blr     x9
     cbnz    w0, 90f
-    ldr     x9, =tls_ent_state
+    adrp    x9, tls_ent_state
+    add     x9, x9, :lo12:tls_ent_state
     mov     w10, #8
     str     w10, [x9]
     mov     w0, #0
     b       99f
 1:  // pool zerado (128 B): [0..63] RNG hw, [64..127] jitter
-    ldr     x0, =tls_ent_pool
+    adrp    x0, tls_ent_pool
+    add     x0, x0, :lo12:tls_ent_pool
     mov     x1, #128
     bl      tls_zero
-    ldr     x0, =tls_ent_pool
+    adrp    x0, tls_ent_pool
+    add     x0, x0, :lo12:tls_ent_pool
     bl      tls_hw_rng
     mov     w21, w0                 // hw_ok
-    ldr     x9, =tls_entropy_require_hw
+    adrp    x9, tls_entropy_require_hw
+    add     x9, x9, :lo12:tls_entropy_require_hw
     ldr     w9, [x9]
     cbz     w9, 2f
     cbz     w21, 90f
@@ -635,7 +675,8 @@ tls_entropy:
     mrs     x12, cntpct_el0
     sub     x12, x12, x9            // delta
     eor     x12, x12, x11
-    ldr     x13, =tls_ent_pool
+    adrp    x13, tls_ent_pool
+    add     x13, x13, :lo12:tls_ent_pool
     and     w14, w22, #63
     add     x13, x13, #64
     ldrb    w15, [x13, x14]
@@ -647,8 +688,10 @@ tls_entropy:
     b       21b
 3:  // material: dominio(1) || seed32 || pool128 || cntpct8
     //           || midr8 || wall8 || ctr8 || bloco8
-    ldr     x23, =tls_ent_buf
-    ldr     x0, =tls_entropy_ctr
+    adrp    x23, tls_ent_buf
+    add     x23, x23, :lo12:tls_ent_buf
+    adrp    x0, tls_entropy_ctr
+    add     x0, x0, :lo12:tls_entropy_ctr
     ldr     x9, [x0]
     add     x9, x9, #1
     str     x9, [x0]
@@ -660,11 +703,13 @@ tls_entropy:
     mov     w9, #1                  // dominio saida
     strb    w9, [x23]
     add     x0, x23, #1
-    ldr     x1, =tls_entropy_seed
+    adrp    x1, tls_entropy_seed
+    add     x1, x1, :lo12:tls_entropy_seed
     mov     x2, #32
     bl      tls_copy
     add     x0, x23, #33
-    ldr     x1, =tls_ent_pool
+    adrp    x1, tls_ent_pool
+    add     x1, x1, :lo12:tls_ent_pool
     mov     x2, #128
     bl      tls_copy
     mrs     x9, cntpct_el0
@@ -673,20 +718,23 @@ tls_entropy:
     str     x9, [x23, #169]
     bl      wall_now_unix_ms
     str     x0, [x23, #177]
-    ldr     x9, =tls_entropy_ctr
+    adrp    x9, tls_entropy_ctr
+    add     x9, x9, :lo12:tls_entropy_ctr
     ldr     x9, [x9]
     str     x9, [x23, #185]
     str     x22, [x23, #193]         // indice do bloco
     mov     x0, x23
     mov     x1, #201
-    ldr     x2, =tls_ent_block
+    adrp    x2, tls_ent_block
+    add     x2, x2, :lo12:tls_ent_block
     bl      fs4_sha256
     sub     w9, w20, w22
     cmp     w9, #32
     b.le    5f
     mov     w9, #32
 5:  add     x0, x19, w22, uxtw
-    ldr     x1, =tls_ent_block
+    adrp    x1, tls_ent_block
+    add     x1, x1, :lo12:tls_ent_block
     mov     x2, x9
     str     w9, [sp, #48]
     bl      tls_copy
@@ -698,16 +746,21 @@ tls_entropy:
     strb    w9, [x23]
     mov     x0, x23
     mov     x1, #201
-    ldr     x2, =tls_ent_block
+    adrp    x2, tls_ent_block
+    add     x2, x2, :lo12:tls_ent_block
     bl      fs4_sha256
-    ldr     x0, =tls_entropy_seed
-    ldr     x1, =tls_ent_block
+    adrp    x0, tls_entropy_seed
+    add     x0, x0, :lo12:tls_entropy_seed
+    adrp    x1, tls_ent_block
+    add     x1, x1, :lo12:tls_ent_block
     mov     x2, #32
     bl      tls_copy
-    ldr     x0, =tls_ent_pool
+    adrp    x0, tls_ent_pool
+    add     x0, x0, :lo12:tls_ent_pool
     mov     x1, #128
     bl      tls_zero
-    ldr     x0, =tls_ent_buf
+    adrp    x0, tls_ent_buf
+    add     x0, x0, :lo12:tls_ent_buf
     mov     x1, #201
     bl      tls_zero
     // estado honesto
@@ -716,12 +769,14 @@ tls_entropy:
     orr     w9, w9, #1              // + RNG hardware
     b       8f
 7:  orr     w9, w9, #4              // fraca
-8:  ldr     x10, =tls_ent_state
+8:  adrp    x10, tls_ent_state
+    add     x10, x10, :lo12:tls_ent_state
     str     w9, [x10]
     mov     w0, #0
     b       99f
 90: mov     w0, #TLS_E_ENTROPY
-    ldr     x9, =tls_ent_state
+    adrp    x9, tls_ent_state
+    add     x9, x9, :lo12:tls_ent_state
     mov     w10, #4
     str     w10, [x9]
 99: ldp     x23, x30, [sp, #32]
@@ -730,7 +785,8 @@ tls_entropy:
     ret
 
 tls_entropy_state:
-    ldr     x0, =tls_ent_state
+    adrp    x0, tls_ent_state
+    add     x0, x0, :lo12:tls_ent_state
     ldr     w0, [x0]
     ret
 
@@ -739,7 +795,8 @@ tls_entropy_state:
 // ------------------------------------------------------------
 // tls_hash: x0=buf x1=len x2=out (hashlen bytes)
 tls_hash:
-    ldr     x9, =tls_hashlen
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w9, [x9]
     cmp     w9, #48
     b.eq    sha384_hash            // tls_crypto.S
@@ -749,7 +806,8 @@ tls_hash:
 tls_hash_empty:
     stp     x19, x30, [sp, #-16]!
     mov     x2, x0
-    ldr     x0, =tls_zeros
+    adrp    x0, tls_zeros
+    add     x0, x0, :lo12:tls_zeros
     mov     x1, #0
     bl      tls_hash
     ldp     x19, x30, [sp], #16
@@ -769,7 +827,8 @@ tls_hmac:
     mov     x23, x4                 // out
     cmp     x22, #512
     b.hi    90f
-    ldr     x9, =tls_hashlen
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w24, [x9]               // hashlen
     cmp     w24, #48
     b.eq    1f
@@ -777,23 +836,28 @@ tls_hmac:
     b       2f
 1:  mov     w25, #128
 2:  // chave normalizada em tls_hmac_key (128 B zerados)
-    ldr     x0, =tls_hmac_key
+    adrp    x0, tls_hmac_key
+    add     x0, x0, :lo12:tls_hmac_key
     mov     x1, #128
     bl      tls_zero
     cmp     x20, x25
     b.hi    3f
-    ldr     x0, =tls_hmac_key
+    adrp    x0, tls_hmac_key
+    add     x0, x0, :lo12:tls_hmac_key
     mov     x1, x19
     mov     x2, x20
     bl      tls_copy
     b       4f
 3:  mov     x0, x19
     mov     x1, x20
-    ldr     x2, =tls_hmac_key
+    adrp    x2, tls_hmac_key
+    add     x2, x2, :lo12:tls_hmac_key
     bl      tls_hash
 4:  // interno: (chave^0x36) || msg em tls_hmac_buf
-    ldr     x9, =tls_hmac_buf
-    ldr     x10, =tls_hmac_key
+    adrp    x9, tls_hmac_buf
+    add     x9, x9, :lo12:tls_hmac_buf
+    adrp    x10, tls_hmac_key
+    add     x10, x10, :lo12:tls_hmac_key
     mov     w11, #0
 41: cmp     w11, w25
     b.ge    42f
@@ -807,13 +871,17 @@ tls_hmac:
     mov     x1, x21
     mov     x2, x22
     bl      tls_copy
-    ldr     x0, =tls_hmac_buf
+    adrp    x0, tls_hmac_buf
+    add     x0, x0, :lo12:tls_hmac_buf
     add     x1, x22, w25, uxtw
-    ldr     x2, =tls_hmac_inner
+    adrp    x2, tls_hmac_inner
+    add     x2, x2, :lo12:tls_hmac_inner
     bl      tls_hash
     // externo: (chave^0x5c) || hash_interno
-    ldr     x9, =tls_hmac_buf
-    ldr     x10, =tls_hmac_key
+    adrp    x9, tls_hmac_buf
+    add     x9, x9, :lo12:tls_hmac_buf
+    adrp    x10, tls_hmac_key
+    add     x10, x10, :lo12:tls_hmac_key
     mov     w11, #0
 43: cmp     w11, w25
     b.ge    44f
@@ -824,10 +892,12 @@ tls_hmac:
     add     w11, w11, #1
     b       43b
 44: add     x0, x9, w25, uxtw
-    ldr     x1, =tls_hmac_inner
+    adrp    x1, tls_hmac_inner
+    add     x1, x1, :lo12:tls_hmac_inner
     mov     x2, x24
     bl      tls_copy
-    ldr     x0, =tls_hmac_buf
+    adrp    x0, tls_hmac_buf
+    add     x0, x0, :lo12:tls_hmac_buf
     add     x1, x24, w25, uxtw
     mov     x2, x23
     bl      tls_hash
@@ -852,11 +922,14 @@ tls_hkdf_extract:
     mov     x22, x3
     mov     x23, x4
     cbnz    x20, 1f
-    ldr     x0, =tls_zero48
+    adrp    x0, tls_zero48
+    add     x0, x0, :lo12:tls_zero48
     mov     x1, #48
     bl      tls_zero
-    ldr     x19, =tls_zero48
-    ldr     x9, =tls_hashlen
+    adrp    x19, tls_zero48
+    add     x19, x19, :lo12:tls_zero48
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w20, [x9]
 1:  mov     x0, x19
     mov     x1, x20
@@ -896,14 +969,16 @@ tls_expand_label:
     b.hi    90f
     // info = u16 len || u8(6+label) || "tls13 " || label
     //        || u8 ctx_len || contexto   (tls_info_buf)
-    ldr     x26, =tls_info_buf
+    adrp    x26, tls_info_buf
+    add     x26, x26, :lo12:tls_info_buf
     lsr     w9, w24, #8
     strb    w9, [x26]
     strb    w24, [x26, #1]
     add     w9, w25, #6
     strb    w9, [x26, #2]
     add     x0, x26, #3
-    ldr     x1, =tls_str_tls13
+    adrp    x1, tls_str_tls13
+    add     x1, x1, :lo12:tls_str_tls13
     mov     x2, #6
     bl      tls_copy
     add     x0, x26, #9
@@ -922,35 +997,43 @@ tls_expand_label:
     // Expand: T(i)=HMAC(secret, T(i-1)||info||i)
     mov     w25, #1                 // contador
     mov     x21, #0                 // escritos
-    ldr     x9, =tls_hashlen
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w22, [x9]               // hashlen
 1:  cmp     x21, x24
     b.ge    8f
-    ldr     x9, =tls_expand_msg
+    adrp    x9, tls_expand_msg
+    add     x9, x9, :lo12:tls_expand_msg
     mov     x10, #0                 // pos
     cmp     w25, #1
     b.eq    2f
     mov     x0, x9
-    ldr     x1, =tls_expand_t
+    adrp    x1, tls_expand_t
+    add     x1, x1, :lo12:tls_expand_t
     mov     x2, x22
     bl      tls_copy
     mov     x10, x22
-2:  ldr     x9, =tls_expand_msg
+2:  adrp    x9, tls_expand_msg
+    add     x9, x9, :lo12:tls_expand_msg
     add     x0, x9, x10
-    ldr     x1, =tls_info_buf
+    adrp    x1, tls_info_buf
+    add     x1, x1, :lo12:tls_info_buf
     mov     x2, x26
     str     x10, [sp, #72]
     bl      tls_copy
     ldr     x10, [sp, #72]
     add     x10, x10, x26
-    ldr     x9, =tls_expand_msg
+    adrp    x9, tls_expand_msg
+    add     x9, x9, :lo12:tls_expand_msg
     strb    w25, [x9, x10]
     add     x10, x10, #1
     mov     x0, x19
     mov     x1, x22
-    ldr     x2, =tls_expand_msg
+    adrp    x2, tls_expand_msg
+    add     x2, x2, :lo12:tls_expand_msg
     mov     x3, x10
-    ldr     x4, =tls_expand_t
+    adrp    x4, tls_expand_t
+    add     x4, x4, :lo12:tls_expand_t
     bl      tls_hmac
     cbnz    w0, 90f
     sub     x9, x24, x21
@@ -958,7 +1041,8 @@ tls_expand_label:
     b.le    3f
     mov     x9, x22
 3:  add     x0, x23, x21
-    ldr     x1, =tls_expand_t
+    adrp    x1, tls_expand_t
+    add     x1, x1, :lo12:tls_expand_t
     mov     x2, x9
     str     x9, [sp, #72]
     bl      tls_copy
@@ -986,7 +1070,8 @@ tls_derive_secret:
     mov     x20, x1
     mov     x21, x2
     mov     x22, x3
-    ldr     x9, =tls_hashlen
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w9, [x9]
     mov     x0, x19
     mov     x1, x20
@@ -1007,19 +1092,24 @@ tls_derive_key_iv:
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
-    ldr     x9, =tls_keylen
+    adrp    x9, tls_keylen
+    add     x9, x9, :lo12:tls_keylen
     ldr     w9, [x9]
     mov     x0, x19
-    ldr     x1, =tls_str_key
-    ldr     x2, =tls_zeros
+    adrp    x1, tls_str_key
+    add     x1, x1, :lo12:tls_str_key
+    adrp    x2, tls_zeros
+    add     x2, x2, :lo12:tls_zeros
     mov     x3, #0
     mov     x4, x20
     mov     x5, x9
     bl      tls_expand_label
     cbnz    w0, 9f
     mov     x0, x19
-    ldr     x1, =tls_str_iv
-    ldr     x2, =tls_zeros
+    adrp    x1, tls_str_iv
+    add     x1, x1, :lo12:tls_str_iv
+    adrp    x2, tls_zeros
+    add     x2, x2, :lo12:tls_zeros
     mov     x3, #0
     mov     x4, x21
     mov     x5, #12
@@ -1034,19 +1124,22 @@ tls_transcript_add:
     str     x30, [sp, #16]
     mov     x19, x0
     mov     x20, x1
-    ldr     x9, =tls_transcript_len
+    adrp    x9, tls_transcript_len
+    add     x9, x9, :lo12:tls_transcript_len
     ldr     w10, [x9]
     add     x11, x10, x20
     cmp     x11, #TLS_TRANSCRIPT_CAP
     b.hi    90f
-    ldr     x0, =tls_transcript
+    adrp    x0, tls_transcript
+    add     x0, x0, :lo12:tls_transcript
     add     x0, x0, x10
     mov     x1, x19
     mov     x2, x20
     str     w11, [sp, #24]
     bl      tls_copy
     ldr     w11, [sp, #24]
-    ldr     x9, =tls_transcript_len
+    adrp    x9, tls_transcript_len
+    add     x9, x9, :lo12:tls_transcript_len
     str     w11, [x9]
     mov     w0, #0
     b       99f
@@ -1059,8 +1152,10 @@ tls_transcript_add:
 tls_transcript_hash:
     stp     x19, x30, [sp, #-16]!
     mov     x2, x0
-    ldr     x0, =tls_transcript
-    ldr     x9, =tls_transcript_len
+    adrp    x0, tls_transcript
+    add     x0, x0, :lo12:tls_transcript
+    adrp    x9, tls_transcript_len
+    add     x9, x9, :lo12:tls_transcript_len
     ldr     w1, [x9]
     bl      tls_hash
     ldp     x19, x30, [sp], #16
@@ -1072,15 +1167,20 @@ tls_transcript_hash:
 // tls_install_tx/rx: x0=secret -> w0=0/-1 (chave+IV, seq=0)
 tls_install_tx:
     stp     x19, x30, [sp, #-16]!
-    ldr     x1, =tls_tx_key
-    ldr     x2, =tls_tx_iv
+    adrp    x1, tls_tx_key
+    add     x1, x1, :lo12:tls_tx_key
+    adrp    x2, tls_tx_iv
+    add     x2, x2, :lo12:tls_tx_iv
     bl      tls_derive_key_iv
     cbnz    w0, 9f
-    ldr     x9, =tls_tx_seq
+    adrp    x9, tls_tx_seq
+    add     x9, x9, :lo12:tls_tx_seq
     str     xzr, [x9]
-    ldr     x9, =tls_tx_records
+    adrp    x9, tls_tx_records
+    add     x9, x9, :lo12:tls_tx_records
     str     xzr, [x9]
-    ldr     x9, =tls_tx_valid
+    adrp    x9, tls_tx_valid
+    add     x9, x9, :lo12:tls_tx_valid
     mov     w10, #1
     str     w10, [x9]
     mov     w0, #0
@@ -1089,13 +1189,17 @@ tls_install_tx:
 
 tls_install_rx:
     stp     x19, x30, [sp, #-16]!
-    ldr     x1, =tls_rx_key
-    ldr     x2, =tls_rx_iv
+    adrp    x1, tls_rx_key
+    add     x1, x1, :lo12:tls_rx_key
+    adrp    x2, tls_rx_iv
+    add     x2, x2, :lo12:tls_rx_iv
     bl      tls_derive_key_iv
     cbnz    w0, 9f
-    ldr     x9, =tls_rx_seq
+    adrp    x9, tls_rx_seq
+    add     x9, x9, :lo12:tls_rx_seq
     str     xzr, [x9]
-    ldr     x9, =tls_rx_valid
+    adrp    x9, tls_rx_valid
+    add     x9, x9, :lo12:tls_rx_valid
     mov     w10, #1
     str     w10, [x9]
     mov     w0, #0
@@ -1104,23 +1208,25 @@ tls_install_rx:
 
 // AEAD por suite; mesma assinatura das primitivas.
 tls_aead_seal:
-    ldr     x9, =tls_suite
+    adrp    x9, tls_suite
+    add     x9, x9, :lo12:tls_suite
     ldr     w9, [x9]
-    ldr     w10, =TLS_SUITE_AES128
+    mov     w10, #0x1301
     cmp     w9, w10
     b.eq    aes128_gcm_seal         // tls_crypto.S
-    ldr     w10, =TLS_SUITE_AES256
+    mov     w10, #0x1302
     cmp     w9, w10
     b.eq    aes256_gcm_seal         // tls_crypto.S
     b       crypto_chacha20poly1305_seal
 
 tls_aead_open:
-    ldr     x9, =tls_suite
+    adrp    x9, tls_suite
+    add     x9, x9, :lo12:tls_suite
     ldr     w9, [x9]
-    ldr     w10, =TLS_SUITE_AES128
+    mov     w10, #0x1301
     cmp     w9, w10
     b.eq    aes128_gcm_open         // tls_crypto.S
-    ldr     w10, =TLS_SUITE_AES256
+    mov     w10, #0x1302
     cmp     w9, w10
     b.eq    aes256_gcm_open         // tls_crypto.S
     b       crypto_chacha20poly1305_open
@@ -1168,7 +1274,8 @@ tls_tcp_send_all:
     add     x22, x22, w0, uxtw
     b       1b
 2:  bl      net_poll
-    ldr     x9, =tcp_state
+    adrp    x9, tcp_state
+    add     x9, x9, :lo12:tcp_state
     ldr     w9, [x9]
     cbz     w9, 90f
     mov     x0, x21
@@ -1198,7 +1305,8 @@ tls_send_plain_record:
     mov     x23, x4
     cmp     x22, #16384
     b.hi    90f
-    ldr     x9, =tls_tx_buf
+    adrp    x9, tls_tx_buf
+    add     x9, x9, :lo12:tls_tx_buf
     strb    w19, [x9]
     lsr     w10, w20, #8
     strb    w10, [x9, #1]
@@ -1210,7 +1318,8 @@ tls_send_plain_record:
     mov     x1, x21
     mov     x2, x22
     bl      tls_copy
-    ldr     x0, =tls_tx_buf
+    adrp    x0, tls_tx_buf
+    add     x0, x0, :lo12:tls_tx_buf
     add     x1, x22, #5
     mov     x2, x23
     bl      tls_tcp_send_all
@@ -1233,11 +1342,13 @@ tls_send_encrypted:
     mov     x22, x3                 // prazo
     cmp     x21, #16384
     b.hi    90f
-    ldr     x9, =tls_tx_valid
+    adrp    x9, tls_tx_valid
+    add     x9, x9, :lo12:tls_tx_valid
     ldr     w9, [x9]
     cbz     w9, 91f
     // cabecalho: 17 0303 len(=len+1+16)
-    ldr     x23, =tls_tx_buf
+    adrp    x23, tls_tx_buf
+    add     x23, x23, :lo12:tls_tx_buf
     mov     w9, #23
     strb    w9, [x23]
     mov     w9, #0x03
@@ -1255,14 +1366,19 @@ tls_send_encrypted:
     add     x9, x23, #5
     strb    w19, [x9, x21]
     // nonce
-    ldr     x0, =tls_tx_iv
-    ldr     x9, =tls_tx_seq
+    adrp    x0, tls_tx_iv
+    add     x0, x0, :lo12:tls_tx_iv
+    adrp    x9, tls_tx_seq
+    add     x9, x9, :lo12:tls_tx_seq
     ldr     x1, [x9]
-    ldr     x2, =tls_nonce_buf
+    adrp    x2, tls_nonce_buf
+    add     x2, x2, :lo12:tls_nonce_buf
     bl      tls_nonce
     // selar no sitio: entrada=saida=tx_buf+5, tag a seguir
-    ldr     x0, =tls_tx_key
-    ldr     x1, =tls_nonce_buf
+    adrp    x0, tls_tx_key
+    add     x0, x0, :lo12:tls_tx_key
+    adrp    x1, tls_nonce_buf
+    add     x1, x1, :lo12:tls_nonce_buf
     mov     x2, x23                 // aad = cabecalho
     mov     x3, #5
     add     x4, x23, #5
@@ -1271,11 +1387,13 @@ tls_send_encrypted:
     add     x7, x6, x5
     bl      tls_aead_seal
     cbnz    w0, 92f
-    ldr     x9, =tls_tx_seq
+    adrp    x9, tls_tx_seq
+    add     x9, x9, :lo12:tls_tx_seq
     ldr     x10, [x9]
     add     x10, x10, #1
     str     x10, [x9]
-    ldr     x9, =tls_tx_records
+    adrp    x9, tls_tx_records
+    add     x9, x9, :lo12:tls_tx_records
     ldr     x10, [x9]
     add     x10, x10, #1
     str     x10, [x9]
@@ -1300,9 +1418,11 @@ tls_send_alert:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x30, [sp, #16]
     mov     w19, w0
-    ldr     x9, =tls_alert_sent
+    adrp    x9, tls_alert_sent
+    add     x9, x9, :lo12:tls_alert_sent
     str     w19, [x9]
-    ldr     x9, =tls_alert_buf
+    adrp    x9, tls_alert_buf
+    add     x9, x9, :lo12:tls_alert_buf
     mov     w10, #2                  // fatal (close_notify=1)
     cmp     w19, #TLS_AL_CLOSE
     b.ne    1f
@@ -1312,18 +1432,21 @@ tls_send_alert:
     mov     x0, #3000
     bl      tls_now_deadline
     mov     x20, x0
-    ldr     x9, =tls_tx_valid
+    adrp    x9, tls_tx_valid
+    add     x9, x9, :lo12:tls_tx_valid
     ldr     w9, [x9]
     cbz     w9, 2f
     mov     w0, #21
-    ldr     x1, =tls_alert_buf
+    adrp    x1, tls_alert_buf
+    add     x1, x1, :lo12:tls_alert_buf
     mov     x2, #2
     mov     x3, x20
     bl      tls_send_encrypted
     b       9f
 2:  mov     w0, #21
     mov     w1, #0x0303
-    ldr     x2, =tls_alert_buf
+    adrp    x2, tls_alert_buf
+    add     x2, x2, :lo12:tls_alert_buf
     mov     x3, #2
     mov     x4, x20
     bl      tls_send_plain_record
@@ -1334,13 +1457,17 @@ tls_send_alert:
 // tls_wipe_secrets: apaga segredos/chaves/privadas
 tls_wipe_secrets:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =tls_secrets_start
-    ldr     x1, =tls_secrets_end
+    adrp    x0, tls_secrets_start
+    add     x0, x0, :lo12:tls_secrets_start
+    adrp    x1, tls_secrets_end
+    add     x1, x1, :lo12:tls_secrets_end
     sub     x1, x1, x0
     bl      tls_zero
-    ldr     x9, =tls_tx_valid
+    adrp    x9, tls_tx_valid
+    add     x9, x9, :lo12:tls_tx_valid
     str     wzr, [x9]
-    ldr     x9, =tls_rx_valid
+    adrp    x9, tls_rx_valid
+    add     x9, x9, :lo12:tls_rx_valid
     str     wzr, [x9]
     ldp     x19, x30, [sp], #16
     ret
@@ -1353,9 +1480,11 @@ tls_abort:
     str     x30, [sp, #16]
     mov     w19, w0
     mov     w20, w1
-    ldr     x9, =tls_last_err
+    adrp    x9, tls_last_err
+    add     x9, x9, :lo12:tls_last_err
     str     w19, [x9]
-    ldr     x9, =tls_tcp_owned
+    adrp    x9, tls_tcp_owned
+    add     x9, x9, :lo12:tls_tcp_owned
     ldr     w9, [x9]
     cbz     w9, 1f                  // TCP nao e nosso: nao tocar
     cmp     w20, #0
@@ -1363,11 +1492,13 @@ tls_abort:
     mov     w0, w20
     bl      tls_send_alert
 2:  bl      tcp_close
-    ldr     x9, =tls_tcp_owned
+    adrp    x9, tls_tcp_owned
+    add     x9, x9, :lo12:tls_tcp_owned
     str     wzr, [x9]
 1:
     bl      tls_wipe_secrets
-    ldr     x9, =tls_state
+    adrp    x9, tls_state
+    add     x9, x9, :lo12:tls_state
     mov     w10, #4
     str     w10, [x9]
     mov     w0, w19
@@ -1435,15 +1566,18 @@ tls_fail:
 tls_recv_more:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x30, [sp, #16]
-    ldr     x9, =tls_rx_off
+    adrp    x9, tls_rx_off
+    add     x9, x9, :lo12:tls_rx_off
     ldr     w19, [x9]
-    ldr     x9, =tls_rx_len
+    adrp    x9, tls_rx_len
+    add     x9, x9, :lo12:tls_rx_len
     ldr     w20, [x9]
     cbz     w19, 2f
     cmp     w19, w20
     b.ge    1f
     // memmove rx_buf[off..len) -> rx_buf[0..)
-    ldr     x0, =tls_rx_buf
+    adrp    x0, tls_rx_buf
+    add     x0, x0, :lo12:tls_rx_buf
     add     x1, x0, w19, uxtw
     sub     w2, w20, w19
     mov     w21, w2
@@ -1451,27 +1585,33 @@ tls_recv_more:
     mov     w20, w21
     b       11f
 1:  mov     w20, #0
-11: ldr     x9, =tls_rx_off
+11: adrp    x9, tls_rx_off
+    add     x9, x9, :lo12:tls_rx_off
     str     wzr, [x9]
-    ldr     x9, =tls_rx_len
+    adrp    x9, tls_rx_len
+    add     x9, x9, :lo12:tls_rx_len
     str     w20, [x9]
 2:  mov     w9, #TLS_RX_CAP
     sub     w9, w9, w20
     cbz     w9, 8f                  // cheio: registo grande
-    ldr     x0, =tls_rx_buf
+    adrp    x0, tls_rx_buf
+    add     x0, x0, :lo12:tls_rx_buf
     add     x0, x0, w20, uxtw
     mov     w1, w9
     bl      tcp_recv
     cmp     w0, #0
     b.le    3f
     add     w20, w20, w0
-    ldr     x9, =tls_rx_len
+    adrp    x9, tls_rx_len
+    add     x9, x9, :lo12:tls_rx_len
     str     w20, [x9]
     b       9f                       // w0 = lidos
-3:  ldr     x9, =tcp_eof
+3:  adrp    x9, tcp_eof
+    add     x9, x9, :lo12:tcp_eof
     ldr     w9, [x9]
     cbnz    w9, 7f
-    ldr     x9, =tcp_state
+    adrp    x9, tcp_state
+    add     x9, x9, :lo12:tcp_state
     ldr     w9, [x9]
     cbz     w9, 7f
     mov     w0, #0
@@ -1487,14 +1627,17 @@ tls_recv_more:
 // tls_rec_len validos), 0 incompleto, <0 erro de protocolo
 // (TLS_E_PROTO/TLS_E_TOOBIG). Nao consome.
 tls_peek_record:
-    ldr     x9, =tls_rx_off
+    adrp    x9, tls_rx_off
+    add     x9, x9, :lo12:tls_rx_off
     ldr     w10, [x9]
-    ldr     x9, =tls_rx_len
+    adrp    x9, tls_rx_len
+    add     x9, x9, :lo12:tls_rx_len
     ldr     w11, [x9]
     sub     w11, w11, w10           // disponivel
     cmp     w11, #5
     b.lt    8f
-    ldr     x12, =tls_rx_buf
+    adrp    x12, tls_rx_buf
+    add     x12, x12, :lo12:tls_rx_buf
     add     x12, x12, w10, uxtw
     ldrb    w13, [x12]              // tipo
     cmp     w13, #20
@@ -1513,7 +1656,7 @@ tls_peek_record:
     ldrb    w15, [x12, #4]
     lsl     w14, w14, #8
     orr     w14, w14, w15           // comprimento payload
-    ldr     w15, =18432
+    movz    w15, #18432
     cmp     w14, w15
     b.hi    91f
     cmp     w13, #23
@@ -1528,9 +1671,11 @@ tls_peek_record:
     b.ne    1f
     cmp     w14, #1
     b.ne    90f
-1:  ldr     x9, =tls_rec_type
+1:  adrp    x9, tls_rec_type
+    add     x9, x9, :lo12:tls_rec_type
     str     w13, [x9]
-    ldr     x9, =tls_rec_len
+    adrp    x9, tls_rec_len
+    add     x9, x9, :lo12:tls_rec_len
     str     w14, [x9]
     add     w14, w14, #5
     cmp     w11, w14
@@ -1546,29 +1691,36 @@ tls_peek_record:
 
 // tls_rec_payload: -> x0=ptr payload, w1=len (apos peek=1)
 tls_rec_payload:
-    ldr     x9, =tls_rx_off
+    adrp    x9, tls_rx_off
+    add     x9, x9, :lo12:tls_rx_off
     ldr     w9, [x9]
-    ldr     x0, =tls_rx_buf
+    adrp    x0, tls_rx_buf
+    add     x0, x0, :lo12:tls_rx_buf
     add     x0, x0, w9, uxtw
     add     x0, x0, #5
-    ldr     x9, =tls_rec_len
+    adrp    x9, tls_rec_len
+    add     x9, x9, :lo12:tls_rec_len
     ldr     w1, [x9]
     ret
 
 tls_consume_record:
-    ldr     x9, =tls_rx_off
+    adrp    x9, tls_rx_off
+    add     x9, x9, :lo12:tls_rx_off
     ldr     w10, [x9]
-    ldr     x11, =tls_rec_len
+    adrp    x11, tls_rec_len
+    add     x11, x11, :lo12:tls_rec_len
     ldr     w11, [x11]
     add     w10, w10, w11
     add     w10, w10, #5
     str     w10, [x9]
-    ldr     x11, =tls_rx_len
+    adrp    x11, tls_rx_len
+    add     x11, x11, :lo12:tls_rx_len
     ldr     w11, [x11]
     cmp     w10, w11
     b.lt    1f
     str     wzr, [x9]
-    ldr     x11, =tls_rx_len
+    adrp    x11, tls_rx_len
+    add     x11, x11, :lo12:tls_rx_len
     str     wzr, [x11]
 1:  ret
 
@@ -1580,7 +1732,8 @@ tls_decrypt_record:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     stp     x23, x30, [sp, #32]
-    ldr     x9, =tls_rx_valid
+    adrp    x9, tls_rx_valid
+    add     x9, x9, :lo12:tls_rx_valid
     ldr     w9, [x9]
     cbz     w9, 90f
     bl      tls_rec_payload
@@ -1589,32 +1742,40 @@ tls_decrypt_record:
     cmp     w20, #17
     b.lt    91f                     // minimo: tipo+tag
     sub     w21, w20, #16           // claro interno+tipo
-    ldr     w9, =16385
+    movz    w9, #16385
     cmp     w21, w9
     b.hi    92f
-    ldr     x0, =tls_rx_iv
-    ldr     x9, =tls_rx_seq
+    adrp    x0, tls_rx_iv
+    add     x0, x0, :lo12:tls_rx_iv
+    adrp    x9, tls_rx_seq
+    add     x9, x9, :lo12:tls_rx_seq
     ldr     x1, [x9]
-    ldr     x2, =tls_nonce_buf
+    adrp    x2, tls_nonce_buf
+    add     x2, x2, :lo12:tls_nonce_buf
     bl      tls_nonce
-    ldr     x0, =tls_rx_key
-    ldr     x1, =tls_nonce_buf
+    adrp    x0, tls_rx_key
+    add     x0, x0, :lo12:tls_rx_key
+    adrp    x1, tls_nonce_buf
+    add     x1, x1, :lo12:tls_nonce_buf
     sub     x2, x19, #5             // aad = cabecalho
     mov     x3, #5
     mov     x4, x19
     mov     x5, x21
-    ldr     x6, =tls_plain_buf
+    adrp    x6, tls_plain_buf
+    add     x6, x6, :lo12:tls_plain_buf
     add     x7, x19, x21            // tag
     bl      tls_aead_open
     mov     w22, w0
     bl      tls_consume_record
     cbnz    w22, 93f
-    ldr     x9, =tls_rx_seq
+    adrp    x9, tls_rx_seq
+    add     x9, x9, :lo12:tls_rx_seq
     ldr     x10, [x9]
     add     x10, x10, #1
     str     x10, [x9]
     // retirar padding zeros; ultimo nao-zero = tipo interno
-    ldr     x23, =tls_plain_buf
+    adrp    x23, tls_plain_buf
+    add     x23, x23, :lo12:tls_plain_buf
     mov     w9, w21
 1:  cbz     w9, 91f                 // so zeros: ilegal
     sub     w9, w9, #1
@@ -1625,9 +1786,11 @@ tls_decrypt_record:
     b.lt    91f
     cmp     w10, #23
     b.hi    91f
-    ldr     x11, =tls_plain_off
+    adrp    x11, tls_plain_off
+    add     x11, x11, :lo12:tls_plain_off
     str     wzr, [x11]
-    ldr     x11, =tls_plain_avail
+    adrp    x11, tls_plain_avail
+    add     x11, x11, :lo12:tls_plain_avail
     str     w9, [x11]
     mov     w0, w10
     b       99f
@@ -1676,19 +1839,22 @@ tls_hs_feed:                        // x0=ptr x1=len -> w0
     str     x30, [sp, #16]
     mov     x19, x0
     mov     x20, x1
-    ldr     x9, =tls_hs_len
+    adrp    x9, tls_hs_len
+    add     x9, x9, :lo12:tls_hs_len
     ldr     w10, [x9]
     add     x11, x10, x20
     cmp     x11, #TLS_HS_CAP
     b.hi    90f
-    ldr     x0, =tls_hs_buf
+    adrp    x0, tls_hs_buf
+    add     x0, x0, :lo12:tls_hs_buf
     add     x0, x0, x10
     mov     x1, x19
     mov     x2, x20
     str     w11, [sp, #24]
     bl      tls_copy
     ldr     w11, [sp, #24]
-    ldr     x9, =tls_hs_len
+    adrp    x9, tls_hs_len
+    add     x9, x9, :lo12:tls_hs_len
     str     w11, [x9]
     mov     w0, #0
     b       99f
@@ -1701,11 +1867,13 @@ tls_hs_feed:                        // x0=ptr x1=len -> w0
 // tls_hs_msg_len; mensagem em tls_hs_buf), 0 incompleta,
 // <0 erro. Chamar tls_hs_consume apos processar.
 tls_hs_next:
-    ldr     x9, =tls_hs_len
+    adrp    x9, tls_hs_len
+    add     x9, x9, :lo12:tls_hs_len
     ldr     w10, [x9]
     cmp     w10, #4
     b.lt    8f
-    ldr     x11, =tls_hs_buf
+    adrp    x11, tls_hs_buf
+    add     x11, x11, :lo12:tls_hs_buf
     ldrb    w12, [x11, #1]
     ldrb    w13, [x11, #2]
     ldrb    w14, [x11, #3]
@@ -1718,7 +1886,8 @@ tls_hs_next:
     b.hi    90f
     cmp     w10, w12
     b.lt    8f
-    ldr     x9, =tls_hs_msg_len
+    adrp    x9, tls_hs_msg_len
+    add     x9, x9, :lo12:tls_hs_msg_len
     str     w12, [x9]
     ldrb    w0, [x11]
     ret
@@ -1729,14 +1898,17 @@ tls_hs_next:
 
 tls_hs_consume:
     stp     x19, x30, [sp, #-16]!
-    ldr     x9, =tls_hs_msg_len
+    adrp    x9, tls_hs_msg_len
+    add     x9, x9, :lo12:tls_hs_msg_len
     ldr     w19, [x9]
-    ldr     x9, =tls_hs_len
+    adrp    x9, tls_hs_len
+    add     x9, x9, :lo12:tls_hs_len
     ldr     w10, [x9]
     sub     w10, w10, w19
     str     w10, [x9]
     cbz     w10, 9f
-    ldr     x0, =tls_hs_buf
+    adrp    x0, tls_hs_buf
+    add     x0, x0, :lo12:tls_hs_buf
     add     x1, x0, w19, uxtw
     mov     w2, w10
     bl      tls_copy
@@ -1749,20 +1921,26 @@ tls_rotate_secret:
     stp     x19, x30, [sp, #-32]!
     str     x30, [sp, #16]
     mov     x19, x0
-    ldr     x9, =tls_hashlen
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w9, [x9]
     mov     x0, x19
-    ldr     x1, =tls_str_traffic_upd
-    ldr     x2, =tls_zeros
+    adrp    x1, tls_str_traffic_upd
+    add     x1, x1, :lo12:tls_str_traffic_upd
+    adrp    x2, tls_zeros
+    add     x2, x2, :lo12:tls_zeros
     mov     x3, #0
-    ldr     x4, =tls_tmp_secret
+    adrp    x4, tls_tmp_secret
+    add     x4, x4, :lo12:tls_tmp_secret
     mov     x5, x9
     bl      tls_expand_label
     cbnz    w0, 9f
-    ldr     x9, =tls_hashlen
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w2, [x9]
     mov     x0, x19
-    ldr     x1, =tls_tmp_secret
+    adrp    x1, tls_tmp_secret
+    add     x1, x1, :lo12:tls_tmp_secret
     bl      tls_copy
     mov     w0, #0
 9:  ldr     x30, [sp, #16]
@@ -1776,7 +1954,8 @@ tls_send_ku:
     str     x30, [sp, #16]
     mov     w19, w0
     mov     x20, x1
-    ldr     x9, =tls_ku_buf
+    adrp    x9, tls_ku_buf
+    add     x9, x9, :lo12:tls_ku_buf
     mov     w10, #24                 // key_update
     strb    w10, [x9]
     strb    wzr, [x9, #1]
@@ -1785,18 +1964,22 @@ tls_send_ku:
     strb    w10, [x9, #3]
     strb    w19, [x9, #4]
     mov     w0, #22
-    ldr     x1, =tls_ku_buf
+    adrp    x1, tls_ku_buf
+    add     x1, x1, :lo12:tls_ku_buf
     mov     x2, #5
     mov     x3, x20
     bl      tls_send_encrypted
     cbnz    w0, 9f
-    ldr     x0, =tls_sec_c_ap
+    adrp    x0, tls_sec_c_ap
+    add     x0, x0, :lo12:tls_sec_c_ap
     bl      tls_rotate_secret
     cbnz    w0, 8f
-    ldr     x0, =tls_sec_c_ap
+    adrp    x0, tls_sec_c_ap
+    add     x0, x0, :lo12:tls_sec_c_ap
     bl      tls_install_tx
     cbnz    w0, 8f
-    ldr     x9, =tls_pending_ku
+    adrp    x9, tls_pending_ku
+    add     x9, x9, :lo12:tls_pending_ku
     str     wzr, [x9]
     mov     w0, #0
     b       9f
@@ -1818,7 +2001,8 @@ tls_build_ch:
     stp     x25, x26, [sp, #48]
     str     x30, [sp, #64]
     mov     w19, w0                 // retry
-    ldr     x0, =tls_ch_buf
+    adrp    x0, tls_ch_buf
+    add     x0, x0, :lo12:tls_ch_buf
     mov     x1, #TLS_CH_CAP
     bl      tls_bld_init
     mov     w0, #1                  // client_hello
@@ -1829,12 +2013,14 @@ tls_build_ch:
     bl      tls_b24
     mov     w0, #0x0303             // legacy_version
     bl      tls_b16
-    ldr     x0, =tls_client_random
+    adrp    x0, tls_client_random
+    add     x0, x0, :lo12:tls_client_random
     mov     x1, #32
     bl      tls_bbytes
     mov     w0, #32                 // legacy_session_id
     bl      tls_b8
-    ldr     x0, =tls_session_id
+    adrp    x0, tls_session_id
+    add     x0, x0, :lo12:tls_session_id
     mov     x1, #32
     bl      tls_bbytes
     mov     w0, #6                  // cipher_suites
@@ -1854,10 +2040,12 @@ tls_build_ch:
     mov     w0, #0
     bl      tls_b16
     // --- server_name (se nao for literal IPv4) ---
-    ldr     x9, =tls_hostname_is_ip
+    adrp    x9, tls_hostname_is_ip
+    add     x9, x9, :lo12:tls_hostname_is_ip
     ldr     w9, [x9]
     cbnz    w9, 10f
-    ldr     x9, =tls_hostname_len
+    adrp    x9, tls_hostname_len
+    add     x9, x9, :lo12:tls_hostname_len
     ldr     w22, [x9]
     cbz     w22, 10f
     mov     w0, #0                  // server_name
@@ -1870,7 +2058,8 @@ tls_build_ch:
     bl      tls_b8
     mov     w0, w22
     bl      tls_b16
-    ldr     x0, =tls_hostname
+    adrp    x0, tls_hostname
+    add     x0, x0, :lo12:tls_hostname
     mov     x1, x22
     bl      tls_bbytes
 10: // --- supported_groups ---
@@ -1891,7 +2080,8 @@ tls_build_ch:
     bl      tls_b16
     mov     w0, #12
     bl      tls_b16
-    ldr     x0, =tls_sigalgs
+    adrp    x0, tls_sigalgs
+    add     x0, x0, :lo12:tls_sigalgs
     mov     x1, #12
     bl      tls_bbytes
     // --- signature_algorithms_cert ---
@@ -1905,11 +2095,13 @@ tls_build_ch:
     bl      tls_b16
     mov     w0, #18
     bl      tls_b16
-    ldr     x0, =tls_sigalgs_cert
+    adrp    x0, tls_sigalgs_cert
+    add     x0, x0, :lo12:tls_sigalgs_cert
     mov     x1, #18
     bl      tls_bbytes
     // --- ALPN (tls_set_alpn; omissao http/1.1) ---
-    ldr     x9, =tls_alpn_offer_len
+    adrp    x9, tls_alpn_offer_len
+    add     x9, x9, :lo12:tls_alpn_offer_len
     ldr     w22, [x9]
     cbz     w22, 18f                // len=0: sem extensao
     mov     w0, #16
@@ -1920,7 +2112,8 @@ tls_build_ch:
     bl      tls_b16
     mov     w0, w22
     bl      tls_b8
-    ldr     x0, =tls_alpn_offer
+    adrp    x0, tls_alpn_offer
+    add     x0, x0, :lo12:tls_alpn_offer
     mov     x1, x22
     bl      tls_bbytes
 18:
@@ -1935,7 +2128,8 @@ tls_build_ch:
     bl      tls_b16
     // --- cookie (so retry com cookie do HRR) ---
     cbz     w19, 11f
-    ldr     x9, =tls_cookie_len
+    adrp    x9, tls_cookie_len
+    add     x9, x9, :lo12:tls_cookie_len
     ldr     w22, [x9]
     cbz     w22, 11f
     mov     w0, #44
@@ -1944,7 +2138,8 @@ tls_build_ch:
     bl      tls_b16
     mov     w0, w22
     bl      tls_b16
-    ldr     x0, =tls_cookie
+    adrp    x0, tls_cookie
+    add     x0, x0, :lo12:tls_cookie
     mov     x1, x22
     bl      tls_bbytes
 11: // --- key_share ---
@@ -1960,12 +2155,14 @@ tls_build_ch:
     bl      tls_b16
     cbz     w19, 12f
     // retry: so o grupo escolhido no HRR
-    ldr     x9, =tls_hrr_group
+    adrp    x9, tls_hrr_group
+    add     x9, x9, :lo12:tls_hrr_group
     ldr     w24, [x9]
     cmp     w24, #TLS_GROUP_X25519
     b.eq    13f
     b       14f
-12: ldr     x9, =tls_ks_mask
+12: adrp    x9, tls_ks_mask
+    add     x9, x9, :lo12:tls_ks_mask
     ldr     w24, [x9]
     tst     w24, #1
     b.eq    15f
@@ -1973,11 +2170,13 @@ tls_build_ch:
     bl      tls_b16
     mov     w0, #32
     bl      tls_b16
-    ldr     x0, =tls_pub_x25519
+    adrp    x0, tls_pub_x25519
+    add     x0, x0, :lo12:tls_pub_x25519
     mov     x1, #32
     bl      tls_bbytes
     cbnz     w19, 16f
-15: ldr     x9, =tls_ks_mask
+15: adrp    x9, tls_ks_mask
+    add     x9, x9, :lo12:tls_ks_mask
     ldr     w24, [x9]
     tst     w24, #2
     b.eq    16f
@@ -1985,7 +2184,8 @@ tls_build_ch:
     bl      tls_b16
     mov     w0, #65
     bl      tls_b16
-    ldr     x0, =tls_pub_p256
+    adrp    x0, tls_pub_p256
+    add     x0, x0, :lo12:tls_pub_p256
     mov     x1, #65
     bl      tls_bbytes
 16: // remendar comprimentos key_share/extensoes/corpo
@@ -2013,34 +2213,41 @@ tls_build_ch:
     mov     x0, x20
     mov     w1, w9
     bl      tls_patch24
-    ldr     x9, =tls_bld_err
+    adrp    x9, tls_bld_err
+    add     x9, x9, :lo12:tls_bld_err
     ldr     w9, [x9]
     cbnz    w9, 90f
-    ldr     x9, =tls_ch_len
+    adrp    x9, tls_ch_len
+    add     x9, x9, :lo12:tls_ch_len
     str     w25, [x9]
     // transcript + envio
-    ldr     x0, =tls_ch_buf
+    adrp    x0, tls_ch_buf
+    add     x0, x0, :lo12:tls_ch_buf
     mov     x1, x25
     bl      tls_transcript_add
     cbnz    w0, 99f
-    ldr     x9, =tls_deadline
+    adrp    x9, tls_deadline
+    add     x9, x9, :lo12:tls_deadline
     ldr     x26, [x9]
     mov     w0, #22
     mov     w1, #0x0301             // 1o CH: 0301 (RFC 5.1)
     cbz     w19, 17f
     mov     w1, #0x0303             // CH apos HRR: 0303
-17: ldr     x2, =tls_ch_buf
+17: adrp    x2, tls_ch_buf
+    add     x2, x2, :lo12:tls_ch_buf
     mov     x3, x25
     mov     x4, x26
     bl      tls_send_plain_record
     cbnz    w0, 99f
     // CCS dummy (compatibilidade middlebox, RFC D.4)
-    ldr     x9, =tls_ccs_byte
+    adrp    x9, tls_ccs_byte
+    add     x9, x9, :lo12:tls_ccs_byte
     mov     w10, #1
     strb    w10, [x9]
     mov     w0, #20
     mov     w1, #0x0303
-    ldr     x2, =tls_ccs_byte
+    adrp    x2, tls_ccs_byte
+    add     x2, x2, :lo12:tls_ccs_byte
     mov     x3, #1
     mov     x4, x26
     bl      tls_send_plain_record
@@ -2064,22 +2271,27 @@ tls_parse_sh:
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     stp     x25, x30, [sp, #48]
-    ldr     x0, =tls_hs_buf
+    adrp    x0, tls_hs_buf
+    add     x0, x0, :lo12:tls_hs_buf
     add     x0, x0, #4
-    ldr     x9, =tls_hs_msg_len
+    adrp    x9, tls_hs_msg_len
+    add     x9, x9, :lo12:tls_hs_msg_len
     ldr     w1, [x9]
     sub     w1, w1, #4
     bl      tls_rd_init
     bl      tls_r16                 // legacy_version
     cmp     w0, #0x0303
     b.ne    90f
-    ldr     x0, =tls_server_random
+    adrp    x0, tls_server_random
+    add     x0, x0, :lo12:tls_server_random
     mov     x1, #32
     bl      tls_rbytes
     cbnz    w0, 90f
     // HRR? random == magic RFC 8446 4.1.3
-    ldr     x0, =tls_server_random
-    ldr     x1, =tls_hrr_magic
+    adrp    x0, tls_server_random
+    add     x0, x0, :lo12:tls_server_random
+    adrp    x1, tls_hrr_magic
+    add     x1, x1, :lo12:tls_hrr_magic
     mov     x2, #32
     bl      tls_cmp_ct
     mov     w19, w0                 // 0 = HRR
@@ -2087,15 +2299,19 @@ tls_parse_sh:
     cset    w19, eq                // w19=1 se HRR
     // downgrade sentinel (so SH normal): ultimos 8 bytes
     cbnz    w19, 1f
-    ldr     x0, =tls_server_random
+    adrp    x0, tls_server_random
+    add     x0, x0, :lo12:tls_server_random
     add     x0, x0, #24
-    ldr     x1, =tls_downgrade1
+    adrp    x1, tls_downgrade1
+    add     x1, x1, :lo12:tls_downgrade1
     mov     x2, #8
     bl      tls_cmp_ct
     cbz     w0, 91f                 // DOWNGRD\x01: abortar
-    ldr     x0, =tls_server_random
+    adrp    x0, tls_server_random
+    add     x0, x0, :lo12:tls_server_random
     add     x0, x0, #24
-    ldr     x1, =tls_downgrade0
+    adrp    x1, tls_downgrade0
+    add     x1, x1, :lo12:tls_downgrade0
     mov     x2, #8
     bl      tls_cmp_ct
     cbz     w0, 91f
@@ -2108,43 +2324,49 @@ tls_parse_sh:
     bl      tls_rskip
     cbnz    w0, 90f
     mov     x0, x20
-    ldr     x1, =tls_session_id
+    adrp    x1, tls_session_id
+    add     x1, x1, :lo12:tls_session_id
     mov     x2, #32
     bl      tls_cmp_ct
     cbnz    w0, 90f                 // eco diferente: ilegal
     bl      tls_r16                 // cipher_suite
     mov     w20, w0
-    ldr     w9, =TLS_SUITE_CHACHA
+    mov     w9, #0x1303
     cmp     w20, w9
     b.eq    2f
-    ldr     w9, =TLS_SUITE_AES128
+    mov     w9, #0x1301
     cmp     w20, w9
     b.eq    2f
-    ldr     w9, =TLS_SUITE_AES256
+    mov     w9, #0x1302
     cmp     w20, w9
     b.ne    92f
-2:  ldr     x9, =tls_suite
+2:  adrp    x9, tls_suite
+    add     x9, x9, :lo12:tls_suite
     str     w20, [x9]
-    ldr     w9, =TLS_SUITE_AES256
+    mov     w9, #0x1302
     cmp     w20, w9
     b.eq    3f
     mov     w9, #32
-    ldr     x10, =tls_hashlen
+    adrp    x10, tls_hashlen
+    add     x10, x10, :lo12:tls_hashlen
     str     w9, [x10]
-    ldr     w9, =TLS_SUITE_AES128
+    mov     w9, #0x1301
     cmp     w20, w9
     b.eq    31f
     mov     w9, #32                 // chacha keylen
     b       32f
 31: mov     w9, #16
-32: ldr     x10, =tls_keylen
+32: adrp    x10, tls_keylen
+    add     x10, x10, :lo12:tls_keylen
     str     w9, [x10]
     b       4f
 3:  mov     w9, #48
-    ldr     x10, =tls_hashlen
+    adrp    x10, tls_hashlen
+    add     x10, x10, :lo12:tls_hashlen
     str     w9, [x10]
     mov     w9, #32
-    ldr     x10, =tls_keylen
+    adrp    x10, tls_keylen
+    add     x10, x10, :lo12:tls_keylen
     str     w9, [x10]
 4:  bl      tls_r8                  // compression null
     cbnz    w0, 90f
@@ -2157,7 +2379,8 @@ tls_parse_sh:
     b.ne    90f                     // extensoes = resto exacto
     mov     w22, #0                 // viu supported_versions
     mov     w23, #0                 // viu key_share
-    ldr     x9, =tls_cookie_len
+    adrp    x9, tls_cookie_len
+    add     x9, x9, :lo12:tls_cookie_len
     str     wzr, [x9]
 5:  bl      tls_rremain
     cbz     w0, 8f
@@ -2194,7 +2417,8 @@ tls_parse_sh:
     b.eq    521f
     cmp     w0, #TLS_GROUP_P256
     b.ne    92f
-521: ldr     x9, =tls_group
+521: adrp    x9, tls_group
+    add     x9, x9, :lo12:tls_group
     str     w0, [x9]
     cbnz    w19, 522f               // HRR: so grupo, sem share
     sub     w9, w25, #4             // share len implicito
@@ -2205,31 +2429,38 @@ tls_parse_sh:
     b       524f
 523: cmp     w9, #32
     b.ne    90f
-524: ldr     x10, =tls_peer_share_len
+524: adrp    x10, tls_peer_share_len
+    add     x10, x10, :lo12:tls_peer_share_len
     str     w9, [x10]
     bl      tls_r16                 // share len explicito
-    ldr     x9, =tls_peer_share_len
+    adrp    x9, tls_peer_share_len
+    add     x9, x9, :lo12:tls_peer_share_len
     ldr     w9, [x9]
     cmp     w0, w9
     b.ne    90f
-    ldr     x0, =tls_peer_share
+    adrp    x0, tls_peer_share
+    add     x0, x0, :lo12:tls_peer_share
     mov     x1, x9
     bl      tls_rbytes
     cbnz    w0, 90f
-    ldr     x9, =tls_group
+    adrp    x9, tls_group
+    add     x9, x9, :lo12:tls_group
     ldr     w9, [x9]
     cmp     w9, #TLS_GROUP_P256
     b.ne    5b
-    ldr     x9, =tls_peer_share
+    adrp    x9, tls_peer_share
+    add     x9, x9, :lo12:tls_peer_share
     ldrb    w9, [x9]
     cmp     w9, #4                  // ponto nao comprimido
     b.ne    90f
     b       5b
 522: cmp     w25, #2                 // HRR key_share: so grupo
     b.ne    90f
-    ldr     x9, =tls_group
+    adrp    x9, tls_group
+    add     x9, x9, :lo12:tls_group
     ldr     w9, [x9]
-    ldr     x10, =tls_hrr_group
+    adrp    x10, tls_hrr_group
+    add     x10, x10, :lo12:tls_hrr_group
     str     w9, [x10]
     b       5b
 53: cbz    w19, 91f                 // cookie fora de HRR
@@ -2241,9 +2472,11 @@ tls_parse_sh:
     b.ne    90f
     cmp     w0, #TLS_COOKIE_CAP
     b.hi    94f
-    ldr     x9, =tls_cookie_len
+    adrp    x9, tls_cookie_len
+    add     x9, x9, :lo12:tls_cookie_len
     str     w0, [x9]
-    ldr     x0, =tls_cookie
+    adrp    x0, tls_cookie
+    add     x0, x0, :lo12:tls_cookie
     mov     x1, x9
     ldr     w1, [x1]
     bl      tls_rbytes
@@ -2271,19 +2504,26 @@ tls_parse_sh:
 // tls_ecdhe: segredo partilhado do grupo negociado
 tls_ecdhe:
     stp     x19, x30, [sp, #-16]!
-    ldr     x9, =tls_group
+    adrp    x9, tls_group
+    add     x9, x9, :lo12:tls_group
     ldr     w9, [x9]
     cmp     w9, #TLS_GROUP_P256
     b.eq    1f
-    ldr     x0, =tls_shared
-    ldr     x1, =tls_priv_x25519
-    ldr     x2, =tls_peer_share
+    adrp    x0, tls_shared
+    add     x0, x0, :lo12:tls_shared
+    adrp    x1, tls_priv_x25519
+    add     x1, x1, :lo12:tls_priv_x25519
+    adrp    x2, tls_peer_share
+    add     x2, x2, :lo12:tls_peer_share
     bl      crypto_x25519
     cbnz    w0, 90f                 // ponto ordem pequena
     b       8f
-1:  ldr     x0, =tls_priv_p256
-    ldr     x1, =tls_peer_share
-    ldr     x2, =tls_shared
+1:  adrp    x0, tls_priv_p256
+    add     x0, x0, :lo12:tls_priv_p256
+    adrp    x1, tls_peer_share
+    add     x1, x1, :lo12:tls_peer_share
+    adrp    x2, tls_shared
+    add     x2, x2, :lo12:tls_shared
     bl      p256_ecdh               // tls_crypto.S
     cbnz    w0, 90f
 8:  mov     w0, #0
@@ -2298,64 +2538,93 @@ tls_ecdhe:
 tls_schedule_handshake:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =tls_zeros
+    adrp    x0, tls_zeros
+    add     x0, x0, :lo12:tls_zeros
     mov     x1, #0
-    ldr     x2, =tls_zeros
-    ldr     x9, =tls_hashlen
+    adrp    x2, tls_zeros
+    add     x2, x2, :lo12:tls_zeros
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w3, [x9]
-    ldr     x4, =tls_sec_early
+    adrp    x4, tls_sec_early
+    add     x4, x4, :lo12:tls_sec_early
     bl      tls_hkdf_extract        // Extract(0, zeros)
     cbnz    w0, 90f
-    ldr     x0, =tls_hash_buf
+    adrp    x0, tls_hash_buf
+    add     x0, x0, :lo12:tls_hash_buf
     bl      tls_hash_empty
-    ldr     x0, =tls_sec_early
-    ldr     x1, =tls_str_derived
-    ldr     x2, =tls_hash_buf
-    ldr     x3, =tls_sec_derived
+    adrp    x0, tls_sec_early
+    add     x0, x0, :lo12:tls_sec_early
+    adrp    x1, tls_str_derived
+    add     x1, x1, :lo12:tls_str_derived
+    adrp    x2, tls_hash_buf
+    add     x2, x2, :lo12:tls_hash_buf
+    adrp    x3, tls_sec_derived
+    add     x3, x3, :lo12:tls_sec_derived
     bl      tls_derive_secret
     cbnz    w0, 90f
-    ldr     x0, =tls_sec_derived
-    ldr     x9, =tls_hashlen
+    adrp    x0, tls_sec_derived
+    add     x0, x0, :lo12:tls_sec_derived
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w1, [x9]
-    ldr     x2, =tls_shared
+    adrp    x2, tls_shared
+    add     x2, x2, :lo12:tls_shared
     mov     x3, #32                 // ECDHE x25519/p256: 32 B
-    ldr     x4, =tls_sec_hs
+    adrp    x4, tls_sec_hs
+    add     x4, x4, :lo12:tls_sec_hs
     bl      tls_hkdf_extract
     cbnz    w0, 90f
-    ldr     x0, =tls_hash_buf
+    adrp    x0, tls_hash_buf
+    add     x0, x0, :lo12:tls_hash_buf
     bl      tls_transcript_hash     // H(CH..SH)
-    ldr     x0, =tls_sec_hs
-    ldr     x1, =tls_str_c_hs
-    ldr     x2, =tls_hash_buf
-    ldr     x3, =tls_sec_c_hs
+    adrp    x0, tls_sec_hs
+    add     x0, x0, :lo12:tls_sec_hs
+    adrp    x1, tls_str_c_hs
+    add     x1, x1, :lo12:tls_str_c_hs
+    adrp    x2, tls_hash_buf
+    add     x2, x2, :lo12:tls_hash_buf
+    adrp    x3, tls_sec_c_hs
+    add     x3, x3, :lo12:tls_sec_c_hs
     bl      tls_derive_secret
     cbnz    w0, 90f
-    ldr     x0, =tls_sec_hs
-    ldr     x1, =tls_str_s_hs
-    ldr     x2, =tls_hash_buf
-    ldr     x3, =tls_sec_s_hs
+    adrp    x0, tls_sec_hs
+    add     x0, x0, :lo12:tls_sec_hs
+    adrp    x1, tls_str_s_hs
+    add     x1, x1, :lo12:tls_str_s_hs
+    adrp    x2, tls_hash_buf
+    add     x2, x2, :lo12:tls_hash_buf
+    adrp    x3, tls_sec_s_hs
+    add     x3, x3, :lo12:tls_sec_s_hs
     bl      tls_derive_secret
     cbnz    w0, 90f
-    ldr     x0, =tls_sec_s_hs
+    adrp    x0, tls_sec_s_hs
+    add     x0, x0, :lo12:tls_sec_s_hs
     bl      tls_install_rx
     cbnz    w0, 90f
-    ldr     x0, =tls_sec_c_hs
+    adrp    x0, tls_sec_c_hs
+    add     x0, x0, :lo12:tls_sec_c_hs
     bl      tls_install_tx
     cbnz    w0, 90f
     // apagar early/derived/shared/privadas ja nao precisas
-    ldr     x0, =tls_sec_early
+    adrp    x0, tls_sec_early
+    add     x0, x0, :lo12:tls_sec_early
     mov     x1, #48
     bl      tls_zero
-    ldr     x0, =tls_sec_derived
+    adrp    x0, tls_sec_derived
+    add     x0, x0, :lo12:tls_sec_derived
     mov     x1, #48
     bl      tls_zero
-    ldr     x0, =tls_shared
+    adrp    x0, tls_shared
+    add     x0, x0, :lo12:tls_shared
     mov     x1, #32
     bl      tls_zero
-    ldr     x0, =tls_priv_x25519
+    adrp    x0, tls_priv_x25519
+    add     x0, x0, :lo12:tls_priv_x25519
     mov     x1, #32
     bl      tls_zero
-    ldr     x0, =tls_priv_p256
+    adrp    x0, tls_priv_p256
+    add     x0, x0, :lo12:tls_priv_p256
     mov     x1, #32
     bl      tls_zero
     mov     w0, #0
@@ -2370,35 +2639,54 @@ tls_schedule_handshake:
 // instala apos enviar o Finished do cliente).
 tls_schedule_app:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =tls_hash_buf
+    adrp    x0, tls_hash_buf
+    add     x0, x0, :lo12:tls_hash_buf
     bl      tls_hash_empty
-    ldr     x0, =tls_sec_hs
-    ldr     x1, =tls_str_derived
-    ldr     x2, =tls_hash_buf
-    ldr     x3, =tls_sec_derived
+    adrp    x0, tls_sec_hs
+    add     x0, x0, :lo12:tls_sec_hs
+    adrp    x1, tls_str_derived
+    add     x1, x1, :lo12:tls_str_derived
+    adrp    x2, tls_hash_buf
+    add     x2, x2, :lo12:tls_hash_buf
+    adrp    x3, tls_sec_derived
+    add     x3, x3, :lo12:tls_sec_derived
     bl      tls_derive_secret
     cbnz    w0, 90f
-    ldr     x0, =tls_sec_derived
-    ldr     x9, =tls_hashlen
+    adrp    x0, tls_sec_derived
+    add     x0, x0, :lo12:tls_sec_derived
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w1, [x9]
-    ldr     x2, =tls_zeros
-    ldr     x9, =tls_hashlen
+    adrp    x2, tls_zeros
+    add     x2, x2, :lo12:tls_zeros
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w3, [x9]
-    ldr     x4, =tls_sec_master
+    adrp    x4, tls_sec_master
+    add     x4, x4, :lo12:tls_sec_master
     bl      tls_hkdf_extract        // Extract(derived, zeros)
     cbnz    w0, 90f
-    ldr     x0, =tls_hash_buf
+    adrp    x0, tls_hash_buf
+    add     x0, x0, :lo12:tls_hash_buf
     bl      tls_transcript_hash     // H(CH..sFin)
-    ldr     x0, =tls_sec_master
-    ldr     x1, =tls_str_c_ap
-    ldr     x2, =tls_hash_buf
-    ldr     x3, =tls_sec_c_ap
+    adrp    x0, tls_sec_master
+    add     x0, x0, :lo12:tls_sec_master
+    adrp    x1, tls_str_c_ap
+    add     x1, x1, :lo12:tls_str_c_ap
+    adrp    x2, tls_hash_buf
+    add     x2, x2, :lo12:tls_hash_buf
+    adrp    x3, tls_sec_c_ap
+    add     x3, x3, :lo12:tls_sec_c_ap
     bl      tls_derive_secret
     cbnz    w0, 90f
-    ldr     x0, =tls_sec_master
-    ldr     x1, =tls_str_s_ap
-    ldr     x2, =tls_hash_buf
-    ldr     x3, =tls_sec_s_ap
+    adrp    x0, tls_sec_master
+    add     x0, x0, :lo12:tls_sec_master
+    adrp    x1, tls_str_s_ap
+    add     x1, x1, :lo12:tls_str_s_ap
+    adrp    x2, tls_hash_buf
+    add     x2, x2, :lo12:tls_hash_buf
+    adrp    x3, tls_sec_s_ap
+    add     x3, x3, :lo12:tls_sec_s_ap
     bl      tls_derive_secret
     cbnz    w0, 90f
     mov     w0, #0
@@ -2412,9 +2700,11 @@ tls_schedule_app:
 // (mensagem completa em tls_hs_buf, corpo apos 4 B)
 // ------------------------------------------------------------
 tls_rd_msg_body:
-    ldr     x0, =tls_hs_buf
+    adrp    x0, tls_hs_buf
+    add     x0, x0, :lo12:tls_hs_buf
     add     x0, x0, #4
-    ldr     x9, =tls_hs_msg_len
+    adrp    x9, tls_hs_msg_len
+    add     x9, x9, :lo12:tls_hs_msg_len
     ldr     w1, [x9]
     sub     w1, w1, #4
     b       tls_rd_init
@@ -2468,18 +2758,23 @@ tls_process_ee:
     b.ne    90f                     // mais de um protocolo
     cmp     w22, #31
     b.hi    92f
-    ldr     x0, =tls_alpn_buf
+    adrp    x0, tls_alpn_buf
+    add     x0, x0, :lo12:tls_alpn_buf
     mov     x1, x22
     bl      tls_rbytes
     cbnz    w0, 90f
-    ldr     x9, =tls_alpn_len
+    adrp    x9, tls_alpn_len
+    add     x9, x9, :lo12:tls_alpn_len
     str     w22, [x9]
-    ldr     x9, =tls_alpn_offer_len
+    adrp    x9, tls_alpn_offer_len
+    add     x9, x9, :lo12:tls_alpn_offer_len
     ldr     w9, [x9]
     cmp     w22, w9
     b.ne    92f
-    ldr     x0, =tls_alpn_buf
-    ldr     x1, =tls_alpn_offer
+    adrp    x0, tls_alpn_buf
+    add     x0, x0, :lo12:tls_alpn_buf
+    adrp    x1, tls_alpn_offer
+    add     x1, x1, :lo12:tls_alpn_offer
     mov     x2, x22
     bl      tls_cmp_ct
     cbnz    w0, 92f                 // escolheu outro ALPN
@@ -2533,12 +2828,15 @@ tls_process_cert:
     cmp     w9, #TLS_CERT_CAP
     b.hi    94f
     cbnz    w21, 2f
-    ldr     x9, =tls_leaf_off
+    adrp    x9, tls_leaf_off
+    add     x9, x9, :lo12:tls_leaf_off
     add     w10, w20, #4
     str     w10, [x9]
-    ldr     x9, =tls_leaf_len
+    adrp    x9, tls_leaf_len
+    add     x9, x9, :lo12:tls_leaf_len
     str     w22, [x9]
-2:  ldr     x23, =tls_cert_buf
+2:  adrp    x23, tls_cert_buf
+    add     x23, x23, :lo12:tls_cert_buf
     add     x23, x23, w20, uxtw
     strb    w22, [x23]              // u32 LE (tls_x509.S)
     lsr     w9, w22, #8
@@ -2565,7 +2863,8 @@ tls_process_cert:
     cbnz    w0, 90f
     b       1b
 5:  cbz     w21, 90f                // lista vazia
-    ldr     x9, =tls_cert_len
+    adrp    x9, tls_cert_len
+    add     x9, x9, :lo12:tls_cert_len
     str     w20, [x9]
     // epoch (ja validado em tls_connect, reler fresco)
     bl      wall_now_unix_ms
@@ -2573,14 +2872,18 @@ tls_process_cert:
     b.lt    95f
     mov     x9, #1000
     udiv    x24, x0, x9             // epoch seg
-    ldr     x0, =tls_cert_buf
+    adrp    x0, tls_cert_buf
+    add     x0, x0, :lo12:tls_cert_buf
     mov     x1, x20
-    ldr     x2, =tls_hostname
-    ldr     x9, =tls_hostname_len
+    adrp    x2, tls_hostname
+    add     x2, x2, :lo12:tls_hostname
+    adrp    x9, tls_hostname_len
+    add     x9, x9, :lo12:tls_hostname_len
     ldr     w3, [x9]
     mov     x4, x24
     bl      x509_verify_chain       // tls_x509.S
-    ldr     x9, =tls_x509_err
+    adrp    x9, tls_x509_err
+    add     x9, x9, :lo12:tls_x509_err
     str     w0, [x9]
     cbnz    w0, 96f
     mov     w0, #0
@@ -2640,14 +2943,18 @@ tls_der_tlv:
 3:  add     x13, x11, w14, uxtw     // fim do conteudo
     cmp     x13, x1
     b.hi    90f
-    ldr     x15, =tls_der_content
+    adrp    x15, tls_der_content
+    add     x15, x15, :lo12:tls_der_content
     str     x11, [x15]
-    ldr     x15, =tls_der_clen
+    adrp    x15, tls_der_clen
+    add     x15, x15, :lo12:tls_der_clen
     str     w14, [x15]
-    ldr     x15, =tls_der_next
+    adrp    x15, tls_der_next
+    add     x15, x15, :lo12:tls_der_next
     str     x13, [x15]
     sub     x13, x13, x0
-    ldr     x15, =tls_der_total
+    adrp    x15, tls_der_total
+    add     x15, x15, :lo12:tls_der_total
     str     w13, [x15]
     mov     w0, w9
     ret
@@ -2686,11 +2993,14 @@ tls_parse_leaf_spki:
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     stp     x25, x30, [sp, #48]
-    ldr     x19, =tls_cert_buf
-    ldr     x9, =tls_leaf_off
+    adrp    x19, tls_cert_buf
+    add     x19, x19, :lo12:tls_cert_buf
+    adrp    x9, tls_leaf_off
+    add     x9, x9, :lo12:tls_leaf_off
     ldr     w9, [x9]
     add     x19, x19, w9, uxtw      // folha DER
-    ldr     x9, =tls_leaf_len
+    adrp    x9, tls_leaf_len
+    add     x9, x9, :lo12:tls_leaf_len
     ldr     w9, [x9]
     add     x20, x19, w9, uxtw      // fim folha
     mov     x0, x19
@@ -2698,18 +3008,22 @@ tls_parse_leaf_spki:
     bl      tls_der_tlv             // Certificate SEQ
     cmp     w0, #0x30
     b.ne    90f
-    ldr     x9, =tls_der_content
+    adrp    x9, tls_der_content
+    add     x9, x9, :lo12:tls_der_content
     ldr     x21, [x9]               // cursor
-    ldr     x9, =tls_der_next
+    adrp    x9, tls_der_next
+    add     x9, x9, :lo12:tls_der_next
     ldr     x22, [x9]               // fim certificado
     mov     x0, x21
     mov     x1, x22
     bl      tls_der_tlv             // TBSCertificate SEQ
     cmp     w0, #0x30
     b.ne    90f
-    ldr     x9, =tls_der_content
+    adrp    x9, tls_der_content
+    add     x9, x9, :lo12:tls_der_content
     ldr     x21, [x9]
-    ldr     x9, =tls_der_next
+    adrp    x9, tls_der_next
+    add     x9, x9, :lo12:tls_der_next
     ldr     x22, [x9]               // fim TBS
     // [0] versao opcional
     mov     x0, x21
@@ -2719,7 +3033,8 @@ tls_parse_leaf_spki:
     b.lt    90f
     cmp     w0, #0xa0
     b.ne    1f
-    ldr     x9, =tls_der_next
+    adrp    x9, tls_der_next
+    add     x9, x9, :lo12:tls_der_next
     ldr     x21, [x9]
     mov     x0, x21
     mov     x1, x22
@@ -2728,7 +3043,8 @@ tls_parse_leaf_spki:
     mov     w23, #5
 2:  cmp     w0, #0
     b.lt    90f
-    ldr     x9, =tls_der_next
+    adrp    x9, tls_der_next
+    add     x9, x9, :lo12:tls_der_next
     ldr     x21, [x9]
     subs    w23, w23, #1
     b.eq    3f
@@ -2742,24 +3058,31 @@ tls_parse_leaf_spki:
     bl      tls_der_tlv
     cmp     w0, #0x30
     b.ne    90f
-    ldr     x9, =tls_spki_ptr
+    adrp    x9, tls_spki_ptr
+    add     x9, x9, :lo12:tls_spki_ptr
     str     x21, [x9]
-    ldr     x9, =tls_der_total
+    adrp    x9, tls_der_total
+    add     x9, x9, :lo12:tls_der_total
     ldr     w9, [x9]
-    ldr     x10, =tls_spki_len
+    adrp    x10, tls_spki_len
+    add     x10, x10, :lo12:tls_spki_len
     str     w9, [x10]
-    ldr     x9, =tls_der_content
+    adrp    x9, tls_der_content
+    add     x9, x9, :lo12:tls_der_content
     ldr     x23, [x9]               // cursor SPKI
-    ldr     x9, =tls_der_next
+    adrp    x9, tls_der_next
+    add     x9, x9, :lo12:tls_der_next
     ldr     x24, [x9]               // fim SPKI
     mov     x0, x23
     mov     x1, x24
     bl      tls_der_tlv             // alg SEQ
     cmp     w0, #0x30
     b.ne    90f
-    ldr     x9, =tls_der_content
+    adrp    x9, tls_der_content
+    add     x9, x9, :lo12:tls_der_content
     ldr     x25, [x9]               // cursor alg
-    ldr     x9, =tls_der_next
+    adrp    x9, tls_der_next
+    add     x9, x9, :lo12:tls_der_next
     ldr     x23, [x9]               // bitstring a seguir
     // OID do algoritmo (guardar ptr/len p/ depois do TLV)
     mov     x0, x25
@@ -2767,11 +3090,14 @@ tls_parse_leaf_spki:
     bl      tls_der_tlv
     cmp     w0, #0x06
     b.ne    90f
-    ldr     x9, =tls_der_content
+    adrp    x9, tls_der_content
+    add     x9, x9, :lo12:tls_der_content
     ldr     x19, [x9]               // oid ptr
-    ldr     x9, =tls_der_clen
+    adrp    x9, tls_der_clen
+    add     x9, x9, :lo12:tls_der_clen
     ldr     w20, [x9]               // oid len
-    ldr     x9, =tls_der_next
+    adrp    x9, tls_der_next
+    add     x9, x9, :lo12:tls_der_next
     ldr     x25, [x9]               // parametros (curva) ou fim alg
     // bitstring da chave publica
     mov     x0, x23
@@ -2779,9 +3105,11 @@ tls_parse_leaf_spki:
     bl      tls_der_tlv
     cmp     w0, #0x03
     b.ne    90f
-    ldr     x9, =tls_der_content
+    adrp    x9, tls_der_content
+    add     x9, x9, :lo12:tls_der_content
     ldr     x23, [x9]
-    ldr     x9, =tls_der_clen
+    adrp    x9, tls_der_clen
+    add     x9, x9, :lo12:tls_der_clen
     ldr     w24, [x9]
     cmp     w24, #1
     b.lt    90f
@@ -2792,19 +3120,22 @@ tls_parse_leaf_spki:
     // classificar OID
     mov     x0, x19
     mov     x1, x20
-    ldr     x2, =tls_oid_ec
+    adrp    x2, tls_oid_ec
+    add     x2, x2, :lo12:tls_oid_ec
     mov     x3, #7
     bl      tls_oid_eq
     cbnz    w0, 40f
     mov     x0, x19
     mov     x1, x20
-    ldr     x2, =tls_oid_rsa
+    adrp    x2, tls_oid_rsa
+    add     x2, x2, :lo12:tls_oid_rsa
     mov     x3, #9
     bl      tls_oid_eq
     cbnz    w0, 50f
     mov     x0, x19
     mov     x1, x20
-    ldr     x2, =tls_oid_ed25519
+    adrp    x2, tls_oid_ed25519
+    add     x2, x2, :lo12:tls_oid_ed25519
     mov     x3, #3
     bl      tls_oid_eq
     cbnz    w0, 60f
@@ -2813,9 +3144,11 @@ tls_parse_leaf_spki:
     // o inicio do bitstring, guardado? x25 aponta parametros;
     // limite seguro: fim do SPKI (x24 ja reutilizado) -- usar
     // tls_spki_ptr+len como fim.
-    ldr     x9, =tls_spki_ptr
+    adrp    x9, tls_spki_ptr
+    add     x9, x9, :lo12:tls_spki_ptr
     ldr     x10, [x9]
-    ldr     x9, =tls_spki_len
+    adrp    x9, tls_spki_len
+    add     x9, x9, :lo12:tls_spki_len
     ldr     w9, [x9]
     add     x10, x10, w9, uxtw
     mov     x0, x25
@@ -2823,19 +3156,23 @@ tls_parse_leaf_spki:
     bl      tls_der_tlv
     cmp     w0, #0x06
     b.ne    90f
-    ldr     x9, =tls_der_content
+    adrp    x9, tls_der_content
+    add     x9, x9, :lo12:tls_der_content
     ldr     x19, [x9]
-    ldr     x9, =tls_der_clen
+    adrp    x9, tls_der_clen
+    add     x9, x9, :lo12:tls_der_clen
     ldr     w20, [x9]
     mov     x0, x19
     mov     x1, x20
-    ldr     x2, =tls_oid_p256
+    adrp    x2, tls_oid_p256
+    add     x2, x2, :lo12:tls_oid_p256
     mov     x3, #8
     bl      tls_oid_eq
     cbnz    w0, 41f
     mov     x0, x19
     mov     x1, x20
-    ldr     x2, =tls_oid_p384
+    adrp    x2, tls_oid_p384
+    add     x2, x2, :lo12:tls_oid_p384
     mov     x3, #5
     bl      tls_oid_eq
     cbnz    w0, 42f
@@ -2847,20 +3184,24 @@ tls_parse_leaf_spki:
 42: mov     w9, #2
     cmp     w24, #97
     b.ne    90f
-43: ldr     x10, =tls_spki_alg
+43: adrp    x10, tls_spki_alg
+    add     x10, x10, :lo12:tls_spki_alg
     str     w9, [x10]
     ldrb    w9, [x23]
     cmp     w9, #4
     b.ne    90f
-    ldr     x0, =tls_leaf_pub
+    adrp    x0, tls_leaf_pub
+    add     x0, x0, :lo12:tls_leaf_pub
     mov     x1, x23
     mov     x2, x24
     bl      tls_copy
-    ldr     x9, =tls_leaf_pub_len
+    adrp    x9, tls_leaf_pub_len
+    add     x9, x9, :lo12:tls_leaf_pub_len
     str     w24, [x9]
     b       8f
 50: mov     w9, #3
-    ldr     x10, =tls_spki_alg
+    adrp    x10, tls_spki_alg
+    add     x10, x10, :lo12:tls_spki_alg
     str     w9, [x10]
     // bitstring = SEQ{ INTEGER n, INTEGER e } em x23/w24
     add     x20, x23, w24, uxtw     // fim da chave crua
@@ -2869,20 +3210,25 @@ tls_parse_leaf_spki:
     bl      tls_der_tlv
     cmp     w0, #0x30
     b.ne    90f
-    ldr     x9, =tls_der_content
+    adrp    x9, tls_der_content
+    add     x9, x9, :lo12:tls_der_content
     ldr     x23, [x9]
-    ldr     x9, =tls_der_next
+    adrp    x9, tls_der_next
+    add     x9, x9, :lo12:tls_der_next
     ldr     x20, [x9]
     mov     x0, x23
     mov     x1, x20
     bl      tls_der_tlv             // INTEGER n
     cmp     w0, #0x02
     b.ne    90f
-    ldr     x9, =tls_der_content
+    adrp    x9, tls_der_content
+    add     x9, x9, :lo12:tls_der_content
     ldr     x23, [x9]
-    ldr     x9, =tls_der_clen
+    adrp    x9, tls_der_clen
+    add     x9, x9, :lo12:tls_der_clen
     ldr     w24, [x9]
-    ldr     x9, =tls_der_next
+    adrp    x9, tls_der_next
+    add     x9, x9, :lo12:tls_der_next
     ldr     x25, [x9]               // INTEGER e a seguir
     // tirar zero inicial do modulo (sinal DER)
     cbz     w24, 90f
@@ -2894,18 +3240,22 @@ tls_parse_leaf_spki:
     b.lt    91f                     // RSA < 2048 recusado
     cmp     w24, #512
     b.hi    91f
-    ldr     x9, =tls_rsa_n_ptr
+    adrp    x9, tls_rsa_n_ptr
+    add     x9, x9, :lo12:tls_rsa_n_ptr
     str     x23, [x9]
-    ldr     x9, =tls_rsa_n_len
+    adrp    x9, tls_rsa_n_len
+    add     x9, x9, :lo12:tls_rsa_n_len
     str     w24, [x9]
     mov     x0, x25
     mov     x1, x20
     bl      tls_der_tlv             // INTEGER e
     cmp     w0, #0x02
     b.ne    90f
-    ldr     x9, =tls_der_content
+    adrp    x9, tls_der_content
+    add     x9, x9, :lo12:tls_der_content
     ldr     x23, [x9]
-    ldr     x9, =tls_der_clen
+    adrp    x9, tls_der_clen
+    add     x9, x9, :lo12:tls_der_clen
     ldr     w24, [x9]
     cbz     w24, 90f
     ldrb    w9, [x23]
@@ -2916,21 +3266,26 @@ tls_parse_leaf_spki:
     b.lt    90f
     cmp     w24, #8
     b.hi    91f
-    ldr     x9, =tls_rsa_e_ptr
+    adrp    x9, tls_rsa_e_ptr
+    add     x9, x9, :lo12:tls_rsa_e_ptr
     str     x23, [x9]
-    ldr     x9, =tls_rsa_e_len
+    adrp    x9, tls_rsa_e_len
+    add     x9, x9, :lo12:tls_rsa_e_len
     str     w24, [x9]
     b       8f
 60: mov     w9, #4
-    ldr     x10, =tls_spki_alg
+    adrp    x10, tls_spki_alg
+    add     x10, x10, :lo12:tls_spki_alg
     str     w9, [x10]
     cmp     w24, #32
     b.ne    90f
-    ldr     x0, =tls_leaf_pub
+    adrp    x0, tls_leaf_pub
+    add     x0, x0, :lo12:tls_leaf_pub
     mov     x1, x23
     mov     x2, #32
     bl      tls_copy
-    ldr     x9, =tls_leaf_pub_len
+    adrp    x9, tls_leaf_pub_len
+    add     x9, x9, :lo12:tls_leaf_pub_len
     mov     w10, #32
     str     w10, [x9]
 8:  mov     w0, #0
@@ -2970,9 +3325,11 @@ tls_process_cv:
     bl      tls_rptr
     mov     x21, x0                 // assinatura
     // conteudo: 64 espacos || contexto || 00 || H(transcript)
-    ldr     x0, =tls_hash_buf
+    adrp    x0, tls_hash_buf
+    add     x0, x0, :lo12:tls_hash_buf
     bl      tls_transcript_hash
-    ldr     x22, =tls_cv_content
+    adrp    x22, tls_cv_content
+    add     x22, x22, :lo12:tls_cv_content
     mov     w9, #0
 1:  mov     w10, #0x20
     strb    w10, [x22, x9]
@@ -2980,19 +3337,24 @@ tls_process_cv:
     cmp     w9, #64
     b.lt    1b
     add     x0, x22, #64
-    ldr     x1, =tls_str_cv_context
+    adrp    x1, tls_str_cv_context
+    add     x1, x1, :lo12:tls_str_cv_context
     mov     x2, #33
     bl      tls_copy
     strb    wzr, [x22, #97]
     add     x0, x22, #98
-    ldr     x1, =tls_hash_buf
-    ldr     x9, =tls_hashlen
+    adrp    x1, tls_hash_buf
+    add     x1, x1, :lo12:tls_hash_buf
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w2, [x9]
     bl      tls_copy
-    ldr     x9, =tls_hashlen
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w23, [x9]
     add     w23, w23, #98           // conteudo len
-    ldr     x9, =tls_spki_alg
+    adrp    x9, tls_spki_alg
+    add     x9, x9, :lo12:tls_spki_alg
     ldr     w24, [x9]
     cmp     w19, #0x0403
     b.eq    40f
@@ -3011,10 +3373,13 @@ tls_process_cv:
     b.ne    91f
     mov     x0, x22
     mov     x1, x23
-    ldr     x2, =tls_hash_buf2
+    adrp    x2, tls_hash_buf2
+    add     x2, x2, :lo12:tls_hash_buf2
     bl      fs4_sha256
-    ldr     x0, =tls_leaf_pub
-    ldr     x1, =tls_hash_buf2
+    adrp    x0, tls_leaf_pub
+    add     x0, x0, :lo12:tls_leaf_pub
+    adrp    x1, tls_hash_buf2
+    add     x1, x1, :lo12:tls_hash_buf2
     mov     x2, #32
     mov     x3, x21
     mov     x4, x20
@@ -3024,10 +3389,13 @@ tls_process_cv:
     b.ne    91f
     mov     x0, x22
     mov     x1, x23
-    ldr     x2, =tls_hash_buf2
+    adrp    x2, tls_hash_buf2
+    add     x2, x2, :lo12:tls_hash_buf2
     bl      sha384_hash             // tls_crypto.S
-    ldr     x0, =tls_leaf_pub
-    ldr     x1, =tls_hash_buf2
+    adrp    x0, tls_leaf_pub
+    add     x0, x0, :lo12:tls_leaf_pub
+    adrp    x1, tls_hash_buf2
+    add     x1, x1, :lo12:tls_hash_buf2
     mov     x2, #48
     mov     x3, x21
     mov     x4, x20
@@ -3037,7 +3405,8 @@ tls_process_cv:
     b.ne    91f
     cmp     w20, #64
     b.ne    90f
-    ldr     x0, =tls_leaf_pub
+    adrp    x0, tls_leaf_pub
+    add     x0, x0, :lo12:tls_leaf_pub
     mov     x1, x22
     mov     x2, x23
     mov     x3, x21
@@ -3056,32 +3425,40 @@ tls_process_cv:
     b.eq    75f
     mov     x0, x22
     mov     x1, x23
-    ldr     x2, =tls_hash_buf2
+    adrp    x2, tls_hash_buf2
+    add     x2, x2, :lo12:tls_hash_buf2
     bl      crypto_sha512
     mov     w9, #64
     b       76f
 74: mov     x0, x22
     mov     x1, x23
-    ldr     x2, =tls_hash_buf2
+    adrp    x2, tls_hash_buf2
+    add     x2, x2, :lo12:tls_hash_buf2
     bl      fs4_sha256
     mov     w9, #32
     b       76f
 75: mov     x0, x22
     mov     x1, x23
-    ldr     x2, =tls_hash_buf2
+    adrp    x2, tls_hash_buf2
+    add     x2, x2, :lo12:tls_hash_buf2
     bl      sha384_hash
     mov     w9, #48
 76: str     w9, [sp, #64]          // hash_len = salt_len
-    ldr     x9, =tls_rsa_n_ptr
+    adrp    x9, tls_rsa_n_ptr
+    add     x9, x9, :lo12:tls_rsa_n_ptr
     ldr     x0, [x9]
-    ldr     x9, =tls_rsa_n_len
+    adrp    x9, tls_rsa_n_len
+    add     x9, x9, :lo12:tls_rsa_n_len
     ldr     w1, [x9]
-    ldr     x9, =tls_rsa_e_ptr
+    adrp    x9, tls_rsa_e_ptr
+    add     x9, x9, :lo12:tls_rsa_e_ptr
     ldr     x2, [x9]
-    ldr     x9, =tls_rsa_e_len
+    adrp    x9, tls_rsa_e_len
+    add     x9, x9, :lo12:tls_rsa_e_len
     ldr     w3, [x9]
     mov     x4, x21                 // assinatura
-    ldr     x5, =tls_hash_buf2       // digest
+    adrp    x5, tls_hash_buf2
+    add     x5, x5, :lo12:tls_hash_buf2       // digest
     mov     w6, w25                 // hash_id
     ldr     w7, [sp, #64]           // salt_len = hash_len
     bl      rsa_pss_verify          // tls_crypto.S
@@ -3108,7 +3485,8 @@ tls_verify_finished:
     mov     x19, x0
     bl      tls_rd_msg_body
     bl      tls_rremain
-    ldr     x9, =tls_hashlen
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w9, [x9]
     cmp     w0, w9
     b.ne    90f
@@ -3116,29 +3494,40 @@ tls_verify_finished:
     bl      tls_rptr
     mov     x21, x0                 // verify_data recebido
     // finished_key = Expand-Label(secret,"finished","",hl)
-    ldr     x9, =tls_hashlen
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w9, [x9]
     mov     x0, x19
-    ldr     x1, =tls_str_finished
-    ldr     x2, =tls_zeros
+    adrp    x1, tls_str_finished
+    add     x1, x1, :lo12:tls_str_finished
+    adrp    x2, tls_zeros
+    add     x2, x2, :lo12:tls_zeros
     mov     x3, #0
-    ldr     x4, =tls_fin_key
+    adrp    x4, tls_fin_key
+    add     x4, x4, :lo12:tls_fin_key
     mov     x5, x9
     bl      tls_expand_label
     cbnz    w0, 91f
-    ldr     x0, =tls_hash_buf
+    adrp    x0, tls_hash_buf
+    add     x0, x0, :lo12:tls_hash_buf
     bl      tls_transcript_hash
-    ldr     x0, =tls_fin_key
-    ldr     x9, =tls_hashlen
+    adrp    x0, tls_fin_key
+    add     x0, x0, :lo12:tls_fin_key
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w1, [x9]
-    ldr     x2, =tls_hash_buf
-    ldr     x9, =tls_hashlen
+    adrp    x2, tls_hash_buf
+    add     x2, x2, :lo12:tls_hash_buf
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w3, [x9]
-    ldr     x4, =tls_hash_buf2
+    adrp    x4, tls_hash_buf2
+    add     x4, x4, :lo12:tls_hash_buf2
     bl      tls_hmac
     cbnz    w0, 91f
     mov     x0, x21
-    ldr     x1, =tls_hash_buf2
+    adrp    x1, tls_hash_buf2
+    add     x1, x1, :lo12:tls_hash_buf2
     mov     x2, x20
     bl      tls_cmp_ct
     cbnz    w0, 92f
@@ -3162,13 +3551,16 @@ tls_send_client_finished:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x9, =tls_deadline
+    adrp    x9, tls_deadline
+    add     x9, x9, :lo12:tls_deadline
     ldr     x20, [x9]
-    ldr     x9, =tls_got_cr
+    adrp    x9, tls_got_cr
+    add     x9, x9, :lo12:tls_got_cr
     ldr     w9, [x9]
     cbz     w9, 2f
     // Certificate vazio: 0b 000004 00 000000
-    ldr     x21, =tls_tmp_buf
+    adrp    x21, tls_tmp_buf
+    add     x21, x21, :lo12:tls_tmp_buf
     mov     w9, #11
     strb    w9, [x21]
     strb    wzr, [x21, #1]
@@ -3189,26 +3581,36 @@ tls_send_client_finished:
     mov     x3, x20
     bl      tls_send_encrypted
     cbnz    w0, 99f
-2:  ldr     x9, =tls_hashlen
+2:  adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w19, [x9]
-    ldr     x0, =tls_sec_c_hs
-    ldr     x1, =tls_str_finished
-    ldr     x2, =tls_zeros
+    adrp    x0, tls_sec_c_hs
+    add     x0, x0, :lo12:tls_sec_c_hs
+    adrp    x1, tls_str_finished
+    add     x1, x1, :lo12:tls_str_finished
+    adrp    x2, tls_zeros
+    add     x2, x2, :lo12:tls_zeros
     mov     x3, #0
-    ldr     x4, =tls_fin_key
+    adrp    x4, tls_fin_key
+    add     x4, x4, :lo12:tls_fin_key
     mov     x5, x19
     bl      tls_expand_label
     cbnz    w0, 90f
-    ldr     x0, =tls_hash_buf
+    adrp    x0, tls_hash_buf
+    add     x0, x0, :lo12:tls_hash_buf
     bl      tls_transcript_hash
-    ldr     x0, =tls_fin_key
+    adrp    x0, tls_fin_key
+    add     x0, x0, :lo12:tls_fin_key
     mov     x1, x19
-    ldr     x2, =tls_hash_buf
+    adrp    x2, tls_hash_buf
+    add     x2, x2, :lo12:tls_hash_buf
     mov     x3, x19
-    ldr     x4, =tls_hash_buf2
+    adrp    x4, tls_hash_buf2
+    add     x4, x4, :lo12:tls_hash_buf2
     bl      tls_hmac
     cbnz    w0, 90f
-    ldr     x21, =tls_tmp_buf
+    adrp    x21, tls_tmp_buf
+    add     x21, x21, :lo12:tls_tmp_buf
     mov     w9, #20
     strb    w9, [x21]
     strb    wzr, [x21, #1]
@@ -3216,7 +3618,8 @@ tls_send_client_finished:
     strb    w9, [x21, #2]
     strb    w19, [x21, #3]
     add     x0, x21, #4
-    ldr     x1, =tls_hash_buf2
+    adrp    x1, tls_hash_buf2
+    add     x1, x1, :lo12:tls_hash_buf2
     mov     x2, x19
     bl      tls_copy
     add     x22, x19, #4            // mensagem len
@@ -3240,9 +3643,11 @@ tls_send_client_finished:
 // devolve w0=descricao. Quem chama decide o erro.
 tls_note_alert:
     ldrb    w9, [x0, #1]
-    ldr     x10, =tls_alert_recv
+    adrp    x10, tls_alert_recv
+    add     x10, x10, :lo12:tls_alert_recv
     str     w9, [x10]
-    ldr     x10, =tls_alert_recv_valid
+    adrp    x10, tls_alert_recv_valid
+    add     x10, x10, :lo12:tls_alert_recv_valid
     mov     w11, #1
     str     w11, [x10]
     mov     w0, w9
@@ -3297,15 +3702,19 @@ tls_check_hostname:
     ldrb    w10, [x19, x9]
     cmp     w10, #'.'
     b.eq    90f
-    ldr     x0, =tls_hostname
+    adrp    x0, tls_hostname
+    add     x0, x0, :lo12:tls_hostname
     mov     x1, x19
     mov     x2, x20
     bl      tls_copy
-    ldr     x9, =tls_hostname
+    adrp    x9, tls_hostname
+    add     x9, x9, :lo12:tls_hostname
     strb    wzr, [x9, x20]
-    ldr     x9, =tls_hostname_len
+    adrp    x9, tls_hostname_len
+    add     x9, x9, :lo12:tls_hostname_len
     str     w20, [x9]
-    ldr     x9, =tls_hostname_is_ip
+    adrp    x9, tls_hostname_is_ip
+    add     x9, x9, :lo12:tls_hostname_is_ip
     str     w21, [x9]
     mov     w0, #0
     b       99f
@@ -3318,15 +3727,18 @@ tls_check_hostname:
 tls_gen_ephemeral:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x30, [sp, #16]
-    ldr     x0, =tls_client_random
+    adrp    x0, tls_client_random
+    add     x0, x0, :lo12:tls_client_random
     mov     w1, #32
     bl      tls_entropy
     cbnz    w0, 99f
-    ldr     x0, =tls_session_id
+    adrp    x0, tls_session_id
+    add     x0, x0, :lo12:tls_session_id
     mov     w1, #32
     bl      tls_entropy
     cbnz    w0, 99f
-    ldr     x0, =tls_priv_x25519
+    adrp    x0, tls_priv_x25519
+    add     x0, x0, :lo12:tls_priv_x25519
     mov     w1, #32
     bl      tls_entropy
     cbnz    w0, 99f
@@ -3335,12 +3747,14 @@ tls_gen_ephemeral:
 1:  cmp     w19, #16
     b.ge    90f
     add     w19, w19, #1
-    ldr     x0, =tls_priv_p256
+    adrp    x0, tls_priv_p256
+    add     x0, x0, :lo12:tls_priv_p256
     mov     w1, #32
     bl      tls_entropy
     cbnz    w0, 99f
     // zero?
-    ldr     x9, =tls_priv_p256
+    adrp    x9, tls_priv_p256
+    add     x9, x9, :lo12:tls_priv_p256
     mov     w10, #0
     mov     w11, #0
 11: ldrb    w12, [x9, x11]
@@ -3350,8 +3764,10 @@ tls_gen_ephemeral:
     b.lt    11b
     cbz     w10, 1b
     // < n? comparar BE com a ordem da curva
-    ldr     x9, =tls_priv_p256
-    ldr     x10, =tls_p256_n
+    adrp    x9, tls_priv_p256
+    add     x9, x9, :lo12:tls_priv_p256
+    adrp    x10, tls_p256_n
+    add     x10, x10, :lo12:tls_p256_n
     mov     w11, #0
 12: cmp     w11, #32
     b.ge    1b                      // igual a n: repetir
@@ -3363,13 +3779,18 @@ tls_gen_ephemeral:
     add     w11, w11, #1
     b       12b
 2:  // publicas
-    ldr     x0, =tls_pub_x25519
-    ldr     x1, =tls_priv_x25519
-    ldr     x2, =tls_x25519_base
+    adrp    x0, tls_pub_x25519
+    add     x0, x0, :lo12:tls_pub_x25519
+    adrp    x1, tls_priv_x25519
+    add     x1, x1, :lo12:tls_priv_x25519
+    adrp    x2, tls_x25519_base
+    add     x2, x2, :lo12:tls_x25519_base
     bl      crypto_x25519
     cbnz    w0, 91f
-    ldr     x0, =tls_priv_p256
-    ldr     x1, =tls_pub_p256
+    adrp    x0, tls_priv_p256
+    add     x0, x0, :lo12:tls_priv_p256
+    adrp    x1, tls_pub_p256
+    add     x1, x1, :lo12:tls_pub_p256
     bl      p256_public             // tls_crypto.S
     cbnz    w0, 91f
     mov     w0, #0
@@ -3384,51 +3805,72 @@ tls_gen_ephemeral:
 // tls_reset_state: limpa estado de ligacao (nao entropia)
 tls_reset_state:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =tls_state
+    adrp    x0, tls_state
+    add     x0, x0, :lo12:tls_state
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =tls_last_err
+    adrp    x0, tls_last_err
+    add     x0, x0, :lo12:tls_last_err
     str     wzr, [x0]
-    ldr     x0, =tls_x509_err
+    adrp    x0, tls_x509_err
+    add     x0, x0, :lo12:tls_x509_err
     str     wzr, [x0]
-    ldr     x0, =tls_alert_recv_valid
+    adrp    x0, tls_alert_recv_valid
+    add     x0, x0, :lo12:tls_alert_recv_valid
     str     wzr, [x0]
-    ldr     x0, =tls_alert_sent
+    adrp    x0, tls_alert_sent
+    add     x0, x0, :lo12:tls_alert_sent
     mov     w1, #-1
     str     w1, [x0]
-    ldr     x0, =tls_suite
+    adrp    x0, tls_suite
+    add     x0, x0, :lo12:tls_suite
     str     wzr, [x0]
-    ldr     x0, =tls_hashlen
+    adrp    x0, tls_hashlen
+    add     x0, x0, :lo12:tls_hashlen
     mov     w1, #32
     str     w1, [x0]
-    ldr     x0, =tls_keylen
+    adrp    x0, tls_keylen
+    add     x0, x0, :lo12:tls_keylen
     mov     w1, #32
     str     w1, [x0]
-    ldr     x0, =tls_group
+    adrp    x0, tls_group
+    add     x0, x0, :lo12:tls_group
     str     wzr, [x0]
-    ldr     x0, =tls_hrr_done
+    adrp    x0, tls_hrr_done
+    add     x0, x0, :lo12:tls_hrr_done
     str     wzr, [x0]
-    ldr     x0, =tls_cookie_len
+    adrp    x0, tls_cookie_len
+    add     x0, x0, :lo12:tls_cookie_len
     str     wzr, [x0]
-    ldr     x0, =tls_transcript_len
+    adrp    x0, tls_transcript_len
+    add     x0, x0, :lo12:tls_transcript_len
     str     wzr, [x0]
-    ldr     x0, =tls_rx_off
+    adrp    x0, tls_rx_off
+    add     x0, x0, :lo12:tls_rx_off
     str     wzr, [x0]
-    ldr     x0, =tls_rx_len
+    adrp    x0, tls_rx_len
+    add     x0, x0, :lo12:tls_rx_len
     str     wzr, [x0]
-    ldr     x0, =tls_plain_off
+    adrp    x0, tls_plain_off
+    add     x0, x0, :lo12:tls_plain_off
     str     wzr, [x0]
-    ldr     x0, =tls_plain_avail
+    adrp    x0, tls_plain_avail
+    add     x0, x0, :lo12:tls_plain_avail
     str     wzr, [x0]
-    ldr     x0, =tls_hs_len
+    adrp    x0, tls_hs_len
+    add     x0, x0, :lo12:tls_hs_len
     str     wzr, [x0]
-    ldr     x0, =tls_alpn_len
+    adrp    x0, tls_alpn_len
+    add     x0, x0, :lo12:tls_alpn_len
     str     wzr, [x0]
-    ldr     x0, =tls_got_cr
+    adrp    x0, tls_got_cr
+    add     x0, x0, :lo12:tls_got_cr
     str     wzr, [x0]
-    ldr     x0, =tls_pending_ku
+    adrp    x0, tls_pending_ku
+    add     x0, x0, :lo12:tls_pending_ku
     str     wzr, [x0]
-    ldr     x0, =tls_ks_mask
+    adrp    x0, tls_ks_mask
+    add     x0, x0, :lo12:tls_ks_mask
     ldr     w1, [x0]
     cbnz    w1, 1f
     mov     w1, #3                  // omissao: os dois shares
@@ -3475,7 +3917,8 @@ tls_connect_inner:
     stp     x25, x30, [sp, #48]
     // ligacao TLS anterior aberta? fechar primeiro (connect);
     // upgrade com TLS ja ativo e erro de estado
-    ldr     x9, =tls_state
+    adrp    x9, tls_state
+    add     x9, x9, :lo12:tls_state
     ldr     w9, [x9]
     cmp     w9, #2
     b.ne    1f
@@ -3491,7 +3934,8 @@ tls_connect_inner:
     b.lt    91f                     // sem relogio: nao ligar
     mov     x0, #TLS_TIMEOUT_MS
     bl      tls_now_deadline
-    ldr     x9, =tls_deadline
+    adrp    x9, tls_deadline
+    add     x9, x9, :lo12:tls_deadline
     str     x0, [x9]
     mov     x23, x0                 // prazo handshake
     bl      tls_gen_ephemeral
@@ -3501,12 +3945,14 @@ tls_connect_inner:
     mov     w1, w20
     bl      tcp_connect
     cbnz    w0, 92f
-    ldr     x9, =tls_tcp_owned
+    adrp    x9, tls_tcp_owned
+    add     x9, x9, :lo12:tls_tcp_owned
     mov     w10, #1
     str     w10, [x9]
     // esperar TCP estabelecido
 2:  bl      net_poll
-    ldr     x9, =tcp_state
+    adrp    x9, tcp_state
+    add     x9, x9, :lo12:tcp_state
     ldr     w9, [x9]
     cmp     w9, #2
     b.eq    3f
@@ -3515,11 +3961,13 @@ tls_connect_inner:
     bl      tls_expired
     cbnz    w0, 93f
     b       2b
-21: ldr     x9, =tcp_state
+21: adrp    x9, tcp_state
+    add     x9, x9, :lo12:tcp_state
     ldr     w9, [x9]
     cmp     w9, #2
     b.ne    92f                     // upgrade sem TCP estabelecido
-    ldr     x9, =tls_tcp_owned
+    adrp    x9, tls_tcp_owned
+    add     x9, x9, :lo12:tls_tcp_owned
     mov     w10, #1
     str     w10, [x9]
 3:  mov     w0, #0
@@ -3530,7 +3978,8 @@ tls_connect_inner:
     bl      tls_wait_record
     cmp     w0, #1
     b.ne    90f                     // w0 = erro
-    ldr     x9, =tls_rec_type
+    adrp    x9, tls_rec_type
+    add     x9, x9, :lo12:tls_rec_type
     ldr     w24, [x9]
     cmp     w24, #20                // CCS: ignorar
     b.eq    41f
@@ -3557,58 +4006,73 @@ tls_connect_inner:
     cmp     w24, #0
     b.lt    90f
     // nada mais no buffer handshake alem do SH
-    ldr     x9, =tls_hs_len
+    adrp    x9, tls_hs_len
+    add     x9, x9, :lo12:tls_hs_len
     ldr     w9, [x9]
-    ldr     x10, =tls_hs_msg_len
+    adrp    x10, tls_hs_msg_len
+    add     x10, x10, :lo12:tls_hs_msg_len
     ldr     w10, [x10]
     cmp     w9, w10
     b.ne    94f
     cbz     w24, 5f                 // SH normal
     // --- HelloRetryRequest ---
-    ldr     x9, =tls_hrr_done
+    adrp    x9, tls_hrr_done
+    add     x9, x9, :lo12:tls_hrr_done
     ldr     w9, [x9]
     cbnz    w9, 95f                 // segundo HRR: ilegal
     mov     w9, #1
-    ldr     x10, =tls_hrr_done
+    adrp    x10, tls_hrr_done
+    add     x10, x10, :lo12:tls_hrr_done
     str     w9, [x10]
     // grupo escolhido nao pode ja ter share enviado
-    ldr     x9, =tls_hrr_group
+    adrp    x9, tls_hrr_group
+    add     x9, x9, :lo12:tls_hrr_group
     ldr     w9, [x9]
     cmp     w9, #TLS_GROUP_X25519
     b.eq    43f
     mov     w10, #2
     b       44f
 43: mov     w10, #1
-44: ldr     x9, =tls_ks_mask
+44: adrp    x9, tls_ks_mask
+    add     x9, x9, :lo12:tls_ks_mask
     ldr     w9, [x9]
     tst     w9, w10
     b.ne    95f
     // transcript = message_hash(H(CH1)) || HRR
-    ldr     x0, =tls_hash_buf
+    adrp    x0, tls_hash_buf
+    add     x0, x0, :lo12:tls_hash_buf
     bl      tls_transcript_hash
-    ldr     x9, =tls_transcript_len
+    adrp    x9, tls_transcript_len
+    add     x9, x9, :lo12:tls_transcript_len
     str     wzr, [x9]
-    ldr     x21, =tls_tmp_buf
+    adrp    x21, tls_tmp_buf
+    add     x21, x21, :lo12:tls_tmp_buf
     mov     w9, #254                // message_hash
     strb    w9, [x21]
     strb    wzr, [x21, #1]
     strb    wzr, [x21, #2]
-    ldr     x9, =tls_hashlen
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w9, [x9]
     strb    w9, [x21, #3]
     add     x0, x21, #4
-    ldr     x1, =tls_hash_buf
-    ldr     x9, =tls_hashlen
+    adrp    x1, tls_hash_buf
+    add     x1, x1, :lo12:tls_hash_buf
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w2, [x9]
     bl      tls_copy
-    ldr     x9, =tls_hashlen
+    adrp    x9, tls_hashlen
+    add     x9, x9, :lo12:tls_hashlen
     ldr     w9, [x9]
     add     x1, x9, #4
     mov     x0, x21
     bl      tls_transcript_add
     cbnz    w0, 90f
-    ldr     x0, =tls_hs_buf
-    ldr     x9, =tls_hs_msg_len
+    adrp    x0, tls_hs_buf
+    add     x0, x0, :lo12:tls_hs_buf
+    adrp    x9, tls_hs_msg_len
+    add     x9, x9, :lo12:tls_hs_msg_len
     ldr     w1, [x9]
     bl      tls_transcript_add      // HRR
     cbnz    w0, 90f
@@ -3625,8 +4089,10 @@ tls_connect_inner:
     mov     w0, #TLS_E_ALERT
     b       90f
 5:  // SH normal: transcript, ECDHE, chaves handshake
-    ldr     x0, =tls_hs_buf
-    ldr     x9, =tls_hs_msg_len
+    adrp    x0, tls_hs_buf
+    add     x0, x0, :lo12:tls_hs_buf
+    adrp    x9, tls_hs_msg_len
+    add     x9, x9, :lo12:tls_hs_msg_len
     ldr     w1, [x9]
     bl      tls_transcript_add
     cbnz    w0, 90f
@@ -3649,7 +4115,8 @@ tls_connect_inner:
     bl      tls_wait_record
     cmp     w0, #1
     b.ne    90f
-    ldr     x9, =tls_rec_type
+    adrp    x9, tls_rec_type
+    add     x9, x9, :lo12:tls_rec_type
     ldr     w9, [x9]
     cmp     w9, #20
     b.eq    62f                     // CCS dummy
@@ -3664,12 +4131,15 @@ tls_connect_inner:
     b.eq    64f                     // alerta cifrado
     cmp     w0, #22
     b.ne    94f                     // app data antes do Finished
-    ldr     x0, =tls_plain_buf
-    ldr     x9, =tls_plain_avail
+    adrp    x0, tls_plain_buf
+    add     x0, x0, :lo12:tls_plain_buf
+    adrp    x9, tls_plain_avail
+    add     x9, x9, :lo12:tls_plain_avail
     ldr     w1, [x9]
     bl      tls_hs_feed
     cbnz    w0, 90f
-    ldr     x9, =tls_plain_avail
+    adrp    x9, tls_plain_avail
+    add     x9, x9, :lo12:tls_plain_avail
     str     wzr, [x9]
     b       6b
 62: bl      tls_rec_payload
@@ -3683,11 +4153,13 @@ tls_connect_inner:
     bl      tls_consume_record
     mov     w0, #TLS_E_ALERT
     b       90f
-64: ldr     x9, =tls_plain_avail
+64: adrp    x9, tls_plain_avail
+    add     x9, x9, :lo12:tls_plain_avail
     ldr     w9, [x9]
     cmp     w9, #2
     b.ne    94f
-    ldr     x0, =tls_plain_buf
+    adrp    x0, tls_plain_buf
+    add     x0, x0, :lo12:tls_plain_buf
     bl      tls_note_alert
     mov     w0, #TLS_E_ALERT
     b       90f
@@ -3702,11 +4174,14 @@ tls_connect_inner:
     // etapa 3: Finished
     cmp     w25, #20
     b.ne    94f
-    ldr     x0, =tls_sec_s_hs
+    adrp    x0, tls_sec_s_hs
+    add     x0, x0, :lo12:tls_sec_s_hs
     bl      tls_verify_finished
     cbnz    w0, 90f
-    ldr     x0, =tls_hs_buf
-    ldr     x9, =tls_hs_msg_len
+    adrp    x0, tls_hs_buf
+    add     x0, x0, :lo12:tls_hs_buf
+    adrp    x9, tls_hs_msg_len
+    add     x9, x9, :lo12:tls_hs_msg_len
     ldr     w1, [x9]
     bl      tls_transcript_add
     cbnz    w0, 90f
@@ -3715,8 +4190,10 @@ tls_connect_inner:
     b       6b
 610: cmp     w25, #8                // encrypted_extensions
     b.ne    94f
-    ldr     x0, =tls_hs_buf
-    ldr     x9, =tls_hs_msg_len
+    adrp    x0, tls_hs_buf
+    add     x0, x0, :lo12:tls_hs_buf
+    adrp    x9, tls_hs_msg_len
+    add     x9, x9, :lo12:tls_hs_msg_len
     ldr     w1, [x9]
     bl      tls_transcript_add
     cbnz    w0, 90f
@@ -3729,8 +4206,10 @@ tls_connect_inner:
     b.eq    613f
     cmp     w25, #11               // certificate
     b.ne    94f
-    ldr     x0, =tls_hs_buf
-    ldr     x9, =tls_hs_msg_len
+    adrp    x0, tls_hs_buf
+    add     x0, x0, :lo12:tls_hs_buf
+    adrp    x9, tls_hs_msg_len
+    add     x9, x9, :lo12:tls_hs_msg_len
     ldr     w1, [x9]
     bl      tls_transcript_add
     cbnz    w0, 90f
@@ -3739,14 +4218,18 @@ tls_connect_inner:
     bl      tls_hs_consume
     mov     w24, #2
     b       6b
-613: ldr     x9, =tls_got_cr
+613: adrp    x9, tls_got_cr
+    add     x9, x9, :lo12:tls_got_cr
     ldr     w9, [x9]
     cbnz    w9, 94f                 // CR duplicado
     mov     w9, #1
-    ldr     x10, =tls_got_cr
+    adrp    x10, tls_got_cr
+    add     x10, x10, :lo12:tls_got_cr
     str     w9, [x10]
-    ldr     x0, =tls_hs_buf
-    ldr     x9, =tls_hs_msg_len
+    adrp    x0, tls_hs_buf
+    add     x0, x0, :lo12:tls_hs_buf
+    adrp    x9, tls_hs_msg_len
+    add     x9, x9, :lo12:tls_hs_msg_len
     ldr     w1, [x9]
     bl      tls_transcript_add
     cbnz    w0, 90f
@@ -3756,8 +4239,10 @@ tls_connect_inner:
     b.ne    94f
     bl      tls_process_cv           // transcript sem CV
     cbnz    w0, 90f
-    ldr     x0, =tls_hs_buf
-    ldr     x9, =tls_hs_msg_len
+    adrp    x0, tls_hs_buf
+    add     x0, x0, :lo12:tls_hs_buf
+    adrp    x9, tls_hs_msg_len
+    add     x9, x9, :lo12:tls_hs_msg_len
     ldr     w1, [x9]
     bl      tls_transcript_add
     cbnz    w0, 90f
@@ -3765,39 +4250,49 @@ tls_connect_inner:
     mov     w24, #3
     b       6b
 7:  // nada pendente no buffer handshake (NST usa chaves app)
-    ldr     x9, =tls_hs_len
+    adrp    x9, tls_hs_len
+    add     x9, x9, :lo12:tls_hs_len
     ldr     w9, [x9]
     cbnz    w9, 94f
     bl      tls_schedule_app
     cbnz    w0, 90f
     bl      tls_send_client_finished
     cbnz    w0, 90f
-    ldr     x0, =tls_sec_c_ap
+    adrp    x0, tls_sec_c_ap
+    add     x0, x0, :lo12:tls_sec_c_ap
     bl      tls_install_tx
     cbnz    w0, 96f
-    ldr     x0, =tls_sec_s_ap
+    adrp    x0, tls_sec_s_ap
+    add     x0, x0, :lo12:tls_sec_s_ap
     bl      tls_install_rx
     cbnz    w0, 96f
     // apagar segredos de handshake/master
-    ldr     x0, =tls_sec_hs
+    adrp    x0, tls_sec_hs
+    add     x0, x0, :lo12:tls_sec_hs
     mov     x1, #48
     bl      tls_zero
-    ldr     x0, =tls_sec_master
+    adrp    x0, tls_sec_master
+    add     x0, x0, :lo12:tls_sec_master
     mov     x1, #48
     bl      tls_zero
-    ldr     x0, =tls_sec_c_hs
+    adrp    x0, tls_sec_c_hs
+    add     x0, x0, :lo12:tls_sec_c_hs
     mov     x1, #48
     bl      tls_zero
-    ldr     x0, =tls_sec_s_hs
+    adrp    x0, tls_sec_s_hs
+    add     x0, x0, :lo12:tls_sec_s_hs
     mov     x1, #48
     bl      tls_zero
-    ldr     x0, =tls_sec_derived
+    adrp    x0, tls_sec_derived
+    add     x0, x0, :lo12:tls_sec_derived
     mov     x1, #48
     bl      tls_zero
-    ldr     x9, =tls_state
+    adrp    x9, tls_state
+    add     x9, x9, :lo12:tls_state
     mov     w10, #2
     str     w10, [x9]
-    ldr     x9, =tls_last_err
+    adrp    x9, tls_last_err
+    add     x9, x9, :lo12:tls_last_err
     str     wzr, [x9]
     mov     w0, #0
     b       99f
@@ -3807,9 +4302,11 @@ tls_connect_inner:
     bl      tls_fail
     b       99f
 91: mov     w0, #TLS_E_CLOCK
-    ldr     x9, =tls_last_err
+    adrp    x9, tls_last_err
+    add     x9, x9, :lo12:tls_last_err
     str     w0, [x9]
-    ldr     x9, =tls_state
+    adrp    x9, tls_state
+    add     x9, x9, :lo12:tls_state
     str     wzr, [x9]
     b       99f
 92: mov     w0, #TLS_E_TCP
@@ -3823,7 +4320,8 @@ tls_connect_inner:
 96: mov     w0, #TLS_E_CRYPTO
     b       90b
 97: mov     w0, #TLS_E_STATE
-    ldr     x9, =tls_last_err
+    adrp    x9, tls_last_err
+    add     x9, x9, :lo12:tls_last_err
     str     w0, [x9]
 99: ldp     x25, x30, [sp, #48]
     ldp     x23, x24, [sp, #32]
@@ -3841,7 +4339,8 @@ tls_send:
     stp     x23, x30, [sp, #32]
     mov     x19, x0
     mov     w20, w1
-    ldr     x9, =tls_state
+    adrp    x9, tls_state
+    add     x9, x9, :lo12:tls_state
     ldr     w9, [x9]
     cmp     w9, #2
     b.ne    90f
@@ -3852,7 +4351,8 @@ tls_send:
     bl      tls_now_deadline
     mov     x21, x0                 // prazo
     // KeyUpdate pendente (pedido do servidor) sai primeiro
-    ldr     x9, =tls_pending_ku
+    adrp    x9, tls_pending_ku
+    add     x9, x9, :lo12:tls_pending_ku
     ldr     w9, [x9]
     cbz     w9, 1f
     mov     w0, #0
@@ -3862,7 +4362,8 @@ tls_send:
 1:  mov     w22, #0                 // enviados
 2:  cmp     w22, w20
     b.ge    8f
-    ldr     x9, =tls_tx_records
+    adrp    x9, tls_tx_records
+    add     x9, x9, :lo12:tls_tx_records
     ldr     x9, [x9]
     mov     x10, #1048576           // 2^20 registos/chave
     cmp     x9, x10
@@ -3886,7 +4387,8 @@ tls_send:
 8:  mov     w0, w20
     b       99f
 90: mov     w0, #TLS_E_STATE
-    ldr     x9, =tls_last_err
+    adrp    x9, tls_last_err
+    add     x9, x9, :lo12:tls_last_err
     str     w0, [x9]
     b       99f
 91: mov     w19, w0
@@ -3925,14 +4427,17 @@ tls_process_post_hs:
     b.hi    90f
     mov     w20, w0                 // update_requested
     bl      tls_hs_consume
-    ldr     x0, =tls_sec_s_ap
+    adrp    x0, tls_sec_s_ap
+    add     x0, x0, :lo12:tls_sec_s_ap
     bl      tls_rotate_secret
     cbnz    w0, 91f
-    ldr     x0, =tls_sec_s_ap
+    adrp    x0, tls_sec_s_ap
+    add     x0, x0, :lo12:tls_sec_s_ap
     bl      tls_install_rx
     cbnz    w0, 91f
     cbz     w20, 1b
-    ldr     x9, =tls_pending_ku     // responder no proximo send
+    adrp    x9, tls_pending_ku
+    add     x9, x9, :lo12:tls_pending_ku     // responder no proximo send
     mov     w10, #1
     str     w10, [x9]
     b       1b
@@ -3956,32 +4461,39 @@ tls_recv:
     b.le    97f
     mov     w21, #0                 // registos processados
 1:  // claro em fila?
-    ldr     x9, =tls_plain_avail
+    adrp    x9, tls_plain_avail
+    add     x9, x9, :lo12:tls_plain_avail
     ldr     w22, [x9]
     cbz     w22, 2f
     cmp     w22, w20
     b.le    11f
     mov     w22, w20
-11: ldr     x9, =tls_plain_off
+11: adrp    x9, tls_plain_off
+    add     x9, x9, :lo12:tls_plain_off
     ldr     w23, [x9]
     mov     x0, x19
-    ldr     x1, =tls_plain_buf
+    adrp    x1, tls_plain_buf
+    add     x1, x1, :lo12:tls_plain_buf
     add     x1, x1, w23, uxtw
     mov     x2, x22
     bl      tls_copy
     add     w23, w23, w22
-    ldr     x9, =tls_plain_off
+    adrp    x9, tls_plain_off
+    add     x9, x9, :lo12:tls_plain_off
     str     w23, [x9]
-    ldr     x9, =tls_plain_avail
+    adrp    x9, tls_plain_avail
+    add     x9, x9, :lo12:tls_plain_avail
     ldr     w10, [x9]
     sub     w10, w10, w22
     str     w10, [x9]
     cbnz    w10, 12f
-    ldr     x9, =tls_plain_off
+    adrp    x9, tls_plain_off
+    add     x9, x9, :lo12:tls_plain_off
     str     wzr, [x9]
 12: mov     w0, w22
     b       99f
-2:  ldr     x9, =tls_state
+2:  adrp    x9, tls_state
+    add     x9, x9, :lo12:tls_state
     ldr     w9, [x9]
     cmp     w9, #2
     b.ne    97f                     // fechado/erro/sem ligacao
@@ -3999,7 +4511,8 @@ tls_recv:
     b.lt    95f                     // EOF sem close_notify
     b       96f                      // nada por agora
 3:  add     w21, w21, #1
-    ldr     x9, =tls_rec_type
+    adrp    x9, tls_rec_type
+    add     x9, x9, :lo12:tls_rec_type
     ldr     w22, [x9]
     cmp     w22, #23
     b.eq    4f
@@ -4020,33 +4533,41 @@ tls_recv:
     cmp     w0, #22
     b.eq    7f                       // NST/KeyUpdate
     // alerta cifrado
-    ldr     x9, =tls_plain_avail
+    adrp    x9, tls_plain_avail
+    add     x9, x9, :lo12:tls_plain_avail
     ldr     w9, [x9]
     cmp     w9, #2
     b.ne    94f
-    ldr     x0, =tls_plain_buf
+    adrp    x0, tls_plain_buf
+    add     x0, x0, :lo12:tls_plain_buf
     bl      tls_note_alert
     mov     w22, w0
-    ldr     x9, =tls_plain_avail
+    adrp    x9, tls_plain_avail
+    add     x9, x9, :lo12:tls_plain_avail
     str     wzr, [x9]
 6:  cmp     w22, #TLS_AL_CLOSE
     b.ne    93f
     // close_notify limpo
-    ldr     x9, =tls_state
+    adrp    x9, tls_state
+    add     x9, x9, :lo12:tls_state
     mov     w10, #3
     str     w10, [x9]
     bl      tcp_close
-    ldr     x9, =tls_tcp_owned
+    adrp    x9, tls_tcp_owned
+    add     x9, x9, :lo12:tls_tcp_owned
     str     wzr, [x9]
     bl      tls_wipe_secrets
     mov     w0, #-1
     b       99f
-7:  ldr     x0, =tls_plain_buf
-    ldr     x9, =tls_plain_avail
+7:  adrp    x0, tls_plain_buf
+    add     x0, x0, :lo12:tls_plain_buf
+    adrp    x9, tls_plain_avail
+    add     x9, x9, :lo12:tls_plain_avail
     ldr     w1, [x9]
     bl      tls_hs_feed
     cbnz    w0, 90f
-    ldr     x9, =tls_plain_avail
+    adrp    x9, tls_plain_avail
+    add     x9, x9, :lo12:tls_plain_avail
     str     wzr, [x9]
     bl      tls_process_post_hs
     cbnz    w0, 90f
@@ -4057,13 +4578,16 @@ tls_recv:
     mov     w0, #-1
     b       99f
 93: mov     w0, #TLS_E_ALERT
-    ldr     x9, =tls_last_err
+    adrp    x9, tls_last_err
+    add     x9, x9, :lo12:tls_last_err
     str     w0, [x9]
     bl      tcp_close
-    ldr     x9, =tls_tcp_owned
+    adrp    x9, tls_tcp_owned
+    add     x9, x9, :lo12:tls_tcp_owned
     str     wzr, [x9]
     bl      tls_wipe_secrets
-    ldr     x9, =tls_state
+    adrp    x9, tls_state
+    add     x9, x9, :lo12:tls_state
     mov     w10, #4
     str     w10, [x9]
     mov     w0, #-1
@@ -4083,56 +4607,69 @@ tls_recv:
 // tls_close: close_notify (se aberto) + tcp_close
 tls_close:
     stp     x19, x30, [sp, #-16]!
-    ldr     x9, =tls_state
+    adrp    x9, tls_state
+    add     x9, x9, :lo12:tls_state
     ldr     w19, [x9]
     cbz     w19, 8f
     cmp     w19, #2
     b.ne    1f
     mov     w0, #TLS_AL_CLOSE
     bl      tls_send_alert
-1:  ldr     x9, =tls_tcp_owned
+1:  adrp    x9, tls_tcp_owned
+    add     x9, x9, :lo12:tls_tcp_owned
     ldr     w9, [x9]
     cbz     w9, 2f
     bl      tcp_close
-    ldr     x9, =tls_tcp_owned
+    adrp    x9, tls_tcp_owned
+    add     x9, x9, :lo12:tls_tcp_owned
     str     wzr, [x9]
 2:  bl      tls_wipe_secrets
-    ldr     x9, =tls_state
+    adrp    x9, tls_state
+    add     x9, x9, :lo12:tls_state
     str     wzr, [x9]
-    ldr     x9, =tls_plain_avail
+    adrp    x9, tls_plain_avail
+    add     x9, x9, :lo12:tls_plain_avail
     str     wzr, [x9]
-    ldr     x9, =tls_hs_len
+    adrp    x9, tls_hs_len
+    add     x9, x9, :lo12:tls_hs_len
     str     wzr, [x9]
-    ldr     x9, =tls_rx_off
+    adrp    x9, tls_rx_off
+    add     x9, x9, :lo12:tls_rx_off
     str     wzr, [x9]
-    ldr     x9, =tls_rx_len
+    adrp    x9, tls_rx_len
+    add     x9, x9, :lo12:tls_rx_len
     str     wzr, [x9]
 8:  mov     w0, #0
     ldp     x19, x30, [sp], #16
     ret
 
 tls_last_error:
-    ldr     x0, =tls_last_err
+    adrp    x0, tls_last_err
+    add     x0, x0, :lo12:tls_last_err
     ldr     w0, [x0]
     ret
 
 tls_last_alert:
-    ldr     x0, =tls_alert_recv_valid
+    adrp    x0, tls_alert_recv_valid
+    add     x0, x0, :lo12:tls_alert_recv_valid
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =tls_alert_recv
+    adrp    x0, tls_alert_recv
+    add     x0, x0, :lo12:tls_alert_recv
     ldr     w0, [x0]
     ret
 1:  mov     w0, #-1
     ret
 
 tls_get_state:
-    ldr     x0, =tls_state
+    adrp    x0, tls_state
+    add     x0, x0, :lo12:tls_state
     ldr     w0, [x0]
     ret
 
 tls_get_suite:
-    ldr     x0, =tls_suite
+    adrp    x0, tls_suite
+    add     x0, x0, :lo12:tls_suite
     ldr     w0, [x0]
     ret
 
@@ -4142,7 +4679,8 @@ tls_alpn:
     str     x30, [sp, #16]
     mov     x19, x0
     mov     w20, w1
-    ldr     x9, =tls_alpn_len
+    adrp    x9, tls_alpn_len
+    add     x9, x9, :lo12:tls_alpn_len
     ldr     w9, [x9]
     cmp     w20, w9
     b.le    1f
@@ -4150,7 +4688,8 @@ tls_alpn:
 1:  cmp     w20, #0
     b.le    2f
     mov     x0, x19
-    ldr     x1, =tls_alpn_buf
+    adrp    x1, tls_alpn_buf
+    add     x1, x1, :lo12:tls_alpn_buf
     mov     x2, x20
     bl      tls_copy
     mov     w0, w20
@@ -4164,7 +4703,8 @@ tls_alpn:
 tls_key_update:
     stp     x19, x30, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x9, =tls_state
+    adrp    x9, tls_state
+    add     x9, x9, :lo12:tls_state
     ldr     w9, [x9]
     cmp     w9, #2
     b.ne    90f
@@ -4186,7 +4726,8 @@ tls_key_update:
     ret
 
 tls_last_x509_error:
-    ldr     x0, =tls_x509_err
+    adrp    x0, tls_x509_err
+    add     x0, x0, :lo12:tls_x509_err
     ldr     w0, [x0]
     ret
 
@@ -4200,11 +4741,13 @@ tls_set_alpn:
     b.hi    90f
     cbz     x20, 1f
     cbz     x19, 90f
-    ldr     x0, =tls_alpn_offer
+    adrp    x0, tls_alpn_offer
+    add     x0, x0, :lo12:tls_alpn_offer
     mov     x1, x19
     mov     x2, x20
     bl      tls_copy
-1:  ldr     x9, =tls_alpn_offer_len
+1:  adrp    x9, tls_alpn_offer_len
+    add     x9, x9, :lo12:tls_alpn_offer_len
     str     w20, [x9]
     mov     w0, #0
     b       99f

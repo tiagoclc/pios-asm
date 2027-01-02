@@ -114,7 +114,8 @@ tb_highlight:
     mov     w1, #3
     mov     w3, #24             // TOPBAR_H - 6
     mov     w4, #7              // raio
-    ldr     w5, =GUI_WHITE
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     b       blend_rounded_rect
 
 // tb_poly: w0=cx w1=cor x2=pontos w3=n pontos (>=2)
@@ -151,8 +152,10 @@ tb_poly_done:
 // tb_slash: w0=cx. Traco diagonal coral de "indisponivel"
 // por cima do icone esmaecido.
 tb_slash:
-    ldr     w1, =GUI_CLOSE
-    ldr     x2, =tb_pts_slash
+    movz    w1, #20285
+    movk    w1, #217, lsl #16
+    adrp    x2, tb_pts_slash
+    add     x2, x2, :lo12:tb_pts_slash
     mov     w3, #2
     b       tb_poly
 
@@ -163,12 +166,14 @@ tb_icon_bt:
     str     x30, [sp, #16]
     mov     w19, w0
     mov     w20, w1
-    ldr     x2, =tb_pts_bt_haste
+    adrp    x2, tb_pts_bt_haste
+    add     x2, x2, :lo12:tb_pts_bt_haste
     mov     w3, #2
     bl      tb_poly             // w0=cx w1=cor ja estao
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =tb_pts_bt_runa
+    adrp    x2, tb_pts_bt_runa
+    add     x2, x2, :lo12:tb_pts_bt_runa
     mov     w3, #5
     bl      tb_poly
     ldr     x30, [sp, #16]
@@ -181,17 +186,20 @@ tb_icon_wifi:
     str     x30, [sp, #16]
     mov     w19, w0
     mov     w20, w1
-    ldr     x2, =tb_pts_wifi3
+    adrp    x2, tb_pts_wifi3
+    add     x2, x2, :lo12:tb_pts_wifi3
     mov     w3, #6
     bl      tb_poly
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =tb_pts_wifi2
+    adrp    x2, tb_pts_wifi2
+    add     x2, x2, :lo12:tb_pts_wifi2
     mov     w3, #5
     bl      tb_poly
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =tb_pts_wifi1
+    adrp    x2, tb_pts_wifi1
+    add     x2, x2, :lo12:tb_pts_wifi1
     mov     w3, #4
     bl      tb_poly
     mov     w0, w19
@@ -210,7 +218,8 @@ tb_icon_lan:
     str     x30, [sp, #16]
     mov     w19, w0
     mov     w20, w1
-    ldr     x2, =tb_pts_lan_cabo
+    adrp    x2, tb_pts_lan_cabo
+    add     x2, x2, :lo12:tb_pts_lan_cabo
     mov     w3, #3
     bl      tb_poly             // cabo primeiro, corpo cobre a juncao
     // pinos: tres retangulos 2x4 em y=7..10
@@ -244,7 +253,8 @@ tb_icon_lan:
     mov     w1, #14
     mov     w2, #8
     mov     w3, #3
-    ldr     w4, =GUI_TASKBAR
+    movz    w4, #12350
+    movk    w4, #9, lsl #16
     bl      fill_rect
     ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
@@ -289,34 +299,41 @@ tb_vol_ondas:
     cbnz    w21, tb_vol_som
     // mudo: X coral a direita do alto-falante
     mov     w0, w19
-    ldr     w1, =GUI_CLOSE
-    ldr     x2, =tb_pts_vol_x1
+    movz    w1, #20285
+    movk    w1, #217, lsl #16
+    adrp    x2, tb_pts_vol_x1
+    add     x2, x2, :lo12:tb_pts_vol_x1
     mov     w3, #2
     bl      tb_poly
     mov     w0, w19
-    ldr     w1, =GUI_CLOSE
-    ldr     x2, =tb_pts_vol_x2
+    movz    w1, #20285
+    movk    w1, #217, lsl #16
+    adrp    x2, tb_pts_vol_x2
+    add     x2, x2, :lo12:tb_pts_vol_x2
     mov     w3, #2
     bl      tb_poly
     b       tb_vol_done
 tb_vol_som:
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =tb_pts_vol1
+    adrp    x2, tb_pts_vol1
+    add     x2, x2, :lo12:tb_pts_vol1
     mov     w3, #3
     bl      tb_poly
     cmp     w21, #34
     b.lt    tb_vol_done
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =tb_pts_vol2
+    adrp    x2, tb_pts_vol2
+    add     x2, x2, :lo12:tb_pts_vol2
     mov     w3, #5
     bl      tb_poly
     cmp     w21, #67
     b.lt    tb_vol_done
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =tb_pts_vol3
+    adrp    x2, tb_pts_vol3
+    add     x2, x2, :lo12:tb_pts_vol3
     mov     w3, #5
     bl      tb_poly
 tb_vol_done:
@@ -336,37 +353,47 @@ topbar_draw:
     str     x30, [sp, #80]
     // guarda offset/clip do chamador ([sp,#88..#112]) e
     // desenha em coordenadas absolutas do ecra
-    ldr     x9, =draw_off_x
+    adrp    x9, draw_off_x
+    add     x9, x9, :lo12:draw_off_x
     ldr     w10, [x9]
     str     w10, [sp, #88]
-    ldr     x9, =draw_off_y
+    adrp    x9, draw_off_y
+    add     x9, x9, :lo12:draw_off_y
     ldr     w10, [x9]
     str     w10, [sp, #92]
-    ldr     x9, =clip_on
+    adrp    x9, clip_on
+    add     x9, x9, :lo12:clip_on
     ldr     w10, [x9]
     str     w10, [sp, #96]
-    ldr     x9, =clip_x0
+    adrp    x9, clip_x0
+    add     x9, x9, :lo12:clip_x0
     ldr     w10, [x9]
     str     w10, [sp, #100]
-    ldr     x9, =clip_y0
+    adrp    x9, clip_y0
+    add     x9, x9, :lo12:clip_y0
     ldr     w10, [x9]
     str     w10, [sp, #104]
-    ldr     x9, =clip_x1
+    adrp    x9, clip_x1
+    add     x9, x9, :lo12:clip_x1
     ldr     w10, [x9]
     str     w10, [sp, #108]
-    ldr     x9, =clip_y1
+    adrp    x9, clip_y1
+    add     x9, x9, :lo12:clip_y1
     ldr     w10, [x9]
     str     w10, [sp, #112]
     bl      clip_set_full
 
     SCR_W   w19                 // largura do ecra
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w0, [x0]
-    ldr     x1, =mouse_y
+    adrp    x1, mouse_y
+    add     x1, x1, :lo12:mouse_y
     ldr     w1, [x1]
     bl      topbar_hit
     mov     w20, w0             // id sob o mouse, ou -1
-    ldr     x0, =topbar_menu_id
+    adrp    x0, topbar_menu_id
+    add     x0, x0, :lo12:topbar_menu_id
     ldr     w21, [x0]           // id do menu aberto, ou -1
 
     // fundo translucido escuro em toda a largura
@@ -374,7 +401,8 @@ topbar_draw:
     mov     w1, #0
     mov     w2, w19
     mov     w3, #TOPBAR_H
-    ldr     w4, =GUI_TASKBAR
+    movz    w4, #12350
+    movk    w4, #9, lsl #16
     mov     w5, #170
     bl      blend_rect
     // linha inferior subtil de 1px
@@ -382,14 +410,17 @@ topbar_draw:
     mov     w1, #29             // TOPBAR_H - 1
     mov     w2, w19
     mov     w3, #1
-    ldr     w4, =GUI_TEAL_L
+    movz    w4, #28810
+    movk    w4, #23, lsl #16
     mov     w5, #140
     bl      blend_rect
     // nome do sistema a esquerda
     mov     w0, #12
     mov     w1, #9
-    ldr     x2, =tb_str_nome
-    ldr     w3, =GUI_WHITE
+    adrp    x2, tb_str_nome
+    add     x2, x2, :lo12:tb_str_nome
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      draw_text_small
 
     // icones TB_BT..TB_VOL
@@ -442,10 +473,12 @@ tb_draw_est_ok:
 tb_draw_cor_vol:
     cbnz    w24, tb_draw_cor_branco
 tb_draw_cor_muted:
-    ldr     w25, =GUI_MUTED
+    movz    w25, #47294
+    movk    w25, #159, lsl #16
     b       tb_draw_icone
 tb_draw_cor_branco:
-    ldr     w25, =GUI_WHITE
+    movz    w25, #65535
+    movk    w25, #255, lsl #16
 tb_draw_icone:
     mov     w0, w26
     mov     w1, w25
@@ -495,9 +528,11 @@ tb_clock_fundo:
     mov     w1, #TB_CLOCK_W
     bl      tb_highlight
 tb_clock_texto:
-    ldr     x0, =tb_clock_buf
+    adrp    x0, tb_clock_buf
+    add     x0, x0, :lo12:tb_clock_buf
     bl      topbar_clock_text   // "HH:MM:SS" no buffer
-    ldr     x0, =tb_clock_buf
+    adrp    x0, tb_clock_buf
+    add     x0, x0, :lo12:tb_clock_buf
     bl      text_width
     mov     w24, w0             // largura do texto
     mov     w0, #TB_CLOCK_W
@@ -505,31 +540,40 @@ tb_clock_texto:
     asr     w0, w0, #1
     add     w0, w0, w23         // centrado no slot
     mov     w1, #7
-    ldr     x2, =tb_clock_buf
-    ldr     w3, =GUI_WHITE
+    adrp    x2, tb_clock_buf
+    add     x2, x2, :lo12:tb_clock_buf
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      draw_text_t
 
     // repoe offset/clip do chamador
     ldr     w10, [sp, #88]
-    ldr     x9, =draw_off_x
+    adrp    x9, draw_off_x
+    add     x9, x9, :lo12:draw_off_x
     str     w10, [x9]
     ldr     w10, [sp, #92]
-    ldr     x9, =draw_off_y
+    adrp    x9, draw_off_y
+    add     x9, x9, :lo12:draw_off_y
     str     w10, [x9]
     ldr     w10, [sp, #96]
-    ldr     x9, =clip_on
+    adrp    x9, clip_on
+    add     x9, x9, :lo12:clip_on
     str     w10, [x9]
     ldr     w10, [sp, #100]
-    ldr     x9, =clip_x0
+    adrp    x9, clip_x0
+    add     x9, x9, :lo12:clip_x0
     str     w10, [x9]
     ldr     w10, [sp, #104]
-    ldr     x9, =clip_y0
+    adrp    x9, clip_y0
+    add     x9, x9, :lo12:clip_y0
     str     w10, [x9]
     ldr     w10, [sp, #108]
-    ldr     x9, =clip_x1
+    adrp    x9, clip_x1
+    add     x9, x9, :lo12:clip_x1
     str     w10, [x9]
     ldr     w10, [sp, #112]
-    ldr     x9, =clip_y1
+    adrp    x9, clip_y1
+    add     x9, x9, :lo12:clip_y1
     str     w10, [x9]
 
     ldr     x30, [sp, #80]

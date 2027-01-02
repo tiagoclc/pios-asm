@@ -83,20 +83,23 @@ us_streq:
 
 // us_rec: w0=indice -> x0=ptr registo
 us_rec:
-    ldr     x1, =users_table
+    adrp    x1, users_table
+    add     x1, x1, :lo12:users_table
     mov     w2, #US_REC
     mul     w0, w0, w2
     add     x0, x1, w0, uxtw
     ret
 
 us_fail:                            // w0=codigo -> w0=-1
-    ldr     x1, =users_last_error
+    adrp    x1, users_last_error
+    add     x1, x1, :lo12:users_last_error
     str     w0, [x1]
     mov     w0, #-1
     ret
 
 users_count:
-    ldr     x0, =users_n
+    adrp    x0, users_n
+    add     x0, x0, :lo12:users_n
     ldr     w0, [x0]
     ret
 
@@ -104,7 +107,10 @@ users_load:
     cmp     w1, #512
     b.lo    9f
     ldr     x2, [x0]
-    ldr     x3, =0x31305355534F4950   // "PIOSUS01"
+    movz    x3, #18768   // "PIOSUS01"
+    movk    x3, #21327, lsl #16
+    movk    x3, #21333, lsl #32
+    movk    x3, #12592, lsl #48
     cmp     x2, x3
     b.ne    9f
     ldr     w2, [x0, #8]            // versao
@@ -119,7 +125,8 @@ users_load:
     cmp     w1, w3
     b.lo    9f
     add     x0, x0, #512
-    ldr     x1, =users_table
+    adrp    x1, users_table
+    add     x1, x1, :lo12:users_table
     mov     w3, #US_REC
     mul     w3, w2, w3
     cbz     w3, 2f
@@ -127,7 +134,8 @@ users_load:
     strb    w4, [x1], #1
     subs    w3, w3, #1
     b.ne    1b
-2:  ldr     x0, =users_n
+2:  adrp    x0, users_n
+    add     x0, x0, :lo12:users_n
     str     w2, [x0]
     mov     w0, w2
     ret
@@ -140,7 +148,8 @@ users_find:
     str     x30, [sp, #24]
     mov     x19, x0
     mov     w20, #0
-1:  ldr     x0, =users_n
+1:  adrp    x0, users_n
+    add     x0, x0, :lo12:users_n
     ldr     w0, [x0]
     cmp     w20, w0
     b.ge    9f
@@ -184,13 +193,16 @@ users_login:
     bl      fs4_ct_equal
     cbz     w0, login_errada
     ldrh    w0, [x22]
-    ldr     x1, =session_uid
+    adrp    x1, session_uid
+    add     x1, x1, :lo12:session_uid
     str     w0, [x1]
     ldrb    w0, [x22, #2]
-    ldr     x1, =session_role
+    adrp    x1, session_role
+    add     x1, x1, :lo12:session_role
     str     w0, [x1]
     add     x0, x22, #4
-    ldr     x1, =session_name
+    adrp    x1, session_name
+    add     x1, x1, :lo12:session_name
     mov     w2, #32
 1:  ldrb    w3, [x0], #1
     strb    w3, [x1], #1
@@ -214,22 +226,27 @@ login_ret:
     ret
 
 users_logout:
-    ldr     x0, =session_uid
+    adrp    x0, session_uid
+    add     x0, x0, :lo12:session_uid
     mov     w1, #-1
     str     w1, [x0]
-    ldr     x0, =session_role
+    adrp    x0, session_role
+    add     x0, x0, :lo12:session_role
     str     wzr, [x0]
-    ldr     x0, =session_name
+    adrp    x0, session_name
+    add     x0, x0, :lo12:session_name
     strb    wzr, [x0]
     ret
 
 // us_actor_admin: w0=1 se sessao admin/guard
 us_actor_admin:
-    ldr     x0, =session_uid
+    adrp    x0, session_uid
+    add     x0, x0, :lo12:session_uid
     ldr     w0, [x0]
     cmp     w0, #0
     b.lt    9f
-    ldr     x0, =session_role
+    adrp    x0, session_role
+    add     x0, x0, :lo12:session_role
     ldr     w0, [x0]
     cmp     w0, #1
     cset    w0, ge
@@ -265,14 +282,16 @@ users_create:
     bl      users_find
     cmp     w0, #0
     b.ge    uc_existe
-    ldr     x0, =users_n
+    adrp    x0, users_n
+    add     x0, x0, :lo12:users_n
     ldr     w0, [x0]
     cmp     w0, #US_MAX
     b.ge    uc_cheia
     // novo uid = maior uid + 1
     mov     w1, #0                  // maior
     mov     w2, #0                  // i
-1:  ldr     x0, =users_n
+1:  adrp    x0, users_n
+    add     x0, x0, :lo12:users_n
     ldr     w0, [x0]
     cmp     w2, w0
     b.ge    2f
@@ -288,7 +307,8 @@ users_create:
     b       1b
 2:  add     w1, w1, #1              // uid novo
     str     w1, [sp, #56]
-    ldr     x0, =users_n
+    adrp    x0, users_n
+    add     x0, x0, :lo12:users_n
     ldr     w0, [x0]
     bl      us_rec                  // registo novo em x0
     mov     x9, x0
@@ -330,7 +350,8 @@ users_create:
     ldr     x4, [sp, #64]
     add     x4, x4, #92
     bl      fs4_pass_hash
-    ldr     x0, =users_n
+    adrp    x0, users_n
+    add     x0, x0, :lo12:users_n
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -374,7 +395,8 @@ users_delete:
     cmp     w1, #2
     b.eq    ud_protegido            // guard nunca se exclui
     ldrh    w1, [x0]
-    ldr     x2, =session_uid
+    adrp    x2, session_uid
+    add     x2, x2, :lo12:session_uid
     ldr     w2, [x2]
     cmp     w1, w2
     b.eq    ud_protegido            // nem a propria conta
@@ -383,7 +405,8 @@ users_delete:
     bl      us_rec
     mov     x1, x0                  // destino
     add     x2, x0, #US_REC         // origem
-    ldr     x3, =users_n
+    adrp    x3, users_n
+    add     x3, x3, :lo12:users_n
     ldr     w3, [x3]
     sub     w3, w3, w20
     sub     w3, w3, #1
@@ -394,7 +417,8 @@ users_delete:
     strb    w4, [x1], #1
     subs    w3, w3, #1
     b.ne    1b
-2:  ldr     x0, =users_n
+2:  adrp    x0, users_n
+    add     x0, x0, :lo12:users_n
     ldr     w1, [x0]
     sub     w1, w1, #1
     str     w1, [x0]
@@ -434,14 +458,16 @@ users_set_password:
     bl      us_rec
     mov     x9, x0                  // registo alvo
     str     x9, [sp, #48]
-    ldr     x0, =session_uid
+    adrp    x0, session_uid
+    add     x0, x0, :lo12:session_uid
     ldr     w0, [x0]
     cmp     w0, #0
     b.lt    usp_perm
     ldrh    w1, [x9]
     cmp     w0, w1
     b.eq    usp_ok                  // propria conta
-    ldr     x0, =session_role
+    adrp    x0, session_role
+    add     x0, x0, :lo12:session_role
     ldr     w0, [x0]
     cmp     w0, #2
     b.eq    usp_ok                  // guard: qualquer conta
@@ -494,17 +520,21 @@ users_serialize:
 1:  strb    wzr, [x1], #1
     subs    w2, w2, #1
     b.ne    1b
-    ldr     x2, =str_us_magic
+    adrp    x2, str_us_magic
+    add     x2, x2, :lo12:str_us_magic
     ldr     x3, [x2]
     str     x3, [x0]
     mov     w2, #1
     str     w2, [x0, #8]
-    ldr     x2, =users_n
+    adrp    x2, users_n
+    add     x2, x2, :lo12:users_n
     ldr     w2, [x2]
     str     w2, [x0, #12]
     add     x1, x0, #512
-    ldr     x2, =users_table
-    ldr     x3, =users_n
+    adrp    x2, users_table
+    add     x2, x2, :lo12:users_table
+    adrp    x3, users_n
+    add     x3, x3, :lo12:users_n
     ldr     w3, [x3]
     mov     w4, #US_REC
     mul     w3, w3, w4
@@ -551,14 +581,17 @@ users_home_path:
     str     x30, [sp, #16]
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =session_uid
+    adrp    x0, session_uid
+    add     x0, x0, :lo12:session_uid
     ldr     w0, [x0]
     cmp     w0, #0
     b.lt    9f
     mov     x0, x19
     mov     w1, w20
-    ldr     x2, =str_us_home_prefix  // "Usuario/" UTF-8
-    ldr     x3, =session_name
+    adrp    x2, str_us_home_prefix
+    add     x2, x2, :lo12:str_us_home_prefix  // "Usuario/" UTF-8
+    adrp    x3, session_name
+    add     x3, x3, :lo12:session_name
     bl      us_path_join
     b       10f
 9:  mov     w0, #-1
@@ -571,7 +604,8 @@ users_prefs_path:
     str     x30, [sp, #16]
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =session_uid
+    adrp    x0, session_uid
+    add     x0, x0, :lo12:session_uid
     ldr     w0, [x0]
     cmp     w0, #0
     b.lt    9f
@@ -581,7 +615,8 @@ users_prefs_path:
     b       2f                      // ate 39 B -> usar buffer maior
 1:  mov     x0, x19
     mov     w1, w20
-    ldr     x2, =str_us_prefs_guard
+    adrp    x2, str_us_prefs_guard
+    add     x2, x2, :lo12:str_us_prefs_guard
     mov     x3, #0
     bl      us_path_join
     b       10f
@@ -594,7 +629,8 @@ users_prefs_path:
     mov     x0, x19
     mov     w1, w20
     mov     x2, sp
-    ldr     x3, =str_us_prefs_suffix
+    adrp    x3, str_us_prefs_suffix
+    add     x3, x3, :lo12:str_us_prefs_suffix
     bl      us_path_join
 3:  add     sp, sp, #96
     b       10f
@@ -638,14 +674,17 @@ users_perm_path:
     str     x30, [sp, #24]
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =users_internal
+    adrp    x0, users_internal
+    add     x0, x0, :lo12:users_internal
     ldr     w0, [x0]
     cbnz    w0, perm_yes
-    ldr     x0, =session_uid
+    adrp    x0, session_uid
+    add     x0, x0, :lo12:session_uid
     ldr     w0, [x0]
     cmp     w0, #0
     b.lt    perm_no
-    ldr     x0, =session_role
+    adrp    x0, session_role
+    add     x0, x0, :lo12:session_role
     ldr     w0, [x0]
     cmp     w0, #1
     b.ge    perm_yes                // admin = guard: tudo
@@ -677,11 +716,13 @@ perm_skip_slash:
     b       perm_skip_slash
 1:  cbz     w0, perm_root           // "" ou "/" = raiz
     mov     x0, x19
-    ldr     x1, =str_us_dotdot
+    adrp    x1, str_us_dotdot
+    add     x1, x1, :lo12:str_us_dotdot
     bl      us_comp_eq
     cbnz    w0, perm_no             // ".." nunca p/ comum
     mov     x0, x19
-    ldr     x1, =str_us_dot
+    adrp    x1, str_us_dot
+    add     x1, x1, :lo12:str_us_dot
     bl      us_comp_eq
     cbz     w0, 2f
     ldrb    w0, [x2]
@@ -689,38 +730,45 @@ perm_skip_slash:
     add     x19, x2, #1
     b       perm_skip_slash
 2:  mov     x0, x19
-    ldr     x1, =str_us_sistema
+    adrp    x1, str_us_sistema
+    add     x1, x1, :lo12:str_us_sistema
     bl      us_comp_eq
     cbz     w0, 3f
     cbnz    w20, perm_no            // comum nao escreve sistema
     mov     x21, x2                 // resto; us_streq destroi x2
     mov     x0, x21                 // resto "/Configuracoes/..."
-    ldr     x1, =str_us_usersdb_rest
+    adrp    x1, str_us_usersdb_rest
+    add     x1, x1, :lo12:str_us_usersdb_rest
     bl      us_streq
     cbnz    w0, perm_no             // usuarios.db nem le
     mov     x0, x21
-    ldr     x1, =str_us_ssh_rest
+    adrp    x1, str_us_ssh_rest
+    add     x1, x1, :lo12:str_us_ssh_rest
     bl      us_streq
     cbnz    w0, perm_no             // chave SSH nem ve
     mov     x0, x21
-    ldr     x1, =str_us_ssh_prefix
+    adrp    x1, str_us_ssh_prefix
+    add     x1, x1, :lo12:str_us_ssh_prefix
     mov     w2, #5
     bl      fimm_prefix
     cbnz    w0, perm_no
     b       perm_yes
 3:  mov     x0, x19
-    ldr     x1, =str_us_usuario
+    adrp    x1, str_us_usuario
+    add     x1, x1, :lo12:str_us_usuario
     bl      us_comp_eq
     cbz     w0, perm_no             // raiz: so Sistema/Usuario
     ldrb    w0, [x2]
     cbz     w0, perm_root           // "Usuario" contentor
     add     x19, x2, #1             // segundo componente
     mov     x0, x19
-    ldr     x1, =str_us_dotdot
+    adrp    x1, str_us_dotdot
+    add     x1, x1, :lo12:str_us_dotdot
     bl      us_comp_eq
     cbnz    w0, perm_no
     mov     x0, x19
-    ldr     x1, =session_name
+    adrp    x1, session_name
+    add     x1, x1, :lo12:session_name
     bl      us_comp_eq
     cbz     w0, perm_no             // pasta alheia: escondida
     b       perm_yes                // propria pasta: tudo
@@ -738,11 +786,13 @@ perm_ret:
     ret
 
 users_is_admin:
-    ldr     x0, =session_uid
+    adrp    x0, session_uid
+    add     x0, x0, :lo12:session_uid
     ldr     w0, [x0]
     cmp     w0, #0
     b.lt    9f
-    ldr     x0, =session_role
+    adrp    x0, session_role
+    add     x0, x0, :lo12:session_role
     ldr     w0, [x0]
     cmp     w0, #1
     cset    w0, ge
@@ -758,23 +808,27 @@ users_init_guard:
     str     x30, [sp, #16]
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =users_table
+    adrp    x0, users_table
+    add     x0, x0, :lo12:users_table
     mov     w1, #US_REC
 1:  strb    wzr, [x0], #1
     subs    w1, w1, #1
     b.ne    1b
-    ldr     x0, =users_table
+    adrp    x0, users_table
+    add     x0, x0, :lo12:users_table
     mov     w1, #2
     strb    w1, [x0, #2]            // papel guard
     mov     w1, #1
     strb    w1, [x0, #3]            // trocar senha inicial
     add     x1, x0, #4
-    ldr     x2, =str_us_guard
+    adrp    x2, str_us_guard
+    add     x2, x2, :lo12:str_us_guard
 1:  ldrb    w3, [x2], #1
     strb    w3, [x1], #1
     cbnz    w3, 1b
     add     x1, x0, #36
-    ldr     x2, =str_us_guard
+    adrp    x2, str_us_guard
+    add     x2, x2, :lo12:str_us_guard
 1:  ldrb    w3, [x2], #1
     strb    w3, [x1], #1
     cbnz    w3, 1b
@@ -786,14 +840,17 @@ users_init_guard:
     subs    w3, w3, #1
     b.ne    1b
     str     w20, [x0, #124]
-    ldr     x0, =str_us_1234
+    adrp    x0, str_us_1234
+    add     x0, x0, :lo12:str_us_1234
     mov     w1, #4
     mov     x2, x19
     mov     w3, w20
-    ldr     x4, =users_table
+    adrp    x4, users_table
+    add     x4, x4, :lo12:users_table
     add     x4, x4, #92
     bl      fs4_pass_hash
-    ldr     x0, =users_n
+    adrp    x0, users_n
+    add     x0, x0, :lo12:users_n
     mov     w1, #1
     str     w1, [x0]
     ldr     x30, [sp, #16]
@@ -804,7 +861,8 @@ users_name_at:                      // w0=i -> x0=nome ou 0
     stp     x29, x30, [sp, #-16]!
     cmp     w0, #0
     b.lt    9f
-    ldr     x1, =users_n
+    adrp    x1, users_n
+    add     x1, x1, :lo12:users_n
     ldr     w1, [x1]
     cmp     w0, w1
     b.ge    9f
@@ -819,7 +877,8 @@ users_role_at:                      // w0=i -> w0=papel/-1
     stp     x29, x30, [sp, #-16]!
     cmp     w0, #0
     b.lt    9f
-    ldr     x1, =users_n
+    adrp    x1, users_n
+    add     x1, x1, :lo12:users_n
     ldr     w1, [x1]
     cmp     w0, w1
     b.ge    9f
@@ -834,7 +893,8 @@ users_flags_at:                     // w0=i -> w0=flags/-1
     stp     x29, x30, [sp, #-16]!
     cmp     w0, #0
     b.lt    9f
-    ldr     x1, =users_n
+    adrp    x1, users_n
+    add     x1, x1, :lo12:users_n
     ldr     w1, [x1]
     cmp     w0, w1
     b.ge    9f
@@ -917,14 +977,16 @@ fs_immutable_path:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     mov     x19, x0
-    ldr     x0, =users_internal
+    adrp    x0, users_internal
+    add     x0, x0, :lo12:users_internal
     ldr     w0, [x0]
     cbnz    w0, fimm_no
     ldrb    w0, [x19]
     cmp     w0, #'/'
     b.ne    1f
     add     x19, x19, #1
-1:  ldr     x20, =fs_imm_paths
+1:  adrp    x20, fs_imm_paths
+    add     x20, x20, :lo12:fs_imm_paths
 2:  ldr     x1, [x20], #8
     cbz     x1, 3f
     mov     x0, x19
@@ -933,7 +995,8 @@ fs_immutable_path:
     b       fimm_yes
 3:  // Usuário/<login>[/Configurações/preferencias.cfg]
     mov     x0, x19
-    ldr     x1, =str_us_usuario
+    adrp    x1, str_us_usuario
+    add     x1, x1, :lo12:str_us_usuario
     mov     w2, #8
     bl      fimm_prefix
     cbz     w0, fimm_no
@@ -955,7 +1018,8 @@ fs_immutable_path:
 6:  cmp     x22, x21
     b.eq    fimm_no
     mov     x0, x22                 // resto: /Configurações/...
-    ldr     x1, =str_imm_prefs_suf
+    adrp    x1, str_imm_prefs_suf
+    add     x1, x1, :lo12:str_imm_prefs_suf
     bl      fs_streq
     cbz     w0, fimm_no
 fimm_yes:

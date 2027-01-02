@@ -79,7 +79,8 @@ topbar_menu_open:
     b.lt    9f
     cmp     w0, #4
     b.gt    9f
-    ldr     x1, =topbar_menu_id
+    adrp    x1, topbar_menu_id
+    add     x1, x1, :lo12:topbar_menu_id
     ldr     w2, [x1]
     cmp     w2, w0
     b.ne    1f
@@ -88,13 +89,15 @@ topbar_menu_open:
 9:  ret
 
 topbar_menu_close:
-    ldr     x0, =topbar_menu_id
+    adrp    x0, topbar_menu_id
+    add     x0, x0, :lo12:topbar_menu_id
     mov     w1, #-1
     str     w1, [x0]
     ret
 
 topbar_menu_is_open:
-    ldr     x0, =topbar_menu_id
+    adrp    x0, topbar_menu_id
+    add     x0, x0, :lo12:topbar_menu_id
     ldr     w0, [x0]
     cmp     w0, #0
     cset    w0, ge
@@ -104,7 +107,8 @@ topbar_menu_is_open:
 topbar_menu_key:
     cmp     w0, #27             // Esc
     b.ne    8f
-    ldr     x0, =topbar_menu_id
+    adrp    x0, topbar_menu_id
+    add     x0, x0, :lo12:topbar_menu_id
     ldr     w1, [x0]
     cmp     w1, #0
     b.lt    8f                  // sem menu: nao consome
@@ -200,7 +204,8 @@ topbar_menu_draw:
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     stp     x25, x30, [sp, #48]
-    ldr     x0, =topbar_menu_id
+    adrp    x0, topbar_menu_id
+    add     x0, x0, :lo12:topbar_menu_id
     ldr     w25, [x0]           // id (temporario em w25)
     cmp     w25, #0
     b.lt    tbm_draw_done
@@ -217,7 +222,8 @@ topbar_menu_draw:
     mov     w2, #TBM_W
     mov     w3, w21
     mov     w4, #TBM_R
-    ldr     w5, =0x0004202B     // GUI_WIN_SHADOW
+    movz    w5, #8235     // GUI_WIN_SHADOW
+    movk    w5, #4, lsl #16
     mov     w6, #90
     bl      blend_rounded_rect
     // borda (camada cheia; a face entra 1px depois)
@@ -226,7 +232,8 @@ topbar_menu_draw:
     mov     w2, #TBM_W
     mov     w3, w21
     mov     w4, #TBM_R
-    ldr     w5, =0x0017708A     // GUI_TEAL_L
+    movz    w5, #28810     // GUI_TEAL_L
+    movk    w5, #23, lsl #16
     mov     w6, #140
     bl      blend_rounded_rect
     // face translucida
@@ -235,11 +242,13 @@ topbar_menu_draw:
     mov     w2, #(TBM_W - 2)
     sub     w3, w21, #2
     mov     w4, #(TBM_R - 1)
-    ldr     w5, =0x000A2E3A     // petroleo escuro (dock)
+    movz    w5, #11834     // petroleo escuro (dock)
+    movk    w5, #10, lsl #16
     mov     w6, #238
     bl      blend_rounded_rect
     // conteudo por id
-    ldr     x0, =topbar_menu_id
+    adrp    x0, topbar_menu_id
+    add     x0, x0, :lo12:topbar_menu_id
     ldr     w0, [x0]
     cmp     w0, #TBM_VOL
     b.eq    tbm_draw_vol
@@ -250,46 +259,60 @@ topbar_menu_draw:
     cmp     w0, #TBM_WIFI
     b.eq    tbm_draw_wifi
     // Bluetooth (id 0)
-    ldr     x23, =tbm_str_bt_tit
+    adrp    x23, tbm_str_bt_tit
+    add     x23, x23, :lo12:tbm_str_bt_tit
     bl      topbar_state_bt     // w0=0/1/2
     mov     w22, w0
     cmp     w0, #1
     b.eq    1f
     cmp     w0, #2
     b.eq    2f
-    ldr     x24, =tbm_str_desligado
+    adrp    x24, tbm_str_desligado
+    add     x24, x24, :lo12:tbm_str_desligado
     b       3f
-1:  ldr     x24, =tbm_str_ativo
+1:  adrp    x24, tbm_str_ativo
+    add     x24, x24, :lo12:tbm_str_ativo
     b       3f
-2:  ldr     x24, =tbm_str_indisponivel
-3:  ldr     x25, =tbm_str_bt_btn
+2:  adrp    x24, tbm_str_indisponivel
+    add     x24, x24, :lo12:tbm_str_indisponivel
+3:  adrp    x25, tbm_str_bt_btn
+    add     x25, x25, :lo12:tbm_str_bt_btn
     b       tbm_draw_status
 
 tbm_draw_lan:
-    ldr     x23, =tbm_str_lan_tit
+    adrp    x23, tbm_str_lan_tit
+    add     x23, x23, :lo12:tbm_str_lan_tit
     bl      topbar_state_lan    // w0=0/1
     mov     w22, w0
     cbz     w0, 1f
-    ldr     x24, =tbm_str_conectada
+    adrp    x24, tbm_str_conectada
+    add     x24, x24, :lo12:tbm_str_conectada
     b       2f
-1:  ldr     x24, =tbm_str_sem_conexao
-2:  ldr     x25, =tbm_str_lan_btn
+1:  adrp    x24, tbm_str_sem_conexao
+    add     x24, x24, :lo12:tbm_str_sem_conexao
+2:  adrp    x25, tbm_str_lan_btn
+    add     x25, x25, :lo12:tbm_str_lan_btn
     b       tbm_draw_status
 
 tbm_draw_wifi:
-    ldr     x23, =tbm_str_wifi_tit
+    adrp    x23, tbm_str_wifi_tit
+    add     x23, x23, :lo12:tbm_str_wifi_tit
     bl      topbar_state_wifi   // w0=0/1/2
     mov     w22, w0
     cmp     w0, #1
     b.eq    1f
     cmp     w0, #2
     b.eq    2f
-    ldr     x24, =tbm_str_desligado
+    adrp    x24, tbm_str_desligado
+    add     x24, x24, :lo12:tbm_str_desligado
     b       3f
-1:  ldr     x24, =wifi_conn_str
+1:  adrp    x24, wifi_conn_str
+    add     x24, x24, :lo12:wifi_conn_str
     b       3f
-2:  ldr     x24, =tbm_str_sem_driver
-3:  ldr     x25, =tbm_str_wifi_btn
+2:  adrp    x24, tbm_str_sem_driver
+    add     x24, x24, :lo12:tbm_str_sem_driver
+3:  adrp    x25, tbm_str_wifi_btn
+    add     x25, x25, :lo12:tbm_str_wifi_btn
     // cai para tbm_draw_status
 
 // Titulo + ponto de estado + texto + botao de configuracoes.
@@ -298,7 +321,8 @@ tbm_draw_status:
     add     w0, w19, #TBM_PAD
     add     w1, w20, #12
     mov     x2, x23
-    ldr     w3, =GUI_WHITE
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      draw_text_title
     // ponto de estado: verde ativo, ambar indisponivel,
     // cinzento-azulado desligado/sem ligacao
@@ -306,11 +330,14 @@ tbm_draw_status:
     b.eq    1f
     cmp     w22, #2
     b.eq    2f
-    ldr     w5, =GUI_MUTED
+    movz    w5, #47294
+    movk    w5, #159, lsl #16
     b       3f
-1:  ldr     w5, =0x003FB96F
+1:  movz    w5, #47471
+    movk    w5, #63, lsl #16
     b       3f
-2:  ldr     w5, =GUI_ACCENT_L
+2:  movz    w5, #45916
+    movk    w5, #255, lsl #16
 3:  add     w0, w19, #TBM_PAD
     add     w1, w20, #44
     mov     w2, #10
@@ -321,7 +348,8 @@ tbm_draw_status:
     add     w0, w19, #(TBM_PAD + 18)
     add     w1, w20, #42
     mov     x2, x24
-    ldr     w3, =GUI_WHITE
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      draw_text_t
     add     w0, w19, #TBM_PAD
     add     w1, w20, #TBM_STAT_BTN_Y
@@ -332,8 +360,10 @@ tbm_draw_status:
 tbm_draw_vol:
     add     w0, w19, #TBM_PAD
     add     w1, w20, #12
-    ldr     x2, =tbm_str_volume
-    ldr     w3, =GUI_WHITE
+    adrp    x2, tbm_str_volume
+    add     x2, x2, :lo12:tbm_str_volume
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      draw_text_title
     bl      sound_get_volume    // w0=0..100
     cmp     w0, #0
@@ -345,21 +375,26 @@ tbm_draw_vol:
 2:  mov     w22, w0             // volume
     // "NN%" alinhado a direita, na linha do titulo
     mov     x0, x22
-    ldr     x1, =tbm_buf
+    adrp    x1, tbm_buf
+    add     x1, x1, :lo12:tbm_buf
     bl      fmt_dec             // x0=comprimento
-    ldr     x1, =tbm_buf
+    adrp    x1, tbm_buf
+    add     x1, x1, :lo12:tbm_buf
     mov     w2, #'%'
     strb    w2, [x1, x0]
     add     x0, x0, #1
     strb    wzr, [x1, x0]
-    ldr     x0, =tbm_buf
+    adrp    x0, tbm_buf
+    add     x0, x0, :lo12:tbm_buf
     mov     w1, #2              // titulo
     bl      text_width_p
     add     w1, w19, #(TBM_PAD + TBM_IN_W)
     sub     w0, w1, w0
     add     w1, w20, #12
-    ldr     x2, =tbm_buf
-    ldr     w3, =GUI_ACCENT_L
+    adrp    x2, tbm_buf
+    add     x2, x2, :lo12:tbm_buf
+    movz    w3, #45916
+    movk    w3, #255, lsl #16
     bl      draw_text_title
     // slider com a fracao atual (0..256)
     add     w0, w19, #TBM_PAD
@@ -373,27 +408,34 @@ tbm_draw_vol:
     bl      draw_slider
     add     w0, w19, #TBM_PAD
     add     w1, w20, #88
-    ldr     x2, =tbm_str_vol_dica
-    ldr     w3, =GUI_MUTED
+    adrp    x2, tbm_str_vol_dica
+    add     x2, x2, :lo12:tbm_str_vol_dica
+    movz    w3, #47294
+    movk    w3, #159, lsl #16
     bl      draw_text_small
     b       tbm_draw_done
 
 tbm_draw_clock:
-    ldr     x0, =tbm_buf
+    adrp    x0, tbm_buf
+    add     x0, x0, :lo12:tbm_buf
     bl      topbar_clock_text   // "HH:MM:SS" em tbm_buf
     add     w0, w19, #(TBM_W / 2)
     add     w1, w20, #16
-    ldr     x2, =tbm_buf
-    ldr     w3, =GUI_WHITE
+    adrp    x2, tbm_buf
+    add     x2, x2, :lo12:tbm_buf
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     mov     w4, #2              // titulo (hora grande)
     bl      tbm_center_text
     add     w0, w19, #TBM_PAD
     add     w1, w20, #TBM_CLK_BTN1_Y
-    ldr     x2, =tbm_str_abrir_relogio
+    adrp    x2, tbm_str_abrir_relogio
+    add     x2, x2, :lo12:tbm_str_abrir_relogio
     bl      tbm_button
     add     w0, w19, #TBM_PAD
     add     w1, w20, #TBM_CLK_BTN2_Y
-    ldr     x2, =tbm_str_data_hora
+    adrp    x2, tbm_str_data_hora
+    add     x2, x2, :lo12:tbm_str_data_hora
     bl      tbm_button
     // cai para tbm_draw_done
 
@@ -417,7 +459,8 @@ topbar_menu_click:
     stp     x23, x30, [sp, #32]
     mov     w19, w0
     mov     w20, w1
-    ldr     x0, =topbar_menu_id
+    adrp    x0, topbar_menu_id
+    add     x0, x0, :lo12:topbar_menu_id
     ldr     w21, [x0]
     cmp     w21, #0
     b.lt    tbm_click_none

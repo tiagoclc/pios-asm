@@ -56,6 +56,37 @@
 // ============================================================
 
 // ---- registos DWC2 (offsets; base em usbg_base) ----
+// Bases por placa: no kernel vem do boot.S; em compilacao
+// isolada (testes) derivam da placa (omissao: Pi 3).
+.ifndef PIOS_BOARD_ASM
+#ifdef PIOS_BOARD
+.equ PIOS_BOARD_ASM, PIOS_BOARD
+#else
+.equ PIOS_BOARD_ASM, 3
+#endif
+// via .include o pre-processador nao corre: montam as
+// duas linhas .equ e ganha a ultima (Pi 3); quem inclui
+// p/ outra placa define PIOS_BOARD_ASM antes.
+.endif
+.ifndef USB_BASE
+.if PIOS_BOARD_ASM == 4
+.equ USB_BASE, 0xFE980000
+.elseif PIOS_BOARD_ASM == 5
+.equ USB_BASE, 0x3F980000
+.else
+.equ USB_BASE, 0x3F980000
+.endif
+.endif
+.ifndef PIA_BASE_ASM
+.if PIOS_BOARD_ASM == 4
+.equ PIA_BASE_ASM, 0x10000000
+.elseif PIOS_BOARD_ASM == 5
+.equ PIA_BASE_ASM, 0x10000000
+.else
+.equ PIA_BASE_ASM, 0x10000000
+.endif
+.endif
+
 .equ USBG_GOTGCTL,  0x00
 .equ USBG_GAHBCFG,  0x08
 .equ USBG_GUSBCFG,  0x0C
@@ -107,14 +138,17 @@ usbg_console_putc:
     stp     x19, x30, [sp, #-16]!
     and     w19, w0, #0xFF
     // --- registo em memoria (exceto quando suprimido) ---
-    ldr     x1, =dbg_log_suppress
+    adrp    x1, dbg_log_suppress
+    add     x1, x1, :lo12:dbg_log_suppress
     ldr     w1, [x1]
     cbnz    w1, usbg_cp_tx
-    ldr     x1, =dbg_log_total
+    adrp    x1, dbg_log_total
+    add     x1, x1, :lo12:dbg_log_total
     ldr     x2, [x1]
     add     x2, x2, #1
     str     x2, [x1]
-    ldr     x1, =dbg_log_count
+    adrp    x1, dbg_log_count
+    add     x1, x1, :lo12:dbg_log_count
     ldr     w2, [x1]
     cmp     w2, #USBG_LOG_SIZE
     b.ge    1f
@@ -122,35 +156,43 @@ usbg_console_putc:
     str     w2, [x1]
     b       2f
 1:  // cheio: cabeca avanca (descarta o mais antigo)
-    ldr     x1, =dbg_log_head
+    adrp    x1, dbg_log_head
+    add     x1, x1, :lo12:dbg_log_head
     ldr     w2, [x1]
     add     w2, w2, #1
     and     w2, w2, #(USBG_LOG_SIZE - 1)
     str     w2, [x1]
-2:  ldr     x1, =dbg_log_tail
+2:  adrp    x1, dbg_log_tail
+    add     x1, x1, :lo12:dbg_log_tail
     ldr     w2, [x1]
-    ldr     x3, =dbg_log_buf
+    adrp    x3, dbg_log_buf
+    add     x3, x3, :lo12:dbg_log_buf
     strb    w19, [x3, w2, uxtw]
     add     w2, w2, #1
     and     w2, w2, #(USBG_LOG_SIZE - 1)
     str     w2, [x1]
 usbg_cp_tx:
-    ldr     x1, =usbg_active
+    adrp    x1, usbg_active
+    add     x1, x1, :lo12:usbg_active
     ldr     w1, [x1]
     cbz     w1, usbg_cp_done
-    ldr     x1, =usbg_tx_count
+    adrp    x1, usbg_tx_count
+    add     x1, x1, :lo12:usbg_tx_count
     ldr     w2, [x1]
     cmp     w2, #USBG_TX_SIZE
     b.lt    1f
-    ldr     x1, =usbg_tx_dropped
+    adrp    x1, usbg_tx_dropped
+    add     x1, x1, :lo12:usbg_tx_dropped
     ldr     w2, [x1]
     add     w2, w2, #1
     str     w2, [x1]
-    ldr     x1, =usbg_configured
+    adrp    x1, usbg_configured
+    add     x1, x1, :lo12:usbg_configured
     ldr     w1, [x1]
     cbnz    w1, usbg_cp_maybe_poll   // configurado: descarta o novo
     // sem host: descarta o mais antigo e enfileira o novo
-    ldr     x1, =usbg_tx_head
+    adrp    x1, usbg_tx_head
+    add     x1, x1, :lo12:usbg_tx_head
     ldr     w2, [x1]
     add     w2, w2, #1
     and     w2, w2, #(USBG_TX_SIZE - 1)
@@ -158,9 +200,11 @@ usbg_cp_tx:
     b       2f
 1:  add     w2, w2, #1
     str     w2, [x1]
-2:  ldr     x1, =usbg_tx_tail
+2:  adrp    x1, usbg_tx_tail
+    add     x1, x1, :lo12:usbg_tx_tail
     ldr     w2, [x1]
-    ldr     x3, =usbg_tx_buf
+    adrp    x3, usbg_tx_buf
+    add     x3, x3, :lo12:usbg_tx_buf
     strb    w19, [x3, w2, uxtw]
     add     w2, w2, #1
     and     w2, w2, #(USBG_TX_SIZE - 1)
@@ -169,10 +213,12 @@ usbg_cp_maybe_poll:
     // Saida longa sem leitura de entrada (ex.: cat): se o anel
     // esta a encher, tenta escoar ja (poll limitado, sem bloquear;
     // a guarda de reentrada esta em usbg_poll_hw).
-    ldr     x1, =usbg_configured
+    adrp    x1, usbg_configured
+    add     x1, x1, :lo12:usbg_configured
     ldr     w1, [x1]
     cbz     w1, usbg_cp_done
-    ldr     x1, =usbg_tx_count
+    adrp    x1, usbg_tx_count
+    add     x1, x1, :lo12:usbg_tx_count
     ldr     w1, [x1]
     cmp     w1, #512
     b.lt    usbg_cp_done
@@ -187,14 +233,17 @@ usbg_cp_done:
 usbg_try_getc:
     stp     x19, x30, [sp, #-16]!
     bl      usbg_poll
-    ldr     x1, =usbg_rx_count
+    adrp    x1, usbg_rx_count
+    add     x1, x1, :lo12:usbg_rx_count
     ldr     w2, [x1]
     cbz     w2, 1f
     sub     w2, w2, #1
     str     w2, [x1]
-    ldr     x1, =usbg_rx_head
+    adrp    x1, usbg_rx_head
+    add     x1, x1, :lo12:usbg_rx_head
     ldr     w2, [x1]
-    ldr     x3, =usbg_rx_buf
+    adrp    x3, usbg_rx_buf
+    add     x3, x3, :lo12:usbg_rx_buf
     ldrb    w19, [x3, w2, uxtw]
     add     w2, w2, #1
     and     w2, w2, #(USBG_RX_SIZE - 1)
@@ -208,7 +257,8 @@ usbg_try_getc:
 // usbg_poll: poll com travao (~20 us) para nao martelar MMIO nos
 // ciclos apertados que chamam uart_try_getc (shell/GUI).
 usbg_poll:
-    ldr     x1, =usbg_active
+    adrp    x1, usbg_active
+    add     x1, x1, :lo12:usbg_active
     ldr     w1, [x1]
     cbz     w1, 9f
     mrs     x1, cntfrq_el0
@@ -216,7 +266,8 @@ usbg_poll:
     mov     x2, #50000
     udiv    x1, x1, x2              // ticks de 20 us
     mrs     x2, cntpct_el0
-    ldr     x3, =usbg_last_poll
+    adrp    x3, usbg_last_poll
+    add     x3, x3, :lo12:usbg_last_poll
     ldr     x4, [x3]
     sub     x4, x2, x4
     cmp     x4, x1
@@ -232,7 +283,8 @@ usbg_poll:
 // w1 = 1 se arranque automatico permitido (Pi4/Pi5), 0 se so
 // explicito (Pi3 OTG), -1 se placa detetada nao e a da imagem.
 usbg_board_base:
-    ldr     x1, =hal_board
+    adrp    x1, hal_board
+    add     x1, x1, :lo12:hal_board
     ldr     w1, [x1]
     cbz     w1, 1f                  // deteccao nao correu (teste)
     cmp     w1, #PIOS_BOARD_ASM
@@ -246,13 +298,19 @@ usbg_board_base:
     b.eq    4f
     cmp     w2, #5
     b.eq    5f
-    ldr     x0, =0x3F980000         // Pi3: so Zero/3A+ (explicito)
+    movz    x0, #(USB_BASE & 0xFFFF)         // Pi3: so Zero/3A+ (explicito)
+    movk    x0, #((USB_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((USB_BASE >> 32) & 0xFFFF), lsl #32
     mov     w1, #0
     ret
-4:  ldr     x0, =0xFE980000         // Pi4: DWC2 do USB-C
+4:  movz    x0, #(USB_BASE & 0xFFFF)         // Pi4: DWC2 do USB-C
+    movk    x0, #((USB_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((USB_BASE >> 32) & 0xFFFF), lsl #32
     mov     w1, #1
     ret
-5:  ldr     x0, =0x100480000        // Pi5: DWC2 do BCM2712 (USB-C)
+5:  movz    x0, #0        // Pi5: DWC2 do BCM2712 (USB-C)
+    movk    x0, #72, lsl #16
+    movk    x0, #1, lsl #32
     mov     w1, #1
     ret
 
@@ -286,11 +344,13 @@ usbg_start:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     w20, w0
-    ldr     x1, =usbg_active
+    adrp    x1, usbg_active
+    add     x1, x1, :lo12:usbg_active
     ldr     w1, [x1]
     cbnz    w1, usbg_start_ok       // ja ativo
     // Mesmo controlador que o host USB/HID: nunca os dois.
-    ldr     x1, =usb_ready
+    adrp    x1, usb_ready
+    add     x1, x1, :lo12:usb_ready
     ldr     w1, [x1]
     cbnz    w1, usbg_start_busy
     bl      usbg_board_base
@@ -325,20 +385,25 @@ usbg_start_ret:
 
 // usbg_stop: soft-disconnect; o PC ve o dispositivo sair.
 usbg_stop:
-    ldr     x1, =usbg_active
+    adrp    x1, usbg_active
+    add     x1, x1, :lo12:usbg_active
     ldr     w2, [x1]
     cbz     w2, 1f
-    ldr     x0, =usbg_base
+    adrp    x0, usbg_base
+    add     x0, x0, :lo12:usbg_base
     ldr     x0, [x0]
     cbz     x0, 1f
     ldr     w2, [x0, #USBG_DCTL]
     orr     w2, w2, #2              // SftDiscon
     str     w2, [x0, #USBG_DCTL]
-1:  ldr     x1, =usbg_active
+1:  adrp    x1, usbg_active
+    add     x1, x1, :lo12:usbg_active
     str     wzr, [x1]
-    ldr     x1, =usbg_configured
+    adrp    x1, usbg_configured
+    add     x1, x1, :lo12:usbg_configured
     str     wzr, [x1]
-    ldr     x1, =usbg_state
+    adrp    x1, usbg_state
+    add     x1, x1, :lo12:usbg_state
     str     wzr, [x1]
     ret
 
@@ -354,34 +419,44 @@ usbg_init_hw:
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
     mov     x19, x0                 // base
-    ldr     x1, =usbg_base
+    adrp    x1, usbg_base
+    add     x1, x1, :lo12:usbg_base
     str     x19, [x1]
-    ldr     x1, =usbg_error
+    adrp    x1, usbg_error
+    add     x1, x1, :lo12:usbg_error
     str     wzr, [x1]
-    ldr     x1, =usbg_configured
+    adrp    x1, usbg_configured
+    add     x1, x1, :lo12:usbg_configured
     str     wzr, [x1]
-    ldr     x1, =usbg_address
+    adrp    x1, usbg_address
+    add     x1, x1, :lo12:usbg_address
     str     wzr, [x1]
-    ldr     x1, =usbg_rx_head
+    adrp    x1, usbg_rx_head
+    add     x1, x1, :lo12:usbg_rx_head
     str     wzr, [x1]
-    ldr     x1, =usbg_rx_tail
+    adrp    x1, usbg_rx_tail
+    add     x1, x1, :lo12:usbg_rx_tail
     str     wzr, [x1]
-    ldr     x1, =usbg_rx_count
+    adrp    x1, usbg_rx_count
+    add     x1, x1, :lo12:usbg_rx_count
     str     wzr, [x1]
     bl      usbg_proto_reset
     // Controlador presente? GSNPSID = 0x4F54xxxx ("OTG" + rev).
     ldr     w0, [x19, #USBG_GSNPSID]
-    ldr     x1, =usbg_gsnpsid
+    adrp    x1, usbg_gsnpsid
+    add     x1, x1, :lo12:usbg_gsnpsid
     str     w0, [x1]
     lsr     w1, w0, #16
     mov     w2, #0x4F54
     cmp     w1, w2
     b.ne    usbg_init_nocore
     ldr     w0, [x19, #USBG_GHWCFG2]
-    ldr     x1, =usbg_ghwcfg2
+    adrp    x1, usbg_ghwcfg2
+    add     x1, x1, :lo12:usbg_ghwcfg2
     str     w0, [x1]
     ldr     w0, [x19, #USBG_GHWCFG3]
-    ldr     x1, =usbg_ghwcfg3
+    adrp    x1, usbg_ghwcfg3
+    add     x1, x1, :lo12:usbg_ghwcfg3
     str     w0, [x1]
     // Relogio do nucleo sem gating (PCGCCTL = 0).
     str     wzr, [x19, #USBG_PCGCCTL]
@@ -397,7 +472,8 @@ usbg_init_hw:
     mov     x0, #30                 // >= 25 ms p/ trocar de modo
     bl      delay_ms
     // Reset do nucleo: esperar AHB idle, CSFTRST, esperar limpar.
-    ldr     x20, =USBG_TIMEOUT
+    movz    x20, #41248
+    movk    x20, #7, lsl #16
 1:  ldr     w0, [x19, #USBG_GRSTCTL]
     tst     w0, #(1 << 31)
     b.ne    2f
@@ -406,7 +482,8 @@ usbg_init_hw:
     b       usbg_init_timeout
 2:  orr     w0, w0, #1
     str     w0, [x19, #USBG_GRSTCTL]
-    ldr     x20, =USBG_TIMEOUT
+    movz    x20, #41248
+    movk    x20, #7, lsl #16
 3:  ldr     w0, [x19, #USBG_GRSTCTL]
     tst     w0, #1
     b.eq    4f
@@ -428,7 +505,8 @@ usbg_init_hw:
     // GINTMSK com os eventos que sondamos: o estado em GINTSTS
     // so e fiavel com a mascara posta em alguns bits (RxFLvl).
     str     wzr, [x19, #USBG_GAHBCFG]
-    ldr     w0, =0xB00C3816         // wkup|disconn|conid|outep|inep|enumdone|reset|susp|rxflvl|otg|mismatch
+    movz    w0, #14358         // wkup|disconn|conid|outep|inep|enumdone|reset|susp|rxflvl|otg|mismatch
+    movk    w0, #45068, lsl #16
     str     w0, [x19, #USBG_GINTMSK]
     // --- FIFOs conforme a profundidade real (GHWCFG3) ---
     ldr     w0, [x19, #USBG_GHWCFG3]
@@ -437,7 +515,8 @@ usbg_init_hw:
     cmp     w0, #8192
     b.le    6f
 5:  mov     w0, #1024               // valor absurdo: assumir 1024
-6:  ldr     x1, =usbg_fifo_depth
+6:  adrp    x1, usbg_fifo_depth
+    add     x1, x1, :lo12:usbg_fifo_depth
     str     w0, [x1]
     cmp     w0, #256
     b.lt    usbg_init_smallfifo
@@ -476,17 +555,19 @@ usbg_fifo_set:
     orr     w1, w1, w24
     str     w1, [x19, #USBG_DIEPTXF3]    // EP3 interrupt IN
     // Flush RX + todos os TX.
-    ldr     w0, =(1 << 4)
+    movz    w0, #16
     str     w0, [x19, #USBG_GRSTCTL]
-    ldr     x20, =USBG_TIMEOUT
+    movz    x20, #41248
+    movk    x20, #7, lsl #16
 1:  ldr     w0, [x19, #USBG_GRSTCTL]
     tst     w0, #(1 << 4)
     b.eq    2f
     subs    x20, x20, #1
     b.ne    1b
-2:  ldr     w0, =(1 << 5) | (0x10 << 6)
+2:  movz    w0, #1056
     str     w0, [x19, #USBG_GRSTCTL]
-    ldr     x20, =USBG_TIMEOUT
+    movz    x20, #41248
+    movk    x20, #7, lsl #16
 3:  ldr     w0, [x19, #USBG_GRSTCTL]
     tst     w0, #(1 << 5)
     b.eq    4f
@@ -500,23 +581,29 @@ usbg_fifo_set:
     mov     w0, #0x2B               // XferCompl|EPDisbld|SetupDone|StsPhsRcvd
     str     w0, [x19, #USBG_DOEPMSK]
     // DAINTMSK: IN EP0/1/3, OUT EP0/2.
-    ldr     w0, =0x0005000B
+    movz    w0, #11
+    movk    w0, #5, lsl #16
     str     w0, [x19, #USBG_DAINTMSK]
     // Limpar interrupcoes pendentes herdadas.
-    ldr     w0, =0xFFFFFFFF
+    movz    w0, #65535
+    movk    w0, #65535, lsl #16
     str     w0, [x19, #USBG_GINTSTS]
     // Velocidade por omissao ate EnumDone: HS (bulk 512).
     mov     w0, #512
-    ldr     x1, =usbg_bulk_mps
+    adrp    x1, usbg_bulk_mps
+    add     x1, x1, :lo12:usbg_bulk_mps
     str     w0, [x1]
-    ldr     x1, =usbg_speed
+    adrp    x1, usbg_speed
+    add     x1, x1, :lo12:usbg_speed
     str     wzr, [x1]               // 0 = HS (DSTS.EnumSpd)
     bl      usbg_ep0_arm_setup
     // Ativo e ligado: limpar SftDiscon (pull-up no D+).
-    ldr     x1, =usbg_active
+    adrp    x1, usbg_active
+    add     x1, x1, :lo12:usbg_active
     mov     w0, #1
     str     w0, [x1]
-    ldr     x1, =usbg_state
+    adrp    x1, usbg_state
+    add     x1, x1, :lo12:usbg_state
     str     w0, [x1]                // aguardando host
     ldr     w0, [x19, #USBG_DCTL]
     bic     w0, w0, #2
@@ -535,11 +622,14 @@ usbg_init_timeout:
 usbg_init_smallfifo:
     mov     w0, #4
 usbg_init_fail:
-    ldr     x1, =usbg_error
+    adrp    x1, usbg_error
+    add     x1, x1, :lo12:usbg_error
     str     w0, [x1]
-    ldr     x1, =usbg_active
+    adrp    x1, usbg_active
+    add     x1, x1, :lo12:usbg_active
     str     wzr, [x1]
-    ldr     x1, =usbg_state
+    adrp    x1, usbg_state
+    add     x1, x1, :lo12:usbg_state
     mov     w2, #4
     str     w2, [x1]
 usbg_init_ret:
@@ -553,20 +643,27 @@ usbg_init_ret:
 // Protocolo USB/CDC-ACM (sem MMIO: provavel em Unicorn)
 // ------------------------------------------------------------
 usbg_proto_reset:
-    ldr     x1, =usbg_pending_addr
+    adrp    x1, usbg_pending_addr
+    add     x1, x1, :lo12:usbg_pending_addr
     mov     w0, #-1
     str     w0, [x1]
-    ldr     x1, =usbg_pending_config
+    adrp    x1, usbg_pending_config
+    add     x1, x1, :lo12:usbg_pending_config
     str     w0, [x1]
-    ldr     x1, =usbg_ep_halt
+    adrp    x1, usbg_ep_halt
+    add     x1, x1, :lo12:usbg_ep_halt
     str     wzr, [x1]
-    ldr     x1, =usbg_dtr
+    adrp    x1, usbg_dtr
+    add     x1, x1, :lo12:usbg_dtr
     str     wzr, [x1]
-    ldr     x1, =usbg_rts
+    adrp    x1, usbg_rts
+    add     x1, x1, :lo12:usbg_rts
     str     wzr, [x1]
-    ldr     x1, =usbg_notif_pending
+    adrp    x1, usbg_notif_pending
+    add     x1, x1, :lo12:usbg_notif_pending
     str     wzr, [x1]
-    ldr     x1, =usbg_ep0_stage
+    adrp    x1, usbg_ep0_stage
+    add     x1, x1, :lo12:usbg_ep0_stage
     str     wzr, [x1]
     ret
 
@@ -578,8 +675,10 @@ usbg_build_config:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x30, [sp, #16]
     mov     w19, w0
-    ldr     x20, =usbg_desc_config
-    ldr     x21, =usbg_cfg_buf
+    adrp    x20, usbg_desc_config
+    add     x20, x20, :lo12:usbg_desc_config
+    adrp    x21, usbg_cfg_buf
+    add     x21, x21, :lo12:usbg_cfg_buf
     mov     w2, #75                 // wTotalLength (ver descritor)
 1:  sub     w2, w2, #1
     ldrb    w3, [x20, w2, uxtw]
@@ -589,7 +688,8 @@ usbg_build_config:
     mov     w3, #7                  // OTHER_SPEED_CONFIGURATION
     strb    w3, [x21, #1]
 2:  // bulk MPS: HS se (speed==HS) XOR other_speed
-    ldr     x1, =usbg_speed
+    adrp    x1, usbg_speed
+    add     x1, x1, :lo12:usbg_speed
     ldr     w1, [x1]
     cmp     w1, #0
     cset    w1, eq                  // 1 se HS
@@ -611,12 +711,14 @@ usbg_build_string:
     sub     w0, w0, #1
     cmp     w0, #2
     b.hi    9f
-    ldr     x1, =usbg_str_table
+    adrp    x1, usbg_str_table
+    add     x1, x1, :lo12:usbg_str_table
     lsl     w2, w0, #4              // entradas de 16 bytes
     ldr     x3, [x1, w2, uxtw]      // ponteiro ASCII
     add     w2, w2, #8
     ldr     w4, [x1, w2, uxtw]      // comprimento
-    ldr     x0, =usbg_str_buf
+    adrp    x0, usbg_str_buf
+    add     x0, x0, :lo12:usbg_str_buf
     lsl     w5, w4, #1
     add     w5, w5, #2
     strb    w5, [x0]               // bLength
@@ -647,13 +749,15 @@ usbg_handle_setup:
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
-    ldr     x19, =usbg_setup_buf
+    adrp    x19, usbg_setup_buf
+    add     x19, x19, :lo12:usbg_setup_buf
     ldrb    w20, [x19]              // bmRequestType
     ldrb    w21, [x19, #1]          // bRequest
     ldrh    w22, [x19, #2]          // wValue
     ldrh    w23, [x19, #4]          // wIndex
     ldrh    w24, [x19, #6]          // wLength
-    ldr     x1, =usbg_setup_count
+    adrp    x1, usbg_setup_count
+    add     x1, x1, :lo12:usbg_setup_count
     ldr     w0, [x1]
     add     w0, w0, #1
     str     w0, [x1]
@@ -696,7 +800,8 @@ usbg_setup_get_desc:
     cmp     w0, #7                  // OTHER_SPEED_CONFIGURATION
     b.eq    7f
     b       usbg_setup_stall
-1:  ldr     x0, =usbg_desc_device
+1:  adrp    x0, usbg_desc_device
+    add     x0, x0, :lo12:usbg_desc_device
     mov     w1, #18
     b       usbg_setup_in
 2:  mov     w0, #0
@@ -705,7 +810,8 @@ usbg_setup_get_desc:
 7:  mov     w0, #1
     bl      usbg_build_config
     b       usbg_setup_in
-6:  ldr     x0, =usbg_desc_qualifier
+6:  adrp    x0, usbg_desc_qualifier
+    add     x0, x0, :lo12:usbg_desc_qualifier
     mov     w1, #10
     b       usbg_setup_in
 3:  cbz     w1, 4f
@@ -713,31 +819,37 @@ usbg_setup_get_desc:
     bl      usbg_build_string
     cbz     x0, usbg_setup_stall
     b       usbg_setup_in
-4:  ldr     x0, =usbg_desc_langid
+4:  adrp    x0, usbg_desc_langid
+    add     x0, x0, :lo12:usbg_desc_langid
     mov     w1, #4
     b       usbg_setup_in
 
 usbg_setup_set_addr:
     cmp     w22, #127
     b.hi    usbg_setup_stall
-    ldr     x1, =usbg_pending_addr
+    adrp    x1, usbg_pending_addr
+    add     x1, x1, :lo12:usbg_pending_addr
     str     w22, [x1]
     b       usbg_setup_status
 usbg_setup_set_config:
     cmp     w22, #1
     b.hi    usbg_setup_stall
-    ldr     x1, =usbg_pending_config
+    adrp    x1, usbg_pending_config
+    add     x1, x1, :lo12:usbg_pending_config
     str     w22, [x1]
     b       usbg_setup_status
 usbg_setup_get_config:
-    ldr     x0, =usbg_ep0_small
-    ldr     x1, =usbg_configured
+    adrp    x0, usbg_ep0_small
+    add     x0, x0, :lo12:usbg_ep0_small
+    adrp    x1, usbg_configured
+    add     x1, x1, :lo12:usbg_configured
     ldr     w1, [x1]
     strb    w1, [x0]
     mov     w1, #1
     b       usbg_setup_in
 usbg_setup_get_status:
-    ldr     x0, =usbg_ep0_small
+    adrp    x0, usbg_ep0_small
+    add     x0, x0, :lo12:usbg_ep0_small
     strh    wzr, [x0]
     and     w1, w20, #0x1F          // receptor
     cbz     w1, 1f                  // dispositivo: self-powered
@@ -748,16 +860,19 @@ usbg_setup_get_status:
     bl      usbg_ep_halt_bit        // w0 = bit ou -1 (x0 preservado? nao)
     cmp     w0, #0
     b.lt    usbg_setup_stall
-    ldr     x1, =usbg_ep_halt
+    adrp    x1, usbg_ep_halt
+    add     x1, x1, :lo12:usbg_ep_halt
     ldr     w1, [x1]
     lsr     w1, w1, w0
     and     w1, w1, #1
-    ldr     x0, =usbg_ep0_small
+    adrp    x0, usbg_ep0_small
+    add     x0, x0, :lo12:usbg_ep0_small
     strh    w1, [x0]
     b       2f
 1:  mov     w1, #1
     strh    w1, [x0]
-2:  ldr     x0, =usbg_ep0_small
+2:  adrp    x0, usbg_ep0_small
+    add     x0, x0, :lo12:usbg_ep0_small
     mov     w1, #2
     b       usbg_setup_in
 usbg_setup_feature:
@@ -771,7 +886,8 @@ usbg_setup_feature:
     b.lt    usbg_setup_stall
     mov     w1, #1
     lsl     w1, w1, w0
-    ldr     x2, =usbg_ep_halt
+    adrp    x2, usbg_ep_halt
+    add     x2, x2, :lo12:usbg_ep_halt
     ldr     w3, [x2]
     cmp     w21, #3                 // SET_FEATURE?
     b.eq    1f
@@ -779,14 +895,16 @@ usbg_setup_feature:
     b       2f
 1:  orr     w3, w3, w1
 2:  str     w3, [x2]
-    ldr     x2, =usbg_ep_halt_dirty
+    adrp    x2, usbg_ep_halt_dirty
+    add     x2, x2, :lo12:usbg_ep_halt_dirty
     mov     w3, #1
     str     w3, [x2]
     b       usbg_setup_status
 usbg_setup_get_iface:
     cmp     w23, #1
     b.hi    usbg_setup_stall
-    ldr     x0, =usbg_ep0_small
+    adrp    x0, usbg_ep0_small
+    add     x0, x0, :lo12:usbg_ep0_small
     strb    wzr, [x0]
     mov     w1, #1
     b       usbg_setup_in
@@ -813,24 +931,30 @@ usbg_setup_class:
     b       usbg_setup_stall
 1:  cmp     w24, #7
     b.ne    usbg_setup_stall
-    ldr     x1, =usbg_ep0_rx_expect
+    adrp    x1, usbg_ep0_rx_expect
+    add     x1, x1, :lo12:usbg_ep0_rx_expect
     mov     w0, #7
     str     w0, [x1]
-    ldr     x1, =usbg_ep0_rx_got
+    adrp    x1, usbg_ep0_rx_got
+    add     x1, x1, :lo12:usbg_ep0_rx_got
     str     wzr, [x1]
     mov     w0, #2                  // dados OUT
     b       usbg_setup_ret
-2:  ldr     x0, =usbg_line_coding
+2:  adrp    x0, usbg_line_coding
+    add     x0, x0, :lo12:usbg_line_coding
     mov     w1, #7
     b       usbg_setup_in
 3:  and     w0, w22, #1             // DTR
-    ldr     x1, =usbg_dtr
+    adrp    x1, usbg_dtr
+    add     x1, x1, :lo12:usbg_dtr
     str     w0, [x1]
     lsr     w0, w22, #1
     and     w0, w0, #1              // RTS
-    ldr     x1, =usbg_rts
+    adrp    x1, usbg_rts
+    add     x1, x1, :lo12:usbg_rts
     str     w0, [x1]
-    ldr     x1, =usbg_notif_pending // responder SERIAL_STATE
+    adrp    x1, usbg_notif_pending
+    add     x1, x1, :lo12:usbg_notif_pending // responder SERIAL_STATE
     mov     w0, #1
     str     w0, [x1]
     b       usbg_setup_status
@@ -839,14 +963,18 @@ usbg_setup_in:                      // x0 = dados, w1 = comprimento
     cmp     w1, w24                 // cortar a wLength
     b.le    1f
     mov     w1, w24
-1:  ldr     x2, =usbg_ep0_tx_ptr
+1:  adrp    x2, usbg_ep0_tx_ptr
+    add     x2, x2, :lo12:usbg_ep0_tx_ptr
     str     x0, [x2]
-    ldr     x2, =usbg_ep0_tx_len
+    adrp    x2, usbg_ep0_tx_len
+    add     x2, x2, :lo12:usbg_ep0_tx_len
     str     w1, [x2]
-    ldr     x2, =usbg_ep0_tx_off
+    adrp    x2, usbg_ep0_tx_off
+    add     x2, x2, :lo12:usbg_ep0_tx_off
     str     wzr, [x2]
     // ZLP se dados < wLength e multiplo de 64 (fim da fase)
-    ldr     x2, =usbg_ep0_tx_zlp
+    adrp    x2, usbg_ep0_tx_zlp
+    add     x2, x2, :lo12:usbg_ep0_tx_zlp
     str     wzr, [x2]
     cmp     w1, w24
     b.ge    2f
@@ -896,12 +1024,15 @@ usbg_ep_halt_bit:
 // (usbg_ep0_out_buf/usbg_ep0_rx_got). Aplica SET_LINE_CODING.
 // -> w0 = 3 (status IN) sempre: o PC ja mandou os dados.
 usbg_ep0_out_done:
-    ldr     x1, =usbg_ep0_rx_expect
+    adrp    x1, usbg_ep0_rx_expect
+    add     x1, x1, :lo12:usbg_ep0_rx_expect
     ldr     w1, [x1]
     cmp     w1, #7
     b.ne    9f
-    ldr     x0, =usbg_ep0_out_buf
-    ldr     x1, =usbg_line_coding
+    adrp    x0, usbg_ep0_out_buf
+    add     x0, x0, :lo12:usbg_ep0_out_buf
+    adrp    x1, usbg_line_coding
+    add     x1, x1, :lo12:usbg_line_coding
     mov     w2, #7
 1:  sub     w2, w2, #1
     ldrb    w3, [x0, w2, uxtw]
@@ -916,30 +1047,38 @@ usbg_ep0_out_done:
 // e endpoints. Sem MMIO aqui.
 usbg_status_complete:
     mov     w2, #0
-    ldr     x1, =usbg_pending_addr
+    adrp    x1, usbg_pending_addr
+    add     x1, x1, :lo12:usbg_pending_addr
     ldr     w0, [x1]
     cmp     w0, #0
     b.lt    1f
-    ldr     x1, =usbg_address
+    adrp    x1, usbg_address
+    add     x1, x1, :lo12:usbg_address
     str     w0, [x1]
-    ldr     x1, =usbg_pending_addr
+    adrp    x1, usbg_pending_addr
+    add     x1, x1, :lo12:usbg_pending_addr
     mov     w0, #-1
     str     w0, [x1]
     orr     w2, w2, #1
-1:  ldr     x1, =usbg_pending_config
+1:  adrp    x1, usbg_pending_config
+    add     x1, x1, :lo12:usbg_pending_config
     ldr     w0, [x1]
     cmp     w0, #0
     b.lt    2f
-    ldr     x1, =usbg_configured
+    adrp    x1, usbg_configured
+    add     x1, x1, :lo12:usbg_configured
     str     w0, [x1]
-    ldr     x1, =usbg_pending_config
+    adrp    x1, usbg_pending_config
+    add     x1, x1, :lo12:usbg_pending_config
     mov     w0, #-1
     str     w0, [x1]
     orr     w2, w2, #2
-    ldr     x1, =usbg_configured
+    adrp    x1, usbg_configured
+    add     x1, x1, :lo12:usbg_configured
     ldr     w0, [x1]
     cbz     w0, 2f
-    ldr     x1, =usbg_notif_pending
+    adrp    x1, usbg_notif_pending
+    add     x1, x1, :lo12:usbg_notif_pending
     mov     w0, #1
     str     w0, [x1]
 2:  mov     w0, w2
@@ -951,19 +1090,25 @@ usbg_status_complete:
 // usbg_ep0_arm_setup: EP0 pronto p/ proximo SETUP.
 // DOEPTSIZ0: SUPCnt=3, PktCnt=1, XferSize=8. EP0 IN em NAK.
 usbg_ep0_arm_setup:
-    ldr     x0, =usbg_base
+    adrp    x0, usbg_base
+    add     x0, x0, :lo12:usbg_base
     ldr     x0, [x0]
     cbz     x0, 9f
-    ldr     w1, =0xFFFFFFFF
+    movz    w1, #65535
+    movk    w1, #65535, lsl #16
     str     w1, [x0, #(USBG_DIEPCTL + 0x08)]   // DIEPINT0 limpar
     str     w1, [x0, #(USBG_DOEPCTL + 0x08)]   // DOEPINT0 limpar
-    ldr     w1, =0x60080008
+    movz    w1, #8
+    movk    w1, #24584, lsl #16
     str     w1, [x0, #(USBG_DOEPCTL + 0x10)]   // DOEPTSIZ0
-    ldr     w1, =(1 << 15) | (1 << 26) | (1 << 31)
+    movz    w1, #32768
+    movk    w1, #33792, lsl #16
     str     w1, [x0, #USBG_DOEPCTL]
-    ldr     w1, =(1 << 15) | (1 << 27)  // DIEPCTL0: usbaep|snak
+    movz    w1, #32768  // DIEPCTL0: usbaep|snak
+    movk    w1, #2048, lsl #16
     str     w1, [x0, #USBG_DIEPCTL]
-    ldr     x1, =usbg_ep0_stage
+    adrp    x1, usbg_ep0_stage
+    add     x1, x1, :lo12:usbg_ep0_stage
     str     wzr, [x1]                // 0 = aguardando SETUP
 9:  ret
 
@@ -971,16 +1116,21 @@ usbg_ep0_arm_setup:
 // rececao de SETUP (um SETUP novo tem sempre de ser aceite).
 usbg_ep0_stall:
     stp     x19, x30, [sp, #-16]!
-    ldr     x19, =usbg_base
+    adrp    x19, usbg_base
+    add     x19, x19, :lo12:usbg_base
     ldr     x19, [x19]
     cbz     x19, 9f
-    ldr     w1, =(1 << 15) | (1 << 20) | (1 << 27)
+    movz    w1, #32768
+    movk    w1, #2064, lsl #16
     str     w1, [x19, #USBG_DIEPCTL]         // usbaep|stall|snak
-    ldr     w1, =0x60080008
+    movz    w1, #8
+    movk    w1, #24584, lsl #16
     str     w1, [x19, #(USBG_DOEPCTL + 0x10)]
-    ldr     w1, =(1 << 15) | (1 << 20) | (1 << 26) | (1 << 31)
+    movz    w1, #32768
+    movk    w1, #33808, lsl #16
     str     w1, [x19, #USBG_DOEPCTL]         // usbaep|stall|cnak|epena
-    ldr     x1, =usbg_ep0_stage
+    adrp    x1, usbg_ep0_stage
+    add     x1, x1, :lo12:usbg_ep0_stage
     str     wzr, [x1]
 9:  ldp     x19, x30, [sp], #16
     ret
@@ -1008,11 +1158,14 @@ usbg_ep0_send_chunk:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     stp     x23, x30, [sp, #32]
-    ldr     x19, =usbg_base
+    adrp    x19, usbg_base
+    add     x19, x19, :lo12:usbg_base
     ldr     x19, [x19]
-    ldr     x1, =usbg_ep0_tx_len
+    adrp    x1, usbg_ep0_tx_len
+    add     x1, x1, :lo12:usbg_ep0_tx_len
     ldr     w20, [x1]
-    ldr     x1, =usbg_ep0_tx_off
+    adrp    x1, usbg_ep0_tx_off
+    add     x1, x1, :lo12:usbg_ep0_tx_off
     ldr     w21, [x1]
     sub     w22, w20, w21           // restantes
     cmp     w22, #64
@@ -1028,9 +1181,11 @@ usbg_ep0_send_chunk:
     lsl     w0, w22, #0
     orr     w0, w0, #(1 << 19)      // PktCnt=1
     str     w0, [x19, #(USBG_DIEPCTL + 0x10)]   // DIEPTSIZ0
-    ldr     w0, =(1 << 15) | (1 << 26) | (1 << 31)
+    movz    w0, #32768
+    movk    w0, #33792, lsl #16
     str     w0, [x19, #USBG_DIEPCTL]            // usbaep|cnak|epena
-    ldr     x2, =usbg_ep0_tx_ptr
+    adrp    x2, usbg_ep0_tx_ptr
+    add     x2, x2, :lo12:usbg_ep0_tx_ptr
     ldr     x2, [x2]
     add     x2, x2, w21, uxtw
     mov     x0, x19
@@ -1038,9 +1193,11 @@ usbg_ep0_send_chunk:
     mov     w3, w22
     bl      usbg_fifo_write
     add     w21, w21, w22
-    ldr     x1, =usbg_ep0_tx_off
+    adrp    x1, usbg_ep0_tx_off
+    add     x1, x1, :lo12:usbg_ep0_tx_off
     str     w21, [x1]
-    ldr     x1, =usbg_ep0_stage
+    adrp    x1, usbg_ep0_stage
+    add     x1, x1, :lo12:usbg_ep0_stage
     mov     w0, #1
     str     w0, [x1]
 9:  ldp     x21, x22, [sp, #16]
@@ -1050,13 +1207,17 @@ usbg_ep0_send_chunk:
 
 // usbg_ep0_status_in: pacote de status vazio (IN).
 usbg_ep0_status_in:
-    ldr     x0, =usbg_base
+    adrp    x0, usbg_base
+    add     x0, x0, :lo12:usbg_base
     ldr     x0, [x0]
-    ldr     w1, =(1 << 19)
+    movz    w1, #0
+    movk    w1, #8, lsl #16
     str     w1, [x0, #(USBG_DIEPCTL + 0x10)]
-    ldr     w1, =(1 << 15) | (1 << 26) | (1 << 31)
+    movz    w1, #32768
+    movk    w1, #33792, lsl #16
     str     w1, [x0, #USBG_DIEPCTL]
-    ldr     x1, =usbg_ep0_stage
+    adrp    x1, usbg_ep0_stage
+    add     x1, x1, :lo12:usbg_ep0_stage
     mov     w2, #3                  // status IN
     str     w2, [x1]
     ret
@@ -1064,37 +1225,48 @@ usbg_ep0_status_in:
 // usbg_ep0_status_out_arm: aguardar status OUT vazio do PC
 // (SUPCnt=3 para um SETUP novo poder abortar a transferencia).
 usbg_ep0_status_out_arm:
-    ldr     x0, =usbg_base
+    adrp    x0, usbg_base
+    add     x0, x0, :lo12:usbg_base
     ldr     x0, [x0]
-    ldr     w1, =0x60080000
+    movz    w1, #0
+    movk    w1, #24584, lsl #16
     str     w1, [x0, #(USBG_DOEPCTL + 0x10)]
-    ldr     w1, =(1 << 15) | (1 << 26) | (1 << 31)
+    movz    w1, #32768
+    movk    w1, #33792, lsl #16
     str     w1, [x0, #USBG_DOEPCTL]
-    ldr     w1, =(1 << 15) | (1 << 27)
+    movz    w1, #32768
+    movk    w1, #2048, lsl #16
     str     w1, [x0, #USBG_DIEPCTL] // EP0 IN em NAK
-    ldr     x1, =usbg_ep0_stage
+    adrp    x1, usbg_ep0_stage
+    add     x1, x1, :lo12:usbg_ep0_stage
     mov     w2, #4                  // status OUT
     str     w2, [x1]
     ret
 
 // usbg_ep0_data_out_arm: aguardar usbg_ep0_rx_expect bytes.
 usbg_ep0_data_out_arm:
-    ldr     x0, =usbg_base
+    adrp    x0, usbg_base
+    add     x0, x0, :lo12:usbg_base
     ldr     x0, [x0]
-    ldr     x1, =usbg_ep0_rx_expect
+    adrp    x1, usbg_ep0_rx_expect
+    add     x1, x1, :lo12:usbg_ep0_rx_expect
     ldr     w1, [x1]
     add     w2, w1, #63
     lsr     w2, w2, #6              // pacotes de 64
     lsl     w2, w2, #19
     orr     w1, w1, w2
-    ldr     w2, =0x60000000         // SUPCnt=3
+    movz    w2, #0         // SUPCnt=3
+    movk    w2, #24576, lsl #16
     orr     w1, w1, w2
     str     w1, [x0, #(USBG_DOEPCTL + 0x10)]
-    ldr     w1, =(1 << 15) | (1 << 26) | (1 << 31)
+    movz    w1, #32768
+    movk    w1, #33792, lsl #16
     str     w1, [x0, #USBG_DOEPCTL]
-    ldr     w1, =(1 << 15) | (1 << 27)
+    movz    w1, #32768
+    movk    w1, #2048, lsl #16
     str     w1, [x0, #USBG_DIEPCTL]
-    ldr     x1, =usbg_ep0_stage
+    adrp    x1, usbg_ep0_stage
+    add     x1, x1, :lo12:usbg_ep0_stage
     mov     w2, #2                  // dados OUT
     str     w2, [x1]
     ret
@@ -1103,12 +1275,15 @@ usbg_ep0_data_out_arm:
 // usbg_configured (chamado apos SET_CONFIGURATION).
 usbg_apply_config_hw:
     stp     x19, x30, [sp, #-16]!
-    ldr     x19, =usbg_base
+    adrp    x19, usbg_base
+    add     x19, x19, :lo12:usbg_base
     ldr     x19, [x19]
-    ldr     x1, =usbg_configured
+    adrp    x1, usbg_configured
+    add     x1, x1, :lo12:usbg_configured
     ldr     w1, [x1]
     cbz     w1, usbg_cfg_off
-    ldr     x1, =usbg_bulk_mps
+    adrp    x1, usbg_bulk_mps
+    add     x1, x1, :lo12:usbg_bulk_mps
     ldr     w2, [x1]
     // EP1 IN bulk, TX FIFO 1, toggle DATA0
     mov     w0, w2
@@ -1133,21 +1308,26 @@ usbg_apply_config_hw:
     orr     w0, w0, #(1 << 28)
     orr     w0, w0, #(1 << 27)
     str     w0, [x19, #(USBG_DOEPCTL + 0x40)]
-    ldr     x1, =usbg_bulk_in_busy
+    adrp    x1, usbg_bulk_in_busy
+    add     x1, x1, :lo12:usbg_bulk_in_busy
     str     wzr, [x1]
-    ldr     x1, =usbg_notif_busy
+    adrp    x1, usbg_notif_busy
+    add     x1, x1, :lo12:usbg_notif_busy
     str     wzr, [x1]
     bl      usbg_bulk_out_arm
-    ldr     x1, =usbg_state
+    adrp    x1, usbg_state
+    add     x1, x1, :lo12:usbg_state
     mov     w0, #3
     str     w0, [x1]
     b       9f
 usbg_cfg_off:
-    ldr     w0, =(1 << 27)
+    movz    w0, #(PIA_BASE_ASM & 0xFFFF)
+    movk    w0, #((PIA_BASE_ASM >> 16) & 0xFFFF), lsl #16
     str     w0, [x19, #(USBG_DIEPCTL + 0x20)]
     str     w0, [x19, #(USBG_DIEPCTL + 0x60)]
     str     w0, [x19, #(USBG_DOEPCTL + 0x40)]
-    ldr     x1, =usbg_state
+    adrp    x1, usbg_state
+    add     x1, x1, :lo12:usbg_state
     mov     w0, #2
     str     w0, [x1]
 9:  ldp     x19, x30, [sp], #16
@@ -1156,14 +1336,17 @@ usbg_cfg_off:
 // usbg_bulk_out_arm: EP2 pronto p/ um pacote (se houver espaco
 // no anel RX; senao fica em NAK ate o poll rearmar).
 usbg_bulk_out_arm:
-    ldr     x0, =usbg_rx_count
+    adrp    x0, usbg_rx_count
+    add     x0, x0, :lo12:usbg_rx_count
     ldr     w0, [x0]
-    ldr     x1, =usbg_bulk_mps
+    adrp    x1, usbg_bulk_mps
+    add     x1, x1, :lo12:usbg_bulk_mps
     ldr     w1, [x1]
     add     w0, w0, w1
     cmp     w0, #USBG_RX_SIZE
     b.gt    1f
-    ldr     x0, =usbg_base
+    adrp    x0, usbg_base
+    add     x0, x0, :lo12:usbg_base
     ldr     x0, [x0]
     lsl     w2, w1, #0
     orr     w2, w2, #(1 << 19)      // PktCnt=1, XferSize=mps
@@ -1174,11 +1357,13 @@ usbg_bulk_out_arm:
     orr     w2, w2, #(1 << 26)
     orr     w2, w2, #(1 << 31)
     str     w2, [x0, #(USBG_DOEPCTL + 0x40)]
-    ldr     x1, =usbg_bulk_out_armed
+    adrp    x1, usbg_bulk_out_armed
+    add     x1, x1, :lo12:usbg_bulk_out_armed
     mov     w2, #1
     str     w2, [x1]
     ret
-1:  ldr     x1, =usbg_bulk_out_armed
+1:  adrp    x1, usbg_bulk_out_armed
+    add     x1, x1, :lo12:usbg_bulk_out_armed
     str     wzr, [x1]
     ret
 
@@ -1188,15 +1373,19 @@ usbg_bulk_in_try:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     stp     x23, x30, [sp, #32]
-    ldr     x1, =usbg_bulk_in_busy
+    adrp    x1, usbg_bulk_in_busy
+    add     x1, x1, :lo12:usbg_bulk_in_busy
     ldr     w1, [x1]
     cbnz    w1, 9f
-    ldr     x1, =usbg_tx_count
+    adrp    x1, usbg_tx_count
+    add     x1, x1, :lo12:usbg_tx_count
     ldr     w20, [x1]
     cbz     w20, 9f
-    ldr     x19, =usbg_base
+    adrp    x19, usbg_base
+    add     x19, x19, :lo12:usbg_base
     ldr     x19, [x19]
-    ldr     x1, =usbg_bulk_mps
+    adrp    x1, usbg_bulk_mps
+    add     x1, x1, :lo12:usbg_bulk_mps
     ldr     w21, [x1]
     cmp     w20, w21
     b.le    1f
@@ -1209,15 +1398,18 @@ usbg_bulk_in_try:
     cmp     w0, w1
     b.lt    9f
     // copiar do anel para buffer linear (pacote pode dar a volta)
-    ldr     x22, =usbg_tx_head
+    adrp    x22, usbg_tx_head
+    add     x22, x22, :lo12:usbg_tx_head
     ldr     w22, [x22]
-    ldr     x23, =usbg_bulk_buf
+    adrp    x23, usbg_bulk_buf
+    add     x23, x23, :lo12:usbg_bulk_buf
     mov     w2, #0
 2:  cmp     w2, w20
     b.ge    3f
     add     w3, w22, w2
     and     w3, w3, #(USBG_TX_SIZE - 1)
-    ldr     x4, =usbg_tx_buf
+    adrp    x4, usbg_tx_buf
+    add     x4, x4, :lo12:usbg_tx_buf
     ldrb    w3, [x4, w3, uxtw]
     strb    w3, [x23, w2, uxtw]
     add     w2, w2, #1
@@ -1239,17 +1431,21 @@ usbg_bulk_in_try:
     // avancar cabeca do anel
     add     w22, w22, w20
     and     w22, w22, #(USBG_TX_SIZE - 1)
-    ldr     x1, =usbg_tx_head
+    adrp    x1, usbg_tx_head
+    add     x1, x1, :lo12:usbg_tx_head
     str     w22, [x1]
-    ldr     x1, =usbg_tx_count
+    adrp    x1, usbg_tx_count
+    add     x1, x1, :lo12:usbg_tx_count
     ldr     w0, [x1]
     sub     w0, w0, w20
     str     w0, [x1]
-    ldr     x1, =usbg_tx_sent
+    adrp    x1, usbg_tx_sent
+    add     x1, x1, :lo12:usbg_tx_sent
     ldr     x0, [x1]
     add     x0, x0, w20, uxtw
     str     x0, [x1]
-    ldr     x1, =usbg_bulk_in_busy
+    adrp    x1, usbg_bulk_in_busy
+    add     x1, x1, :lo12:usbg_bulk_in_busy
     mov     w0, #1
     str     w0, [x1]
 9:  ldp     x21, x22, [sp, #16]
@@ -1260,13 +1456,16 @@ usbg_bulk_in_try:
 // usbg_notif_try: notificacao SERIAL_STATE (DCD+DSR) no EP3.
 usbg_notif_try:
     stp     x19, x30, [sp, #-16]!
-    ldr     x1, =usbg_notif_pending
+    adrp    x1, usbg_notif_pending
+    add     x1, x1, :lo12:usbg_notif_pending
     ldr     w1, [x1]
     cbz     w1, 9f
-    ldr     x1, =usbg_notif_busy
+    adrp    x1, usbg_notif_busy
+    add     x1, x1, :lo12:usbg_notif_busy
     ldr     w1, [x1]
     cbnz    w1, 9f
-    ldr     x19, =usbg_base
+    adrp    x19, usbg_base
+    add     x19, x19, :lo12:usbg_base
     ldr     x19, [x19]
     ldr     w0, [x19, #(USBG_DIEPCTL + 0x60 + 0x18)]
     and     w0, w0, #0xFFFF
@@ -1284,12 +1483,15 @@ usbg_notif_try:
     str     w0, [x19, #(USBG_DIEPCTL + 0x60)]
     mov     x0, x19
     mov     w1, #3
-    ldr     x2, =usbg_notif_data
+    adrp    x2, usbg_notif_data
+    add     x2, x2, :lo12:usbg_notif_data
     mov     w3, #10
     bl      usbg_fifo_write
-    ldr     x1, =usbg_notif_pending
+    adrp    x1, usbg_notif_pending
+    add     x1, x1, :lo12:usbg_notif_pending
     str     wzr, [x1]
-    ldr     x1, =usbg_notif_busy
+    adrp    x1, usbg_notif_busy
+    add     x1, x1, :lo12:usbg_notif_busy
     mov     w0, #1
     str     w0, [x1]
 9:  ldp     x19, x30, [sp], #16
@@ -1298,11 +1500,14 @@ usbg_notif_try:
 // usbg_apply_halt_hw: aplica usbg_ep_halt aos registos (apos
 // SET/CLEAR_FEATURE). Limpar halt repoe o toggle DATA0.
 usbg_apply_halt_hw:
-    ldr     x0, =usbg_base
+    adrp    x0, usbg_base
+    add     x0, x0, :lo12:usbg_base
     ldr     x0, [x0]
-    ldr     x1, =usbg_ep_halt
+    adrp    x1, usbg_ep_halt
+    add     x1, x1, :lo12:usbg_ep_halt
     ldr     w1, [x1]
-    ldr     x2, =usbg_bulk_mps
+    adrp    x2, usbg_bulk_mps
+    add     x2, x2, :lo12:usbg_bulk_mps
     ldr     w2, [x2]
     // EP1 IN
     mov     w3, w2
@@ -1326,7 +1531,8 @@ usbg_apply_halt_hw:
     orr     w3, w3, #(1 << 20)
     orr     w3, w3, #(1 << 27)
     str     w3, [x0, #(USBG_DOEPCTL + 0x40)]
-    ldr     x1, =usbg_bulk_out_armed
+    adrp    x1, usbg_bulk_out_armed
+    add     x1, x1, :lo12:usbg_bulk_out_armed
     str     wzr, [x1]
     b       4f
 3:  orr     w3, w3, #(1 << 28)
@@ -1348,15 +1554,18 @@ usbg_poll_hw:
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
-    ldr     x1, =usbg_active
+    adrp    x1, usbg_active
+    add     x1, x1, :lo12:usbg_active
     ldr     w1, [x1]
     cbz     w1, usbg_poll_ret
-    ldr     x2, =usbg_in_poll
+    adrp    x2, usbg_in_poll
+    add     x2, x2, :lo12:usbg_in_poll
     ldr     w1, [x2]
     cbnz    w1, usbg_poll_ret       // reentrada (putc/excecao)
     mov     w1, #1
     str     w1, [x2]
-    ldr     x19, =usbg_base
+    adrp    x19, usbg_base
+    add     x19, x19, :lo12:usbg_base
     ldr     x19, [x19]
     mov     w24, #64                // orcamento de eventos
 usbg_poll_loop:
@@ -1364,7 +1573,8 @@ usbg_poll_loop:
     sub     w24, w24, #1
     ldr     w20, [x19, #USBG_GINTSTS]
     // limpar bits tratados (W1C); RxFLvl/INep/OUTep sao estado
-    ldr     w0, =0xB0003806
+    movz    w0, #14342
+    movk    w0, #45056, lsl #16
     and     w0, w0, w20
     cbz     w0, 1f
     str     w0, [x19, #USBG_GINTSTS]
@@ -1383,17 +1593,22 @@ usbg_poll_loop:
     b       usbg_poll_tail
 
 usbg_poll_reset:
-    ldr     x1, =usbg_reset_count
+    adrp    x1, usbg_reset_count
+    add     x1, x1, :lo12:usbg_reset_count
     ldr     w0, [x1]
     add     w0, w0, #1
     str     w0, [x1]
-    ldr     x1, =usbg_configured
+    adrp    x1, usbg_configured
+    add     x1, x1, :lo12:usbg_configured
     str     wzr, [x1]
-    ldr     x1, =usbg_address
+    adrp    x1, usbg_address
+    add     x1, x1, :lo12:usbg_address
     str     wzr, [x1]
-    ldr     x1, =usbg_bulk_in_busy
+    adrp    x1, usbg_bulk_in_busy
+    add     x1, x1, :lo12:usbg_bulk_in_busy
     str     wzr, [x1]
-    ldr     x1, =usbg_notif_busy
+    adrp    x1, usbg_notif_busy
+    add     x1, x1, :lo12:usbg_notif_busy
     str     wzr, [x1]
     bl      usbg_proto_reset
     // DCFG endereco 0 outra vez
@@ -1401,7 +1616,8 @@ usbg_poll_reset:
     bic     w0, w0, #0x7F0
     str     w0, [x19, #USBG_DCFG]
     bl      usbg_ep0_arm_setup
-    ldr     x1, =usbg_state
+    adrp    x1, usbg_state
+    add     x1, x1, :lo12:usbg_state
     mov     w0, #1
     str     w0, [x1]
     b       usbg_poll_loop
@@ -1410,15 +1626,18 @@ usbg_poll_enum:
     ldr     w0, [x19, #USBG_DSTS]
     lsr     w0, w0, #1
     and     w0, w0, #3              // EnumSpd: 0=HS 1=FS 2=LS 3=FS
-    ldr     x1, =usbg_speed
+    adrp    x1, usbg_speed
+    add     x1, x1, :lo12:usbg_speed
     str     w0, [x1]
     mov     w1, #64
     cbnz    w0, 1f
     mov     w1, #512
-1:  ldr     x2, =usbg_bulk_mps
+1:  adrp    x2, usbg_bulk_mps
+    add     x2, x2, :lo12:usbg_bulk_mps
     str     w1, [x2]
     bl      usbg_ep0_arm_setup
-    ldr     x1, =usbg_state
+    adrp    x1, usbg_state
+    add     x1, x1, :lo12:usbg_state
     ldr     w0, [x1]
     cmp     w0, #3
     b.eq    usbg_poll_loop
@@ -1427,17 +1646,22 @@ usbg_poll_enum:
     b       usbg_poll_loop
 
 usbg_poll_disconn:
-    ldr     x1, =usbg_configured
+    adrp    x1, usbg_configured
+    add     x1, x1, :lo12:usbg_configured
     str     wzr, [x1]
-    ldr     x1, =usbg_address
+    adrp    x1, usbg_address
+    add     x1, x1, :lo12:usbg_address
     str     wzr, [x1]
-    ldr     x1, =usbg_bulk_in_busy
+    adrp    x1, usbg_bulk_in_busy
+    add     x1, x1, :lo12:usbg_bulk_in_busy
     str     wzr, [x1]
-    ldr     x1, =usbg_notif_busy
+    adrp    x1, usbg_notif_busy
+    add     x1, x1, :lo12:usbg_notif_busy
     str     wzr, [x1]
     bl      usbg_proto_reset
     bl      usbg_ep0_arm_setup
-    ldr     x1, =usbg_state
+    adrp    x1, usbg_state
+    add     x1, x1, :lo12:usbg_state
     mov     w0, #1
     str     w0, [x1]
     b       usbg_poll_loop
@@ -1462,7 +1686,8 @@ usbg_poll_rx:
 
 usbg_rx_setup:
     // 8 bytes da FIFO EP0 para usbg_setup_buf
-    ldr     x1, =usbg_setup_buf
+    adrp    x1, usbg_setup_buf
+    add     x1, x1, :lo12:usbg_setup_buf
     ldr     w0, [x19, #USBG_FIFO]
     str     w0, [x1]
     ldr     w0, [x19, #USBG_FIFO]
@@ -1505,15 +1730,18 @@ usbg_rx_out:
     b       usbg_poll_loop
 
 usbg_rx_out_ep0:
-    ldr     x1, =usbg_ep0_rx_got
+    adrp    x1, usbg_ep0_rx_got
+    add     x1, x1, :lo12:usbg_ep0_rx_got
     ldr     w2, [x1]
-    ldr     x3, =usbg_ep0_out_buf
+    adrp    x3, usbg_ep0_out_buf
+    add     x3, x3, :lo12:usbg_ep0_out_buf
     add     x3, x3, w2, uxtw
     add     w2, w2, w23
     cmp     w2, #64
     b.le    1f
     mov     w2, #64
-1:  ldr     x1, =usbg_ep0_rx_got
+1:  adrp    x1, usbg_ep0_rx_got
+    add     x1, x1, :lo12:usbg_ep0_rx_got
     str     w2, [x1]
     add     w23, w23, #3
     lsr     w23, w23, #2
@@ -1524,7 +1752,8 @@ usbg_rx_out_ep0:
     b       usbg_poll_loop
 
 usbg_rx_out_ep2:
-    ldr     x1, =usbg_rx_received
+    adrp    x1, usbg_rx_received
+    add     x1, x1, :lo12:usbg_rx_received
     ldr     x0, [x1]
     add     x0, x0, w23, uxtw
     str     x0, [x1]
@@ -1543,21 +1772,25 @@ usbg_rx_out_ep2:
     lsr     w5, w0, w6
     and     w5, w5, #0xFF
     // enfileirar (espaco garantido pelo arm; se cheio, conta)
-    ldr     x6, =usbg_rx_count
+    adrp    x6, usbg_rx_count
+    add     x6, x6, :lo12:usbg_rx_count
     ldr     w7, [x6]
     cmp     w7, #USBG_RX_SIZE
     b.ge    4f
     add     w7, w7, #1
     str     w7, [x6]
-    ldr     x6, =usbg_rx_tail
+    adrp    x6, usbg_rx_tail
+    add     x6, x6, :lo12:usbg_rx_tail
     ldr     w7, [x6]
-    ldr     x8, =usbg_rx_buf
+    adrp    x8, usbg_rx_buf
+    add     x8, x8, :lo12:usbg_rx_buf
     strb    w5, [x8, w7, uxtw]
     add     w7, w7, #1
     and     w7, w7, #(USBG_RX_SIZE - 1)
     str     w7, [x6]
     b       5f
-4:  ldr     x6, =usbg_rx_dropped
+4:  adrp    x6, usbg_rx_dropped
+    add     x6, x6, :lo12:usbg_rx_dropped
     ldr     w7, [x6]
     add     w7, w7, #1
     str     w7, [x6]
@@ -1566,7 +1799,8 @@ usbg_rx_out_ep2:
 6:  add     w2, w2, #4
     b       1b
 3:  // rearmar EP2 se houver espaco (senao NAK ate drenar)
-    ldr     x1, =usbg_bulk_out_armed
+    adrp    x1, usbg_bulk_out_armed
+    add     x1, x1, :lo12:usbg_bulk_out_armed
     str     wzr, [x1]
     bl      usbg_bulk_out_arm
     b       usbg_poll_loop
@@ -1574,7 +1808,8 @@ usbg_rx_out_ep2:
 usbg_rx_out_done:
     cmp     w22, #0
     b.ne    usbg_poll_loop
-    ldr     x1, =usbg_ep0_stage
+    adrp    x1, usbg_ep0_stage
+    add     x1, x1, :lo12:usbg_ep0_stage
     ldr     w0, [x1]
     cmp     w0, #2                      // dados OUT (line coding)
     b.eq    1f
@@ -1604,20 +1839,24 @@ usbg_inep0:
     str     w0, [x19, #(USBG_DIEPCTL + 0x08)]   // limpar DIEPINT0
     tst     w0, #1                      // XferCompl
     b.eq    usbg_poll_loop
-    ldr     x1, =usbg_ep0_stage
+    adrp    x1, usbg_ep0_stage
+    add     x1, x1, :lo12:usbg_ep0_stage
     ldr     w0, [x1]
     cmp     w0, #1                      // dados IN
     b.eq    1f
     cmp     w0, #3                      // status IN
     b.eq    2f
     b       usbg_poll_loop
-1:  ldr     x1, =usbg_ep0_tx_off
+1:  adrp    x1, usbg_ep0_tx_off
+    add     x1, x1, :lo12:usbg_ep0_tx_off
     ldr     w0, [x1]
-    ldr     x1, =usbg_ep0_tx_len
+    adrp    x1, usbg_ep0_tx_len
+    add     x1, x1, :lo12:usbg_ep0_tx_len
     ldr     w1, [x1]
     cmp     w0, w1
     b.lt    3f                          // mais blocos
-    ldr     x1, =usbg_ep0_tx_zlp
+    adrp    x1, usbg_ep0_tx_zlp
+    add     x1, x1, :lo12:usbg_ep0_tx_zlp
     ldr     w0, [x1]
     cbz     w0, 4f
     str     wzr, [x1]
@@ -1637,7 +1876,8 @@ usbg_inep1:
     str     w0, [x19, #(USBG_DIEPCTL + 0x20 + 0x08)]
     tst     w0, #1
     b.eq    usbg_poll_loop
-    ldr     x1, =usbg_bulk_in_busy
+    adrp    x1, usbg_bulk_in_busy
+    add     x1, x1, :lo12:usbg_bulk_in_busy
     str     wzr, [x1]
     b       usbg_poll_loop
 usbg_inep3:
@@ -1645,7 +1885,8 @@ usbg_inep3:
     str     w0, [x19, #(USBG_DIEPCTL + 0x60 + 0x08)]
     tst     w0, #1
     b.eq    usbg_poll_loop
-    ldr     x1, =usbg_notif_busy
+    adrp    x1, usbg_notif_busy
+    add     x1, x1, :lo12:usbg_notif_busy
     str     wzr, [x1]
     b       usbg_poll_loop
 
@@ -1664,21 +1905,25 @@ usbg_poll_outep:
 
 usbg_poll_tail:
     // trabalho pendente sem interrupcao nova
-    ldr     x1, =usbg_ep_halt_dirty
+    adrp    x1, usbg_ep_halt_dirty
+    add     x1, x1, :lo12:usbg_ep_halt_dirty
     ldr     w0, [x1]
     cbz     w0, 1f
     str     wzr, [x1]
     bl      usbg_apply_halt_hw
-1:  ldr     x1, =usbg_configured
+1:  adrp    x1, usbg_configured
+    add     x1, x1, :lo12:usbg_configured
     ldr     w0, [x1]
     cbz     w0, 2f
     bl      usbg_notif_try
     bl      usbg_bulk_in_try
-    ldr     x1, =usbg_bulk_out_armed
+    adrp    x1, usbg_bulk_out_armed
+    add     x1, x1, :lo12:usbg_bulk_out_armed
     ldr     w0, [x1]
     cbnz    w0, 2f
     bl      usbg_bulk_out_arm           // drenou: rearmar EP2
-2:  ldr     x1, =usbg_in_poll
+2:  adrp    x1, usbg_in_poll
+    add     x1, x1, :lo12:usbg_in_poll
     str     wzr, [x1]
 usbg_poll_ret:
     ldr     x30, [sp, #48]
@@ -1693,20 +1938,24 @@ usbg_apply_pending_hw:
     mov     w19, w0
     tst     w19, #1
     b.eq    1f
-    ldr     x0, =usbg_base
+    adrp    x0, usbg_base
+    add     x0, x0, :lo12:usbg_base
     ldr     x0, [x0]
     ldr     w1, [x0, #USBG_DCFG]
     bic     w1, w1, #0x7F0
-    ldr     x2, =usbg_address
+    adrp    x2, usbg_address
+    add     x2, x2, :lo12:usbg_address
     ldr     w2, [x2]
     orr     w1, w1, w2, lsl #4
     str     w1, [x0, #USBG_DCFG]
-    ldr     x1, =usbg_state
+    adrp    x1, usbg_state
+    add     x1, x1, :lo12:usbg_state
     ldr     w1, [x1]
     cmp     w1, #3
     b.eq    1f
     mov     w1, #2
-    ldr     x2, =usbg_state
+    adrp    x2, usbg_state
+    add     x2, x2, :lo12:usbg_state
     str     w1, [x2]
 1:  tst     w19, #2
     b.eq    2f
@@ -1727,45 +1976,55 @@ dbg_log_save:
     stp     x21, x22, [sp, #16]
     stp     x23, x30, [sp, #32]
     mov     w23, w0
-    ldr     x1, =dbg_log_count
+    adrp    x1, dbg_log_count
+    add     x1, x1, :lo12:dbg_log_count
     ldr     w20, [x1]               // bytes no anel
-    ldr     x1, =dbg_log_head
+    adrp    x1, dbg_log_head
+    add     x1, x1, :lo12:dbg_log_head
     ldr     w21, [x1]
-    ldr     x22, =dbg_log_linear
+    adrp    x22, dbg_log_linear
+    add     x22, x22, :lo12:dbg_log_linear
     mov     w2, #0
 1:  cmp     w2, w20
     b.ge    2f
     add     w3, w21, w2
     and     w3, w3, #(USBG_LOG_SIZE - 1)
-    ldr     x4, =dbg_log_buf
+    adrp    x4, dbg_log_buf
+    add     x4, x4, :lo12:dbg_log_buf
     ldrb    w3, [x4, w3, uxtw]
     strb    w3, [x22, w2, uxtw]
     add     w2, w2, #1
     b       1b
-2:  ldr     x0, =dbg_log_name
+2:  adrp    x0, dbg_log_name
+    add     x0, x0, :lo12:dbg_log_name
     mov     x1, x22
     mov     w2, w20
     bl      fs_write_path
     mov     w19, w0
     cbnz    w19, 3f
-    ldr     x1, =dbg_log_total
+    adrp    x1, dbg_log_total
+    add     x1, x1, :lo12:dbg_log_total
     ldr     x0, [x1]
-    ldr     x1, =dbg_log_saved_total
+    adrp    x1, dbg_log_saved_total
+    add     x1, x1, :lo12:dbg_log_saved_total
     str     x0, [x1]
 3:  cbnz    w23, 9f
     cbz     w19, 4f
-    ldr     x0, =msg_log_save_fail
+    adrp    x0, msg_log_save_fail
+    add     x0, x0, :lo12:msg_log_save_fail
     bl      print_string
     mov     w0, w19
     bl      print_dec
     mov     w0, #'\n'
     bl      putc
     b       9f
-4:  ldr     x0, =msg_log_saved
+4:  adrp    x0, msg_log_saved
+    add     x0, x0, :lo12:msg_log_saved
     bl      print_string
     mov     w0, w20
     bl      print_dec
-    ldr     x0, =msg_log_saved2
+    adrp    x0, msg_log_saved2
+    add     x0, x0, :lo12:msg_log_saved2
     bl      print_string
 9:  mov     w0, w19
     ldp     x21, x22, [sp, #16]
@@ -1779,12 +2038,15 @@ dbg_log_save:
 // (sem cartao/PiOSFS nao vale a pena insistir em silencio).
 dbg_log_autosave_poll:
     stp     x19, x30, [sp, #-16]!
-    ldr     x1, =dbg_log_auto
+    adrp    x1, dbg_log_auto
+    add     x1, x1, :lo12:dbg_log_auto
     ldr     w1, [x1]
     cbz     w1, 9f
-    ldr     x1, =dbg_log_total
+    adrp    x1, dbg_log_total
+    add     x1, x1, :lo12:dbg_log_total
     ldr     x2, [x1]
-    ldr     x1, =dbg_log_saved_total
+    adrp    x1, dbg_log_saved_total
+    add     x1, x1, :lo12:dbg_log_saved_total
     ldr     x3, [x1]
     cmp     x2, x3
     b.eq    9f
@@ -1793,7 +2055,8 @@ dbg_log_autosave_poll:
     cbz     x3, 9f
     mov     x4, #30
     mul     x3, x3, x4
-    ldr     x1, =dbg_log_last_save
+    adrp    x1, dbg_log_last_save
+    add     x1, x1, :lo12:dbg_log_last_save
     ldr     x4, [x1]
     sub     x4, x2, x4
     cmp     x4, x3
@@ -1802,9 +2065,11 @@ dbg_log_autosave_poll:
     mov     w0, #1
     bl      dbg_log_save
     cbz     w0, 9f
-    ldr     x1, =dbg_log_auto
+    adrp    x1, dbg_log_auto
+    add     x1, x1, :lo12:dbg_log_auto
     str     wzr, [x1]
-    ldr     x0, =msg_log_auto_off
+    adrp    x0, msg_log_auto_off
+    add     x0, x0, :lo12:msg_log_auto_off
     bl      print_string
 9:  ldp     x19, x30, [sp], #16
     ret
@@ -1817,135 +2082,178 @@ usbg_print_boot_line:
     mov     w19, #PIOS_BOARD_ASM
     cmp     w19, #3
     b.eq    3f
-    ldr     x1, =usbg_active
+    adrp    x1, usbg_active
+    add     x1, x1, :lo12:usbg_active
     ldr     w1, [x1]
     cbz     w1, 1f
-    ldr     x0, =msg_usbg_boot_on
+    adrp    x0, msg_usbg_boot_on
+    add     x0, x0, :lo12:msg_usbg_boot_on
     bl      print_string
     b       9f
-1:  ldr     x0, =msg_usbg_boot_err
+1:  adrp    x0, msg_usbg_boot_err
+    add     x0, x0, :lo12:msg_usbg_boot_err
     bl      print_string
-    ldr     x1, =usbg_error
+    adrp    x1, usbg_error
+    add     x1, x1, :lo12:usbg_error
     ldr     w0, [x1]
     bl      print_dec
-    ldr     x0, =msg_usbg_boot_err2
+    adrp    x0, msg_usbg_boot_err2
+    add     x0, x0, :lo12:msg_usbg_boot_err2
     bl      print_string
     b       9f
-3:  ldr     x0, =msg_usbg_boot_pi3
+3:  adrp    x0, msg_usbg_boot_pi3
+    add     x0, x0, :lo12:msg_usbg_boot_pi3
     bl      print_string
 9:  ldp     x19, x30, [sp], #16
     ret
 
 usbg_print_status:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =msg_usbg_status
+    adrp    x0, msg_usbg_status
+    add     x0, x0, :lo12:msg_usbg_status
     bl      print_string
     mov     w0, #PIOS_BOARD_ASM
     bl      print_dec
-    ldr     x0, =msg_usbg_base
+    adrp    x0, msg_usbg_base
+    add     x0, x0, :lo12:msg_usbg_base
     bl      print_string
-    ldr     x1, =usbg_base
+    adrp    x1, usbg_base
+    add     x1, x1, :lo12:usbg_base
     ldr     x0, [x1]
     bl      print_hex
-    ldr     x0, =msg_usbg_state
+    adrp    x0, msg_usbg_state
+    add     x0, x0, :lo12:msg_usbg_state
     bl      print_string
-    ldr     x1, =usbg_state
+    adrp    x1, usbg_state
+    add     x1, x1, :lo12:usbg_state
     ldr     w0, [x1]
     bl      print_dec
-    ldr     x0, =msg_usbg_err
+    adrp    x0, msg_usbg_err
+    add     x0, x0, :lo12:msg_usbg_err
     bl      print_string
-    ldr     x1, =usbg_error
+    adrp    x1, usbg_error
+    add     x1, x1, :lo12:usbg_error
     ldr     w0, [x1]
     bl      print_dec
-    ldr     x0, =msg_usbg_addr
+    adrp    x0, msg_usbg_addr
+    add     x0, x0, :lo12:msg_usbg_addr
     bl      print_string
-    ldr     x1, =usbg_address
+    adrp    x1, usbg_address
+    add     x1, x1, :lo12:usbg_address
     ldr     w0, [x1]
     bl      print_dec
-    ldr     x0, =msg_usbg_cfg
+    adrp    x0, msg_usbg_cfg
+    add     x0, x0, :lo12:msg_usbg_cfg
     bl      print_string
-    ldr     x1, =usbg_configured
+    adrp    x1, usbg_configured
+    add     x1, x1, :lo12:usbg_configured
     ldr     w0, [x1]
     bl      print_dec
-    ldr     x0, =msg_usbg_speed
+    adrp    x0, msg_usbg_speed
+    add     x0, x0, :lo12:msg_usbg_speed
     bl      print_string
-    ldr     x1, =usbg_speed
+    adrp    x1, usbg_speed
+    add     x1, x1, :lo12:usbg_speed
     ldr     w0, [x1]
     bl      print_dec
-    ldr     x0, =msg_usbg_dtr
+    adrp    x0, msg_usbg_dtr
+    add     x0, x0, :lo12:msg_usbg_dtr
     bl      print_string
-    ldr     x1, =usbg_dtr
+    adrp    x1, usbg_dtr
+    add     x1, x1, :lo12:usbg_dtr
     ldr     w0, [x1]
     bl      print_dec
     mov     w0, #'\n'
     bl      putc
-    ldr     x0, =msg_usbg_counts
+    adrp    x0, msg_usbg_counts
+    add     x0, x0, :lo12:msg_usbg_counts
     bl      print_string
-    ldr     x1, =usbg_setup_count
+    adrp    x1, usbg_setup_count
+    add     x1, x1, :lo12:usbg_setup_count
     ldr     w0, [x1]
     bl      print_dec
-    ldr     x0, =msg_usbg_resets
+    adrp    x0, msg_usbg_resets
+    add     x0, x0, :lo12:msg_usbg_resets
     bl      print_string
-    ldr     x1, =usbg_reset_count
+    adrp    x1, usbg_reset_count
+    add     x1, x1, :lo12:usbg_reset_count
     ldr     w0, [x1]
     bl      print_dec
-    ldr     x0, =msg_usbg_sent
+    adrp    x0, msg_usbg_sent
+    add     x0, x0, :lo12:msg_usbg_sent
     bl      print_string
-    ldr     x1, =usbg_tx_sent
+    adrp    x1, usbg_tx_sent
+    add     x1, x1, :lo12:usbg_tx_sent
     ldr     x0, [x1]
     bl      print_dec
-    ldr     x0, =msg_usbg_recv
+    adrp    x0, msg_usbg_recv
+    add     x0, x0, :lo12:msg_usbg_recv
     bl      print_string
-    ldr     x1, =usbg_rx_received
+    adrp    x1, usbg_rx_received
+    add     x1, x1, :lo12:usbg_rx_received
     ldr     x0, [x1]
     bl      print_dec
-    ldr     x0, =msg_usbg_drop
+    adrp    x0, msg_usbg_drop
+    add     x0, x0, :lo12:msg_usbg_drop
     bl      print_string
-    ldr     x1, =usbg_tx_dropped
+    adrp    x1, usbg_tx_dropped
+    add     x1, x1, :lo12:usbg_tx_dropped
     ldr     w0, [x1]
     bl      print_dec
     mov     w0, #'/'
     bl      putc
-    ldr     x1, =usbg_rx_dropped
+    adrp    x1, usbg_rx_dropped
+    add     x1, x1, :lo12:usbg_rx_dropped
     ldr     w0, [x1]
     bl      print_dec
     mov     w0, #'\n'
     bl      putc
     // registos crus (se houver base): prova p/ depurar no PC
-    ldr     x19, =usbg_base
+    adrp    x19, usbg_base
+    add     x19, x19, :lo12:usbg_base
     ldr     x19, [x19]
     cbz     x19, 1f
-    ldr     x0, =msg_usbg_regs
+    adrp    x0, msg_usbg_regs
+    add     x0, x0, :lo12:msg_usbg_regs
     bl      print_string
     ldr     w0, [x19, #USBG_GSNPSID]
     bl      print_hex
-    ldr     x0, =msg_usbg_gint
+    adrp    x0, msg_usbg_gint
+    add     x0, x0, :lo12:msg_usbg_gint
     bl      print_string
     ldr     w0, [x19, #USBG_GINTSTS]
     bl      print_hex
-    ldr     x0, =msg_usbg_gotg
+    adrp    x0, msg_usbg_gotg
+    add     x0, x0, :lo12:msg_usbg_gotg
     bl      print_string
     ldr     w0, [x19, #USBG_GOTGCTL]
     bl      print_hex
-    ldr     x0, =msg_usbg_dsts
+    adrp    x0, msg_usbg_dsts
+    add     x0, x0, :lo12:msg_usbg_dsts
     bl      print_string
     ldr     w0, [x19, #USBG_DSTS]
     bl      print_hex
     mov     w0, #'\n'
     bl      putc
-1:  ldr     x0, =msg_log_status
+1:  adrp    x0, msg_log_status
+    add     x0, x0, :lo12:msg_log_status
     bl      print_string
-    ldr     x1, =dbg_log_count
+    adrp    x1, dbg_log_count
+    add     x1, x1, :lo12:dbg_log_count
     ldr     w0, [x1]
     bl      print_dec
-    ldr     x0, =msg_log_total
+    adrp    x0, msg_log_total
+    add     x0, x0, :lo12:msg_log_total
     bl      print_string
-    ldr     x1, =dbg_log_total
+    adrp    x1, dbg_log_total
+    add     x1, x1, :lo12:dbg_log_total
     ldr     x0, [x1]
     bl      print_dec
-    ldr     x0, =msg_log_auto
+    adrp    x0, msg_log_auto
+    add     x0, x0, :lo12:msg_log_auto
     bl      print_string
-    ldr     x1, =dbg_log_auto
+    adrp    x1, dbg_log_auto
+    add     x1, x1, :lo12:dbg_log_auto
     ldr     w0, [x1]
     bl      print_dec
     mov     w0, #'\n'
@@ -1956,22 +2264,29 @@ usbg_print_status:
 // cmd_usbgadget: linha em line_buffer (boot.S).
 cmd_usbgadget:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_usbg_desligar
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_usbg_desligar
+    add     x1, x1, :lo12:str_cmd_usbg_desligar
     bl      strcmp
     cbz     w0, 1f
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_usbg_ligar
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_usbg_ligar
+    add     x1, x1, :lo12:str_cmd_usbg_ligar
     bl      strcmp
     cbz     w0, 2f
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_usbg_otg
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_usbg_otg
+    add     x1, x1, :lo12:str_cmd_usbg_otg
     bl      strcmp
     cbz     w0, 3f
     bl      usbg_print_status       // "usbgadget" / "... status"
     b       9f
 1:  bl      usbg_stop
-    ldr     x0, =msg_usbg_off
+    adrp    x0, msg_usbg_off
+    add     x0, x0, :lo12:msg_usbg_off
     bl      print_string
     b       9f
 2:  mov     w0, #0
@@ -1985,20 +2300,24 @@ cmd_usbgadget:
     b.eq    6f
     cmp     w19, #6
     b.eq    7f
-    ldr     x0, =msg_usbg_start_fail
+    adrp    x0, msg_usbg_start_fail
+    add     x0, x0, :lo12:msg_usbg_start_fail
     bl      print_string
     mov     w0, w19
     bl      print_dec
     mov     w0, #'\n'
     bl      putc
     b       9f
-5:  ldr     x0, =msg_usbg_on
+5:  adrp    x0, msg_usbg_on
+    add     x0, x0, :lo12:msg_usbg_on
     bl      print_string
     b       9f
-6:  ldr     x0, =msg_usbg_pi3_no
+6:  adrp    x0, msg_usbg_pi3_no
+    add     x0, x0, :lo12:msg_usbg_pi3_no
     bl      print_string
     b       9f
-7:  ldr     x0, =msg_usbg_busy
+7:  adrp    x0, msg_usbg_busy
+    add     x0, x0, :lo12:msg_usbg_busy
     bl      print_string
 9:  ldp     x19, x30, [sp], #16
     ret
@@ -2006,27 +2325,35 @@ cmd_usbgadget:
 // cmd_log: "log" estado+cauda, "log salvar", "log auto".
 cmd_log:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_log_salvar
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_log_salvar
+    add     x1, x1, :lo12:str_cmd_log_salvar
     bl      strcmp
     cbz     w0, 1f
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_log_auto
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_log_auto
+    add     x1, x1, :lo12:str_cmd_log_auto
     bl      strcmp
     cbz     w0, 2f
     bl      usbg_print_status
     // cauda do registo (ultimos 512 bytes), sem re-registar
-    ldr     x0, =msg_log_tail
+    adrp    x0, msg_log_tail
+    add     x0, x0, :lo12:msg_log_tail
     bl      print_string
-    ldr     x1, =dbg_log_suppress
+    adrp    x1, dbg_log_suppress
+    add     x1, x1, :lo12:dbg_log_suppress
     mov     w0, #1
     str     w0, [x1]
-    ldr     x1, =dbg_log_count
+    adrp    x1, dbg_log_count
+    add     x1, x1, :lo12:dbg_log_count
     ldr     w19, [x1]
     cmp     w19, #512
     b.le    3f
     mov     w19, #512
-3:  ldr     x1, =dbg_log_tail
+3:  adrp    x1, dbg_log_tail
+    add     x1, x1, :lo12:dbg_log_tail
     ldr     w2, [x1]
     sub     w2, w2, w19
     and     w2, w2, #(USBG_LOG_SIZE - 1)
@@ -2035,14 +2362,16 @@ cmd_log:
     b.ge    5f
     add     w4, w2, w3
     and     w4, w4, #(USBG_LOG_SIZE - 1)
-    ldr     x5, =dbg_log_buf
+    adrp    x5, dbg_log_buf
+    add     x5, x5, :lo12:dbg_log_buf
     ldrb    w0, [x5, w4, uxtw]
     stp     w2, w3, [sp, #-16]!
     bl      putc
     ldp     w2, w3, [sp], #16
     add     w3, w3, #1
     b       4b
-5:  ldr     x1, =dbg_log_suppress
+5:  adrp    x1, dbg_log_suppress
+    add     x1, x1, :lo12:dbg_log_suppress
     str     wzr, [x1]
     mov     w0, #'\n'
     bl      putc
@@ -2050,17 +2379,20 @@ cmd_log:
 1:  mov     w0, #0
     bl      dbg_log_save
     b       9f
-2:  ldr     x1, =dbg_log_auto
+2:  adrp    x1, dbg_log_auto
+    add     x1, x1, :lo12:dbg_log_auto
     ldr     w0, [x1]
     eor     w0, w0, #1
     str     w0, [x1]
     cbz     w0, 6f
-    ldr     x0, =msg_log_auto_on
+    adrp    x0, msg_log_auto_on
+    add     x0, x0, :lo12:msg_log_auto_on
     bl      print_string
     mov     w0, #0
     bl      dbg_log_save            // grava ja e prova o caminho
     b       9f
-6:  ldr     x0, =msg_log_auto_off2
+6:  adrp    x0, msg_log_auto_off2
+    add     x0, x0, :lo12:msg_log_auto_off2
     bl      print_string
 9:  ldp     x19, x30, [sp], #16
     ret
