@@ -18,7 +18,7 @@
 // ficheiro nao define stubs porque o kernel e uma TU unica via
 // .include em boot.S):
 //   h264_cur_y/u/v   .quad  planos YUV420p da imagem atual
-//   h264_mb_w/h      .word  dimensoes em macroblocos (<=80x45)
+//   h264_mb_w/h      .word  dimensoes em macroblocos (teto da placa)
 //   h264_stride_y/c  .word  strides dos planos (bytes)
 //   h264_mv          i16[MB][16][2]  MV por bloco 4x4 (definido
 //                    em h264_inter.S, quarto de pixel)
@@ -26,7 +26,7 @@
 //                    referencia por bloco 4x4, -1 intra/indisp.
 //                    (definido em h264_inter.S)
 // Estado proprio exportado (o nucleo preenche por MB):
-//   h264_mb_info     16 bytes por MB, raster, max 80*45:
+//   h264_mb_info     16 bytes por MB, raster, max da placa:
 //     +0  u8  tipo: 0=intra, 1=inter, 2=P_Skip, 3=indisponivel
 //     +1  u8  QP luma (0..51)
 //     +2  u8  QP chroma Cb (ja mapeado, 0..51)
@@ -59,6 +59,25 @@
 //
 // Desenvolvido por tiagoclc
 // ============================================================
+
+.ifdef H264_MAX_MB_W
+.equ H264_DB_MAX_MB_W, H264_MAX_MB_W
+.equ H264_DB_MAX_MB_H, H264_MAX_MB_H
+.equ H264_DB_MAX_MBS, H264_MAX_MBS
+.else
+#ifndef PIOS_BOARD
+#define PIOS_BOARD 3
+#endif
+#if PIOS_BOARD >= 4
+.equ H264_DB_MAX_MB_W, 240
+.equ H264_DB_MAX_MB_H, 135
+.equ H264_DB_MAX_MBS, 32400
+#else
+.equ H264_DB_MAX_MB_W, 80
+.equ H264_DB_MAX_MB_H, 45
+.equ H264_DB_MAX_MBS, 3600
+#endif
+.endif
 
 .section .text,"ax",@progbits
 .globl h264_deblock_frame
@@ -482,14 +501,15 @@ h264_deblock_frame:
     ldr x25, [x9]
     cmp w19, #1
     b.lt .Lframe_err
-    cmp w19, #80
+    cmp w19, #H264_DB_MAX_MB_W
     b.gt .Lframe_err
     cmp w20, #1
     b.lt .Lframe_err
-    cmp w20, #45
+    cmp w20, #H264_DB_MAX_MB_H
     b.gt .Lframe_err
     mul w9, w19, w20
-    cmp w9, #3600
+    mov w10, #H264_DB_MAX_MBS
+    cmp w9, w10
     b.gt .Lframe_err
     cbz x23, .Lframe_err
     cbz x24, .Lframe_err
@@ -1431,4 +1451,4 @@ db_tc0:
 .section .bss,"aw",@nobits
 .align 4
 .globl h264_mb_info
-h264_mb_info: .space 3600*16
+h264_mb_info: .space H264_DB_MAX_MBS*16

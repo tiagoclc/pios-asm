@@ -662,13 +662,13 @@ hal_fb_bytes:
 
 // ------------------------------------------------------------
 // hal_h264_target: w0=placa x1=saida (w,h,fps em words)
-// -> w0 = estado do driver (2 = ainda sem descodificador).
-// Tetos de desenho, nao promessas de fluidez:
+// -> w0 = 0 (descodificador software ligado).
+// Tetos de descodificacao, nao promessas de fluidez:
 //   Pi 3: 1280x720 (meta fluida 480p, software A53;
 //         H.264 HW existe mas sem driver VCHIQ)
-//   Pi 4: 1920x1080 (A72 software / HW futuro)
+//   Pi 4: 3840x2160 (A72 software; HW nao usado)
 //   Pi 5: 3840x2160 (A76 software; SEM H.264 HW no
-//         BCM2712 - o bloco de video e HEVC, caminho futuro)
+//         BCM2712 - o bloco de video e HEVC)
 // Buffers de imagem/cache nas imagens Pi4/Pi5 ja estao
 // dimensionados para 3840x2160 (gui.S/media.S).
 // ------------------------------------------------------------
@@ -680,8 +680,8 @@ hal_h264_target:
     mov     w2, #1280
     mov     w3, #720
     b       6f
-4:  mov     w2, #1920
-    mov     w3, #1080
+4:  mov     w2, #3840
+    mov     w3, #2160
     b       6f
 5:  mov     w2, #3840
     mov     w3, #2160
@@ -690,7 +690,7 @@ hal_h264_target:
     str     w3, [x1, #4]
     mov     w2, #30
     str     w2, [x1, #8]
-7:  mov     w0, #2                  // sem descodificador ainda
+7:  mov     w0, #0                  // descodificador software
     ret
 
 // ------------------------------------------------------------

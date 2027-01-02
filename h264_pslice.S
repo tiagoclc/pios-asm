@@ -57,7 +57,18 @@
 // Desenvolvido por tiagoclc
 // ============================================================
 
-.equ PS_FRAME_SLOT, 1382400     // = H264_FRAME_SLOT (h264.S)
+.ifdef H264_FRAME_SLOT
+.equ PS_FRAME_SLOT, H264_FRAME_SLOT
+.else
+#ifndef PIOS_BOARD
+#define PIOS_BOARD 3
+#endif
+#if PIOS_BOARD >= 4
+.equ PS_FRAME_SLOT, 12441600    // = H264_FRAME_SLOT Pi 4/Pi 5
+#else
+.equ PS_FRAME_SLOT, 1382400     // = H264_FRAME_SLOT Pi 3
+#endif
+.endif
 
 .macro PSGV r, v
     adrp    x16, \v

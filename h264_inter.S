@@ -36,7 +36,7 @@
 //                     da lista de referencias da fatia
 //   h264_ref_pic_id   .word[4] id unico (slot DPB) de cada
 //                     entrada da lista, para BS/skip
-//   h264_mb_w/h       .word dimensoes em MB (<=80x45)
+//   h264_mb_w/h       .word dimensoes em MB (teto da placa)
 //   h264_stride_y/c   .word strides (refs com os mesmos
 //                     strides e dimensoes em MB da atual)
 //   h264_mb_info      definido em h264_deblock.S (16 B/MB);
@@ -47,7 +47,7 @@
 //   h264_mv       i16[MB][16][2] MV por bloco 4x4 (quartos)
 //   h264_ref_idx  i8[MB][16] indice na lista de refs, -1 intra
 //   h264_ref_pic  i8[MB][16] id unico da imagem de referencia
-// MB maximo 80x45=3600. Vizinho disponivel para predicao de
+// MB maximo conforme a placa (Pi 3: 3600; Pi 4/Pi 5: 32400). Vizinho disponivel para predicao de
 // MV: dentro da imagem, mesma fatia, ja descodificado (indice
 // raster <= MB atual; fatias sem FMO sao intervalos raster).
 // Vizinho intra conta como disponivel com MV=0 e ref=-1.
@@ -85,6 +85,19 @@
 //
 // Desenvolvido por tiagoclc
 // ============================================================
+
+.ifdef H264_MAX_MBS
+.equ H264_INTER_MAX_MBS, H264_MAX_MBS
+.else
+#ifndef PIOS_BOARD
+#define PIOS_BOARD 3
+#endif
+#if PIOS_BOARD >= 4
+.equ H264_INTER_MAX_MBS, 32400
+#else
+.equ H264_INTER_MAX_MBS, 3600
+#endif
+.endif
 
 .section .text,"ax",@progbits
 .globl h264_mc_luma
@@ -2012,8 +2025,8 @@ mc_plane_a: .space 272
 mc_plane_b: .space 272
 mc_raw: .space 21*32
 .globl h264_mv
-h264_mv: .space 3600*16*4
+h264_mv: .space H264_INTER_MAX_MBS*16*4
 .globl h264_ref_idx
-h264_ref_idx: .space 3600*16
+h264_ref_idx: .space H264_INTER_MAX_MBS*16
 .globl h264_ref_pic
-h264_ref_pic: .space 3600*16
+h264_ref_pic: .space H264_INTER_MAX_MBS*16

@@ -30,7 +30,8 @@
 // (num_slice_groups>1), fatias B/SP/SI (incl. ponderacao
 // bipred), entrelacado/campos, chroma != 4:2:0 ou bit
 // depth != 8, transformada 8x8, qpprime transform bypass,
-// redundant_pic_cnt, dimensoes > 1280x720 (80x45 MB),
+// redundant_pic_cnt, dimensoes acima do teto da placa (Pi 3: 1280x720;
+// Pi 4/Pi 5: 3840x2160),
 // max_num_ref_frames > 4.
 //
 // API publica:
@@ -136,10 +137,29 @@
 // Desenvolvido por tiagoclc
 // ============================================================
 
+// Teto por placa em tempo de compilacao (PIOS_BOARD vem do
+// Makefile/boot.S; testes isolados passam -DPIOS_BOARD=4/5).
+// Pi 3: 1280x720. Pi 4/Pi 5: 3840x2160 (240x135 MB), DPB
+// atual + 4 referencias; o BSS continua abaixo de PIA_BASE
+// (assert no linker.ld). Fluidez nao e prometida: ver README.
+.ifndef H264_MAX_MB_W
+// Compilacao isolada (testes): -DPIOS_BOARD=4/5 sobe o teto;
+// no kernel as constantes vem do boot.S (ver acima).
+#ifndef PIOS_BOARD
+#define PIOS_BOARD 3
+#endif
+#if PIOS_BOARD >= 4
+.equ H264_MAX_MB_W, 240
+.equ H264_MAX_MB_H, 135
+.equ H264_MAX_MBS, 32400
+.equ H264_FRAME_SLOT, 12441600     // 3840x2160 YUV420p
+#else
 .equ H264_MAX_MB_W, 80
 .equ H264_MAX_MB_H, 45
 .equ H264_MAX_MBS, 3600
 .equ H264_FRAME_SLOT, 1382400      // 1280x720 YUV420p
+#endif
+.endif
 .equ H264_RBSP_CAP, 4194304
 .equ H264_SPS_SIZE, 128
 .equ H264_PPS_SIZE, 128
@@ -1483,7 +1503,7 @@ h264_parse_slice:
     cbz     w0, .Lsl_incompleta
     HGV     w0, h264_total_mbs
     cmp     w19, w0
-    b.ge    .Lsl_valor
+    b.hs    .Lsl_valor              // unsigned: first_mb absurdo nao passa
 17: // novo slice_id
     HGV     w0, h264_slice_id_counter
     add     w0, w0, #1
@@ -1632,19 +1652,20 @@ h264_start_picture:
     HSV     h264_cur_v, x1
     // limpar estado por MB
     HGP     x0, h264_mb_decoded
-    mov     x1, #H264_MAX_MBS
+    HGV     w1, h264_total_mbs
 8:  strb    wzr, [x0], #1
     subs    x1, x1, #1
     b.ne    8b
     HGP     x0, h264_mb_info
     mov     w1, #0
-9:  cmp     w1, #H264_MAX_MBS
+    HGV     w2, h264_total_mbs
+9:  cmp     w1, w2
     b.ge    10f
-    add     x2, x0, x1, lsl #4
+    add     x4, x0, x1, lsl #4      // x4: x2 apagaria o limite w2
     mov     w3, #3                  // tipo indisponivel
-    strb    w3, [x2]
+    strb    w3, [x4]
     mov     w3, #0xFFFF
-    strh    w3, [x2, #4]            // slice_id
+    strh    w3, [x4, #4]            // slice_id
     add     w1, w1, #1
     b       9b
 10: HGV     w0, h264_nal_ref_idc
