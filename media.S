@@ -3,7 +3,12 @@
 .globl md_decode_image, md_wav_parse, md_flac_decode, md_mp3_parse
 .globl md_aac_parse, md_midi_load, md_avi_load, md_avi_build
 .globl md_video_show, md_mp4_parse, sh_load_csv, sh_save_csv
+.globl md_mp4_parse_buf, md_mp4_open_stream, md_annexb_index
+.globl md_yuv420_to_img, md_video_seek, md_h264_show
+.globl md_vid_read_at, md_h264_available, md_video_open_loaded
 .globl sh_cell_value, sl_load_prs, sl_save_prs, md_inflate
+.globl md_vid_aud_clock_ms, md_vid_aud_seek_ms, md_vid_aud_pump
+.globl md_video_seek_ex, md_vid_aud_start, md_vid_aud_stop
 // ============================================================
 // Media v0.6 - apps multimedia e office do PiOS-ASM (Pi 3)
 // 100% assembly AArch64, sem bibliotecas. IDs fixos:
@@ -85,11 +90,26 @@
 //     HE-AAC/SBR fora com erro claro. H.264 e o proximo.
 //   Video: MJPEG em AVI (parse RIFF, frames JPEG, play/pause,
 //     timeline, cortar inicio/fim, extrair frame .jpg, guardar
-//     corte e juntar dois clips no PiOSFS); frames JPEG soltos
-//     (.jpg na app Video = frame unico); MP4: parser de caixas
-//     e metadados (duracao, faixas, codec, dimensoes) - H.264
-//     NAO descodificado: por software e um projeto enorme e a
-//     GPU so expoe decode via firmware VCHIQ nao documentado.
+//     corte e juntar dois clips no PiOSFS); MP4/MOV H.264 e
+//     Annex B .h264/.264: contentor completo (tabelas de
+//     amostras, avcC, seek por chave, leitura em fluxo do
+//     PiOSFS amostra a amostra, relogio por stts, YUV420p->
+//     ecra BT.601/709 bilinear) ligado a API h264_decode_au/
+//     h264_frame_info das frentes A/B (simbolos fracos: sem
+//     h264.S ligado mostra "H.264 em construcao", nunca
+//     finge reproducao). Edicao (corte/juntar) so em AVI.
+//     Fase 7 (v0.9): faixa de audio do mesmo MP4 (AAC-LC via
+//     mp4a/esds descodificado amostra a amostra com aac.S, ou
+//     MP3 via mp4a/.mp3 descodificado inteiro com mp3.S) com
+//     relogio comum: o audio e o relogio mestre (posicao PCM),
+//     frames de video atrasados sao descodificados sem mostrar
+//     (nunca se perde audio), pausa/seek coerentes, volume e
+//     mudo (botoes Vol-/Vol+ e tecla m). Sem faixa de audio ou
+//     com codec nao suportado: video mudo, dito no painel e no
+//     estado. PCM linear em md_pcm_buf (teto da casa: 8388608
+//     frames estereo); faixa mais longa toca ate ao teto e o
+//     video continua mudo, dito. Saida pelo jack PWM (sound.S);
+//     som por ouvir em hardware real.
 //   Editor de audio: WAV, forma de onda, cortar inicio/fim,
 //     ganho, fade in/out, guardar WAV no PiOSFS.
 //   Folha: grelha 8x12, formulas =A1+B2, - * / parenteses,
@@ -99,7 +119,9 @@
 // Sem PiOSFS/sem ficheiros: cada app mostra mensagem e usa
 // exemplos embutidos (.incbin de tools/examples/embed/, que
 // tools/make_examples.py gera; tem de existir p/ compilar).
-// Limites: ficheiro max 8 MB em memoria; imagem max 1024x768
+// Limites: ficheiro max 8 MB em memoria (video MP4/H.264 do
+// PiOSFS vai em fluxo, sem esse teto; offsets u32 < 4 GB);
+// imagem max 1024x768
 // no Pi 3 (buffers 4K no Pi 4/Pi 5, por provar)
 // descodificada; texto ASCII sem acentos (fonte do sistema).
 // ============================================================
@@ -637,7 +659,11 @@ md_btn_labels:
     ret
 3:  GP      x0, md_btn_music
     ret
-4:  GP      x0, md_btn_video
+4:  GV      w1, vid_kind             // H.264: Vol-/Vol+/Frame
+    cbz     w1, 41f                 // AVI: Salvar/Frame/Juntar
+    GP      x0, md_btn_video_h264
+    ret
+41: GP      x0, md_btn_video
     ret
 5:  GP      x0, md_btn_audioed
     ret
@@ -654,12 +680,17 @@ md_btn_icons:
     ret
 1:  GP      x0, md_icons_music
     ret
-2:  GP      x0, md_icons_video
+2:  GV      w1, vid_kind
+    cbz     w1, 3f
+    GP      x0, md_icons_video_h264
+    ret
+3:  GP      x0, md_icons_video
     ret
 .section .rodata,"a",@progbits
 .align 2
 md_icons_music: .word 10, 26, 27, 3, -1, -1   // parar, volume -, volume +, atualizar
 md_icons_video: .word 6, 8, 9, 16, 32, 33
+md_icons_video_h264: .word 6, 8, 9, 26, 27, 32
 md_icons_img:   .word 8, 9, 19, 31, 3, 23
 md_cap_prev: .asciz "Anterior"
 md_cap_play: .asciz "Reproduzir"
@@ -6892,6 +6923,7 @@ avi_ret:
 
 md_avi_load:
     stp     x29, x30, [sp, #-16]!
+    bl      mp4_reset_state          // limpa audio/PTS do MP4
     GP      x0, md_file_buf
     GV      w1, md_file_len
     GP      x2, vid_frames
@@ -7076,172 +7108,4996 @@ avi_append_frame:
     ldp     x19, x20, [sp], #48
     ret
 
-// ---------- MP4 metadados ----------
+// ---------- MP4/H.264: contentor, Annex B, reproducao ----------
+// v0.9 frente D (docs/plano-h264.md fase 4). O descodificador
+// e das frentes A/B (h264.S/h264_inter.S/h264_deblock.S, ABI em
+// ~/workspace/h264-abi.md); aqui NAO se toca nesses arquivos.
+//
+// API do descodificador chamada daqui (simbolos fracos: se
+// h264.S ainda nao estiver ligado ao kernel, o endereco e 0 e
+// o aplicativo mostra "H.264 em construcao", nunca finge
+// reproducao; quando h264.S for incluido, liga sozinho):
+//   h264_reset()                      limpa SPS/PPS/DPB
+//   h264_decode_au(x0=ptr, x1=len, w2=modo) -> w0
+//       modo 0 = Annex B; 1/2/4 = lengthSize (MP4)
+//       w0=0 frame pronto, 1=sem frame (SPS/PPS/SEI),
+//       negativo = erro claro do descodificador
+//   h264_frame_info() -> x0=largura x1=altura x2=strideY
+//       x3=ptrY x4=ptrU x5=ptrV x6=strideC (YUV420p)
+//       [convencao confirmada com a frente A em h264.S]
+// Matriz de cor nao vem na ABI: usa-se o colr do MP4 quando
+// existe; sem ele, BT.601 ate 576 linhas e BT.709 acima.
+// Gama limitada por omissao (full range so com colr).
+//
+// Contentor MP4/MOV: faixa avc1 escolhida entre as faixas,
+// tabelas stsz/stco/co64/stsc/stts/stss/ctts materializadas
+// em vid_samples[] {off,size,dur,flags(bit0=chave)} de 16B,
+// avcC (lengthSize 1/2/4, SPS/PPS guardados em Annex B p/
+// enviar apos reset/seek). ctts com offsets != 0 (fatias B)
+// = erro claro nesta fase. Leitura em fluxo do PiOSFS via
+// fs_read_at (amostra a amostra; so o moov vai p/ RAM, teto
+// 8 MB): o limite de arquivo em memoria nao se aplica a
+// video MP4/H.264. Offsets sao u32 (fs_read_at): arquivo
+// >= 4 GB = erro claro. Tetos: 32768 amostras (~18 min a
+// 30 fps), 8192 chunks, amostra/AU ate 4 MB.
+.equ VID_MAX_SAMPLES, 32768
+.equ VID_MAX_CHUNKS, 8192
+.equ VID_MAX_STSC, 1024
+.equ VID_MAX_STTS, 1024
+.equ VID_MAX_STSS, 8192
+.equ VID_AU_CAP, 4194304
+.equ VID_KIND_AVI, 0
+.equ VID_KIND_MP4, 1
+.equ VID_KIND_ANNEXB, 2
+// Fase 7: faixa de audio do MP4 (tabelas proprias, mesmo
+// formato de amostra {off,size,dur,flags} de 16B)
+.equ AUD_MAX_SAMPLES, 32768
+.equ AUD_MAX_CHUNKS, 8192
+.equ AUD_MAX_STSC, 1024
+.equ AUD_MAX_STTS, 1024
+.equ AUD_SAMP_CAP, 262144       // maior amostra de audio
+.equ AUD_CODEC_NONE, 0
+.equ AUD_CODEC_AAC, 1
+.equ AUD_CODEC_MP3, 2
+.equ AUD_CODEC_UNSUP, 3         // faixa presente, codec fora
+.equ AUD_ERR_NONE, 0
+.equ AUD_ERR_TABLES, 1
+.equ AUD_ERR_CODEC, 2           // codec/ASC nao suportado
+.equ AUD_ERR_CAP, 3
+.equ AUD_ERR_DECODE, 4
+.equ AUD_ERR_READ, 5
+// erros do contentor (mp4_err) e da reproducao (vid_h264_err)
+.equ MP4_ERR_NONE, 0
+.equ MP4_ERR_NO_AVC1, 1        // sem faixa avc1
+.equ MP4_ERR_TABLES, 2         // tabelas em falta/invalidas
+.equ MP4_ERR_CTTS, 3           // ctts != 0 (fatias B)
+.equ MP4_ERR_CAP, 4            // teto de amostras/chunks/AU
+.equ MP4_ERR_AVCC, 5           // avcC invalido/sem SPS-PPS
+.equ MP4_ERR_OFFSET, 6         // offset fora do arquivo
+.equ MP4_ERR_MOOV, 7           // moov > 8 MB
+.equ MP4_ERR_CODEC, 8          // codec da faixa nao e avc1
+.equ MP4_ERR_LENGTHSIZE, 9     // lengthSize 3 (invalido)
+.equ MD_H264_ERR_NODEC, -100   // descodificador nao ligado
+.equ MD_H264_ERR_AU, -101      // amostra maior que o buffer
+.equ MD_H264_ERR_READ, -102    // leitura da amostra falhou
+.equ MD_H264_ERR_FRAME, -103   // frame_info invalido
+.weak h264_reset
+.weak h264_decode_au
+.weak h264_frame_info
+
+// md_h264_available -> w0=1 se o descodificador esta ligado
+md_h264_available:
+    ldr     x0, =h264_decode_au
+    cmp     x0, #0
+    cset    w0, ne
+    ret
+
+md_h264_reset_wrap:
+    ldr     x9, =h264_reset
+    cbz     x9, 1f
+    br      x9
+1:  ret
+
+// md_h264_decode: x0=ptr x1=len w2=modo -> w0 (ABI acima)
+md_h264_decode:
+    ldr     x9, =h264_decode_au
+    cbz     x9, 1f
+    br      x9
+1:  mov     w0, #MD_H264_ERR_NODEC
+    ret
+
+// md_h264_frame_info: -> w0=0 ok (vid_fi_* preenchidos)
+md_h264_frame_info:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x9, =h264_frame_info
+    cbz     x9, 9f
+    blr     x9
+    SV      vid_fi_w, w0
+    SV      vid_fi_h, w1
+    SV      vid_fi_stride, w2
+    SV      vid_fi_y, x3
+    SV      vid_fi_u, x4
+    SV      vid_fi_v, x5
+    SV      vid_fi_stride_c, w6
+    mov     w0, #0
+    ldp     x19, x30, [sp], #16
+    ret
+9:  mov     w0, #MD_H264_ERR_NODEC
+    ldp     x19, x30, [sp], #16
+    ret
+
+// ------------------------------------------------------------
+// Fonte de video: memoria (md_file_buf) ou arquivo PiOSFS
+// em fluxo (vid_path_buf + fs_read_at). Sem carregar o
+// arquivo inteiro: e assim que cai o limite p/ video.
+// ------------------------------------------------------------
+// md_vid_read_at: x0=dst w1=offset w2=len -> w0=bytes ou -1
+md_vid_read_at:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0
+    mov     w20, w1
+    mov     w21, w2
+    GV      w0, vid_src_file
+    cbnz    w0, 1f
+    // memoria: clamp a md_file_len
+    GV      w0, md_file_len
+    cmp     w20, w0
+    b.hs    8f
+    sub     w0, w0, w20
+    cmp     w21, w0
+    b.le    2f
+    mov     w21, w0
+2:  GP      x1, md_file_buf
+    add     x1, x1, x20
+    mov     x0, x19
+    mov     x2, x21
+    bl      md_memcpy
+    mov     w0, w21
+    b       9f
+1:  GP      x0, vid_path_buf
+    mov     x1, x19
+    mov     w2, w21
+    mov     w3, w20
+    bl      fs_read_at
+    b       9f
+8:  mov     w0, #0
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// md_vid_resolve_path: x0=nome base -> w0=0 se existe no
+// PiOSFS (com permissao); preenche vid_path_buf (caminho
+// completo via fs_path_of), vid_file_size e vid_src_file=1.
+// Nomes duplicados em pastas diferentes: primeiro com
+// permissao, como o fallback legado do fs_read_file.
+md_vid_resolve_path:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x30, [sp, #32]
+    mov     x19, x0
+    mov     w0, #0
+    SV      vid_src_file, w0
+    bl      fs_mount
+    cbnz    w0, 9f
+    GV      w20, fs_slots
+    GP      x21, fs_table
+    mov     w22, #0
+1:  cmp     w22, w20
+    b.ge    9f
+    ldrb    w0, [x21]
+    cbz     w0, 2f
+    ldr     w0, [x21, #268]         // tipo: 1=pasta
+    cbnz    w0, 2f
+    mov     x0, x21
+    mov     x1, x19
+    bl      strcmp
+    cbnz    w0, 2f
+    mov     x0, x21
+    bl      md_in_system_or_trash
+    cbnz    w0, 2f
+    mov     x0, x21
+    bl      fs_entry_id
+    mov     w23, w0
+    mov     w1, #0
+    bl      fs_perm_id
+    cbz     w0, 2f
+    ldr     x0, [x21, #256]         // tamanho u64
+    ldr     x1, =0xFFFFFFFF
+    cmp     x0, x1
+    b.hi    9f                      // >=4GB: fs_read_at u32
+    SV      vid_file_size, w0
+    mov     w0, w23
+    GP      x1, vid_path_buf
+    mov     w2, #1024
+    bl      fs_path_of
+    cmp     w0, #0
+    b.lt    9f
+    mov     w0, #1
+    SV      vid_src_file, w0
+    mov     w0, #0
+    b       10f
+2:  add     x21, x21, #288
+    add     w22, w22, #1
+    b       1b
+9:  mov     w0, #-1
+10: ldp     x23, x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// ------------------------------------------------------------
+// Parser MP4: caixas com limites verificados em cada leitura
+// ------------------------------------------------------------
+// mp4_box_hdr: x0=ptr x1=end -> w0=0 ok / -1 fim ou invalido
+//   x2=box_end (clamp ao pai) w3=tamanho do cabecalho (8/16)
+//   tipo em [x0,#4]; tamanho 0 = ate ao fim; largesize com
+//   parte alta != 0 = caixa saltada (w0=1, x2=end do pai)
+mp4_box_hdr:
+    add     x2, x0, #8
+    cmp     x2, x1
+    b.gt    9f
+    ldr     w2, [x0]
+    rev     w2, w2                  // tamanho BE
+    cmp     w2, #1
+    b.eq    1f
+    cbz     w2, 2f
+    cmp     w2, #8
+    b.lt    9f
+    mov     w3, #8
+    add     x2, x0, w2, uxtw
+    cmp     x2, x1
+    b.le    8f
+    mov     x2, x1
+    b       8f
+2:  mov     w3, #8
+    mov     x2, x1
+    b       8f
+1:  add     x2, x0, #16
+    cmp     x2, x1
+    b.gt    9f
+    ldr     w2, [x0, #8]
+    rev     w2, w2
+    cbnz    w2, 3f                  // >4GB: saltar rama
+    ldr     w2, [x0, #12]
+    rev     w2, w2
+    cmp     w2, #16
+    b.lt    9f
+    mov     w3, #16
+    add     x2, x0, w2, uxtw
+    cmp     x2, x1
+    b.le    8f
+    mov     x2, x1
+    b       8f
+3:  mov     x2, x1
+    mov     w3, #16
+    mov     w0, #1
+    ret
+8:  mov     w0, #0
+    ret
+9:  mov     w0, #-1
+    ret
+
+// mp4_fail: w0=codigo -> guarda mp4_err, devolve -1
+mp4_fail:
+    SV      mp4_err, w0
+    mov     w0, #-1
+    ret
+
+// mp4_reset_state: limpa estado do contentor/reproducao
+mp4_reset_state:
+    mov     w0, #0
+    SV      mp4_err, w0
+    SV      mp4_dur_s, w0
+    SV      mp4_w, w0
+    SV      mp4_h, w0
+    SV      mp4_tracks, w0
+    SV      mp4_timescale, w0
+    SV      mp4_length_size, w0
+    SV      mp4_profile, w0
+    SV      mp4_level, w0
+    SV      mp4_matrix, w0
+    SV      mp4_full_range, w0
+    SV      mp4_spspps_len, w0
+    SV      mp4_nsamp, w0
+    SV      mp4_nchunks, w0
+    SV      mp4_nstsc, w0
+    SV      mp4_nstts, w0
+    SV      mp4_nstss, w0
+    SV      mp4_has_stss, w0
+    SV      mp4_ctts_nonzero, w0
+    SV      mp4_stsz_fixed, w0
+    SV      mp4_fps_x100, w0
+    SV      vid_w, w0
+    SV      vid_h, w0
+    SV      vid_nframes, w0
+    SV      vid_cur, w0
+    SV      vid_in, w0
+    SV      vid_out, w0
+    SV      vid_playing, w0
+    SV      vid_next, w0
+    SV      vid_dropped, w0
+    SV      vid_h264_err, w0
+    SV      vid_send_spspps, w0
+    SV      md_img_ok, w0
+    mov     w0, #100
+    SV      vid_frame_ms, w0
+    mov     x0, #0
+    SV      mp4_dur_ticks, x0
+    SV      mp4_trak_ptr, x0
+    SV      mp4_trak_end, x0
+    SV      aud_trak_ptr, x0
+    SV      aud_trak_end, x0
+    SV      vid_next_pts_ticks, x0
+    SV      vid_start_ms, x0
+    SV      aud_dur_ticks, x0
+    SV      aud_seg_frames, x0
+    mov     w0, #0
+    SV      mp4_movie_timescale, w0
+    SV      aud_present, w0
+    SV      aud_codec, w0
+    SV      aud_err, w0
+    SV      aud_timescale, w0
+    SV      aud_rate, w0
+    SV      aud_ch, w0
+    SV      aud_out_ch, w0
+    SV      aud_sf_index, w0
+    SV      aud_chan_config, w0
+    SV      aud_nsamp, w0
+    SV      aud_nsamp_total, w0
+    SV      aud_nchunks, w0
+    SV      aud_nstsc, w0
+    SV      aud_nstts, w0
+    SV      aud_stsz_fixed, w0
+    SV      aud_delay_ms, w0
+    SV      aud_skip_frames, w0
+    SV      aud_silence_frames, w0
+    SV      aud_clock_offset, w0
+    SV      aud_total_frames, w0
+    SV      aud_write_frame, w0
+    SV      aud_valid_from, w0
+    SV      aud_next_samp, w0
+    SV      aud_skip_left, w0
+    SV      aud_started, w0
+    SV      aud_ended, w0
+    SV      aud_buffering, w0
+    SV      aud_truncated, w0
+    SV      aud_decoded_samps, w0
+    SV      aud_underruns, w0
+    SV      aud_pending_frame, w0
+    SV      aud_mp3_ready, w0
+    GP      x0, aud_codec_cc
+    str     xzr, [x0]
+    GP      x0, mp4_codec
+    str     xzr, [x0]
+    ret
+
+// md_mp4_parse_buf: x0=buf w1=len x2=tamanho do arquivo
+// (0 = len; com streaming o buf e so o moov e x2 e o total)
+// -> w0=0 ok / -1 com mp4_err. Preenche vid_samples etc.
+md_mp4_parse_buf:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x30, [sp, #32]
+    mov     x19, x0
+    add     x20, x19, w1, uxtw
+    mov     w21, w2
+    cbnz    w21, 1f
+    mov     w21, w1
+1:  SV      vid_file_size, w21
+    mov     w0, #VID_KIND_MP4
+    SV      vid_kind, w0
+    mov     w0, #1
+    SV      vid_is_mp4, w0
+    bl      mp4_reset_state
+    cmp     w1, #8
+    b.lt    mp4_parse_bad
+    // passagem 1: mvhd + contar faixas + achar trak avc1
+    mov     x0, x19
+    mov     x1, x20
+    bl      mp4_walk_top
+    GV      x0, mp4_trak_ptr
+    cbz     x0, mp4_parse_noavc
+    // passagem 2: tabelas da faixa escolhida
+    GV      x0, mp4_trak_ptr
+    GV      x1, mp4_trak_end
+    mov     w2, #0
+    bl      mp4_walk_trak
+    cbnz    w0, mp4_parse_ret       // mp4_err ja guardado
+    bl      mp4_build_samples
+    cbnz    w0, mp4_parse_ret
+    GV      x0, aud_trak_ptr
+    cbz     x0, mp4_parse_ret       // sem faixa de audio: mudo
+    GV      x1, aud_trak_end
+    bl      aud_parse_trak          // erro aqui nao falha o video
+    mov     w0, #0
+    b       mp4_parse_ret
+mp4_parse_noavc:
+    GV      w0, mp4_tracks
+    cbz     w0, mp4_parse_bad
+    mov     w0, #MP4_ERR_NO_AVC1
+    bl      mp4_fail
+    b       mp4_parse_ret
+mp4_parse_bad:
+    mov     w0, #MP4_ERR_TABLES
+    bl      mp4_fail
+mp4_parse_ret:
+    ldp     x23, x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// md_mp4_parse: assinatura antiga (md_file_buf/len) p/ a UI
+// e p/ tools/test_media.py. Fonte = memoria.
 md_mp4_parse:
+    stp     x19, x30, [sp, #-16]!
+    mov     w0, #0
+    SV      vid_src_file, w0
+    GP      x0, md_file_buf
+    GV      w1, md_file_len
+    mov     w2, #0
+    bl      md_mp4_parse_buf
+    ldp     x19, x30, [sp], #16
+    ret
+
+// mp4_walk_top: x0=ptr x1=end; moov desce, resto salta.
+// (o buf pode ser o arquivo inteiro ou so a caixa moov)
+mp4_walk_top:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    GP      x19, md_file_buf
-    GV      w0, md_file_len
-    add     x20, x19, w0, uxtw
-    mov     w0, #0
-    SV      mp4_dur_s, w0
-    SV      mp4_w, w0
-    SV      mp4_h, w0
-    SV      mp4_tracks, w0
-    GP      x0, mp4_codec
-    str     wzr, [x0]
-    str     wzr, [x0, #4]
-    // pilha de caixas: pares (ptr,end) x16 em mp4_stack
-    GP      x21, mp4_stack
-    str     x19, [x21]
-    str     x20, [x21, #8]
-    mov     w22, #1                 // profundidade pilha
-mp4_loop:
-    cbz     w22, mp4_done
-    sub     w22, w22, #1
-    lsl     w0, w22, #4
-    add     x0, x21, x0
-    ldr     x19, [x0]               // ptr
-    ldr     x20, [x0, #8]           // end
-mp4_box:
-    add     x0, x19, #8
-    cmp     x0, x20
-    b.gt    mp4_loop
-    mov     x0, x19
-    bl      md_be32
-    mov     w1, w0                  // tamanho caixa
-    cmp     w1, #1
-    b.eq    mp4_box64
-    cbz     w1, mp4_box_toend
-    b       mp4_box_have
-mp4_box64:
-    add     x0, x19, #8
-    bl      md_be32
-    cbnz    w0, mp4_loop            // >4GB: desistir desta rama
-    add     x0, x19, #12
-    bl      md_be32
-    mov     w1, w0
-    add     x19, x19, #8            // cabecalho 16
-    b       mp4_box_have
-mp4_box_toend:
-    sub     x1, x20, x19
-    mov     w1, w1
-mp4_box_have:
-    cmp     w1, #8
-    b.lt    mp4_loop
-    add     x2, x19, w1, uxtw       // fim caixa
-    cmp     x2, x20
-    b.le    1f
-    mov     x2, x20
-1:  str     x2, [sp, #48]           // box end
-    str     w1, [sp, #56]
-    // tipo
-    add     x0, x19, #4
-    GP      x1, md_cc_moov
-    bl      md_fourcc_is
-    cbnz    w0, mp4_descend
-    add     x0, x19, #4
-    GP      x1, md_cc_trak
-    bl      md_fourcc_is
-    cbnz    w0, mp4_trak
-    add     x0, x19, #4
-    GP      x1, md_cc_mdia
-    bl      md_fourcc_is
-    cbnz    w0, mp4_descend
-    add     x0, x19, #4
-    GP      x1, md_cc_minf
-    bl      md_fourcc_is
-    cbnz    w0, mp4_descend
-    add     x0, x19, #4
-    GP      x1, md_cc_stbl
-    bl      md_fourcc_is
-    cbnz    w0, mp4_descend
-    add     x0, x19, #4
-    GP      x1, md_cc_mvhd
-    bl      md_fourcc_is
-    cbnz    w0, mp4_mvhd
-    add     x0, x19, #4
-    GP      x1, md_cc_tkhd
-    bl      md_fourcc_is
-    cbnz    w0, mp4_tkhd
-    add     x0, x19, #4
-    GP      x1, md_cc_stsd
-    bl      md_fourcc_is
-    cbnz    w0, mp4_stsd
-    b       mp4_next
-mp4_trak:
+    mov     x19, x0
+    mov     x20, x1
+1:  mov     x0, x19
+    mov     x1, x20
+    bl      mp4_box_hdr
+    cbnz    w0, 9f
+    mov     x21, x2                 // box_end
+    mov     w22, w3                 // hdr
+    ldr     w0, [x19, #4]
+    ldr     w1, =0x766f6f6d         // "moov"
+    cmp     w0, w1
+    b.ne    2f
+    add     x0, x19, w22, uxtw
+    mov     x1, x21
+    bl      mp4_walk_moov
+2:  mov     x19, x21
+    cmp     x19, x20
+    b.lt    1b
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// mp4_walk_moov: x0=ptr x1=end (filhos do moov)
+mp4_walk_moov:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+1:  mov     x0, x19
+    mov     x1, x20
+    bl      mp4_box_hdr
+    cbnz    w0, 9f
+    mov     x21, x2
+    mov     w22, w3
+    ldr     w23, [x19, #4]
+    ldr     w1, =0x6468766d         // "mvhd"
+    cmp     w23, w1
+    b.ne    2f
+    add     x0, x19, w22, uxtw
+    sub     x1, x21, x0
+    bl      mp4_parse_mvhd
+    b       8f
+2:  ldr     w1, =0x6b617274         // "trak"
+    cmp     w23, w1
+    b.ne    8f
     GV      w0, mp4_tracks
     add     w0, w0, #1
     SV      mp4_tracks, w0
-mp4_descend:
-    // empurrar continuacao e descer
-    cmp     w22, #14
-    b.ge    mp4_next
-    ldr     x2, [sp, #48]
-    lsl     w0, w22, #4
-    add     x0, x21, x0
-    str     x2, [x0]
-    str     x20, [x0, #8]
-    add     w22, w22, #1
-    add     x19, x19, #8
-    mov     x20, x2
-    b       mp4_box
-mp4_mvhd:
-    ldrb    w0, [x19, #8]           // versao
-    cbnz    w0, mp4_next            // v1: ignorar (raro)
-    add     x0, x19, #20
+    add     x0, x19, w22, uxtw
+    mov     x1, x21
+    mov     w2, #0
+    bl      mp4_trak_scan           // codec/handler da faixa
+    GV      w0, mp4_scan_codec
+    ldr     w1, =0x31637661         // avc1
+    cmp     w0, w1
+    b.ne    21f
+    GV      x0, mp4_trak_ptr
+    cbnz    x0, 8f                  // video ja escolhido
+    SV      mp4_trak_ptr, x19
+    SV      mp4_trak_end, x21
+    b       8f
+21: GV      x0, aud_trak_ptr
+    cbnz    x0, 8f                  // audio ja escolhido
+    GV      w0, mp4_scan_handler
+    ldr     w1, =0x6e756f73         // "soun"
+    cmp     w0, w1
+    b.eq    22f
+    GV      w0, mp4_scan_codec      // sem hdlr: codec de audio?
+    ldr     w1, =0x6134706d         // mp4a
+    cmp     w0, w1
+    b.eq    22f
+    ldr     w1, =0x33706d2e         // .mp3
+    cmp     w0, w1
+    b.ne    8f
+22: SV      aud_trak_ptr, x19
+    SV      aud_trak_end, x21
+8:  mov     x19, x21
+    cmp     x19, x20
+    b.lt    1b
+9:  ldp     x23, x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// mp4_parse_mvhd: x0=payload x1=len; duracao do filme (s)
+mp4_parse_mvhd:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     x19, x0
+    mov     x20, x1
+    ldrb    w0, [x19]               // versao
+    cbnz    w0, 1f
+    cmp     x20, #20
+    b.lt    9f
+    add     x0, x19, #12
     bl      md_be32
     mov     w1, w0                  // timescale
-    add     x0, x19, #24
-    str     w1, [sp, #60]
+    SV      mp4_movie_timescale, w0
+    add     x0, x19, #16
+    str     w1, [sp, #24]
     bl      md_be32                 // duracao
-    ldr     w1, [sp, #60]
-    cbz     w1, mp4_next
+    ldr     w1, [sp, #24]
+    cbz     w1, 9f
     udiv    w0, w0, w1
     SV      mp4_dur_s, w0
-    b       mp4_next
-mp4_tkhd:
-    ldr     w1, [sp, #56]
-    cmp     w1, #92
-    b.lt    mp4_next
-    sub     x0, x19, #0
-    ldr     x2, [sp, #48]
-    sub     x0, x2, #8
+    b       9f
+1:  cmp     w0, #1
+    b.ne    9f
+    cmp     x20, #32
+    b.lt    9f
+    add     x0, x19, #20
+    bl      md_be32
+    mov     w1, w0
+    SV      mp4_movie_timescale, w0
+    add     x0, x19, #24
+    str     w1, [sp, #24]
+    bl      md_be32                 // duracao hi
+    cbnz    w0, 9f                  // absurdo: ignorar
+    add     x0, x19, #28
+    bl      md_be32
+    ldr     w1, [sp, #24]
+    cbz     w1, 9f
+    udiv    w0, w0, w1
+    SV      mp4_dur_s, w0
+9:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// mp4_trak_scan: x0=ptr x1=end w2=profundidade; regista em
+// mp4_scan_codec o codec da 1a entrada stsd e em
+// mp4_scan_handler o handler_type do hdlr (vide/soun/...).
+// Regista tambem o primeiro codec visto em mp4_codec (p/ a
+// mensagem de erro quando nao ha avc1).
+mp4_trak_scan:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    mov     x19, x0
+    mov     x20, x1
+    mov     w24, w2
+    cbnz    w24, 1f
+    mov     w0, #0
+    SV      mp4_scan_codec, w0
+    SV      mp4_scan_handler, w0
+1:  cmp     w24, #8
+    b.gt    9f
+2:  mov     x0, x19
+    mov     x1, x20
+    bl      mp4_box_hdr
+    cbnz    w0, 9f
+    mov     x21, x2
+    mov     w22, w3
+    ldr     w23, [x19, #4]
+    // contentores: mdia/minf/stbl
+    ldr     w1, =0x6169646d         // mdia
+    cmp     w23, w1
+    b.eq    3f
+    ldr     w1, =0x666e696d         // minf
+    cmp     w23, w1
+    b.eq    3f
+    ldr     w1, =0x6c627473         // stbl
+    cmp     w23, w1
+    b.ne    4f
+3:  add     x0, x19, w22, uxtw
+    mov     x1, x21
+    add     w2, w24, #1
+    bl      mp4_trak_scan
+    b       8f
+4:  ldr     w1, =0x726c6468         // hdlr
+    cmp     w23, w1
+    b.ne    5f
+    // payload: ver/flags(4) pre_defined(4) handler_type(4)
+    add     x0, x19, w22, uxtw
+    add     x1, x0, #12
+    cmp     x1, x21
+    b.gt    8f
+    ldr     w0, [x0, #8]
+    SV      mp4_scan_handler, w0
+    b       8f
+5:  ldr     w1, =0x64737473         // stsd
+    cmp     w23, w1
+    b.ne    8f
+    // payload: ver/flags(4) count(4) entrada(size+codec)
+    add     x0, x19, w22, uxtw
+    add     x0, x0, #8
+    add     x1, x0, #8
+    cmp     x1, x21
+    b.gt    8f
+    ldr     w0, [x0, #4]            // codec da 1a entrada
+    SV      mp4_scan_codec, w0
+    GP      x1, mp4_codec
+    ldr     w2, [x1]
+    cbnz    w2, 8f
+    str     w0, [x1]
+    strb    wzr, [x1, #4]
+8:  mov     x19, x21
+    cmp     x19, x20
+    b.lt    2b
+9:  ldr     x30, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// mp4_walk_trak: x0=ptr x1=end w2=profundidade -> w0=0/-1
+// Percorre a faixa avc1 escolhida (trak/mdia/minf/stbl e
+// folhas). Erro numa tabela = mp4_err + -1 (nunca crash).
+mp4_walk_trak:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    mov     x19, x0
+    mov     x20, x1
+    mov     w24, w2
+    cmp     w24, #8
+    b.gt    9f
+1:  mov     x0, x19
+    mov     x1, x20
+    bl      mp4_box_hdr
+    cmp     w0, #0
+    b.lt    9f                      // fim da rama
+    cbnz    w0, 9f                  // caixa >4GB saltada
+    mov     x21, x2                 // box_end
+    mov     w22, w3                 // hdr
+    ldr     w23, [x19, #4]          // tipo
+    // contentores
+    ldr     w1, =0x6b617274         // trak
+    cmp     w23, w1
+    b.eq    2f
+    ldr     w1, =0x6169646d         // mdia
+    cmp     w23, w1
+    b.eq    2f
+    ldr     w1, =0x666e696d         // minf
+    cmp     w23, w1
+    b.eq    2f
+    ldr     w1, =0x6c627473         // stbl
+    cmp     w23, w1
+    b.eq    2f
+    ldr     w1, =0x666e6964         // dinf (sem tabelas)
+    cmp     w23, w1
+    b.eq    8f
+    ldr     w1, =0x73746465         // edts: descer p/ o elst
+    cmp     w23, w1
+    b.eq    2f
+    // folhas: x0=payload x1=len
+    add     x0, x19, w22, uxtw
+    sub     x1, x21, x0
+    ldr     w2, =0x64686b74         // tkhd
+    cmp     w23, w2
+    b.eq    3f
+    ldr     w2, =0x6468646d         // mdhd
+    cmp     w23, w2
+    b.eq    4f
+    ldr     w2, =0x64737473         // stsd
+    cmp     w23, w2
+    b.eq    5f
+    ldr     w2, =0x73747473         // stts
+    cmp     w23, w2
+    b.eq    6f
+    ldr     w2, =0x73747463         // ctts
+    cmp     w23, w2
+    b.eq    7f
+    ldr     w2, =0x74736c65         // elst
+    cmp     w23, w2
+    b.eq    12f
+    bl      mp4_leaf2               // stss/stsc/stsz/stco/...
+    b       10f
+3:  bl      mp4_parse_tkhd
+    b       10f
+4:  bl      mp4_parse_mdhd
+    b       10f
+5:  bl      mp4_parse_stsd
+    b       10f
+6:  bl      mp4_parse_stts
+    b       10f
+7:  bl      mp4_parse_ctts
+    b       10f
+12: bl      mp4_parse_elst_video
+10: cbnz    w0, 11f                 // erro ja com mp4_err
+    b       8f
+2:  add     x0, x19, w22, uxtw
+    mov     x1, x21
+    add     w2, w24, #1
+    bl      mp4_walk_trak
+    cbnz    w0, 11f
+8:  mov     x19, x21
+    cmp     x19, x20
+    b.lt    1b
+9:  mov     w0, #0
+11: ldr     x30, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// mp4_leaf2: w23=tipo x0=payload x1=len -> w0=0/-1
+// (chamada de mp4_walk_trak com w23 vivo; preserva x19-x24)
+mp4_leaf2:
+    stp     x19, x30, [sp, #-16]!
+    mov     x19, x0
+    ldr     w2, =0x73737473         // stss
+    cmp     w23, w2
+    b.eq    1f
+    ldr     w2, =0x63737473         // stsc
+    cmp     w23, w2
+    b.eq    2f
+    ldr     w2, =0x7a737473         // stsz
+    cmp     w23, w2
+    b.eq    3f
+    ldr     w2, =0x6f637473         // stco
+    cmp     w23, w2
+    b.eq    4f
+    ldr     w2, =0x34366f63         // co64
+    cmp     w23, w2
+    b.eq    5f
+    ldr     w2, =0x327a7473         // stz2: nao suportado
+    cmp     w23, w2
+    b.eq    6f
+    mov     w0, #0                  // hdlr/vmhd/...: ignorar
+    b       9f
+1:  mov     x0, x19
+    bl      mp4_parse_stss
+    b       9f
+2:  mov     x0, x19
+    bl      mp4_parse_stsc
+    b       9f
+3:  mov     x0, x19
+    bl      mp4_parse_stsz
+    b       9f
+4:  mov     x0, x19
+    mov     w2, #4
+    bl      mp4_parse_chunks
+    b       9f
+5:  mov     x0, x19
+    mov     w2, #8
+    bl      mp4_parse_chunks
+    b       9f
+6:  mov     w0, #MP4_ERR_TABLES
+    bl      mp4_fail
+9:  ldp     x19, x30, [sp], #16
+    ret
+
+// mp4_parse_tkhd: x0=payload x1=len; w/h nos ultimos 8B
+mp4_parse_tkhd:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     x19, x0
+    mov     x20, x1
+    cmp     x20, #8
+    b.lt    8f
+    GV      w0, vid_w
+    cbnz    w0, 8f                  // avc1 ja deu dimensoes
+    add     x0, x19, x20
+    sub     x0, x0, #8
     bl      md_be32
     lsr     w0, w0, #16
-    cbz     w0, mp4_next
+    cbz     w0, 8f
+    SV      vid_w, w0
     SV      mp4_w, w0
-    ldr     x2, [sp, #48]
-    sub     x0, x2, #4
+    add     x0, x19, x20
+    sub     x0, x0, #4
     bl      md_be32
     lsr     w0, w0, #16
+    SV      vid_h, w0
     SV      mp4_h, w0
-    b       mp4_next
-mp4_stsd:
-    // versao/flags(4) count(4) depois entrada: size+codec
-    ldr     w1, [sp, #56]
-    cmp     w1, #24
-    b.lt    mp4_next
-    ldr     w0, [x19, #20]
+8:  mov     w0, #0
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// mp4_parse_mdhd: x0=payload x1=len; timescale da faixa
+mp4_parse_mdhd:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     x19, x0
+    mov     x20, x1
+    cmp     x20, #4
+    b.lt    9f
+    ldrb    w0, [x19]
+    cbnz    w0, 1f
+    cmp     x20, #20
+    b.lt    9f
+    add     x0, x19, #12
+    bl      md_be32
+    SV      mp4_timescale, w0
+    b       8f
+1:  cmp     w0, #1
+    b.ne    9f
+    cmp     x20, #32
+    b.lt    9f
+    add     x0, x19, #20
+    bl      md_be32
+    SV      mp4_timescale, w0
+8:  mov     w0, #0
+    b       10f
+9:  mov     w0, #MP4_ERR_TABLES
+    bl      mp4_fail
+10: ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// mp4_spspps_append: x0=ptr w1=len -> w0=0/-1
+// Acrescenta 00 00 00 01 + NAL a vid_spspps (Annex B).
+mp4_spspps_append:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     x19, x0
+    mov     w20, w1
+    GV      w0, mp4_spspps_len
+    add     w1, w0, #4
+    add     w1, w1, w20
+    cmp     w1, #4096
+    b.gt    9f
+    GP      x2, vid_spspps
+    add     x2, x2, x0
+    strb    wzr, [x2]
+    strb    wzr, [x2, #1]
+    strb    wzr, [x2, #2]
+    mov     w3, #1
+    strb    w3, [x2, #3]
+    add     x0, x2, #4
+    mov     x1, x19
+    mov     x2, x20
+    bl      md_memcpy
+    GV      w0, mp4_spspps_len
+    add     w0, w0, #4
+    add     w0, w0, w20
+    SV      mp4_spspps_len, w0
+    mov     w0, #0
+    b       10f
+9:  mov     w0, #MP4_ERR_AVCC
+    bl      mp4_fail
+10: ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// mp4_parse_avcc: x0=payload x1=len -> w0=0/-1
+mp4_parse_avcc:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+    cmp     x20, #7
+    b.lt    9f
+    ldrb    w0, [x19]               // configurationVersion
+    cmp     w0, #1
+    b.ne    9f
+    ldrb    w0, [x19, #1]
+    SV      mp4_profile, w0
+    ldrb    w0, [x19, #3]
+    SV      mp4_level, w0
+    ldrb    w0, [x19, #4]
+    and     w0, w0, #3
+    add     w0, w0, #1              // lengthSize 1..4
+    cmp     w0, #3
+    b.eq    8f                      // 3 nao existe na norma
+    SV      mp4_length_size, w0
+    ldrb    w21, [x19, #5]
+    and     w21, w21, #31           // numOfSequenceParameterSets
+    cbz     w21, 9f
+    mov     w22, #6                 // pos
+1:  cbz     w21, 2f
+    add     w0, w22, #2
+    cmp     w0, w20
+    b.gt    9f
+    add     x0, x19, x22
+    bl      md_be16
+    mov     w1, w0                  // SPS len
+    add     w22, w22, #2
+    add     w0, w22, w1
+    cmp     w0, w20
+    b.gt    9f
+    add     x0, x19, x22
+    str     w1, [sp, #40]
+    bl      mp4_spspps_append
+    cbnz    w0, 10f
+    ldr     w1, [sp, #40]
+    add     w22, w22, w1
+    sub     w21, w21, #1
+    b       1b
+2:  cmp     w22, w20
+    b.ge    9f
+    add     x0, x19, x22
+    ldrb    w21, [x0]               // numOfPictureParameterSets
+    cbz     w21, 9f
+    add     w22, w22, #1
+3:  cbz     w21, 7f
+    add     w0, w22, #2
+    cmp     w0, w20
+    b.gt    9f
+    add     x0, x19, x22
+    bl      md_be16
+    mov     w1, w0
+    add     w22, w22, #2
+    add     w0, w22, w1
+    cmp     w0, w20
+    b.gt    9f
+    add     x0, x19, x22
+    str     w1, [sp, #40]
+    bl      mp4_spspps_append
+    cbnz    w0, 10f
+    ldr     w1, [sp, #40]
+    add     w22, w22, w1
+    sub     w21, w21, #1
+    b       3b
+7:  mov     w0, #0
+    b       10f
+8:  mov     w0, #MP4_ERR_LENGTHSIZE
+    bl      mp4_fail
+    b       10f
+9:  mov     w0, #MP4_ERR_AVCC
+    bl      mp4_fail
+10: ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// mp4_parse_colr: x0=payload x1=len; nclc -> matriz/gama
+mp4_parse_colr:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     x19, x0
+    mov     x20, x1
+    cmp     x20, #10
+    b.lt    8f
+    ldr     w0, [x19]
+    ldr     w1, =0x636c636e         // "nclc"
+    cmp     w0, w1
+    b.ne    8f                      // prof: ignorar
+    add     x0, x19, #8
+    bl      md_be16                 // matrix_coefficients
+    cmp     w0, #1
+    b.ne    1f
+    mov     w0, #709
+    SV      mp4_matrix, w0
+    b       2f
+1:  cmp     w0, #5
+    b.eq    3f
+    cmp     w0, #6
+    b.ne    2f
+3:  mov     w0, #601
+    SV      mp4_matrix, w0
+2:  cmp     x20, #11
+    b.lt    8f
+    ldrb    w0, [x19, #10]          // full_range_flag<<7
+    lsr     w0, w0, #7
+    SV      mp4_full_range, w0
+8:  mov     w0, #0
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// mp4_parse_stsd: x0=payload x1=len -> w0=0/-1
+// Entrada avc1: w/h be16 @+32/+34, filhos apos 86 bytes
+// (avcC obrigatorio, colr opcional).
+mp4_parse_stsd:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+    cmp     x20, #16
+    b.lt    9f
+    add     x0, x19, #4
+    bl      md_be32                 // entry_count
+    cbz     w0, 9f
+    add     x21, x19, #8            // entrada
+    bl      md_be32_x21
+    mov     w22, w0                 // entry size
+    cmp     w22, #86
+    b.lt    9f
+    add     x0, x21, x22
+    add     x1, x19, x20
+    cmp     x0, x1
+    b.gt    9f
+    ldr     w0, [x21, #4]
     GP      x1, mp4_codec
     str     w0, [x1]
     strb    wzr, [x1, #4]
-    b       mp4_next
-mp4_next:
-    ldr     x19, [sp, #48]
-    b       mp4_box
-mp4_done:
-    GV      w0, mp4_tracks
-    cbz     w0, 1f
-    mov     w0, #1
-    SV      vid_is_mp4, w0
+    ldr     w1, =0x31637661         // avc1
+    cmp     w0, w1
+    b.ne    8f
+    add     x0, x21, #32
+    bl      md_be16
+    SV      vid_w, w0
+    SV      mp4_w, w0
+    add     x0, x21, #34
+    bl      md_be16
+    SV      vid_h, w0
+    SV      mp4_h, w0
+    // filhos da entrada
+    add     x23, x21, #86
+    add     x20, x21, x22           // fim da entrada
+1:  mov     x0, x23
+    mov     x1, x20
+    bl      mp4_box_hdr
+    cbnz    w0, 7f
+    mov     x21, x2                 // box_end (reusa)
+    mov     w22, w3
+    ldr     w0, [x23, #4]
+    ldr     w1, =0x43637661         // avcC
+    cmp     w0, w1
+    b.eq    2f
+    ldr     w1, =0x726c6f63         // colr
+    cmp     w0, w1
+    b.eq    3f
+    b       6f
+2:  add     x0, x23, w22, uxtw
+    sub     x1, x21, x0
+    bl      mp4_parse_avcc
+    cbnz    w0, 10f
+    b       6f
+3:  add     x0, x23, w22, uxtw
+    sub     x1, x21, x0
+    bl      mp4_parse_colr
+6:  mov     x23, x21
+    cmp     x23, x20
+    b.lt    1b
+7:  GV      w0, mp4_length_size
+    cbz     w0, 9f                  // sem avcC
     mov     w0, #0
-    b       2f
-1:  mov     w0, #-1
-2:  ldr     x30, [sp, #32]
+    b       10f
+8:  mov     w0, #MP4_ERR_CODEC
+    bl      mp4_fail
+    b       10f
+9:  mov     w0, #MP4_ERR_AVCC
+    bl      mp4_fail
+10: ldp     x23, x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// md_be32_x21: be32 em [x21] (atalho local do stsd)
+md_be32_x21:
+    mov     x0, x21
+    b       md_be32
+
+// mp4_parse_stts: x0=payload x1=len -> w0=0/-1
+// Guarda pares (count,delta) e soma mp4_dur_ticks.
+mp4_parse_stts:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+    cmp     x20, #8
+    b.lt    9f
+    add     x0, x19, #4
+    bl      md_be32
+    mov     w21, w0                 // entry_count
+    cmp     w21, #VID_MAX_STTS
+    b.gt    8f
+    lsl     w0, w21, #3
+    add     w0, w0, #8
+    cmp     w0, w20
+    b.gt    9f
+    SV      mp4_nstts, w21
+    mov     w22, #0                 // i
+    mov     x23, #0                 // ticks total
+1:  cmp     w22, w21
+    b.ge    7f
+    add     x0, x19, #8
+    add     x0, x0, w22, uxtw #3
+    bl      md_be32
+    mov     w1, w0                  // count
+    add     x0, x19, #12
+    add     x0, x0, w22, uxtw #3
+    str     w1, [sp, #48]
+    bl      md_be32
+    mov     w2, w0                  // delta
+    ldr     w1, [sp, #48]
+    GP      x0, vid_stts
+    add     x0, x0, w22, uxtw #3
+    str     w1, [x0]
+    str     w2, [x0, #4]
+    umull   x0, w1, w2
+    add     x23, x23, x0
+    add     w22, w22, #1
+    b       1b
+7:  SV      mp4_dur_ticks, x23
+    mov     w0, #0
+    b       10f
+8:  mov     w0, #MP4_ERR_CAP
+    bl      mp4_fail
+    b       10f
+9:  mov     w0, #MP4_ERR_TABLES
+    bl      mp4_fail
+10: ldp     x23, x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// mp4_parse_ctts: x0=payload x1=len -> w0=0/-1
+// So valida: offset != 0 = fatias B (fora desta fase).
+mp4_parse_ctts:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+    cmp     x20, #8
+    b.lt    9f
+    ldrb    w0, [x19]
+    cmp     w0, #1
+    b.gt    9f
+    add     x0, x19, #4
+    bl      md_be32
+    mov     w21, w0
+    lsl     x0, x21, #3
+    add     x0, x0, #8
+    cmp     x0, x20
+    b.gt    9f
+    mov     w22, #0
+1:  cmp     w22, w21
+    b.ge    7f
+    add     x0, x19, #12
+    add     x0, x0, w22, uxtw #3
+    bl      md_be32                 // composition offset
+    cbz     w0, 2f
+    mov     w0, #1
+    SV      mp4_ctts_nonzero, w0
+2:  add     w22, w22, #1
+    b       1b
+7:  mov     w0, #0
+    b       10f
+9:  mov     w0, #MP4_ERR_TABLES
+    bl      mp4_fail
+10: ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
     ldp     x19, x20, [sp], #64
+    ret
+
+// mp4_parse_stss: x0=payload x1=len -> w0=0/-1
+mp4_parse_stss:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+    cmp     x20, #8
+    b.lt    9f
+    add     x0, x19, #4
+    bl      md_be32
+    mov     w21, w0
+    cmp     w21, #VID_MAX_STSS
+    b.gt    8f
+    lsl     w0, w21, #2
+    add     w0, w0, #8
+    cmp     w0, w20
+    b.gt    9f
+    SV      mp4_nstss, w21
+    mov     w0, #1
+    SV      mp4_has_stss, w0
+    mov     w22, #0
+1:  cmp     w22, w21
+    b.ge    7f
+    add     x0, x19, #8
+    add     x0, x0, w22, uxtw #2
+    bl      md_be32
+    GP      x1, vid_stss
+    str     w0, [x1, w22, uxtw #2]
+    add     w22, w22, #1
+    b       1b
+7:  mov     w0, #0
+    b       10f
+8:  mov     w0, #MP4_ERR_CAP
+    bl      mp4_fail
+    b       10f
+9:  mov     w0, #MP4_ERR_TABLES
+    bl      mp4_fail
+10: ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// mp4_parse_stsc: x0=payload x1=len -> w0=0/-1
+// Triplos (first_chunk, samples_per_chunk, description).
+mp4_parse_stsc:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+    cmp     x20, #8
+    b.lt    9f
+    add     x0, x19, #4
+    bl      md_be32
+    mov     w21, w0
+    cmp     w21, #VID_MAX_STSC
+    b.gt    8f
+    mov     w0, #12
+    mul     w0, w21, w0
+    add     w0, w0, #8
+    cmp     w0, w20
+    b.gt    9f
+    SV      mp4_nstsc, w21
+    mov     w22, #0
+1:  cmp     w22, w21
+    b.ge    7f
+    mov     w23, #0                 // campo 0..2
+2:  cmp     w23, #3
+    b.ge    3f
+    add     x0, x19, #8
+    mov     w1, #12
+    mul     w1, w22, w1
+    add     x0, x0, x1
+    add     x0, x0, w23, uxtw #2
+    bl      md_be32
+    GP      x1, vid_stsc
+    mov     w2, #12
+    mul     w2, w22, w2
+    add     x1, x1, x2
+    str     w0, [x1, w23, uxtw #2]
+    add     w23, w23, #1
+    b       2b
+3:  add     w22, w22, #1
+    b       1b
+7:  mov     w0, #0
+    b       10f
+8:  mov     w0, #MP4_ERR_CAP
+    bl      mp4_fail
+    b       10f
+9:  mov     w0, #MP4_ERR_TABLES
+    bl      mp4_fail
+10: ldp     x23, x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// mp4_parse_stsz: x0=payload x1=len -> w0=0/-1
+// Tamanhos p/ vid_samples[i].size; count = mp4_nsamp.
+mp4_parse_stsz:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+    cmp     x20, #12
+    b.lt    9f
+    add     x0, x19, #4
+    bl      md_be32
+    mov     w23, w0                 // sample_size fixo
+    SV      mp4_stsz_fixed, w23
+    add     x0, x19, #8
+    bl      md_be32
+    mov     w21, w0                 // sample_count
+    cmp     w21, #VID_MAX_SAMPLES
+    b.gt    8f
+    cbz     w21, 9f
+    cbnz    w23, 1f
+    lsl     w0, w21, #2
+    add     w0, w0, #12
+    cmp     w0, w20
+    b.gt    9f
+1:  SV      mp4_nsamp, w21
+    mov     w22, #0
+2:  cmp     w22, w21
+    b.ge    7f
+    cbnz    w23, 3f
+    add     x0, x19, #12
+    add     x0, x0, w22, uxtw #2
+    bl      md_be32
+    b       4f
+3:  mov     w0, w23
+4:  cmp     w0, #VID_AU_CAP
+    b.gt    8f
+    GP      x1, vid_samples
+    add     x1, x1, w22, uxtw #4
+    str     wzr, [x1]               // off (build preenche)
+    str     w0, [x1, #4]            // size
+    str     wzr, [x1, #8]           // dur
+    str     wzr, [x1, #12]          // flags
+    add     w22, w22, #1
+    b       2b
+7:  mov     w0, #0
+    b       10f
+8:  mov     w0, #MP4_ERR_CAP
+    bl      mp4_fail
+    b       10f
+9:  mov     w0, #MP4_ERR_TABLES
+    bl      mp4_fail
+10: ldp     x23, x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// mp4_parse_chunks: x0=payload x1=len w2=4(stco)/8(co64)
+mp4_parse_chunks:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+    mov     w23, w2
+    cmp     x20, #8
+    b.lt    9f
+    add     x0, x19, #4
+    bl      md_be32
+    mov     w21, w0
+    cmp     w21, #VID_MAX_CHUNKS
+    b.gt    8f
+    cbz     w21, 9f
+    mul     w0, w21, w23
+    add     w0, w0, #8
+    cmp     w0, w20
+    b.gt    9f
+    SV      mp4_nchunks, w21
+    mov     w22, #0
+1:  cmp     w22, w21
+    b.ge    7f
+    add     x0, x19, #8
+    mul     w1, w22, w23
+    add     x0, x0, x1
+    cmp     w23, #8
+    b.eq    2f
+    bl      md_be32
+    mov     x0, x0
+    b       3f
+2:  str     x0, [sp, #48]
+    bl      md_be32                 // co64 hi
+    cbnz    w0, 6f                  // offset >= 4GB
+    ldr     x0, [sp, #48]
+    add     x0, x0, #4
+    bl      md_be32
+    mov     x0, x0
+3:  GP      x1, vid_chunk_off
+    str     x0, [x1, w22, uxtw #3]
+    add     w22, w22, #1
+    b       1b
+6:  mov     w0, #MP4_ERR_OFFSET
+    bl      mp4_fail
+    b       10f
+7:  mov     w0, #0
+    b       10f
+8:  mov     w0, #MP4_ERR_CAP
+    bl      mp4_fail
+    b       10f
+9:  mov     w0, #MP4_ERR_TABLES
+    bl      mp4_fail
+10: ldp     x23, x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// mp4_build_samples: junta stts/stss/stsc/stco aos tamanhos
+// -> w0=0/-1. Valida offsets contra vid_file_size.
+mp4_build_samples:
+    stp     x19, x20, [sp, #-112]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    str     x30, [sp, #64]
+    GV      w19, mp4_nsamp
+    cbz     w19, 90f
+    GV      w0, mp4_nchunks
+    cbz     w0, 90f
+    GV      w0, mp4_nstsc
+    cbz     w0, 90f
+    GV      w0, mp4_nstts
+    cbz     w0, 90f
+    GV      w0, mp4_timescale
+    cbz     w0, 90f
+    GV      w0, mp4_length_size
+    cbz     w0, 91f
+    GV      w0, mp4_spspps_len
+    cbz     w0, 91f
+    // duracoes: expandir stts
+    mov     w20, #0                 // amostra
+    mov     w21, #0                 // entrada stts
+1:  GV      w0, mp4_nstts
+    cmp     w21, w0
+    b.ge    2f
+    GP      x0, vid_stts
+    add     x0, x0, w21, uxtw #3
+    ldr     w22, [x0]               // count
+    ldr     w23, [x0, #4]           // delta
+3:  cbz     w22, 4f
+    cmp     w20, w19
+    b.ge    2f
+    GP      x0, vid_samples
+    add     x0, x0, w20, uxtw #4
+    str     w23, [x0, #8]
+    add     w20, w20, #1
+    sub     w22, w22, #1
+    b       3b
+4:  add     w21, w21, #1
+    b       1b
+2:  cmp     w20, w19
+    b.lt    90f                     // stts curto demais
+    // chaves: omissao todas; com stss so as listadas
+    mov     w20, #0
+5:  cmp     w20, w19
+    b.ge    6f
+    GP      x0, vid_samples
+    add     x0, x0, w20, uxtw #4
+    GV      w1, mp4_has_stss
+    eor     w1, w1, #1
+    str     w1, [x0, #12]
+    add     w20, w20, #1
+    b       5b
+6:  GV      w0, mp4_has_stss
+    cbz     w0, 8f
+    mov     w20, #0
+7:  GV      w0, mp4_nstss
+    cmp     w20, w0
+    b.ge    8f
+    GP      x0, vid_stss
+    ldr     w1, [x0, w20, uxtw #2]
+    cmp     w1, #1
+    b.lt    90f
+    cmp     w1, w19
+    b.gt    90f
+    sub     w1, w1, #1
+    GP      x0, vid_samples
+    add     x0, x0, w1, uxtw #4
+    mov     w1, #1
+    str     w1, [x0, #12]
+    add     w20, w20, #1
+    b       7b
+8:  // offsets: chunks x samples_per_chunk (stsc)
+    GP      x0, vid_stsc
+    ldr     w0, [x0]                // first_chunk da 1a entrada
+    cmp     w0, #1
+    b.ne    90f
+    mov     w20, #0                 // amostra
+    mov     w21, #0                 // chunk (0-based)
+    mov     w24, #0                 // entrada stsc activa
+10: GV      w0, mp4_nchunks
+    cmp     w21, w0
+    b.ge    11f
+    cmp     w20, w19
+    b.ge    11f
+    // avancar stsc enquanto proxima entrada cobre este chunk
+12: add     w0, w24, #1
+    GV      w1, mp4_nstsc
+    cmp     w0, w1
+    b.ge    13f
+    GP      x0, vid_stsc
+    mov     w1, #12
+    mul     w2, w24, w1
+    add     x0, x0, x2
+    ldr     w1, [x0, #12]           // first_chunk seguinte
+    add     w2, w21, #1
+    cmp     w1, w2
+    b.gt    13f
+    add     w24, w24, #1
+    b       12b
+13: GP      x0, vid_stsc
+    mov     w1, #12
+    mul     w1, w24, w1
+    add     x0, x0, x1
+    ldr     w22, [x0, #4]           // samples_per_chunk
+    cbz     w22, 90f
+    GP      x0, vid_chunk_off
+    ldr     x25, [x0, w21, uxtw #3] // offset corrente
+14: cbz     w22, 15f
+    cmp     w20, w19
+    b.ge    15f
+    GP      x0, vid_samples
+    add     x0, x0, w20, uxtw #4
+    ldr     w23, [x0, #4]           // size
+    cbz     w23, 90f
+    add     x1, x25, x23
+    GV      w2, vid_file_size
+    cmp     x1, x2
+    b.hi    93f                     // fora do arquivo
+    str     w25, [x0]               // off
+    mov     x25, x1
+    add     w20, w20, #1
+    sub     w22, w22, #1
+    b       14b
+15: add     w21, w21, #1
+    b       10b
+11: cmp     w20, w19
+    b.lt    90f                     // chunks nao chegam
+    // PTS: elst (atraso - media_time inicial) em ms
+    mov     x0, #0
+    SV      vid_next_pts_ticks, x0
+    GV      x0, vid_elst_delay
+    GV      w1, mp4_movie_timescale
+    cbz     w1, 19f
+    mov     x2, #1000
+    mul     x0, x0, x2
+    udiv    x0, x0, x1
+19: str     x0, [sp, #72]
+    GV      x0, vid_elst_media
+    cmp     x0, #0
+    b.le    20f
+    mov     x1, #1000
+    mul     x0, x0, x1
+    GV      w1, mp4_timescale
+    udiv    x0, x0, x1
+    b       21f
+20: mov     x0, #0
+21: ldr     x1, [sp, #72]
+    sub     x1, x1, x0
+    SV      vid_start_ms, x1
+    // estado de reproducao + fps/duracao
+    SV      vid_nframes, w19
+    mov     w0, #0
+    SV      vid_cur, w0
+    SV      vid_in, w0
+    SV      vid_next, w0
+    SV      vid_playing, w0
+    sub     w0, w19, #1
+    SV      vid_out, w0
+    GV      x0, mp4_dur_ticks
+    cbz     x0, 16f
+    GV      w1, mp4_timescale
+    udiv    x2, x0, x1
+    SV      mp4_dur_s, w2
+    // fps_x100 = nsamp*timescale*100/dur_ticks
+    umull   x2, w19, w1
+    mov     x3, #100
+    mul     x2, x2, x3
+    udiv    x2, x2, x0
+    SV      mp4_fps_x100, w2
+    // frame_ms medio = dur_ticks*1000/(timescale*nsamp)
+    mov     x3, #1000
+    mul     x0, x0, x3
+    umull   x2, w19, w1
+    udiv    x0, x0, x2
+    cbz     x0, 17f
+    SV      vid_frame_ms, w0
+    b       16f
+17: mov     w0, #1
+    SV      vid_frame_ms, w0
+16: GV      w0, mp4_ctts_nonzero
+    cbz     w0, 18f
+    // tabelas validas mas reproducao recusada (fatias B):
+    // parse devolve 0 c/ mp4_err posto; seek/play recusam.
+    mov     w0, #MP4_ERR_CTTS
+    SV      mp4_err, w0
+18: mov     w0, #0
+    b       99f
+90: mov     w0, #MP4_ERR_TABLES
+    bl      mp4_fail
+    b       99f
+91: mov     w0, #MP4_ERR_AVCC
+    bl      mp4_fail
+    b       99f
+92: mov     w0, #MP4_ERR_CTTS
+    bl      mp4_fail
+    b       99f
+93: mov     w0, #MP4_ERR_OFFSET
+    bl      mp4_fail
+99: ldr     x30, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #112
+    ret
+
+// md_mp4_open_stream: vid_path_buf/vid_file_size ja postos
+// (md_vid_resolve_path). Le so cabecalhos + o moov (teto
+// 8 MB em md_file_buf); as amostras ficam no PiOSFS.
+// -> w0=0/-1 com mp4_err
+md_mp4_open_stream:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, #0                 // pos
+    GV      w20, vid_file_size
+1:  add     w0, w19, #8
+    cmp     w0, w20
+    b.gt    90f
+    GP      x0, vid_scan_buf
+    mov     w1, w19
+    mov     w2, #16
+    bl      md_vid_read_at
+    cmp     w0, #8
+    b.lt    90f
+    GP      x21, vid_scan_buf
+    ldr     w0, [x21]
+    rev     w0, w0
+    mov     w22, #8                 // hdr
+    cmp     w0, #1
+    b.ne    2f
+    ldr     w0, [x21, #8]
+    rev     w0, w0
+    cbnz    w0, 90f                 // caixa >4GB
+    ldr     w0, [x21, #12]
+    rev     w0, w0
+    mov     w22, #16
+2:  cbnz    w0, 3f
+    sub     w0, w20, w19            // tamanho 0 = ate ao fim
+3:  cmp     w0, w22
+    b.lt    90f
+    str     w0, [sp, #40]           // box size
+    ldr     w0, [x21, #4]
+    ldr     w1, =0x766f6f6d         // moov
+    cmp     w0, w1
+    b.ne    4f
+    ldr     w0, [sp, #40]
+    ldr     w1, =MD_FILE_CAP
+    cmp     w0, w1
+    b.gt    91f
+    GP      x0, md_file_buf
+    mov     w1, w19
+    ldr     w2, [sp, #40]
+    bl      md_vid_read_at
+    ldr     w1, [sp, #40]
+    cmp     w0, w1
+    b.ne    90f
+    SV      md_file_len, w0
+    GP      x0, md_file_buf
+    mov     w2, w20                 // tamanho total arquivo
+    bl      md_mp4_parse_buf
+    b       99f
+4:  ldr     w0, [sp, #40]
+    add     w19, w19, w0
+    cmp     w19, w20
+    b.lt    1b
+90: mov     w0, #MP4_ERR_TABLES
+    bl      mp4_fail
+    b       99f
+91: mov     w0, #MP4_ERR_MOOV
+    bl      mp4_fail
+99: ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// ------------------------------------------------------------
+// Annex B (.h264/.264): indice de AUs em fluxo, sem carregar
+// o arquivo. AU novo em AUD/SPS/PPS/SEI apos fatia, ou fatia
+// com first_mb_in_slice=0 (ue(v)=0 <=> 1o bit RBSP = 1).
+// SPS/PPS ficam colados a AU seguinte (seek leva-os juntos).
+// fps desconhecido: assume 30 (dito no painel/limites).
+// ------------------------------------------------------------
+// ab_close_au: x0=pos fim -> w0=0/-1 (teto)
+ab_close_au:
+    GV      x1, ab_au_start
+    cmp     x1, #0
+    b.lt    8f
+    GV      w2, ab_au_slice
+    cbz     w2, 8f                  // so SPS/PPS: descartar
+    GV      w2, ab_count
+    cmp     w2, #VID_MAX_SAMPLES
+    b.ge    9f
+    sub     x3, x0, x1              // tamanho AU
+    cbz     x3, 8f
+    ldr     x4, =VID_AU_CAP
+    cmp     x3, x4
+    b.gt    9f
+    GP      x4, vid_samples
+    add     x4, x4, w2, uxtw #4
+    str     w1, [x4]                // off
+    str     w3, [x4, #4]            // size
+    mov     w5, #1
+    str     w5, [x4, #8]            // dur (timescale 30)
+    GV      w5, ab_au_key
+    str     w5, [x4, #12]           // flags: chave=IDR
+    add     w2, w2, #1
+    SV      ab_count, w2
+8:  mov     w0, #0
+    ret
+9:  mov     w0, #MP4_ERR_CAP
+    b       mp4_fail
+
+// ab_boundary: x0=pos onde comeca o proximo AU -> w0=0/-1
+ab_boundary:
+    stp     x19, x30, [sp, #-16]!
+    mov     x19, x0
+    GV      x1, ab_au_start
+    cmp     x1, #0
+    b.ge    1f
+    SV      ab_au_start, x19
+    mov     w0, #0
+    SV      ab_au_slice, w0
+    SV      ab_au_key, w0
+    b       9f
+1:  GV      w0, ab_au_slice
+    cbz     w0, 8f                  // SPS/PPS colam ao AU
+    mov     x0, x19
+    bl      ab_close_au
+    cbnz    w0, 9f
+    SV      ab_au_start, x19
+    mov     w0, #0
+    SV      ab_au_slice, w0
+    SV      ab_au_key, w0
+8:  mov     w0, #0
+9:  ldp     x19, x30, [sp], #16
+    ret
+
+// ab_feed: w0=byte x1=posicao absoluta -> w0=0/-1
+ab_feed:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     w19, w0
+    mov     x20, x1
+    GV      w0, ab_expect_hdr
+    cbz     w0, 1f
+    mov     w0, #0
+    SV      ab_expect_hdr, w0
+    cmp     w19, #0
+    cset    w0, eq
+    SV      ab_zeros, w0
+    and     w0, w19, #31            // nal_unit_type
+    cmp     w0, #1
+    b.eq    2f
+    cmp     w0, #5
+    b.eq    2f
+    cmp     w0, #6
+    b.eq    3f
+    cmp     w0, #7
+    b.eq    3f
+    cmp     w0, #8
+    b.eq    3f
+    cmp     w0, #9
+    b.eq    3f
+    GV      x0, ab_au_start
+    cmp     x0, #0
+    b.ge    8f
+    GV      x0, ab_nal_start
+    SV      ab_au_start, x0
+    mov     w0, #0
+    SV      ab_au_slice, w0
+    SV      ab_au_key, w0
+    b       8f
+2:  GV      x0, ab_nal_start        // fatia: esperar 1o byte
+    SV      ab_pend_start, x0
+    and     w0, w19, #31
+    cmp     w0, #5
+    cset    w0, eq
+    SV      ab_pend_key, w0
+    mov     w0, #1
+    SV      ab_pend_first, w0
+    b       8f
+3:  GV      x0, ab_nal_start        // AUD/SPS/PPS/SEI
+    bl      ab_boundary
+    b       9f
+1:  GV      w0, ab_pend_first
+    cbz     w0, 4f
+    mov     w0, #0
+    SV      ab_pend_first, w0
+    tst     w19, #0x80              // first_mb_in_slice==0?
+    b.eq    5f
+    GV      x0, ab_pend_start
+    bl      ab_boundary
+    cbnz    w0, 9f
+    b       6f
+5:  GV      x0, ab_au_start
+    cmp     x0, #0
+    b.ge    6f
+    GV      x0, ab_pend_start
+    SV      ab_au_start, x0
+    mov     w0, #0
+    SV      ab_au_key, w0
+6:  mov     w0, #1
+    SV      ab_au_slice, w0
+    GV      w0, ab_pend_key
+    cbz     w0, 7f
+    SV      ab_au_key, w0
+7:  mov     x0, #-1
+    SV      ab_pend_start, x0
+    // cair p/ contagem de zeros com este byte
+4:  cmp     w19, #1
+    b.ne    10f
+    GV      w0, ab_zeros
+    cmp     w0, #2
+    b.lt    10f
+    // codigo de inicio: 00 00 01 ou 00 00 00 01
+    cmp     w0, #3
+    b.ge    11f
+    sub     x0, x20, #2
+    b       12f
+11: sub     x0, x20, #3
+12: SV      ab_nal_start, x0
+    mov     w0, #1
+    SV      ab_expect_hdr, w0
+    mov     w0, #0
+    SV      ab_zeros, w0
+    b       8f
+10: cmp     w19, #0
+    b.ne    13f
+    GV      w0, ab_zeros
+    cmp     w0, #3
+    b.ge    8f
+    add     w0, w0, #1
+    SV      ab_zeros, w0
+    b       8f
+13: mov     w0, #0
+    SV      ab_zeros, w0
+8:  mov     w0, #0
+9:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// md_annexb_index: fonte (memoria/arquivo) + vid_file_size
+// ja postos -> w0=0/-1 com mp4_err
+md_annexb_index:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    bl      mp4_reset_state
+    mov     w0, #VID_KIND_ANNEXB
+    SV      vid_kind, w0
+    mov     w0, #0
+    SV      vid_is_mp4, w0
+    mov     w0, #30
+    SV      mp4_timescale, w0
+    GP      x0, mp4_codec
+    ldr     w1, =0x34363268         // "h264"
+    str     w1, [x0]
+    strb    wzr, [x0, #4]
+    mov     x0, #-1
+    SV      ab_au_start, x0
+    SV      ab_pend_start, x0
+    mov     w0, #0
+    SV      ab_au_slice, w0
+    SV      ab_au_key, w0
+    SV      ab_expect_hdr, w0
+    SV      ab_zeros, w0
+    SV      ab_pend_first, w0
+    SV      ab_count, w0
+    GV      w19, vid_file_size
+    cbz     w19, 90f
+    mov     w20, #0                 // pos
+1:  cmp     w20, w19
+    b.ge    5f
+    sub     w21, w19, w20
+    cmp     w21, #65536
+    b.le    2f
+    mov     w21, #65536
+2:  GP      x0, vid_scan_buf
+    mov     w1, w20
+    mov     w2, w21
+    bl      md_vid_read_at
+    cmp     w0, w21
+    b.ne    90f
+    mov     w22, #0                 // i no bloco
+3:  cmp     w22, w21
+    b.ge    4f
+    GP      x0, vid_scan_buf
+    ldrb    w0, [x0, w22, uxtw]
+    add     x1, x20, x22
+    bl      ab_feed
+    cbnz    w0, 99f
+    add     w22, w22, #1
+    b       3b
+4:  add     w20, w20, w21
+    b       1b
+5:  GV      x0, ab_pend_start
+    cmp     x0, #0
+    b.lt    6f
+    bl      ab_boundary             // fatia truncada no fim
+    cbnz    w0, 99f
+    mov     w0, #1
+    SV      ab_au_slice, w0
+    GV      w0, ab_pend_key
+    SV      ab_au_key, w0
+6:  mov     x0, x19
+    bl      ab_close_au
+    cbnz    w0, 99f
+    GV      w0, ab_count
+    cbz     w0, 90f
+    SV      vid_nframes, w0
+    SV      mp4_nsamp, w0
+    mov     w1, #30
+    udiv    w2, w0, w1
+    SV      mp4_dur_s, w2
+    mov     w0, #33
+    SV      vid_frame_ms, w0
+    mov     w0, #3000
+    SV      mp4_fps_x100, w0
+    mov     w0, #0
+    SV      vid_cur, w0
+    SV      vid_in, w0
+    SV      vid_next, w0
+    GV      w0, vid_nframes
+    sub     w0, w0, #1
+    SV      vid_out, w0
+    mov     w0, #0
+    b       99f
+90: mov     w0, #MP4_ERR_TABLES
+    bl      mp4_fail
+99: ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// ------------------------------------------------------------
+// YUV420p -> md_img_buf (XRGB), BT.601/709, gama limitada/
+// completa, escala bilinear (so reduz p/ caber no buffer;
+// o blit da janela volta a escalar bilinear).
+// ------------------------------------------------------------
+// yuv_sample: x0=plano w1=stride w2=pw w3=ph w4=sx256
+//             w5=sy256 -> w0=amostra bilinear 0..255
+yuv_sample:
+    mov     x9, x0
+    asr     w6, w4, #8              // x0i
+    and     w7, w4, #255            // fx
+    asr     w8, w5, #8              // y0i
+    and     w10, w5, #255           // fy
+    // clamp x0i/x0i+1 -> w11/w12 ; y -> w13/w14
+    mov     w11, w6
+    cmp     w11, #0
+    b.ge    1f
+    mov     w11, #0
+1:  sub     w15, w2, #1
+    cmp     w11, w15
+    b.le    2f
+    mov     w11, w15
+2:  add     w12, w6, #1
+    cmp     w12, #0
+    b.ge    3f
+    mov     w12, #0
+3:  cmp     w12, w15
+    b.le    4f
+    mov     w12, w15
+4:  mov     w13, w8
+    cmp     w13, #0
+    b.ge    5f
+    mov     w13, #0
+5:  sub     w15, w3, #1
+    cmp     w13, w15
+    b.le    6f
+    mov     w13, w15
+6:  add     w14, w8, #1
+    cmp     w14, #0
+    b.ge    7f
+    mov     w14, #0
+7:  cmp     w14, w15
+    b.le    8f
+    mov     w14, w15
+8:  mul     w15, w13, w1
+    add     w15, w15, w11
+    ldrb    w6, [x9, w15, uxtw]     // p00
+    mul     w15, w13, w1
+    add     w15, w15, w12
+    ldrb    w8, [x9, w15, uxtw]     // p10
+    mul     w15, w14, w1
+    add     w15, w15, w11
+    ldrb    w13, [x9, w15, uxtw]    // p01
+    mul     w15, w14, w1
+    add     w15, w15, w12
+    ldrb    w14, [x9, w15, uxtw]    // p11
+    mov     w15, #256
+    sub     w15, w15, w7
+    mul     w6, w6, w15
+    mul     w8, w8, w7
+    add     w6, w6, w8              // topo*256
+    mul     w13, w13, w15
+    mul     w14, w14, w7
+    add     w13, w13, w14           // baixo*256
+    mov     w15, #256
+    sub     w15, w15, w10
+    mul     w6, w6, w15
+    mul     w13, w13, w10
+    add     w0, w6, w13
+    add     w0, w0, #32768
+    lsr     w0, w0, #16
+    ret
+
+// ------------------------------------------------------------
+// NEON (fase 6): YUV420p -> XRGB sem escala (destino =
+// tamanho nativo, largura/altura pares). Replica exacta do
+// caminho escalar nesse caso: Y directo; chroma bilinear
+// com pesos 1/4-3/4 (scx256=dx*128-64, scy256=dy*128-64),
+// ou seja, para dx=2k: (64*C[k-1]+192*C[k])/256 e
+// dx=2k+1: (192*C[k]+64*C[k+1])/256, idem nas linhas, com
+// clamp nas bordas e o arredondamento +32768>>16 do
+// yuv_sample (reduzido a (H'+3H''+8)>>4 com H'=C+3C).
+// Conversao BT.601/709 com os mesmos coeficientes x256,
+// clip por sqxtn/sqxtun (= md_rgb). Fora destas condicoes
+// (escala, impares) fica o caminho escalar bilinear.
+// Contexto/locales de md_yuv420_to_img; preserva x19-x28.
+// ------------------------------------------------------------
+
+// Linha de chroma -> H' (8 amostras luma) em v<h>.
+// x13=ptr da linha, w14=k=dx/2, w22=w. Clobbers x9,x15-x17,
+// w15-w17, v16-v19 (v19 fica dup 3).
+.macro yuv_chroma_row h
+    cmp w14, #0
+    b.eq 993f
+    add w15, w14, #4
+    lsr w16, w22, #1            // cw
+    cmp w15, w16
+    b.ge 994f
+    add w15, w14, #6
+    ldr w16, [sp, #128+16]         // strideC
+    cmp w15, w16
+    b.ge 994f
+    sub x15, x13, #1
+    add x15, x15, x14
+    ldr d16, [x15]              // C[k-1..k+6]
+    b 995f
+993: // k=0: clamp a esquerda via scratch
+    ldrb w15, [x13]
+    strb w15, [sp, #192+16]
+    ldr d16, [x13]
+    str d16, [sp, #193+16]
+    ldr d16, [sp, #192+16]
+    b 995f
+994: // borda direita/stride justo: segmento com clamp
+    mov w15, #0                 // i
+991:
+    add w16, w14, w15
+    sub w16, w16, #1            // idx=k-1+i
+    cmp w16, #0
+    csel w16, wzr, w16, lt
+    lsr w17, w22, #1
+    sub w17, w17, #1            // cw-1
+    cmp w16, w17
+    csel w16, w17, w16, gt
+    ldrb w9, [x13, x16]
+    add x17, sp, #192+16
+    strb w9, [x17, x15]
+    add w15, w15, #1
+    cmp w15, #8
+    b.lt 991b
+    ldr d16, [sp, #192+16]
+995:
+    ext v17.16b, v16.16b, v16.16b, #1
+    ext v18.16b, v16.16b, v16.16b, #2
+    uxtl v16.8h, v16.8b         // C[k-1..]
+    uxtl v17.8h, v17.8b         // C[k..]
+    uxtl v18.8h, v18.8b         // C[k+1..]
+    mov w15, #3
+    dup v19.8h, w15
+    mla v16.8h, v17.8h, v19.8h  // par: C[k-1]+3C[k]
+    mla v18.8h, v17.8h, v19.8h  // impar: C[k+1]+3C[k]
+    zip1 v\h\().8h, v16.8h, v18.8h
+.endm
+
+// Amostra chroma upsampled (8 luma) -> v<out>.8h.
+// Locais: [sp+#top]/[sp+#bot] ptrs das linhas, [sp+#248]
+// fy=192 (dy par). w28=dx.
+.macro yuv_chroma_up out, top, bot
+    lsr w14, w28, #1            // k
+    ldr x13, [sp, #\top]
+    yuv_chroma_row 20
+    ldr x13, [sp, #\bot]
+    yuv_chroma_row 21
+    ldr w15, [sp, #248+16]
+    cbnz w15, 996f
+    mov v22.16b, v21.16b        // fy=64: 3*top+bot
+    mla v22.8h, v20.8h, v19.8h
+    b 997f
+996:
+    mov v22.16b, v20.16b        // fy=192: top+3*bot
+    mla v22.8h, v21.8h, v19.8h
+997:
+    movi v23.8h, #8
+    add v22.8h, v22.8h, v23.8h
+    ushr v22.8h, v22.8h, #4
+    mov v\out\().16b, v22.16b
+.endm
+
+yuv420_neon:
+    str x30, [sp, #-16]!
+    // coeficientes dup s32: v24=rv v25=gu v26=gv v27=bu
+    // v28=y_mul v29=y_off v30=128 v7=0 (canal X)
+    ldr w9, [sp, #96+16]
+    dup v24.4s, w9
+    ldr w9, [sp, #100+16]
+    dup v25.4s, w9
+    ldr w9, [sp, #104+16]
+    dup v26.4s, w9
+    ldr w9, [sp, #108+16]
+    dup v27.4s, w9
+    ldr w9, [sp, #112+16]
+    dup v28.4s, w9
+    ldr w9, [sp, #116+16]
+    dup v29.4s, w9
+    mov w9, #128
+    dup v30.4s, w9
+    movi v7.8b, #0
+    mov w27, #0                 // dy
+.Lyuvn_row:
+    cmp w27, w23
+    b.ge .Lyuvn_done
+    // linhas de chroma (clamp) e fy
+    lsr w9, w27, #1             // j
+    tst w27, #1
+    b.ne .Lyuvn_odd
+    mov w10, #1
+    str w10, [sp, #248+16]      // fy=192
+    sub w10, w9, #1
+    cmp w10, #0
+    csel w10, wzr, w10, lt      // top=max(j-1,0)
+    mov w11, w9                 // bot=j
+    b .Lyuvn_ptrs
+.Lyuvn_odd:
+    str wzr, [sp, #248+16]      // fy=64
+    mov w10, w9                 // top=j
+    add w11, w9, #1
+    lsr w12, w23, #1
+    sub w12, w12, #1            // ch-1
+    cmp w11, w12
+    csel w11, w12, w11, gt      // bot=min(j+1,ch-1)
+.Lyuvn_ptrs:
+    ldr w12, [sp, #128+16]      // strideC
+    madd x13, x10, x12, x20
+    str x13, [sp, #208+16]      // U top
+    madd x13, x11, x12, x20
+    str x13, [sp, #216+16]      // U bot
+    madd x13, x10, x12, x21
+    str x13, [sp, #224+16]      // V top
+    madd x13, x11, x12, x21
+    str x13, [sp, #232+16]      // V bot
+    GP x9, md_img_buf
+    mul w10, w27, w25
+    add x9, x9, x10, lsl #2
+    str x9, [sp, #240+16]       // dst linha
+    mov w28, #0                 // dx
+.Lyuvn_chunk:
+    cmp w28, w22
+    b.ge .Lyuvn_next_row
+    madd x9, x27, x24, x19
+    add x9, x9, x28
+    ldr d0, [x9]
+    uxtl v0.8h, v0.8b           // Y
+    yuv_chroma_up 1, 208+16, 216+16
+    yuv_chroma_up 2, 224+16, 232+16
+    // conversao, metade baixa (4s)
+    sxtl v16.4s, v0.4h
+    sxtl v17.4s, v1.4h
+    sxtl v18.4s, v2.4h
+    sub v16.4s, v16.4s, v29.4s
+    mul v16.4s, v16.4s, v28.4s  // yy
+    sub v17.4s, v17.4s, v30.4s  // du
+    sub v18.4s, v18.4s, v30.4s  // dv
+    mov v19.16b, v16.16b
+    mla v19.4s, v18.4s, v24.4s
+    add v19.4s, v19.4s, v30.4s
+    sshr v19.4s, v19.4s, #8     // R baixo
+    mov v20.16b, v16.16b
+    mla v20.4s, v17.4s, v25.4s
+    mla v20.4s, v18.4s, v26.4s
+    add v20.4s, v20.4s, v30.4s
+    sshr v20.4s, v20.4s, #8     // G baixo
+    mov v21.16b, v16.16b
+    mla v21.4s, v17.4s, v27.4s
+    add v21.4s, v21.4s, v30.4s
+    sshr v21.4s, v21.4s, #8     // B baixo
+    // metade alta
+    sxtl2 v16.4s, v0.8h
+    sxtl2 v17.4s, v1.8h
+    sxtl2 v18.4s, v2.8h
+    sub v16.4s, v16.4s, v29.4s
+    mul v16.4s, v16.4s, v28.4s
+    sub v17.4s, v17.4s, v30.4s
+    sub v18.4s, v18.4s, v30.4s
+    mov v22.16b, v16.16b
+    mla v22.4s, v18.4s, v24.4s
+    add v22.4s, v22.4s, v30.4s
+    sshr v22.4s, v22.4s, #8     // R alto
+    mov v23.16b, v16.16b
+    mla v23.4s, v17.4s, v25.4s
+    mla v23.4s, v18.4s, v26.4s
+    add v23.4s, v23.4s, v30.4s
+    sshr v23.4s, v23.4s, #8     // G alto
+    mov v3.16b, v16.16b
+    mla v3.4s, v17.4s, v27.4s
+    add v3.4s, v3.4s, v30.4s
+    sshr v3.4s, v3.4s, #8       // B alto
+    sqxtn v6.4h, v19.4s
+    sqxtn2 v6.8h, v22.4s
+    sqxtun v6.8b, v6.8h         // R
+    sqxtn v5.4h, v20.4s
+    sqxtn2 v5.8h, v23.4s
+    sqxtun v5.8b, v5.8h         // G
+    sqxtn v4.4h, v21.4s
+    sqxtn2 v4.8h, v3.4s
+    sqxtun v4.8b, v4.8h         // B
+    sub w11, w22, w28
+    cmp w11, #8
+    b.lt .Lyuvn_tail
+    ldr x10, [sp, #240+16]
+    add x10, x10, x28, lsl #2
+    st4 {v4.8b, v5.8b, v6.8b, v7.8b}, [x10]
+    b .Lyuvn_next_chunk
+.Lyuvn_tail:
+    add x9, sp, #160+16
+    st4 {v4.8b, v5.8b, v6.8b, v7.8b}, [x9]
+    ldr x10, [sp, #240+16]
+    add x10, x10, x28, lsl #2
+    lsl w11, w11, #2            // bytes a copiar
+    mov w12, #0
+991:
+    cmp w12, w11
+    b.ge .Lyuvn_next_chunk
+    ldrb w13, [x9, x12]
+    strb w13, [x10, x12]
+    add w12, w12, #1
+    b 991b
+.Lyuvn_next_chunk:
+    add w28, w28, #8
+    b .Lyuvn_chunk
+.Lyuvn_next_row:
+    add w27, w27, #1
+    b .Lyuvn_row
+.Lyuvn_done:
+    ldr x30, [sp], #16
+    ret
+
+
+// md_yuv420_to_img: x0=Y x1=U x2=V w3=w w4=h w5=strideY
+//                   w6=matriz(0=auto/601/709) w7=full_range
+//                   w8=strideC (0 = strideY/2)
+// -> w0=0/-1; md_img_w/h/ok preenchidos
+md_yuv420_to_img:
+    stp     x19, x20, [sp, #-256]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    stp     x27, x28, [sp, #64]
+    str     x30, [sp, #80]
+    mov     x19, x0                 // Y
+    mov     x20, x1                 // U
+    mov     x21, x2                 // V
+    mov     w22, w3                 // w
+    mov     w23, w4                 // h
+    mov     w24, w5                 // strideY
+    str     w6, [sp, #88]           // matriz
+    str     w7, [sp, #92]           // full
+    cbnz    w8, 40f
+    lsr     w8, w24, #1
+40: str     w8, [sp, #128]           // strideC
+    cbz     x19, 90f
+    cbz     x20, 90f
+    cbz     x21, 90f
+    cmp     w22, #2
+    b.lt    90f
+    cmp     w23, #2
+    b.lt    90f
+    cmp     w22, #4096
+    b.gt    90f
+    cmp     w23, #4096
+    b.gt    90f
+    cmp     w24, w22
+    b.lt    90f
+    // destino: reduzir p/ caber em MD_IMG_MAXW/H
+    mov     w25, w22                // dst_w
+    mov     w26, w23                // dst_h
+    cmp     w25, #MD_IMG_MAXW
+    b.gt    1f
+    cmp     w26, #MD_IMG_MAXH
+    b.le    2f
+1:  mov     w0, #MD_IMG_MAXW
+    mul     w0, w23, w0             // h*MAXW
+    mov     w1, #MD_IMG_MAXH
+    mul     w1, w22, w1             // w*MAXH
+    cmp     w0, w1
+    b.gt    3f
+    mov     w25, #MD_IMG_MAXW
+    mul     w0, w23, w25
+    udiv    w26, w0, w22
+    b       2f
+3:  mov     w26, #MD_IMG_MAXH
+    mul     w0, w22, w26
+    udiv    w25, w0, w23
+2:  cmp     w25, #1
+    b.ge    4f
+    mov     w25, #1
+4:  cmp     w26, #1
+    b.ge    5f
+    mov     w26, #1
+5:  SV      md_img_w, w25
+    SV      md_img_h, w26
+    // coeficientes x256: [sp+96]=rv [100]=gu [104]=gv
+    // [108]=bu [112]=y_mul [116]=y_off
+    ldr     w0, [sp, #88]
+    cbnz    w0, 6f
+    cmp     w23, #576
+    b.gt    7f
+    mov     w0, #601
+    b       6f
+7:  mov     w0, #709
+6:  str     w0, [sp, #88]
+    ldr     w1, [sp, #92]
+    cbnz    w1, 20f
+    mov     w1, #298                // 1.164*256
+    str     w1, [sp, #112]
+    mov     w1, #16
+    str     w1, [sp, #116]
+    cmp     w0, #709
+    b.eq    21f
+    mov     w1, #409                // 601 limitada
+    str     w1, [sp, #96]
+    mov     w1, #-100
+    str     w1, [sp, #100]
+    mov     w1, #-208
+    str     w1, [sp, #104]
+    mov     w1, #517
+    str     w1, [sp, #108]
+    b       30f
+21: mov     w1, #459                // 709 limitada
+    str     w1, [sp, #96]
+    mov     w1, #-55
+    str     w1, [sp, #100]
+    mov     w1, #-137
+    str     w1, [sp, #104]
+    mov     w1, #541
+    str     w1, [sp, #108]
+    b       30f
+20: mov     w1, #256                // gama completa
+    str     w1, [sp, #112]
+    mov     w1, #0
+    str     w1, [sp, #116]
+    cmp     w0, #709
+    b.eq    22f
+    mov     w1, #359                // 601 completa
+    str     w1, [sp, #96]
+    mov     w1, #-88
+    str     w1, [sp, #100]
+    mov     w1, #-183
+    str     w1, [sp, #104]
+    mov     w1, #454
+    str     w1, [sp, #108]
+    b       30f
+22: mov     w1, #403                // 709 completa
+    str     w1, [sp, #96]
+    mov     w1, #-48
+    str     w1, [sp, #100]
+    mov     w1, #-120
+    str     w1, [sp, #104]
+    mov     w1, #475
+    str     w1, [sp, #108]
+30: // NEON sem escala (fase 6): destino nativo, pares,
+    // strideY com folga p/ leitura 8 larga na ultima coluna
+    cmp     w25, w22
+    b.ne    33f
+    cmp     w26, w23
+    b.ne    33f
+    tst     w22, #1
+    b.ne    33f
+    tst     w23, #1
+    b.ne    33f
+    cmp     w22, #16
+    b.lt    33f
+    add     w0, w22, #7
+    and     w0, w0, #-8
+    cmp     w24, w0
+    b.lt    33f
+    bl      yuv420_neon
+    b       80f
+33: // passos x em 16.16 (sem divisao por pixel)
+    lsl     w0, w22, #16
+    udiv    w0, w0, w25
+    str     w0, [sp, #132]          // stepx16
+    add     w0, w22, #1
+    lsr     w0, w0, #1
+    lsl     w0, w0, #16
+    udiv    w0, w0, w25
+    str     w0, [sp, #136]          // stepcx16
+    mov     w27, #0                 // dy
+31: cmp     w27, w26
+    b.ge    80f
+    // sy256 e scy256 (croma) p/ esta linha
+    lsl     w0, w27, #1
+    add     w0, w0, #1
+    mul     w0, w0, w23
+    lsl     w0, w0, #7
+    udiv    w0, w0, w26
+    sub     w0, w0, #128
+    str     w0, [sp, #120]          // sy256
+    add     w1, w23, #1
+    lsr     w1, w1, #1              // ph croma
+    lsl     w0, w27, #1
+    add     w0, w0, #1
+    mul     w0, w0, w1
+    lsl     w0, w0, #7
+    udiv    w0, w0, w26
+    sub     w0, w0, #128
+    str     w0, [sp, #124]          // scy256
+    ldr     w0, [sp, #132]
+    lsr     w0, w0, #1
+    sub     w0, w0, #32768
+    str     w0, [sp, #140]          // sx16
+    ldr     w0, [sp, #136]
+    lsr     w0, w0, #1
+    sub     w0, w0, #32768
+    str     w0, [sp, #144]          // scx16
+    mov     w28, #0                 // dx
+32: cmp     w28, w25
+    b.ge    79f
+    // Y
+    ldr     w4, [sp, #140]
+    asr     w4, w4, #8              // sx256
+    mov     x0, x19
+    mov     w1, w24
+    mov     w2, w22
+    mov     w3, w23
+    ldr     w5, [sp, #120]
+    bl      yuv_sample
+    str     w0, [sp, #92]           // Yv (reusa slot full)
+    // U
+    add     w2, w22, #1
+    lsr     w2, w2, #1              // pw croma
+    ldr     w4, [sp, #144]
+    asr     w4, w4, #8              // scx256 (croma centrado;
+    // medido contra o ffmpeg: melhor que co-localizado)
+    mov     x0, x20
+    ldr     w1, [sp, #128]           // strideC
+    add     w3, w23, #1
+    lsr     w3, w3, #1
+    ldr     w5, [sp, #124]
+    bl      yuv_sample
+    sub     w0, w0, #128
+    str     w0, [sp, #88]           // du
+    // V
+    add     w2, w22, #1
+    lsr     w2, w2, #1
+    ldr     w4, [sp, #144]
+    asr     w4, w4, #8              // scx256
+    mov     x0, x21
+    ldr     w1, [sp, #128]
+    add     w3, w23, #1
+    lsr     w3, w3, #1
+    ldr     w5, [sp, #124]
+    bl      yuv_sample
+    sub     w0, w0, #128            // dv em w0
+    // converter
+    ldr     w1, [sp, #92]           // Yv
+    ldr     w2, [sp, #116]
+    sub     w1, w1, w2
+    ldr     w2, [sp, #112]
+    mul     w1, w1, w2              // yy x256
+    ldr     w2, [sp, #88]           // du
+    ldr     w3, [sp, #96]
+    mul     w3, w0, w3
+    add     w3, w3, w1
+    add     w3, w3, #128
+    asr     w3, w3, #8              // R
+    str     w3, [sp, #88]
+    ldr     w3, [sp, #100]
+    mul     w3, w2, w3
+    ldr     w4, [sp, #104]
+    mul     w4, w0, w4
+    add     w3, w3, w4
+    add     w3, w3, w1
+    add     w3, w3, #128
+    asr     w3, w3, #8              // G
+    str     w3, [sp, #92]
+    ldr     w3, [sp, #108]
+    mul     w3, w2, w3
+    add     w3, w3, w1
+    add     w3, w3, #128
+    asr     w2, w3, #8              // B
+    ldr     w0, [sp, #88]
+    ldr     w1, [sp, #92]
+    bl      md_rgb
+    GP      x1, md_img_buf
+    mul     w2, w27, w25
+    add     w2, w2, w28
+    str     w0, [x1, w2, uxtw #2]
+    ldr     w0, [sp, #140]
+    ldr     w1, [sp, #132]
+    add     w0, w0, w1
+    str     w0, [sp, #140]
+    ldr     w0, [sp, #144]
+    ldr     w1, [sp, #136]
+    add     w0, w0, w1
+    str     w0, [sp, #144]
+    add     w28, w28, #1
+    b       32b
+79: add     w27, w27, #1
+    b       31b
+80: mov     w0, #1
+    SV      md_img_ok, w0
+    mov     w0, #0
+    b       99f
+90: mov     w0, #-1
+99: ldr     x30, [sp, #80]
+    ldp     x27, x28, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #256
+    ret
+
+// ------------------------------------------------------------
+// Reproducao H.264: relogio por stts, descarte de frames
+// atrasados (descodifica sem mostrar p/ nao partir as
+// referencias; atraso > 2 s salta p/ a chave seguinte).
+// ------------------------------------------------------------
+// md_vid_dur_ms: w0=amostra -> w0=duracao ms (1..10000)
+md_vid_dur_ms:
+    GV      w1, vid_nframes
+    cmp     w0, w1
+    b.lt    1f
+    GV      w0, vid_frame_ms
+    ret
+1:  GP      x1, vid_samples
+    add     x1, x1, w0, uxtw #4
+    ldr     w0, [x1, #8]            // dur ticks
+    GV      w1, mp4_timescale
+    cbz     w1, 2f
+    mov     w2, #1000
+    umull   x0, w0, w2
+    udiv    x0, x0, x1
+    cmp     x0, #1
+    b.ge    3f
+    mov     w0, #1
+    ret
+3:  ldr     x1, =10000
+    cmp     x0, x1
+    b.le    4f
+    mov     w0, #10000
+    ret
+4:  mov     w0, w0
+    ret
+2:  GV      w0, vid_frame_ms
+    ret
+
+// md_h264_status_err: status a partir de vid_h264_err
+md_h264_status_err:
+    stp     x19, x30, [sp, #-16]!
+    GV      w0, vid_h264_err
+    cmp     w0, #MD_H264_ERR_NODEC
+    b.ne    1f
+    GP      x0, md_str_h264_construcao
+    bl      md_set_status
+    b       9f
+1:  cmp     w0, #MD_H264_ERR_AU
+    b.ne    2f
+    GP      x0, md_str_h264_au
+    bl      md_set_status
+    b       9f
+2:  cmp     w0, #MD_H264_ERR_READ
+    b.ne    3f
+    GP      x0, md_str_h264_read
+    bl      md_set_status
+    b       9f
+3:  cmp     w0, #-2
+    b.ne    4f
+    GP      x0, md_str_h264_profile
+    b       8f
+4:  cmp     w0, #-3
+    b.ne    5f
+    GP      x0, md_str_h264_cabac
+    b       8f
+5:  cmp     w0, #-5
+    b.ne    6f
+    GP      x0, md_str_h264_slice
+    b       8f
+6:  cmp     w0, #-6
+    b.ne    7f
+    GP      x0, md_str_h264_interlace
+    b       8f
+7:  GP      x0, md_str_h264_err
+8:  bl      md_set_status
+9:  ldp     x19, x30, [sp], #16
+    ret
+
+// md_mp4_status_err: status a partir de mp4_err
+md_mp4_status_err:
+    stp     x19, x30, [sp, #-16]!
+    GV      w0, mp4_err
+    cmp     w0, #MP4_ERR_NO_AVC1
+    b.ne    1f
+    GP      x0, md_str_mp4_noavc
+    b       9f
+1:  cmp     w0, #MP4_ERR_CTTS
+    b.ne    2f
+    GP      x0, md_str_mp4_ctts
+    b       9f
+2:  cmp     w0, #MP4_ERR_CAP
+    b.ne    3f
+    GP      x0, md_str_mp4_cap
+    b       9f
+3:  cmp     w0, #MP4_ERR_AVCC
+    b.ne    4f
+    GP      x0, md_str_mp4_avcc
+    b       9f
+4:  cmp     w0, #MP4_ERR_OFFSET
+    b.ne    5f
+    GP      x0, md_str_mp4_offset
+    b       9f
+5:  cmp     w0, #MP4_ERR_MOOV
+    b.ne    6f
+    GP      x0, md_str_mp4_moov
+    b       9f
+6:  cmp     w0, #MP4_ERR_CODEC
+    b.ne    7f
+    GP      x0, md_str_mp4_codec
+    b       9f
+7:  cmp     w0, #MP4_ERR_LENGTHSIZE
+    b.ne    8f
+    GP      x0, md_str_mp4_len
+    b       9f
+8:  GP      x0, md_str_mp4_tables
+9:  bl      md_set_status
+    ldp     x19, x30, [sp], #16
+    ret
+
+// md_h264_decode_one: w0=mostrar(1/0) -> w0=0 frame,
+// 1=sem frame, negativo=erro. Descodifica vid_next.
+md_h264_decode_one:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, w0                 // mostrar
+    GV      w20, vid_next
+    GV      w0, vid_nframes
+    cmp     w20, w0
+    b.ge    90f
+    GP      x21, vid_samples
+    add     x21, x21, w20, uxtw #4
+    ldr     w22, [x21, #4]          // size
+    cmp     w22, #VID_AU_CAP
+    b.gt    91f
+    cbz     w22, 92f
+    GP      x0, vid_au_buf
+    ldr     w1, [x21]               // off
+    mov     w2, w22
+    bl      md_vid_read_at
+    cmp     w0, w22
+    b.ne    92f
+    // SPS/PPS do avcC apos reset/seek (Annex B)
+    GV      w0, vid_kind
+    cmp     w0, #VID_KIND_MP4
+    b.ne    1f
+    GV      w0, vid_send_spspps
+    cbz     w0, 1f
+    mov     w0, #0
+    SV      vid_send_spspps, w0
+    GP      x0, vid_spspps
+    GV      w1, mp4_spspps_len
+    mov     w2, #0
+    bl      md_h264_decode
+    cmp     w0, #0
+    b.lt    93f
+1:  GP      x0, vid_au_buf
+    mov     w1, w22
+    GV      w2, vid_kind
+    cmp     w2, #VID_KIND_MP4
+    b.ne    2f
+    GV      w2, mp4_length_size
+    b       3f
+2:  mov     w2, #0
+3:  bl      md_h264_decode
+    cmp     w0, #0
+    b.lt    93f
+    str     w0, [sp, #40]           // rc 0/1
+    add     w0, w20, #1
+    SV      vid_next, w0
+    SV      vid_cur, w20
+    ldr     w0, [x21, #8]           // dur ticks da amostra
+    GV      x1, vid_next_pts_ticks
+    add     x1, x1, x0
+    SV      vid_next_pts_ticks, x1
+    ldr     w0, [sp, #40]
+    cbnz    w0, 99f                 // sem frame
+    cbz     w19, 99f                // descodificado, nao mostra
+    bl      md_h264_frame_info
+    cbnz    w0, 94f
+    GV      x0, vid_fi_y
+    GV      x1, vid_fi_u
+    GV      x2, vid_fi_v
+    GV      w3, vid_fi_w
+    GV      w4, vid_fi_h
+    GV      w5, vid_fi_stride
+    SV      vid_w, w3
+    SV      vid_h, w4
+    GV      w6, mp4_matrix
+    GV      w7, mp4_full_range
+    GV      w8, vid_fi_stride_c
+    bl      md_yuv420_to_img
+    cbnz    w0, 94f
+    mov     w0, #0
+    b       99f
+90: mov     w0, #1                  // fim: sem frame
+    b       99f
+91: mov     w0, #MD_H264_ERR_AU
+    b       95f
+92: mov     w0, #MD_H264_ERR_READ
+    b       95f
+94: mov     w0, #MD_H264_ERR_FRAME
+    b       95f
+93:                                 // erro do descodificador
+95: SV      vid_h264_err, w0
+    str     w0, [sp, #40]
+    mov     w0, #0
+    SV      vid_playing, w0
+    mov     w0, #1
+    bl      md_vid_aud_pause
+    bl      md_h264_status_err
+    ldr     w0, [sp, #40]
+99: ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// md_video_seek: w0=amostra alvo -> w0=0/1/negativo
+// Salta p/ a chave anterior (stss/IDR), reset, SPS/PPS e
+// descodifica ate ao alvo mostrando so o ultimo. GOP com
+// mais de 2048 amostras: fica na chave (nao bloqueia a GUI).
+// Seek do utilizador move tambem o audio (relogio comum);
+// md_video_seek_ex com w1=0 e o ressalto interno do tick
+// (video atrasado salta, audio continua sem perder nada).
+md_video_seek:
+    mov     w1, #1
+    b       md_video_seek_ex
+md_video_seek_ex:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x30, [sp, #16]
+    str     w1, [sp, #32]           // seek_audio
+    mov     w19, w0                 // alvo
+    GV      w0, vid_nframes
+    cbz     w0, 90f
+    cmp     w19, #0
+    b.ge    1f
+    mov     w19, #0
+1:  GV      w0, vid_nframes
+    sub     w0, w0, #1
+    cmp     w19, w0
+    b.le    2f
+    mov     w19, w0
+2:  GV      w0, vid_kind
+    cbnz    w0, 3f
+    SV      vid_cur, w19            // AVI: caminho antigo
+    bl      md_video_show
+    b       99f
+3:  GV      w0, mp4_err
+    cbz     w0, 30f
+    bl      md_mp4_status_err
+    mov     w0, #-1
+    b       99f
+30: mov     w20, w19                // procurar chave <= alvo
+4:  cmp     w20, #0
+    b.lt    5f
+    GP      x0, vid_samples
+    add     x0, x0, w20, uxtw #4
+    ldr     w0, [x0, #12]
+    tst     w0, #1
+    b.ne    6f
+    sub     w20, w20, #1
+    b       4b
+5:  mov     w20, #0
+6:  sub     w0, w19, w20
+    cmp     w0, #2048
+    b.le    7f
+    mov     w19, w20                // GOP enorme: fica na chave
+7:  // PTS ticks da chave (soma das duracoes anteriores)
+    mov     x9, #0
+    mov     w10, #0
+71: cmp     w10, w20
+    b.ge    72f
+    GP      x11, vid_samples
+    add     x11, x11, w10, uxtw #4
+    ldr     w11, [x11, #8]
+    add     x9, x9, x11
+    add     w10, w10, #1
+    b       71b
+72: SV      vid_next_pts_ticks, x9
+    bl      md_h264_reset_wrap
+    SV      vid_next, w20
+    mov     w0, #1
+    SV      vid_send_spspps, w0
+    mov     w0, #0
+    SV      vid_h264_err, w0
+8:  GV      w0, vid_next
+    cmp     w0, w19
+    b.gt    9f
+    cmp     w0, w19
+    cset    w0, eq                  // mostrar so o alvo
+    bl      md_h264_decode_one
+    cmp     w0, #0
+    b.lt    99f
+    b       8b
+9:  bl      aud_open_status          // com AAC/MP3 ou mudo dito
+    bl      md_now_ms
+    mov     x21, x0
+    mov     w0, w19
+    bl      md_vid_dur_ms
+    add     x0, x21, x0
+    SV      vid_deadline_ms, x0
+    ldr     w0, [sp, #32]           // seek_audio?
+    cbz     w0, 91f
+    mov     w0, w19
+    bl      vid_sample_pts_ms
+    bl      aud_seek_ms              // audio acompanha o seek
+91: mov     w0, #0
+    b       99f
+90: mov     w0, #-1
+99: ldp     x21, x30, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// md_h264_show: w0=amostra -> w0=rc (sequencial ou seek)
+md_h264_show:
+    stp     x19, x30, [sp, #-16]!
+    mov     w19, w0
+    GV      w0, vid_next
+    cmp     w19, w0
+    b.ne    1f
+    mov     w0, #1
+    bl      md_h264_decode_one
+    b       9f
+1:  mov     w0, w19
+    bl      md_video_seek
+9:  ldp     x19, x30, [sp], #16
+    ret
+
+// md_video_tick_h264: x0=agora ms (parede) -> w0=1 redesenhar
+// Chamado por media_tick com vid_playing=1 e kind!=AVI.
+// Com audio a tocar, o relogio mestre e a posicao PCM:
+// mostra o frame cujo PTS ja venceu, descodifica sem mostrar
+// os atrasados (descartados) e nunca descarta audio. Sem
+// audio (ou depois de ele acabar), relogio de parede por
+// prazos stts, como antes.
+md_video_tick_h264:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0                 // agora (parede)
+    GV      w0, aud_started
+    cbz     w0, vtick_wall
+    GV      w0, aud_ended
+    cbnz    w0, vtick_wall
+    bl      md_vid_aud_pump         // AAC a frente do cursor
+    GV      w0, aud_buffering
+    cbnz    w0, vtick_none           // audio+video esperam juntos
+    bl      aud_check_ended
+    cbz     w0, vtick_sync
+    // audio acabou: video continua mudo pelo relogio de parede
+    GV      w0, vid_next
+    GV      w1, vid_nframes
+    cmp     w0, w1
+    b.ge    vtick_end
+    GV      w0, vid_cur
+    bl      md_vid_dur_ms
+    add     x0, x19, x0
+    SV      vid_deadline_ms, x0
+    GV      w0, aud_truncated
+    cbz     w0, 1f
+    GP      x0, md_str_aud_ended_trunc
+    b       2f
+1:  GP      x0, md_str_aud_ended
+2:  bl      md_set_status
+    b       vtick_wall
+vtick_sync:
+    bl      md_vid_aud_clock_ms
+    mov     x20, x0                 // agora (apresentacao)
+    mov     w21, #4                 // orcamento por tick
+    mov     w22, #0                 // redesenhar
+1:  GV      w0, vid_next
+    GV      w1, vid_nframes
+    cmp     w0, w1
+    b.ge    6f                      // sem mais frames
+    bl      vid_pts_ms_next
+    cmp     x0, x20
+    b.gt    7f                      // proximo ainda nao venceu
+    cbz     w21, 5f                 // orcamento gasto e atrasado
+    // mostrar so se for o ultimo vencido (o seguinte nao)
+    GV      w0, vid_next
+    add     w0, w0, #1
+    GV      w1, vid_nframes
+    cmp     w0, w1
+    b.ge    3f                      // ultimo frame: mostrar
+    bl      vid_sample_pts_ms
+    cmp     x0, x20
+    b.le    2f                      // seguinte tambem venceu: descartar
+3:  mov     w0, #1
+    b       4f
+2:  GV      w0, vid_dropped
+    add     w0, w0, #1
+    SV      vid_dropped, w0
+    mov     w0, #0
+4:  str     w0, [sp, #40]
+    bl      md_h264_decode_one
+    cmp     w0, #0
+    b.lt    vvtick_ret22              // erro ja tratado
+    ldr     w0, [sp, #40]
+    cbz     w0, 41f
+    mov     w22, #1
+41: sub     w21, w21, #1
+    b       1b
+5:  // ainda atrasado apos o orcamento
+    bl      vid_pts_ms_next
+    sub     x0, x20, x0             // atraso ms
+    cmp     x0, #2000
+    b.le    7f
+    // atraso grande: saltar video p/ perto do relogio do
+    // audio (seek so de video; o audio nao perde nada)
+    mov     x0, x20
+    bl      vid_sample_at_ms
+    mov     w1, #0
+    bl      md_video_seek_ex
+    mov     w22, #1
+    b       vvtick_ret22
+6:  // frames acabaram: fim quando o relogio passar o ultimo
+    bl      vid_pts_ms_next         // fim (PTS apos o ultimo)
+    cmp     x20, x0
+    b.lt    7f
+    b       vtick_end
+7:  mov     w0, w22
+    b       vtick_ret
+vtick_wall:
+    GV      x0, vid_deadline_ms
+    cmp     x19, x0
+    b.lt    vtick_none
+    mov     w21, #0                 // descodificados neste tick
+    mov     w22, #0                 // redesenhar
+1:  cmp     w21, #4                 // orcamento por tick
+    b.ge    5f
+    GV      w0, vid_next
+    GV      w1, vid_nframes
+    cmp     w0, w1
+    b.ge    vtick_end                // fim
+    mov     w20, w0                 // amostra a descodificar
+    bl      md_vid_dur_ms
+    GV      x1, vid_deadline_ms
+    add     x1, x1, x0              // proximo prazo
+    str     x1, [sp, #40]
+    cmp     x19, x1
+    cset    w0, lt                  // mostrar se nao atrasado
+    cbnz    w0, 2f
+    GV      w0, vid_dropped
+    add     w0, w0, #1
+    SV      vid_dropped, w0
+    mov     w0, #0
+2:  bl      md_h264_decode_one
+    cmp     w0, #0
+    b.lt    vvtick_ret22
+    cbz     w0, 3f
+    b       4f
+3:  mov     w22, #1
+4:  ldr     x0, [sp, #40]
+    SV      vid_deadline_ms, x0
+    add     w21, w21, #1
+    GV      x0, vid_deadline_ms
+    cmp     x19, x0
+    b.ge    1b
+    b       vvtick_ret22
+5:  // ainda atrasado apos o orcamento
+    GV      x0, vid_deadline_ms
+    sub     x0, x19, x0             // atraso ms
+    cmp     x0, #2000
+    b.le    7f
+    GV      w1, vid_frame_ms
+    cbz     w1, 7f
+    udiv    x0, x0, x1
+    GV      w1, vid_next
+    add     x0, x0, x1
+    GV      w1, vid_nframes
+    sub     w1, w1, #1
+    cmp     x0, x1
+    b.le    8f
+    mov     x0, x1
+8:  mov     w0, w0
+    mov     w1, #0                  // sem audio a acompanhar
+    bl      md_video_seek_ex
+    mov     w22, #1
+    b       vvtick_ret22
+7:  GV      w0, vid_cur
+    bl      md_vid_dur_ms
+    add     x0, x19, x0
+    SV      vid_deadline_ms, x0
+    b       vvtick_ret22
+vtick_end:
+    mov     w0, #0
+    SV      vid_playing, w0
+    mov     w0, #1
+    bl      md_vid_aud_pause
+    GP      x0, md_str_video_end
+    bl      md_set_status
+    mov     w22, #1
+vvtick_ret22:
+    mov     w0, w22
+    b       vtick_ret
+vtick_none:
+    mov     w0, #0
+vtick_ret:
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// md_video_after_open: w0=rc do parser -> w0=0 painel ok
+// Mostra o 1o frame se houver descodificador; sem ele,
+// mensagem clara (nunca reproducao fingida).
+md_video_after_open:
+    stp     x19, x30, [sp, #-16]!
+    mov     w19, w0
+    cbnz    w19, 1f
+    GV      w0, mp4_err
+    cbnz    w0, 1f
+    bl      md_h264_available
+    cbz    w0, 2f
+    mov     w0, #0
+    bl      md_video_seek
+    cmp     w0, #0
+    b.lt    9f
+    bl      aud_open_status          // com AAC/MP3 ou mudo dito
+    b       9f
+2:  GP      x0, md_str_h264_construcao
+    bl      md_set_status
+    b       9f
+1:  bl      md_mp4_status_err
+9:  mov     w0, #0
+    ldp     x19, x30, [sp], #16
+    ret
+
+// md_video_open_loaded: arquivo ja em md_file_buf/len e
+// md_file_name posto (gestor de arquivos) -> w0=0/-1
+md_video_open_loaded:
+    stp     x19, x30, [sp, #-16]!
+    bl      md_vid_aud_stop
+    mov     w0, #0
+    SV      vid_src_file, w0
+    SV      vid_playing, w0
+    SV      vid_join_n, w0
+    GV      w0, md_file_len
+    SV      vid_file_size, w0
+    GP      x0, md_file_name
+    GP      x1, md_ext_mp4
+    bl      md_ext_is
+    cbnz    w0, 1f
+    GP      x0, md_file_name
+    GP      x1, md_ext_mov
+    bl      md_ext_is
+    cbnz    w0, 1f
+    GP      x0, md_file_name
+    GP      x1, md_ext_h264
+    bl      md_ext_is
+    cbnz    w0, 2f
+    GP      x0, md_file_name
+    GP      x1, md_ext_264
+    bl      md_ext_is
+    cbnz    w0, 2f
+    mov     w0, #VID_KIND_AVI
+    SV      vid_kind, w0
+    bl      md_avi_load
+    cmp     w0, #0
+    b.lt    9f
+    bl      md_video_show
+    GP      x0, md_str_video_ok
+    bl      md_set_status
+    mov     w0, #0
+    b       10f
+1:  GP      x0, md_file_buf
+    GV      w1, md_file_len
+    mov     w2, #0
+    bl      md_mp4_parse_buf
+    bl      md_video_after_open
+    b       10f
+2:  bl      md_annexb_index
+    bl      md_video_after_open
+    b       10f
+9:  mov     w0, #-1
+10: ldp     x19, x30, [sp], #16
+    ret
+
+// md_video_open_current: abre a selecao da lista. MP4/MOV/
+// H.264 do PiOSFS vao em fluxo (sem limite de 8 MB); sem
+// entrada no PiOSFS (embutido) carrega p/ memoria.
+md_video_open_current:
+    stp     x19, x20, [sp, #-48]!
+    str     x30, [sp, #16]
+    bl      md_vid_aud_stop
+    GV      w0, md_list_count
+    cbz     w0, 90f
+    GV      w0, md_list_sel
+    GP      x19, md_list_names
+    lsl     w9, w0, #8
+    add     x19, x19, x9            // nome selecionado
+    GP      x0, md_file_name
+    mov     x1, x19
+    bl      md_strcpy
+    mov     w0, #0
+    SV      vid_playing, w0
+    SV      vid_join_n, w0
+    // extensao?
+    mov     x0, x19
+    GP      x1, md_ext_mp4
+    bl      md_ext_is
+    cbnz    w0, 1f
+    mov     x0, x19
+    GP      x1, md_ext_mov
+    bl      md_ext_is
+    cbnz    w0, 1f
+    mov     x0, x19
+    GP      x1, md_ext_h264
+    bl      md_ext_is
+    cbnz    w0, 2f
+    mov     x0, x19
+    GP      x1, md_ext_264
+    bl      md_ext_is
+    cbnz    w0, 2f
+    // AVI/MJPEG: caminho antigo (memoria, teto 8 MB)
+    mov     w0, #VID_KIND_AVI
+    SV      vid_kind, w0
+    bl      md_load_sel
+    cbnz    w0, 90f
+    bl      md_avi_load
+    cmp     w0, #0
+    b.lt    90f
+    bl      md_video_show
+    GP      x0, md_str_video_ok
+    bl      md_set_status
+    mov     w0, #0
+    b       99f
+1:  mov     w20, #VID_KIND_MP4
+    b       3f
+2:  mov     w20, #VID_KIND_ANNEXB
+3:  mov     x0, x19
+    bl      md_vid_resolve_path
+    cbnz    w0, 4f
+    cmp     w20, #VID_KIND_MP4
+    b.ne    5f
+    bl      md_mp4_open_stream
+    bl      md_video_after_open
+    b       99f
+5:  bl      md_annexb_index
+    bl      md_video_after_open
+    b       99f
+4:  bl      md_load_sel              // embutido/sem PiOSFS
+    cbnz    w0, 90f
+    bl      md_video_open_loaded
+    b       99f
+90: mov     w0, #-1
+99: ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// md_video_extract_h264: guarda o frame actual como PPM
+// (frame.ppm) no PiOSFS. Sem frame descodificado, diz.
+md_video_extract_h264:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    GV      w0, md_img_ok
+    cbz     w0, 90f
+    GV      w19, md_img_w
+    GV      w20, md_img_h
+    GP      x21, md_out_buf
+    mov     x0, x21
+    GP      x1, md_str_ppm_hdr       // "P6\n"
+    bl      md_strcpy
+    mov     x0, x21
+    bl      md_strlen
+    add     x21, x21, x0
+    mov     w0, w19
+    mov     x1, x21
+    bl      md_dec_to_buf
+    add     x21, x21, x0
+    mov     w0, #' '
+    strb    w0, [x21], #1
+    mov     w0, w20
+    mov     x1, x21
+    bl      md_dec_to_buf
+    add     x21, x21, x0
+    mov     x0, x21
+    GP      x1, md_str_ppm_max       // "\n255\n"
+    bl      md_strcpy
+    mov     x0, x21
+    bl      md_strlen
+    add     x21, x21, x0
+    // pixeis RGB
+    GP      x22, md_img_buf
+    mul     w19, w19, w20
+1:  cbz     w19, 2f
+    ldr     w0, [x22], #4
+    lsr     w1, w0, #16
+    strb    w1, [x21], #1
+    lsr     w1, w0, #8
+    strb    w1, [x21], #1
+    strb    w0, [x21], #1
+    sub     w19, w19, #1
+    b       1b
+2:  GP      x0, md_out_buf
+    sub     x2, x21, x0
+    mov     w2, w2
+    GP      x0, md_name_frame_ppm
+    GP      x1, md_out_buf
+    bl      fs_write_file
+    cbz     w0, 3f
+    GP      x0, md_str_savefail
+    bl      md_set_status
+    b       99f
+3:  GP      x0, md_str_savedppm
+    bl      md_set_status
+    b       99f
+90: GP      x0, md_str_noimg
+    bl      md_set_status
+99: ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// md_dec_to_buf: w0=valor x1=buf -> w0=digitos escritos
+md_dec_to_buf:
+    sub     sp, sp, #48
+    add     x2, sp, #47
+    strb    wzr, [x2]
+    mov     w3, w0
+    cbnz    w3, 1f
+    sub     x2, x2, #1
+    mov     w4, #'0'
+    strb    w4, [x2]
+    b       3f
+1:  cbz     w3, 3f
+    mov     w4, #10
+    udiv    w5, w3, w4
+    msub    w4, w5, w4, w3
+    add     w4, w4, #'0'
+    sub     x2, x2, #1
+    strb    w4, [x2]
+    mov     w3, w5
+    b       1b
+3:  mov     x0, x1
+    mov     x1, x2
+    stp     x19, x30, [sp]
+    mov     x19, x2
+    bl      md_strcpy
+    mov     x0, x19
+    bl      md_strlen
+    ldp     x19, x30, [sp]
+    add     sp, sp, #48
+    ret
+
+// ------------------------------------------------------------
+// Fase 7 (v0.9): audio sincronizado do MP4 (AAC-LC / MP3)
+// ------------------------------------------------------------
+// Parser da faixa de audio (mp4a/esds ou .mp3) com tabelas
+// proprias stsz/stco/co64/stsc/stts e edit list (elst:
+// atraso inicial vira silencio no PCM, media_time inicial e
+// o priming do codificador e e descartado). AAC descodifica
+// amostra a amostra (md_aac_decode_raw de aac.S) para a
+// frente do cursor de reproducao em md_pcm_buf; MP3 junta as
+// amostras e descodifica inteiro (md_mp3_decode_buf), como
+// na app Musica. O relogio mestre e a posicao PCM do motor
+// de som (sound_pcm_pos): o video mostra o frame cujo PTS
+// (stts + elst) ja venceu e descodifica sem mostrar os
+// atrasados; o audio nunca e descartado (se a descodificacao
+// ficar para tras, pausa os dois ate recuperar: "buffering").
+// Sem faixa ou codec fora do ambito: mudo dito, relogio de
+// parede antigo. Teto PCM da casa (8388608 frames estereo,
+// o dobro em mono): faixa mais longa toca ate ao teto e o
+// video continua mudo, dito no estado/painel.
+
+// mp4_elst_parse: x0=payload x1=len -> elst_tmp_delay
+// (ticks do filme, soma dos segmentos vazios), elst_tmp_media
+// (media_time do 1o segmento real, -2 se nenhum),
+// elst_tmp_seg (duracao desse segmento, ticks do filme).
+// Segmentos depois do primeiro real sao ignorados (limite).
+mp4_elst_parse:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+    mov     x0, #0
+    SV      elst_tmp_delay, x0
+    SV      elst_tmp_seg, x0
+    mov     x0, #-2
+    SV      elst_tmp_media, x0
+    cmp     x20, #8
+    b.lt    9f
+    ldrb    w21, [x19]              // versao
+    add     x0, x19, #4
+    bl      md_be32
+    mov     w22, w0                 // entry_count
+    mov     w0, #8                  // pos
+    str     w0, [sp, #40]
+1:  cbz     w22, 9f
+    ldr     w0, [sp, #40]
+    cmp     w21, #1
+    b.eq    2f
+    add     w1, w0, #12
+    cmp     w1, w20
+    b.gt    9f
+    add     x0, x19, w0, uxtw
+    bl      md_be32                 // segment_duration
+    str     w0, [sp, #44]
+    ldr     w0, [sp, #40]
+    add     x0, x19, w0, uxtw
+    add     x0, x0, #4
+    bl      md_be32                 // media_time (i32)
+    sxtw    x0, w0
+    str     x0, [sp, #48]
+    ldr     w0, [sp, #40]
+    add     w0, w0, #12
+    str     w0, [sp, #40]
+    ldr     w0, [sp, #44]
+    str     x0, [sp, #56]           // seg (u64)
+    b       3f
+2:  add     w1, w0, #20
+    cmp     w1, w20
+    b.gt    9f
+    add     x0, x19, w0, uxtw
+    bl      md_be32                 // seg hi
+    cbnz    w0, 9f                  // absurdo: ignorar elst
+    ldr     w0, [sp, #40]
+    add     x0, x19, w0, uxtw
+    add     x0, x0, #4
+    bl      md_be32                 // seg lo
+    str     x0, [sp, #56]
+    ldr     w0, [sp, #40]
+    add     x0, x19, w0, uxtw
+    add     x0, x0, #8
+    bl      md_be32                 // media hi
+    str     w0, [sp, #44]
+    ldr     w0, [sp, #40]
+    add     x0, x19, w0, uxtw
+    add     x0, x0, #12
+    bl      md_be32                 // media lo
+    ldr     w1, [sp, #44]
+    orr     x0, x0, x1, lsl #32
+    str     x0, [sp, #48]
+    ldr     w0, [sp, #40]
+    add     w0, w0, #20
+    str     w0, [sp, #40]
+3:  ldr     x0, [sp, #48]           // media_time
+    cmp     x0, #-1
+    b.ne    4f
+    GV      x0, elst_tmp_delay      // segmento vazio: atraso
+    ldr     x1, [sp, #56]
+    add     x0, x0, x1
+    SV      elst_tmp_delay, x0
+    sub     w22, w22, #1
+    b       1b
+4:  SV      elst_tmp_media, x0
+    ldr     x0, [sp, #56]
+    SV      elst_tmp_seg, x0
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// mp4_parse_elst_video: x0=payload x1=len -> w0=0
+// Guarda atraso/media_time crus; a conversao p/ ms faz-se
+// em mp4_build_samples (timescales ja conhecidos).
+mp4_parse_elst_video:
+    stp     x19, x30, [sp, #-16]!
+    bl      mp4_elst_parse
+    GV      x0, elst_tmp_delay
+    SV      vid_elst_delay, x0
+    GV      x0, elst_tmp_media
+    SV      vid_elst_media, x0
+    mov     w0, #0
+    ldp     x19, x30, [sp], #16
+    ret
+
+// aud_fail: w0=codigo -> aud_err, devolve -1
+aud_fail:
+    SV      aud_err, w0
+    mov     w0, #-1
+    ret
+
+// aud_parse_mdhd: x0=payload x1=len -> w0=0/-1
+aud_parse_mdhd:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     x19, x0
+    mov     x20, x1
+    cmp     x20, #4
+    b.lt    9f
+    ldrb    w0, [x19]
+    cbnz    w0, 1f
+    cmp     x20, #24
+    b.lt    9f
+    add     x0, x19, #12
+    bl      md_be32
+    SV      aud_timescale, w0
+    add     x0, x19, #16
+    bl      md_be32
+    SV      aud_dur_ticks, x0
+    b       8f
+1:  cmp     w0, #1
+    b.ne    9f
+    cmp     x20, #36
+    b.lt    9f
+    add     x0, x19, #20
+    bl      md_be32
+    SV      aud_timescale, w0
+    add     x0, x19, #24
+    bl      md_be32
+    cbnz    w0, 9f
+    add     x0, x19, #28
+    bl      md_be32
+    SV      aud_dur_ticks, x0
+8:  mov     w0, #0
+    b       10f
+9:  mov     w0, #AUD_ERR_TABLES
+    bl      aud_fail
+10: ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// aud_esds_oti: x0=payload esds x1=len -> w0=objectType ou -1
+// Desce ES_Descriptor (0x03) ate ao DecoderConfig (0x04).
+aud_esds_oti:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0
+    add     x20, x0, x1             // fim
+    cmp     x1, #4
+    b.lt    9f
+    add     x19, x19, #4            // ver/flags
+1:  cmp     x19, x20
+    b.ge    9f
+    ldrb    w21, [x19], #1          // tag
+    mov     w22, #0                 // comprimento (varint)
+    mov     w0, #0                  // bytes do varint
+2:  cmp     x19, x20
+    b.ge    9f
+    ldrb    w1, [x19], #1
+    and     w2, w1, #0x7F
+    lsl     w22, w22, #7
+    orr     w22, w22, w2
+    tst     w1, #0x80
+    b.eq    3f
+    add     w0, w0, #1
+    cmp     w0, #4
+    b.lt    2b
+    b       9f
+3:  // w22 = comprimento do descritor
+    cmp     w21, #4
+    b.eq    6f
+    cmp     w21, #3
+    b.ne    5f
+    // ES_Descriptor: ES_ID(2) flags(1) [condicionais]
+    add     x0, x19, #3
+    cmp     x0, x20
+    b.gt    9f
+    ldrb    w0, [x19, #2]
+    add     x19, x19, #3
+    tst     w0, #0x80
+    b.eq    31f
+    add     x19, x19, #2
+31: tst     w0, #0x40
+    b.eq    32f
+    cmp     x19, x20
+    b.ge    9f
+    ldrb    w1, [x19], #1
+    add     x19, x19, w1, uxtw
+32: tst     w0, #0x20
+    b.eq    1b
+    add     x19, x19, #2
+    b       1b
+5:  add     x19, x19, w22, uxtw     // saltar descritor
+    b       1b
+6:  cmp     x19, x20
+    b.ge    9f
+    ldrb    w0, [x19]               // objectTypeIndication
+    b       10f
+9:  mov     w0, #-1
+10: ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// aud_parse_stsd: x0=payload x1=len -> w0=0/-1
+// Entrada de audio: canais be16 @+24, taxa 16.16 @+32,
+// filhos @+36 (v0) ou @+52 (v1). mp4a: esds decide AAC/MP3.
+aud_parse_stsd:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    mov     x19, x0
+    mov     x20, x1
+    cmp     x20, #16
+    b.lt    90f
+    add     x0, x19, #4
+    bl      md_be32                 // entry_count
+    cbz     w0, 90f
+    add     x21, x19, #8            // entrada
+    mov     x0, x21
+    bl      md_be32
+    mov     w22, w0                 // entry size
+    cmp     w22, #36
+    b.lt    90f
+    add     x0, x21, w22, uxtw
+    add     x1, x19, x20
+    cmp     x0, x1
+    b.gt    90f
+    ldr     w23, [x21, #4]          // codec
+    GP      x1, aud_codec_cc
+    str     w23, [x1]
+    strb    wzr, [x1, #4]
+    add     x0, x21, #24
+    bl      md_be16
+    SV      aud_ch, w0
+    add     x0, x21, #32
+    bl      md_be32
+    lsr     w0, w0, #16             // taxa (parte inteira)
+    SV      aud_rate, w0
+    add     x0, x21, #16
+    bl      md_be16                 // versao da entrada
+    mov     w24, #36                // filhos @+36 (v0)
+    cmp     w0, #1
+    b.ne    1f
+    mov     w24, #52                // v1: +16 de campos QT
+1:  cmp     w0, #2
+    b.gt    91f                     // v2: fora do ambito
+    ldr     w1, =0x33706d2e         // .mp3
+    cmp     w23, w1
+    b.eq    80f                     // MP3 directo
+    ldr     w1, =0x6134706d         // mp4a: esds decide
+    cmp     w23, w1
+    b.ne    91f                     // ac-3/alac/...: nao suportado
+    // procurar esds nos filhos da entrada
+    add     x23, x21, w24, uxtw
+    add     x20, x21, w22, uxtw     // fim da entrada
+2:  mov     x0, x23
+    mov     x1, x20
+    bl      mp4_box_hdr
+    cbnz    w0, 91f                 // sem esds: nao suportado
+    mov     x21, x2                 // box_end (reusa)
+    mov     w22, w3                 // hdr
+    ldr     w0, [x23, #4]
+    ldr     w1, =0x73647365         // esds
+    cmp     w0, w1
+    b.eq    3f
+    mov     x23, x21
+    cmp     x23, x20
+    b.lt    2b
+    b       91f
+3:  add     x0, x23, w22, uxtw
+    sub     x1, x21, x0
+    str     x0, [sp, #56]
+    str     x1, [sp, #64]
+    bl      aud_esds_oti
+    cmp     w0, #0x40
+    b.eq    4f                      // AAC
+    cmp     w0, #0x6B
+    b.eq    80f                     // MP3 (MPEG-1 audio)
+    cmp     w0, #0x69
+    b.eq    80f                     // MP3 (MPEG-2 audio)
+    b       91f
+4:  ldr     x0, [sp, #56]
+    ldr     x1, [sp, #64]
+    bl      aac_parse_esds          // ASC: perfil/taxa/canais
+    cbnz    w0, 91f                 // HE-AAC/Main/...: fora
+    GV      w0, aac_sf_index
+    SV      aud_sf_index, w0
+    GV      w0, aac_chan_config
+    SV      aud_chan_config, w0
+    GV      w0, aac_rate
+    SV      aud_rate, w0
+    GV      w0, aud_chan_config
+    cmp     w0, #1
+    mov     w0, #2
+    mov     w1, #1
+    csel    w0, w1, w0, eq          // mono ou estereo/downmix
+    SV      aud_out_ch, w0
+    mov     w0, #AUD_CODEC_AAC
+    SV      aud_codec, w0
+    mov     w0, #0
+    b       99f
+80: mov     w0, #AUD_CODEC_MP3
+    SV      aud_codec, w0
+    GV      w0, aud_ch
+    cmp     w0, #1
+    b.ge    81f
+    mov     w0, #2
+    SV      aud_ch, w0
+81: GV      w0, aud_ch
+    cmp     w0, #2
+    b.le    82f
+    mov     w0, #2
+    SV      aud_ch, w0
+82: GV      w0, aud_ch
+    SV      aud_out_ch, w0
+    mov     w0, #0
+    b       99f
+90: mov     w0, #AUD_ERR_TABLES
+    bl      aud_fail
+    b       99f
+91: mov     w0, #AUD_CODEC_UNSUP
+    SV      aud_codec, w0
+    mov     w0, #AUD_ERR_CODEC
+    bl      aud_fail
+99: ldr     x30, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// aud_parse_stts: x0=payload x1=len -> w0=0/-1
+aud_parse_stts:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+    cmp     x20, #8
+    b.lt    90f
+    add     x0, x19, #4
+    bl      md_be32
+    mov     w21, w0
+    cmp     w21, #AUD_MAX_STTS
+    b.gt    91f
+    lsl     w0, w21, #3
+    add     w0, w0, #8
+    cmp     w0, w20
+    b.gt    90f
+    SV      aud_nstts, w21
+    mov     w22, #0
+    mov     x23, #0                 // ticks total
+1:  cmp     w22, w21
+    b.ge    7f
+    add     x0, x19, #8
+    add     x0, x0, w22, uxtw #3
+    bl      md_be32
+    str     w0, [sp, #48]           // count
+    add     x0, x19, #12
+    add     x0, x0, w22, uxtw #3
+    bl      md_be32                 // delta
+    ldr     w1, [sp, #48]
+    GP      x2, aud_stts
+    add     x2, x2, w22, uxtw #3
+    str     w1, [x2]
+    str     w0, [x2, #4]
+    umull   x0, w1, w0
+    add     x23, x23, x0
+    add     w22, w22, #1
+    b       1b
+7:  GV      x0, aud_dur_ticks
+    cbnz    x0, 8f                  // mdhd ja deu a duracao
+    SV      aud_dur_ticks, x23
+8:  mov     w0, #0
+    b       99f
+90: mov     w0, #AUD_ERR_TABLES
+    bl      aud_fail
+    b       99f
+91: mov     w0, #AUD_ERR_CAP
+    bl      aud_fail
+99: ldp     x23, x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// aud_parse_stsc: x0=payload x1=len -> w0=0/-1
+aud_parse_stsc:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+    cmp     x20, #8
+    b.lt    90f
+    add     x0, x19, #4
+    bl      md_be32
+    mov     w21, w0
+    cmp     w21, #AUD_MAX_STSC
+    b.gt    91f
+    mov     w0, #12
+    mul     w0, w21, w0
+    add     w0, w0, #8
+    cmp     w0, w20
+    b.gt    90f
+    SV      aud_nstsc, w21
+    mov     w22, #0
+1:  cmp     w22, w21
+    b.ge    7f
+    mov     w23, #0
+2:  cmp     w23, #3
+    b.ge    3f
+    add     x0, x19, #8
+    mov     w1, #12
+    mul     w1, w22, w1
+    add     x0, x0, x1
+    add     x0, x0, w23, uxtw #2
+    bl      md_be32
+    GP      x1, aud_stsc
+    mov     w2, #12
+    mul     w2, w22, w2
+    add     x1, x1, x2
+    str     w0, [x1, w23, uxtw #2]
+    add     w23, w23, #1
+    b       2b
+3:  add     w22, w22, #1
+    b       1b
+7:  mov     w0, #0
+    b       99f
+90: mov     w0, #AUD_ERR_TABLES
+    bl      aud_fail
+    b       99f
+91: mov     w0, #AUD_ERR_CAP
+    bl      aud_fail
+99: ldp     x23, x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// aud_parse_stsz: x0=payload x1=len -> w0=0/-1
+// Guarda ate AUD_MAX_SAMPLES amostras; o resto conta como
+// truncado (o teto PCM chega muito antes).
+aud_parse_stsz:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+    cmp     x20, #12
+    b.lt    90f
+    add     x0, x19, #4
+    bl      md_be32
+    mov     w23, w0                 // tamanho fixo
+    SV      aud_stsz_fixed, w23
+    add     x0, x19, #8
+    bl      md_be32
+    SV      aud_nsamp_total, w0
+    cbz     w0, 90f
+    mov     w21, w0
+    cmp     w21, #AUD_MAX_SAMPLES
+    b.le    1f
+    mov     w21, #AUD_MAX_SAMPLES
+    mov     w0, #1
+    SV      aud_truncated, w0
+1:  cbnz    w23, 2f
+    GV      w0, aud_nsamp_total
+    lsl     x0, x0, #2
+    add     x0, x0, #12
+    cmp     x0, x20
+    b.gt    90f
+2:  SV      aud_nsamp, w21
+    mov     w22, #0
+3:  cmp     w22, w21
+    b.ge    7f
+    cbnz    w23, 4f
+    add     x0, x19, #12
+    add     x0, x0, w22, uxtw #2
+    bl      md_be32
+    b       5f
+4:  mov     w0, w23
+5:  cmp     w0, #AUD_SAMP_CAP
+    b.gt    91f
+    GP      x1, aud_samples
+    add     x1, x1, w22, uxtw #4
+    str     wzr, [x1]
+    str     w0, [x1, #4]
+    str     wzr, [x1, #8]
+    str     wzr, [x1, #12]
+    add     w22, w22, #1
+    b       3b
+7:  mov     w0, #0
+    b       99f
+90: mov     w0, #AUD_ERR_TABLES
+    bl      aud_fail
+    b       99f
+91: mov     w0, #AUD_ERR_CAP
+    bl      aud_fail
+99: ldp     x23, x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// aud_parse_chunks: x0=payload x1=len w2=4(stco)/8(co64)
+aud_parse_chunks:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+    mov     w23, w2
+    cmp     x20, #8
+    b.lt    90f
+    add     x0, x19, #4
+    bl      md_be32
+    mov     w21, w0
+    cmp     w21, #AUD_MAX_CHUNKS
+    b.gt    91f
+    cbz     w21, 90f
+    mul     w0, w21, w23
+    add     w0, w0, #8
+    cmp     w0, w20
+    b.gt    90f
+    SV      aud_nchunks, w21
+    mov     w22, #0
+1:  cmp     w22, w21
+    b.ge    7f
+    add     x0, x19, #8
+    mul     w1, w22, w23
+    add     x0, x0, x1
+    cmp     w23, #8
+    b.eq    2f
+    bl      md_be32
+    mov     x0, x0
+    b       3f
+2:  str     x0, [sp, #48]
+    bl      md_be32                 // co64 hi
+    cbnz    w0, 92f
+    ldr     x0, [sp, #48]
+    add     x0, x0, #4
+    bl      md_be32
+    mov     x0, x0
+3:  GP      x1, aud_chunk_off
+    str     x0, [x1, w22, uxtw #3]
+    add     w22, w22, #1
+    b       1b
+7:  mov     w0, #0
+    b       99f
+90: mov     w0, #AUD_ERR_TABLES
+    bl      aud_fail
+    b       99f
+91: mov     w0, #AUD_ERR_CAP
+    bl      aud_fail
+    b       99f
+92: mov     w0, #AUD_ERR_TABLES
+    bl      aud_fail
+99: ldp     x23, x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// aud_walk_trak: x0=ptr x1=end w2=profundidade -> w0=0/-1
+aud_walk_trak:
+    stp     x19, x20, [sp, #-96]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    mov     x19, x0
+    mov     x20, x1
+    mov     w24, w2
+    cmp     w24, #8
+    b.gt    9f
+1:  mov     x0, x19
+    mov     x1, x20
+    bl      mp4_box_hdr
+    cbnz    w0, 9f
+    mov     x21, x2
+    mov     w22, w3
+    ldr     w23, [x19, #4]
+    ldr     w1, =0x6b617274         // trak
+    cmp     w23, w1
+    b.eq    2f
+    ldr     w1, =0x6169646d         // mdia
+    cmp     w23, w1
+    b.eq    2f
+    ldr     w1, =0x666e696d         // minf
+    cmp     w23, w1
+    b.eq    2f
+    ldr     w1, =0x6c627473         // stbl
+    cmp     w23, w1
+    b.eq    2f
+    ldr     w1, =0x73746465         // edts
+    cmp     w23, w1
+    b.eq    2f
+    ldr     w1, =0x666e6964         // dinf: saltar
+    cmp     w23, w1
+    b.eq    8f
+    add     x0, x19, w22, uxtw
+    sub     x1, x21, x0
+    ldr     w2, =0x6468646d         // mdhd
+    cmp     w23, w2
+    b.eq    3f
+    ldr     w2, =0x64737473         // stsd
+    cmp     w23, w2
+    b.eq    4f
+    ldr     w2, =0x73747473         // stts
+    cmp     w23, w2
+    b.eq    5f
+    ldr     w2, =0x74736c65         // elst
+    cmp     w23, w2
+    b.eq    6f
+    ldr     w2, =0x63737473         // stsc
+    cmp     w23, w2
+    b.eq    7f
+    ldr     w2, =0x7a737473         // stsz
+    cmp     w23, w2
+    b.eq    10f
+    ldr     w2, =0x6f637473         // stco
+    cmp     w23, w2
+    b.eq    11f
+    ldr     w2, =0x34366f63         // co64
+    cmp     w23, w2
+    b.eq    12f
+    mov     w0, #0                  // hdlr/smhd/tkhd/...: ignorar
+    b       13f
+3:  bl      aud_parse_mdhd
+    b       13f
+4:  bl      aud_parse_stsd
+    b       13f
+5:  bl      aud_parse_stts
+    b       13f
+6:  bl      mp4_elst_parse
+    GV      x0, elst_tmp_delay
+    SV      aud_elst_delay, x0
+    GV      x0, elst_tmp_media
+    SV      aud_elst_media, x0
+    GV      x0, elst_tmp_seg
+    SV      aud_elst_seg, x0
+    mov     w0, #0
+    b       13f
+7:  bl      aud_parse_stsc
+    b       13f
+10: bl      aud_parse_stsz
+    b       13f
+11: mov     w2, #4
+    bl      aud_parse_chunks
+    b       13f
+12: mov     w2, #8
+    bl      aud_parse_chunks
+13: cbnz    w0, 14f                 // erro ja com aud_err
+    b       8f
+2:  add     x0, x19, w22, uxtw
+    mov     x1, x21
+    add     w2, w24, #1
+    bl      aud_walk_trak
+    cbnz    w0, 14f
+8:  mov     x19, x21
+    cmp     x19, x20
+    b.lt    1b
+9:  mov     w0, #0
+14: ldr     x30, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #96
+    ret
+
+// aud_build_samples: duracoes/offsets + totais PCM -> 0/-1
+aud_build_samples:
+    stp     x19, x20, [sp, #-112]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    str     x30, [sp, #64]
+    GV      w19, aud_nsamp
+    cbz     w19, 90f
+    GV      w0, aud_nchunks
+    cbz     w0, 90f
+    GV      w0, aud_nstsc
+    cbz     w0, 90f
+    GV      w0, aud_nstts
+    cbz     w0, 90f
+    GV      w0, aud_timescale
+    cbz     w0, 90f
+    GV      w0, aud_rate
+    cbz     w0, 90f
+    // duracoes: expandir stts (so amostras guardadas)
+    mov     w20, #0
+    mov     w21, #0
+1:  GV      w0, aud_nstts
+    cmp     w21, w0
+    b.ge    2f
+    GP      x0, aud_stts
+    add     x0, x0, w21, uxtw #3
+    ldr     w22, [x0]
+    ldr     w23, [x0, #4]
+3:  cbz     w22, 4f
+    cmp     w20, w19
+    b.ge    2f
+    GP      x0, aud_samples
+    add     x0, x0, w20, uxtw #4
+    str     w23, [x0, #8]
+    add     w20, w20, #1
+    sub     w22, w22, #1
+    b       3b
+4:  add     w21, w21, #1
+    b       1b
+2:  cmp     w20, w19
+    b.lt    90f
+    // offsets: chunks x samples_per_chunk
+    GP      x0, aud_stsc
+    ldr     w0, [x0]
+    cmp     w0, #1
+    b.ne    90f
+    mov     w20, #0                 // amostra
+    mov     w21, #0                 // chunk
+    mov     w24, #0                 // entrada stsc activa
+10: GV      w0, aud_nchunks
+    cmp     w21, w0
+    b.ge    11f
+    cmp     w20, w19
+    b.ge    11f
+12: add     w0, w24, #1
+    GV      w1, aud_nstsc
+    cmp     w0, w1
+    b.ge    13f
+    GP      x0, aud_stsc
+    mov     w1, #12
+    mul     w2, w24, w1
+    add     x0, x0, x2
+    ldr     w1, [x0, #12]
+    add     w2, w21, #1
+    cmp     w1, w2
+    b.gt    13f
+    add     w24, w24, #1
+    b       12b
+13: GP      x0, aud_stsc
+    mov     w1, #12
+    mul     w1, w24, w1
+    add     x0, x0, x1
+    ldr     w22, [x0, #4]           // samples_per_chunk
+    cbz     w22, 90f
+    GP      x0, aud_chunk_off
+    ldr     x25, [x0, w21, uxtw #3]
+14: cbz     w22, 15f
+    cmp     w20, w19
+    b.ge    15f
+    GP      x0, aud_samples
+    add     x0, x0, w20, uxtw #4
+    ldr     w23, [x0, #4]
+    cbz     w23, 90f
+    add     x1, x25, x23
+    GV      w2, vid_file_size
+    cmp     x1, x2
+    b.hi    90f
+    str     w25, [x0]
+    mov     x25, x1
+    add     w20, w20, #1
+    sub     w22, w22, #1
+    b       14b
+15: add     w21, w21, #1
+    b       10b
+11: cmp     w20, w19
+    b.lt    90f
+    // --- totais: priming, atraso, duracao de apresentacao ---
+    GV      x0, aud_elst_media
+    cmp     x0, #0
+    b.le    20f
+    GV      w1, aud_rate
+    mul     x0, x0, x1
+    GV      w1, aud_timescale
+    udiv    x0, x0, x1
+    SV      aud_skip_frames, w0
+20: GV      x0, aud_elst_delay
+    cbz     x0, 21f
+    GV      w1, mp4_movie_timescale
+    cbz     w1, 21f
+    mov     x2, #1000
+    mul     x0, x0, x2
+    udiv    x0, x0, x1
+    mov     x1, #60000
+    cmp     x0, x1
+    b.le    22f
+    mov     x0, x1                  // atraso absurdo: teto 60 s
+22: SV      aud_delay_ms, w0
+    GV      w1, aud_rate
+    mul     x0, x0, x1
+    mov     x1, #1000
+    udiv    x0, x0, x1
+    SV      aud_silence_frames, w0
+21: // frames de media disponiveis = dur_ticks*rate/timescale
+    GV      x0, aud_dur_ticks
+    GV      w1, aud_rate
+    mul     x0, x0, x1
+    GV      w1, aud_timescale
+    udiv    x0, x0, x1              // media_frames
+    GV      w1, aud_skip_frames
+    sub     x0, x0, x1
+    cmp     x0, #0
+    b.ge    23f
+    mov     x0, #0
+23: str     x0, [sp, #72]           // pres disponivel
+    GV      x0, aud_elst_seg
+    cbz     x0, 24f
+    GV      w1, mp4_movie_timescale
+    cbz     w1, 24f
+    GV      w2, aud_rate
+    mul     x0, x0, x2
+    udiv    x0, x0, x1              // frames do segmento elst
+    SV      aud_seg_frames, x0
+    ldr     x1, [sp, #72]
+    cmp     x0, x1
+    b.ge    24f
+    str     x0, [sp, #72]           // pres = min(segmento, media)
+24: // teto PCM: 8388608 frames estereo (dobro em mono)
+    mov     w0, #8388608
+    GV      w1, aud_out_ch
+    cmp     w1, #1
+    b.ne    25f
+    lsl     w0, w0, #1
+25: GV      w1, aud_silence_frames
+    sub     w0, w0, w1              // room p/ apresentacao
+    cmp     w0, #0
+    b.ge    26f
+    mov     w0, #0
+26: ldr     x1, [sp, #72]
+    cmp     x1, x0
+    b.le    27f
+    mov     x1, x0
+    mov     w0, #1
+    SV      aud_truncated, w0
+27: GV      w0, aud_silence_frames
+    add     x0, x0, x1
+    SV      aud_total_frames, w0
+    GV      w0, aud_codec
+    cmp     w0, #AUD_CODEC_MP3
+    b.ne    28f
+    GV      w0, aud_skip_frames      // MP3: priming fica no PCM
+    SV      aud_clock_offset, w0
+    GV      w1, aud_total_frames     // total inclui o priming
+    add     w1, w1, w0
+    SV      aud_total_frames, w1
+    b       29f
+28: GV      w0, aud_silence_frames    // AAC: escrita apos silencio
+    SV      aud_write_frame, w0
+29: mov     w0, #0
+    SV      aud_valid_from, w0
+    SV      aud_next_samp, w0
+    GV      w0, aud_skip_frames
+    SV      aud_skip_left, w0
+    GV      w0, aud_total_frames
+    cbz     w0, 90f
+    mov     w0, #0
+    b       99f
+90: mov     w0, #AUD_ERR_TABLES
+    bl      aud_fail
+99: ldr     x30, [sp, #64]
+    ldp     x25, x26, [sp, #48]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #112
+    ret
+
+// aud_parse_trak: x0=trak ptr x1=end -> w0=0/-1
+// Falha de audio nunca invalida o video (mudo dito).
+aud_parse_trak:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     x19, x0
+    mov     x20, x1
+    mov     w0, #1
+    SV      aud_present, w0
+    mov     x0, #-2
+    SV      aud_elst_media, x0
+    mov     x0, #0
+    SV      aud_elst_delay, x0
+    SV      aud_elst_seg, x0
+    mov     x0, x19
+    mov     x1, x20
+    mov     w2, #0
+    bl      aud_walk_trak
+    cbnz    w0, 9f
+    GV      w0, aud_codec
+    cmp     w0, #AUD_CODEC_AAC
+    b.eq    1f
+    cmp     w0, #AUD_CODEC_MP3
+    b.eq    1f
+    mov     w0, #AUD_CODEC_UNSUP
+    SV      aud_codec, w0
+    mov     w0, #AUD_ERR_CODEC
+    bl      aud_fail
+    b       9f
+1:  bl      aud_build_samples
+9:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// aud_supported -> w0=1 se AAC/MP3 parseado sem erro
+aud_supported:
+    GV      w0, aud_present
+    cbz     w0, 9f
+    GV      w0, aud_codec
+    cmp     w0, #AUD_CODEC_AAC
+    b.eq    1f
+    cmp     w0, #AUD_CODEC_MP3
+    b.ne    9f
+1:  GV      w0, aud_err
+    cbnz    w0, 9f
+    mov     w0, #1
+    ret
+9:  mov     w0, #0
+    ret
+
+// aud_decode_one: descodifica a proxima amostra AAC e copia
+// p/ md_pcm_buf (descartando priming) -> w0=1 descodificou,
+// 0 = nao ha mais, -1 erro (aud_err posto, total=escrito)
+aud_decode_one:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    GV      w19, aud_next_samp
+    GV      w0, aud_nsamp
+    cmp     w19, w0
+    b.ge    80f
+    GV      w0, aud_write_frame
+    GV      w1, aud_total_frames
+    cmp     w0, w1
+    b.ge    80f
+    GP      x20, aud_samples
+    add     x20, x20, w19, uxtw #4
+    ldr     w21, [x20, #4]          // size
+    GP      x0, aud_samp_buf
+    ldr     w1, [x20]               // off
+    mov     w2, w21
+    bl      md_vid_read_at
+    cmp     w0, w21
+    b.ne    91f
+    GP      x0, aud_samp_buf
+    mov     w1, w21
+    bl      md_aac_decode_raw       // -> 1024 frames aac_frame_buf
+    cmp     w0, #0
+    b.lt    92f
+    GV      w0, md_aac_frame_ch
+    GV      w1, aud_out_ch
+    cbz     w1, 1f
+    cmp     w0, w1
+    b.ne    92f                     // canais mudaram a meio
+    b       2f
+1:  SV      aud_out_ch, w0
+2:  // descartar priming restante
+    GV      w22, aud_skip_left
+    cmp     w22, #1024
+    b.le    3f
+    mov     w22, #1024
+3:  GV      w0, aud_skip_left
+    sub     w0, w0, w22
+    SV      aud_skip_left, w0
+    mov     w0, #1024
+    sub     w0, w0, w22             // frames uteis
+    GV      w1, aud_total_frames
+    GV      w2, aud_write_frame
+    sub     w1, w1, w2              // room
+    cmp     w0, w1
+    b.le    4f
+    mov     w0, w1
+4:  str     w0, [sp, #40]           // n frames a copiar
+    cbz     w0, 5f
+    GV      w9, aud_out_ch
+    GP      x0, md_pcm_buf
+    GV      w2, aud_write_frame
+    mul     w2, w2, w9
+    add     x0, x0, w2, uxtw #1     // dst
+    GP      x1, aac_frame_buf
+    mul     w2, w22, w9
+    add     x1, x1, w2, uxtw #1     // src apos priming
+    ldr     w2, [sp, #40]
+    mul     w2, w2, w9
+    lsl     w2, w2, #1              // bytes
+    bl      md_memcpy
+    GV      w0, aud_write_frame
+    ldr     w1, [sp, #40]
+    add     w0, w0, w1
+    SV      aud_write_frame, w0
+5:  add     w19, w19, #1
+    SV      aud_next_samp, w19
+    GV      w0, aud_decoded_samps
+    add     w0, w0, #1
+    SV      aud_decoded_samps, w0
+    mov     w0, #1
+    b       99f
+80: mov     w0, #0
+    b       99f
+91: mov     w0, #AUD_ERR_READ
+    b       93f
+92: mov     w0, #AUD_ERR_DECODE
+93: bl      aud_fail
+    GV      w0, aud_write_frame      // toca o que ja descodificou
+    SV      aud_total_frames, w0
+    mov     w0, #-1
+99: ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// aud_prime_until: w0=frame alvo, w1=orcamento de amostras
+aud_prime_until:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     w19, w0
+    mov     w20, w1
+1:  cbz     w20, 9f
+    GV      w0, aud_write_frame
+    cmp     w0, w19
+    b.ge    9f
+    bl      aud_decode_one
+    cmp     w0, #0
+    b.le    9f
+    sub     w20, w20, #1
+    b       1b
+9:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// aud_mp3_prepare: junta amostras MP3 e descodifica inteiro
+// p/ md_pcm_buf (com silencio do elst a frente) -> w0=0/-1
+aud_mp3_prepare:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    GV      w0, aud_mp3_ready
+    cbnz    w0, 80f
+    mov     w19, #0                 // amostra
+    mov     w20, #0                 // bytes juntos
+1:  GV      w0, aud_nsamp
+    cmp     w19, w0
+    b.ge    2f
+    GP      x0, aud_samples
+    add     x0, x0, w19, uxtw #4
+    ldr     w21, [x0, #4]
+    add     w0, w20, w21
+    ldr     w1, =8388608
+    cmp     w0, w1
+    b.gt    3f                      // nao cabe: truncado dito
+    GP      x0, md_out_buf
+    add     x0, x0, w20, uxtw
+    GP      x1, aud_samples
+    add     x1, x1, w19, uxtw #4
+    ldr     w1, [x1]
+    mov     w2, w21
+    str     w21, [sp, #40]
+    bl      md_vid_read_at
+    ldr     w21, [sp, #40]
+    cmp     w0, w21
+    b.ne    91f
+    add     w20, w20, w21
+    add     w19, w19, #1
+    b       1b
+3:  mov     w0, #1
+    SV      aud_truncated, w0
+2:  cbz     w20, 91f
+    GP      x0, md_out_buf
+    mov     w1, w20
+    bl      md_mp3_decode_buf        // -> md_pcm_buf, md_aud_*
+    cbnz    w0, 92f
+    GV      w0, md_aud_rate
+    SV      aud_rate, w0
+    GV      w0, md_aud_ch
+    SV      aud_ch, w0
+    SV      aud_out_ch, w0
+    GV      w21, md_aud_frames       // frames descodificados
+    GV      w22, aud_silence_frames
+    cbz     w22, 5f
+    // deslocar PCM p/ a direita (silencio do elst a frente),
+    // copia de tras p/ a frente em halfwords
+    GV      w0, aud_out_ch
+    mul     w1, w21, w0             // halfwords uteis
+    mul     w2, w22, w0             // halfwords de silencio
+    add     w3, w1, w2
+    mov     w0, #8388608*2          // teto halfwords (32 MB)
+    cmp     w3, w0
+    b.le    4f
+    sub     w1, w0, w2              // truncar o fim
+    mov     w0, #1
+    SV      aud_truncated, w0
+    GV      w0, aud_out_ch
+    udiv    w21, w1, w0
+4:  GP      x0, md_pcm_buf
+    mov     w3, w1
+41: cbz     w3, 42f
+    sub     w3, w3, #1
+    ldrh    w4, [x0, w3, uxtw #1]
+    add     w5, w3, w2
+    strh    w4, [x0, w5, uxtw #1]
+    b       41b
+42: mov     w3, #0
+43: cmp     w3, w2
+    b.ge    5f
+    strh    wzr, [x0, w3, uxtw #1]
+    add     w3, w3, #1
+    b       43b
+5:  add     w0, w22, w21
+    GV      w1, aud_total_frames     // nao passar da apresentacao
+    cbz     w1, 51f                  // (padding final do MP3 fora)
+    cmp     w0, w1
+    b.le    51f
+    mov     w0, w1
+51: SV      aud_total_frames, w0
+    SV      aud_write_frame, w0
+    mov     w0, #0
+    SV      aud_valid_from, w0
+    GV      w0, aud_nsamp
+    SV      aud_next_samp, w0
+    SV      aud_decoded_samps, w0
+    mov     w0, #1
+    SV      aud_mp3_ready, w0
+80: mov     w0, #0
+    b       99f
+91: mov     w0, #AUD_ERR_READ
+    bl      aud_fail
+    b       99f
+92: mov     w0, #AUD_ERR_DECODE
+    bl      aud_fail
+99: ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// aud_seek_frame: w0=frame PCM destino (buffer) -> w0=0/-1
+// AAC: dentro do ja descodificado e instantaneo; fora,
+// reposiciona o descodificador na amostra do destino (com
+// uma amostra de priming p/ o overlap) e descodifica a
+// frente. MP3: descodificado inteiro, so move o cursor.
+aud_seek_frame:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, w0
+    GV      w0, aud_total_frames
+    cmp     w19, w0
+    b.le    1f
+    mov     w19, w0
+1:  cmp     w19, #0
+    b.ge    2f
+    mov     w19, #0
+2:  SV      aud_pending_frame, w19
+    GV      w0, aud_codec
+    cmp     w0, #AUD_CODEC_MP3
+    b.eq    70f
+    // AAC dentro do valido?
+    GV      w0, aud_valid_from
+    cmp     w19, w0
+    b.lt    3f
+    GV      w0, aud_write_frame
+    cmp     w19, w0
+    b.gt    3f
+    // ja descodificado: primar a frente e mover cursor
+    GV      w0, aud_rate
+    lsr     w0, w0, #1
+    add     w0, w19, w0
+    mov     w1, #128
+    bl      aud_prime_until
+    b       60f
+3:  // reposicionar: amostra que contem o frame de media
+    GV      w0, aud_silence_frames
+    sub     w20, w19, w0            // frame de apresentacao
+    cmp     w20, #0
+    b.ge    31f
+    mov     w20, #0
+31: GV      w0, aud_skip_frames
+    add     w20, w20, w0            // frame de media alvo
+    // procurar amostra por duracoes acumuladas (ticks->frames)
+    mov     w21, #0                 // j
+    mov     x22, #0                 // ticks acumulados
+32: GV      w0, aud_nsamp
+    cmp     w21, w0
+    b.ge    33f
+    GP      x0, aud_samples
+    add     x0, x0, w21, uxtw #4
+    ldr     w0, [x0, #8]            // dur ticks
+    add     x1, x22, x0
+    GV      w2, aud_rate
+    mul     x1, x1, x2
+    GV      w2, aud_timescale
+    udiv    x1, x1, x2              // frame de media no fim de j
+    cmp     x1, x20
+    b.gt    33f
+    GP      x0, aud_samples
+    add     x0, x0, w21, uxtw #4
+    ldr     w0, [x0, #8]
+    add     x22, x22, x0
+    add     w21, w21, #1
+    b       32b
+33: GV      w0, aud_nsamp
+    cmp     w21, w0
+    b.lt    34f
+    sub     w21, w0, #1
+34: // frame de media no inicio da amostra j
+    GV      w0, aud_rate
+    mul     x22, x22, x0
+    GV      w0, aud_timescale
+    udiv    x22, x22, x0            // media_start
+    GV      w0, aud_sf_index
+    GV      w1, aud_chan_config
+    bl      md_aac_reset
+    cbnz    w0, 90f
+    cbz     w21, 35f
+    // priming: descodificar j-1 e descartar (overlap)
+    sub     w0, w21, #1
+    GP      x1, aud_samples
+    add     x1, x1, w0, uxtw #4
+    ldr     w2, [x1, #4]
+    str     w2, [sp, #40]
+    GP      x0, aud_samp_buf
+    ldr     w1, [x1]
+    bl      md_vid_read_at
+    ldr     w2, [sp, #40]
+    cmp     w0, w2
+    b.ne    91f
+    GP      x0, aud_samp_buf
+    mov     w1, w2
+    bl      md_aac_decode_raw
+    cmp     w0, #0
+    b.lt    90f
+    GV      w0, aud_decoded_samps
+    add     w0, w0, #1
+    SV      aud_decoded_samps, w0
+35: SV      aud_next_samp, w21
+    // escrita comeca no frame de apresentacao da amostra j
+    GV      w0, aud_skip_frames
+    sub     x0, x22, x0             // pres_start (pode ser <0)
+    cmp     x0, #0
+    b.ge    36f
+    // parte inicial ainda e priming por descartar
+    neg     x1, x0
+    SV      aud_skip_left, w1
+    mov     x0, #0
+    b       37f
+36: mov     w1, #0
+    SV      aud_skip_left, w1
+37: GV      w1, aud_silence_frames
+    add     w0, w0, w1
+    SV      aud_write_frame, w0
+    SV      aud_valid_from, w0
+    GV      w0, aud_rate
+    lsr     w0, w0, #1
+    add     w0, w19, w0
+    mov     w1, #128
+    bl      aud_prime_until
+    b       60f
+60: GV      w0, aud_started
+    cbz     w0, 80f
+    GV      w0, aud_pending_frame
+    GV      w1, aud_total_frames
+    cmp     w0, w1
+    b.le    61f
+    mov     w0, w1
+61: bl      sound_pcm_seek
+    mov     w0, #0
+    SV      aud_ended, w0
+    SV      aud_buffering, w0
+80: mov     w0, #0
+    b       99f
+70: // MP3
+    GV      w0, aud_started
+    cbz     w0, 80b
+    GV      w0, aud_pending_frame
+    bl      sound_pcm_seek
+    mov     w0, #0
+    SV      aud_ended, w0
+    b       80b
+90: mov     w0, #AUD_ERR_DECODE
+    bl      aud_fail
+    b       99f
+91: mov     w0, #AUD_ERR_READ
+    bl      aud_fail
+99: ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// md_vid_aud_seek_ms/aud_seek_ms: x0=ms -> w0=0/-1
+md_vid_aud_seek_ms:
+aud_seek_ms:
+    stp     x19, x30, [sp, #-16]!
+    mov     x19, x0
+    bl      aud_supported
+    cbz     w0, 9f
+    cmp     x19, #0
+    b.ge    1f
+    mov     x19, #0
+1:  GV      w0, aud_rate
+    mul     x19, x19, x0
+    mov     x0, #1000
+    udiv    x19, x19, x0
+    GV      w0, aud_clock_offset
+    add     x19, x19, x0
+    mov     w0, w19
+    bl      aud_seek_frame
+    b       10f
+9:  mov     w0, #-1
+10: ldp     x19, x30, [sp], #16
+    ret
+
+// md_vid_aud_start: arranca/retoma o audio no cursor actual
+// -> w0=0 a tocar, -1 sem audio suportado (video mudo)
+md_vid_aud_start:
+    stp     x19, x30, [sp, #-32]!
+    str     x20, [sp, #16]
+    bl      aud_supported
+    cbz     w0, 90f
+    GV      w0, aud_started
+    cbz     w0, 1f
+    GV      w0, aud_buffering
+    cbnz    w0, 80f                 // pump retoma quando houver
+    mov     w0, #0
+    bl      sound_pcm_pause
+    b       80f
+1:  GV      w0, aud_codec
+    cmp     w0, #AUD_CODEC_MP3
+    b.ne    2f
+    bl      aud_mp3_prepare
+    cbnz    w0, 91f
+    b       3f
+2:  // AAC: posicionar no cursor pendente e primar 1 s
+    GV      w0, aud_pending_frame
+    bl      aud_seek_frame
+    cbnz    w0, 91f
+    GV      w0, aud_pending_frame
+    GV      w1, aud_rate
+    add     w0, w0, w1
+    mov     w1, #256
+    bl      aud_prime_until
+    // silencio inicial a zero (regiao antes da escrita valida)
+    GV      w0, aud_silence_frames
+    cbz     w0, 3f
+    GP      x0, md_pcm_buf
+    GV      w1, aud_out_ch
+    GV      w2, aud_silence_frames
+    mul     w2, w2, w1
+    lsl     w2, w2, #1
+    mov     w1, #0
+    bl      md_memset
+3:  GP      x0, md_pcm_buf
+    GV      w1, aud_total_frames
+    GV      w2, aud_rate
+    mov     w3, #16
+    GV      w4, aud_out_ch
+    bl      sound_pcm_start
+    cbnz    w0, 91f
+    mov     w0, #1
+    SV      aud_started, w0
+    mov     w0, #0
+    SV      aud_ended, w0
+    SV      aud_buffering, w0
+    GV      w0, aud_pending_frame
+    cbz     w0, 4f
+    bl      sound_pcm_seek
+4:  mov     w0, #0
+    bl      sound_pcm_pause
+80: mov     w0, #0
+    b       99f
+90: mov     w0, #-1
+    b       99f
+91: GP      x0, md_str_aud_fail
+    bl      md_set_status
+    mov     w0, #-1
+99: ldr     x20, [sp, #16]
+    ldp     x19, x30, [sp], #32
+    ret
+
+// md_vid_aud_pause: w0=1 pausa, 0 retoma (se arrancado)
+md_vid_aud_pause:
+    GV      w1, aud_started
+    cbz     w1, 9f
+    b       sound_pcm_pause
+9:  ret
+
+// md_vid_aud_stop: para o PCM do video (troca de app/arquivo)
+md_vid_aud_stop:
+    stp     x19, x30, [sp, #-16]!
+    GV      w0, aud_started
+    cbz     w0, 9f
+    bl      sound_pcm_stop
+    mov     w0, #0
+    SV      aud_started, w0
+    SV      aud_buffering, w0
+9:  ldp     x19, x30, [sp], #16
+    ret
+
+// md_vid_aud_pump: descodifica AAC a frente do cursor; se o
+// cursor alcancar a escrita, pausa os dois (nunca perde
+// audio nem toca lixo) ate haver margem outra vez.
+md_vid_aud_pump:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    GV      w0, aud_started
+    cbz     w0, 99f
+    GV      w0, aud_codec
+    cmp     w0, #AUD_CODEC_AAC
+    b.ne    99f
+    bl      sound_pcm_pos
+    mov     w19, w0                 // cursor
+    GV      w0, aud_write_frame
+    sub     w20, w0, w19            // margem escrita
+    GV      w0, aud_rate
+    lsl     w0, w0, #1              // alvo: 2 s a frente
+    cmp     w20, w0
+    b.ge    5f
+    GV      w0, aud_rate
+    lsr     w0, w0, #2
+    cmp     w20, w0
+    mov     w1, #8
+    mov     w2, #32
+    csel    w1, w2, w1, lt          // margem curta: mais orcamento
+    GV      w0, aud_rate
+    lsl     w0, w0, #1
+    add     w0, w19, w0
+    bl      aud_prime_until
+    bl      sound_pcm_pos
+    mov     w19, w0
+    GV      w0, aud_write_frame
+    sub     w20, w0, w19
+5:  GV      w0, aud_next_samp
+    GV      w1, aud_nsamp
+    cmp     w0, w1
+    b.ge    6f
+    GV      w0, aud_write_frame
+    GV      w1, aud_total_frames
+    cmp     w0, w1
+    b.ge    6f
+    cmp     w20, #0
+    b.gt    6f
+    // cursor alcancou a escrita com audio por descodificar
+    GV      w0, aud_buffering
+    cbnz    w0, 99f
+    mov     w0, #1
+    SV      aud_buffering, w0
+    GV      w0, aud_underruns
+    add     w0, w0, #1
+    SV      aud_underruns, w0
+    mov     w0, #1
+    bl      sound_pcm_pause
+    GP      x0, md_str_aud_buffering
+    bl      md_set_status
+    b       99f
+6:  GV      w0, aud_buffering
+    cbz     w0, 99f
+    GV      w0, aud_rate
+    lsr     w0, w0, #2
+    cmp     w20, w0
+    b.lt    99f
+    mov     w0, #0
+    SV      aud_buffering, w0
+    GV      w0, vid_playing
+    cbz     w0, 99f
+    mov     w0, #0
+    bl      sound_pcm_pause
+99: ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// md_vid_aud_clock_ms -> x0=ms de apresentacao ou -1
+md_vid_aud_clock_ms:
+    stp     x19, x30, [sp, #-16]!
+    GV      w0, aud_started
+    cbz     w0, 9f
+    bl      sound_pcm_pos
+    GV      w1, aud_clock_offset
+    sub     x0, x0, x1
+    mov     x1, #1000
+    mul     x0, x0, x1
+    GV      w1, aud_rate
+    cbz     w1, 9f
+    sdiv    x0, x0, x1
+    b       10f
+9:  mov     x0, #-1
+10: ldp     x19, x30, [sp], #16
+    ret
+
+// aud_check_ended -> w0=1 se o audio acabou neste instante
+aud_check_ended:
+    stp     x19, x30, [sp, #-16]!
+    GV      w0, aud_started
+    cbz     w0, 8f
+    GV      w0, aud_ended
+    cbnz    w0, 8f
+    bl      sound_pcm_pos
+    GV      w1, aud_total_frames
+    cmp     w0, w1
+    b.lt    8f
+    mov     w0, #1
+    SV      aud_ended, w0
+    mov     w0, #0
+    SV      aud_buffering, w0
+    mov     w0, #1
+    b       9f
+8:  mov     w0, #0
+9:  ldp     x19, x30, [sp], #16
+    ret
+
+// md_vid_aud_mute_toggle: mudo on/off (guarda o volume)
+md_vid_aud_mute_toggle:
+    stp     x19, x30, [sp, #-16]!
+    GV      w0, aud_muted
+    cbnz    w0, 1f
+    bl      sound_get_volume
+    cbz     w0, 1f                  // volume 0: ligar
+    SV      aud_vol_saved, w0
+    mov     w0, #0
+    bl      sound_set_volume
+    mov     w0, #1
+    SV      aud_muted, w0
+    GP      x0, md_str_muted
+    bl      md_set_status
+    b       9f
+1:  GV      w0, aud_vol_saved
+    cbnz    w0, 2f
+    mov     w0, #80
+2:  bl      sound_set_volume
+    mov     w0, #0
+    SV      aud_muted, w0
+    GP      x0, md_str_unmuted
+    bl      md_set_status
+9:  ldp     x19, x30, [sp], #16
+    ret
+
+// --- linha de audio p/ painel/estado ---
+// aud_line_reset/add_str/add_dec: compoe aud_line_buf
+aud_line_reset:
+    GP      x0, aud_line_buf
+    strb    wzr, [x0]
+    ret
+aud_line_add_str:                   // x0=str
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     x19, x0
+    GP      x0, aud_line_buf
+    bl      md_strlen
+    GP      x20, aud_line_buf
+    add     x0, x20, x0
+    mov     x1, x19
+    bl      md_strcpy
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+aud_line_add_dec:                   // w0=valor
+    stp     x19, x30, [sp, #-32]!
+    str     w0, [sp, #16]
+    GP      x0, aud_line_buf
+    bl      md_strlen
+    GP      x1, aud_line_buf
+    add     x1, x1, x0
+    ldr     w0, [sp, #16]
+    bl      md_dec_to_buf
+    ldp     x19, x30, [sp], #32
+    ret
+
+// aud_build_line: aud_line_buf = descricao honesta do audio
+aud_build_line:
+    stp     x19, x30, [sp, #-16]!
+    bl      aud_line_reset
+    GV      w0, vid_kind
+    cbnz    w0, 1f
+    GP      x0, md_str_aud_avi
+    bl      aud_line_add_str
+    b       99f
+1:  GV      w0, aud_present
+    cbnz    w0, 2f
+    GP      x0, md_str_aud_none
+    bl      aud_line_add_str
+    b       99f
+2:  bl      aud_supported
+    cbnz    w0, 3f
+    GP      x0, md_str_aud_unsup1
+    bl      aud_line_add_str
+    GP      x0, aud_codec_cc
+    ldrb    w0, [x0]
+    cbz     w0, 21f
+    GP      x0, aud_codec_cc
+    bl      aud_line_add_str
+    GP      x0, md_str_space
+    bl      aud_line_add_str
+21: GP      x0, md_str_aud_unsup2
+    bl      aud_line_add_str
+    b       99f
+3:  GP      x0, md_str_aud_label
+    bl      aud_line_add_str
+    GV      w0, aud_codec
+    cmp     w0, #AUD_CODEC_MP3
+    b.eq    31f
+    GP      x0, md_str_aac
+    b       32f
+31: GP      x0, md_str_mp3
+32: bl      aud_line_add_str
+    GP      x0, md_str_space
+    bl      aud_line_add_str
+    GV      w0, aud_rate
+    bl      aud_line_add_dec
+    GP      x0, md_str_hz_ch
+    bl      aud_line_add_str
+    GV      w0, aud_out_ch
+    bl      aud_line_add_dec
+    GP      x0, md_str_ch_vol
+    bl      aud_line_add_str
+    bl      sound_get_volume
+    bl      aud_line_add_dec
+    GV      w0, aud_muted
+    cbz     w0, 4f
+    GP      x0, md_str_muted_tag
+    bl      aud_line_add_str
+4:  GV      w0, aud_truncated
+    cbz     w0, 99f
+    GP      x0, md_str_aud_trunc
+    bl      aud_line_add_str
+99: ldp     x19, x30, [sp], #16
+    ret
+
+// aud_open_status: estado apos abrir H.264 (com/sem audio)
+aud_open_status:
+    stp     x19, x30, [sp, #-16]!
+    GV      w0, aud_present
+    cbnz    w0, 1f
+    GP      x0, md_str_h264_mute
+    bl      md_set_status
+    b       99f
+1:  bl      aud_supported
+    cbz    w0, 2f
+    GV      w0, aud_codec
+    cmp     w0, #AUD_CODEC_MP3
+    b.eq    3f
+    GP      x0, md_str_h264_aac
+    b       4f
+3:  GP      x0, md_str_h264_mp3
+4:  bl      md_set_status
+    b       99f
+2:  GP      x0, md_str_h264_audunsup
+    bl      md_set_status
+99: ldp     x19, x30, [sp], #16
+    ret
+
+// --- PTS do video (stts + elst) ---
+// vid_pts_ms_next -> x0=PTS ms da proxima amostra
+vid_pts_ms_next:
+    GV      w0, mp4_timescale
+    cbz     w0, 1f
+    GV      x0, vid_next_pts_ticks
+    mov     x1, #1000
+    mul     x0, x0, x1
+    GV      w1, mp4_timescale
+    udiv    x0, x0, x1
+    GV      x1, vid_start_ms
+    add     x0, x0, x1
+    ret
+1:  GV      w0, vid_next
+    GV      w1, vid_frame_ms
+    mul     x0, x0, x1
+    ret
+
+// vid_sample_pts_ms: w0=amostra -> x0=PTS ms
+vid_sample_pts_ms:
+    mov     w2, w0
+    mov     x0, #0                  // ticks acumulados
+    mov     w3, #0
+1:  cmp     w3, w2
+    b.ge    2f
+    GP      x1, vid_samples
+    add     x1, x1, w3, uxtw #4
+    ldr     w1, [x1, #8]
+    add     x0, x0, x1
+    add     w3, w3, #1
+    b       1b
+2:  GV      w1, mp4_timescale
+    cbz     w1, 3f
+    mov     x1, #1000
+    mul     x0, x0, x1
+    GV      w1, mp4_timescale
+    udiv    x0, x0, x1
+    GV      x1, vid_start_ms
+    add     x0, x0, x1
+    ret
+3:  GV      w1, vid_frame_ms
+    mul     x0, x2, x1
+    ret
+
+// vid_sample_at_ms: x0=ms -> w0=ultima amostra com PTS<=ms
+vid_sample_at_ms:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     x19, x0
+    mov     w20, #0
+1:  GV      w0, vid_nframes
+    sub     w0, w0, #1
+    cmp     w20, w0
+    b.ge    9f
+    add     w0, w20, #1
+    bl      vid_sample_pts_ms
+    cmp     x0, x19
+    b.gt    9f
+    add     w20, w20, #1
+    b       1b
+9:  mov     w0, w20
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
     ret
 
 // ------------------------------------------------------------
@@ -8098,6 +12954,8 @@ md_open_current:
     b.eq    md_open_sheet
     cmp     w19, #MD_APP_SLIDES
     b.eq    md_open_slides
+    cmp     w19, #MD_APP_VIDEO
+    b.eq    md_open_video
     bl      md_load_sel
     cbnz    w0, md_open_fail
     cmp     w19, #MD_APP_MIDI
@@ -8142,25 +13000,8 @@ md_open_music:
     bl      md_set_status
     b       md_open_ok
 md_open_video:
-    mov     w0, #0
-    SV      vid_playing, w0
-    SV      vid_join_n, w0
-    GP      x0, md_file_name
-    GP      x1, md_ext_mp4
-    bl      md_ext_is
-    cbnz    w0, md_open_mp4
-    bl      md_avi_load
-    cmp     w0, #0
-    b.lt    md_open_badfmt
-    bl      md_video_show
-    GP      x0, md_str_video_ok
-    bl      md_set_status
-    b       md_open_ok
-md_open_mp4:
-    bl      md_mp4_parse
+    bl      md_video_open_current
     cbnz    w0, md_open_badfmt
-    GP      x0, md_str_mp4_ok
-    bl      md_set_status
     b       md_open_ok
 md_open_audioed:
     bl      sound_audio_stop
@@ -8219,6 +13060,7 @@ md_ensure:
     GV      w0, md_loaded_app
     cmp     w0, w19
     b.eq    9f
+    bl      md_vid_aud_stop
     bl      sound_audio_stop
     bl      midi_stop
     mov     w0, #0
@@ -9144,43 +13986,17 @@ md_draw_video:
     GP      x2, md_file_name
     ldr     w3, =MD_INK
     bl      md_text
-    GV      w0, vid_is_mp4
-    cbnz    w0, md_video_mp4
     GV      w0, md_img_ok
-    cbz     w0, md_video_done
+    cbz     w0, md_video_panel
     GV      w0, md_main_x
     mov     w1, #76
     GV      w2, md_main_w
     GV      w3, md_wh
-    sub     w3, w3, #190
+    sub     w3, w3, #214
     bl      md_blit_image
-    // timeline
-    GV      w0, vid_nframes
-    cbz     w0, md_video_done
-    GV      w1, vid_cur
-    mov     w2, #1000
-    mul     w1, w1, w2
-    udiv    w3, w1, w0
-    GV      w0, md_main_x
-    GV      w1, md_wh
-    sub     w1, w1, #100
-    GV      w2, md_main_w
-    bl      md_progress
-    mov     w0, #0
-    GV      w1, md_wh
-    sub     w0, w1, #86
-    GP      x1, md_str_frame
-    GV      w2, vid_cur
-    bl      md_info_line
-    GV      w0, md_wh
-    sub     w0, w0, #86
-    // total a direita (aprox)
-    b       md_video_done
-md_video_mp4:
-    mov     w0, #90
-    GP      x1, md_str_codec
-    GP      x2, mp4_codec
-    // info_line espera numero; desenhar texto manual
+    b       md_video_timeline
+md_video_panel:
+    // sem frame: metadados + estado (nunca imagem fingida)
     GV      w0, md_main_x
     mov     w1, #90
     GP      x2, md_str_codec
@@ -9197,8 +14013,8 @@ md_video_mp4:
     GV      w2, mp4_dur_s
     bl      md_info_line
     mov     w0, #138
-    GP      x1, md_str_tracks
-    GV      w2, mp4_tracks
+    GP      x1, md_str_samples
+    GV      w2, vid_nframes
     bl      md_info_line
     mov     w0, #162
     GP      x1, md_str_vidw
@@ -9208,16 +14024,65 @@ md_video_mp4:
     GP      x1, md_str_vidh
     GV      w2, mp4_h
     bl      md_info_line
+    GV      w0, mp4_fps_x100
+    mov     w1, #100
+    udiv    w2, w0, w1
+    mov     w0, #210
+    GP      x1, md_str_fps
+    bl      md_info_line
+    GV      w0, vid_kind
+    cmp     w0, #VID_KIND_MP4
+    b.ne    1f
+    mov     w0, #234
+    GP      x1, md_str_tracks
+    GV      w2, mp4_tracks
+    bl      md_info_line
+    mov     w0, #258
+    GP      x1, md_str_profile
+    GV      w2, mp4_profile
+    bl      md_info_line
+1:  bl      aud_build_line
     GV      w0, md_main_x
-    mov     w1, #220
-    GP      x2, md_str_h264
+    mov     w1, #282
+    GP      x2, aud_line_buf
+    ldr     w3, =MD_TEAL
+    bl      md_text
+    GV      w0, md_main_x
+    mov     w1, #306
+    GP      x2, md_status_buf
     ldr     w3, =MD_RED
     bl      md_text
     GV      w0, md_main_x
-    mov     w1, #242
-    GP      x2, md_str_h264b
+    mov     w1, #330
+    GP      x2, md_str_h264_hint
     ldr     w3, =MD_MUTED
     bl      md_text
+    b       md_video_timeline2
+md_video_timeline:
+    bl      aud_build_line
+    GV      w0, md_main_x
+    GV      w1, md_wh
+    sub     w1, w1, #124
+    GP      x2, aud_line_buf
+    ldr     w3, =MD_TEAL
+    bl      md_text
+md_video_timeline2:
+    GV      w0, vid_nframes
+    cbz     w0, md_video_done
+    GV      w1, vid_cur
+    mov     w2, #1000
+    mul     w1, w1, w2
+    udiv    w3, w1, w0
+    GV      w0, md_main_x
+    GV      w1, md_wh
+    sub     w1, w1, #100
+    GV      w2, md_main_w
+    bl      md_progress
+    GV      w0, md_wh
+    sub     w0, w0, #86
+    GP      x1, md_str_frame
+    GV      w2, vid_cur
+    bl      md_info_line
 md_video_done:
     ldr     x20, [sp, #16]
     ldp     x19, x30, [sp], #32
@@ -9570,8 +14435,16 @@ md_select_delta:
 md_vol_delta:                       // w0=delta
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
-    bl      sound_get_volume
-    add     w0, w0, w19
+    GV      w0, aud_muted
+    cbz     w0, 1f
+    mov     w0, #0                  // mexer no volume sai do mudo
+    SV      aud_muted, w0
+    GV      w0, aud_vol_saved
+    cbnz    w0, 2f
+    mov     w0, #80
+    b       2f
+1:  bl      sound_get_volume
+2:  add     w0, w0, w19
     bl      sound_set_volume
     GP      x0, md_str_volset
     bl      md_set_status
@@ -9698,8 +14571,58 @@ act_music:
 act_video:
     cmp     w20, #0
     b.ne    1f
-    GV      w0, vid_is_mp4
-    cbnz    w0, act_ret
+    GV      w0, vid_kind
+    cbz     w0, act_vid_avi_toggle
+    // H.264: tocar/pausar (sem descodificador, diz e nao finge)
+    bl      md_h264_available
+    cbnz    w0, 10f
+    GP      x0, md_str_h264_construcao
+    bl      md_set_status
+    b       act_ret
+10: GV      w0, mp4_err
+    cbz     w0, 11f
+    bl      md_mp4_status_err
+    b       act_ret
+11: GV      w0, vid_playing
+    cbz     w0, 12f
+    mov     w0, #0                  // pausar audio+video juntos
+    SV      vid_playing, w0
+    mov     w0, #1
+    bl      md_vid_aud_pause
+    bl      md_now_ms
+    GV      x1, vid_deadline_ms
+    sub     x1, x1, x0
+    cmp     x1, #0
+    b.ge    13f
+    mov     x1, #0
+13: SV      vid_pause_remain, x1
+    b       act_ret
+12: GV      w0, vid_next             // tocar
+    GV      w1, vid_nframes
+    cmp     w0, w1
+    b.lt    14f
+    mov     w0, #0                  // no fim: recomecar
+    bl      md_video_seek
+    cmp     w0, #0
+    b.lt    act_ret
+14: mov     w0, #1
+    SV      vid_playing, w0
+    bl      md_now_ms
+    GV      x1, vid_pause_remain
+    add     x0, x0, x1
+    SV      vid_deadline_ms, x0
+    mov     x0, #0
+    SV      vid_pause_remain, x0
+    bl      md_vid_aud_start         // audio = relogio mestre
+    cbnz    w0, 141f
+    GP      x0, md_str_playing
+    bl      md_set_status
+    b       act_ret
+141: bl      aud_supported          // sem audio: mudo dito
+    cbnz    w0, act_ret             // erro de audio ja no estado
+    bl      aud_open_status
+    b       act_ret
+act_vid_avi_toggle:
     GV      w0, vid_playing
     eor     w0, w0, #1
     SV      vid_playing, w0
@@ -9708,27 +14631,52 @@ act_video:
     b       act_ret
 1:  cmp     w20, #1
     b.ne    2f
-    GV      w0, vid_cur
+    GV      w0, vid_kind             // Inicio
+    cbz     w0, 15f
+    mov     w0, #0
+    bl      md_video_seek
+    b       act_ret
+15: GV      w0, vid_cur
     SV      vid_in, w0
     GP      x0, md_str_vidin
     bl      md_set_status
     b       act_ret
 2:  cmp     w20, #2
     b.ne    3f
-    GV      w0, vid_cur
+    GV      w0, vid_kind             // Fim
+    cbz     w0, 16f
+    GV      w0, vid_nframes
+    sub     w0, w0, #1
+    bl      md_video_seek
+    b       act_ret
+16: GV      w0, vid_cur
     SV      vid_out, w0
     GP      x0, md_str_vidout
     bl      md_set_status
     b       act_ret
 3:  cmp     w20, #3
     b.ne    4f
+    GV      w0, vid_kind             // AVI Salvar / H.264 Vol -
+    cbnz    w0, 171f
     bl      md_video_save_cut
+    b       act_ret
+171: mov     w0, #-10
+    bl      md_vol_delta
     b       act_ret
 4:  cmp     w20, #4
     b.ne    5f
+    GV      w0, vid_kind             // AVI Frame / H.264 Vol +
+    cbnz    w0, 181f
     bl      md_video_extract
     b       act_ret
-5:  bl      md_video_join
+181: mov     w0, #10
+    bl      md_vol_delta
+    b       act_ret
+5:  GV      w0, vid_kind             // AVI Juntar / H.264 Frame
+    cbnz    w0, 191f
+    bl      md_video_join
+    b       act_ret
+191: bl      md_video_extract_h264
     b       act_ret
 act_audioed:
     cmp     w20, #0
@@ -10357,9 +15305,14 @@ click_video:
     cmp     w20, w0
     b.lt    1f
     sub     w20, w0, #1
-1:  SV      vid_cur, w20
+1:  GV      w0, vid_kind
+    cbz     w0, 2f
+    mov     w0, w20
+    bl      md_video_seek
+    b       3f
+2:  SV      vid_cur, w20
     bl      md_video_show
-    mov     w0, #1
+3:  mov     w0, #1
     b       click_ret
 click_audioed:
     cmp     w21, #130
@@ -10531,7 +15484,16 @@ key_music_next:
     mov     w0, #1
     bl      md_music_step
     b       key_yes
-7:  cmp     w19, #MD_APP_VIDEO
+7:  cmp     w20, #'m'
+    b.ne    71f
+    cmp     w19, #MD_APP_VIDEO
+    b.eq    key_mute
+    cmp     w19, #MD_APP_MUSIC
+    b.ne    key_no
+key_mute:
+    bl      md_vid_aud_mute_toggle
+    b       key_yes
+71: cmp     w19, #MD_APP_VIDEO
     b.ne    key_no
     cmp     w20, #','
     b.eq    key_vid_prev
@@ -10548,7 +15510,11 @@ key_vid_prev:
     GV      w0, vid_cur
     cbz     w0, key_yes
     sub     w0, w0, #1
-    SV      vid_cur, w0
+    GV      w1, vid_kind
+    cbz     w1, 1f
+    bl      md_video_seek
+    b       key_yes
+1:  SV      vid_cur, w0
     bl      md_video_show
     b       key_yes
 key_vid_next:
@@ -10557,19 +15523,31 @@ key_vid_next:
     GV      w1, vid_nframes
     cmp     w0, w1
     b.ge    key_yes
-    SV      vid_cur, w0
+    GV      w1, vid_kind
+    cbz     w1, 1f
+    bl      md_video_seek
+    b       key_yes
+1:  SV      vid_cur, w0
     bl      md_video_show
     b       key_yes
 key_vid_in:
+    GV      w0, vid_kind
+    cbnz    w0, key_yes
     GV      w0, vid_cur
     SV      vid_in, w0
     b       key_yes
 key_vid_out:
+    GV      w0, vid_kind
+    cbnz    w0, key_yes
     GV      w0, vid_cur
     SV      vid_out, w0
     b       key_yes
 key_vid_frame:
-    bl      md_video_extract
+    GV      w0, vid_kind
+    cbz     w0, 1f
+    bl      md_video_extract_h264
+    b       key_yes
+1:  bl      md_video_extract
     b       key_yes
 key_search:
     cmp     w20, #27                // Esc: sai e limpa
@@ -10793,7 +15771,14 @@ media_tick:
 4:  // video: avancar frames pelo relogio
     GV      w0, vid_playing
     cbz     w0, md_tick_ret
+    GV      w0, vid_kind
+    cbz     w0, 6f
     bl      md_now_ms
+    bl      md_video_tick_h264
+    cbz     w0, md_tick_ret
+    mov     w19, #1
+    b       md_tick_ret
+6:  bl      md_now_ms
     GV      x1, vid_last_ms
     sub     x2, x0, x1
     GV      w3, vid_frame_ms
@@ -10837,7 +15822,7 @@ md_str_img_ok:   .asciz "Imagem descodificada."
 md_str_music_ok: .asciz "Musica pronta."
 md_str_heaac:    .asciz "HE-AAC/SBR nao suportado (so AAC-LC)."
 md_str_video_ok: .asciz "Video MJPEG pronto."
-md_str_mp4_ok:   .asciz "MP4: so metadados (H.264 nao)."
+md_str_mp4_ok:   .asciz "MP4 H.264 pronto."
 md_str_audio_ok: .asciz "Audio pronto p/ editar."
 md_str_sheet_ok: .asciz "Escreve na celula; = formula."
 md_str_slides_ok:.asciz "Setas navegam; clica e escreve."
@@ -10846,8 +15831,58 @@ md_str_noimg:    .asciz "Sem imagem descodificada."
 md_str_nodecoder:.asciz "Formato de audio nao suportado."
 md_str_nodecoder2:.asciz "WAV, FLAC, MP3 e AAC-LC tocam."
 md_str_jpegprog: .asciz "JPEG progressivo nao suportado."
-md_str_h264:     .asciz "H.264 nao descodificado (VCHIQ/GPU)."
+md_str_h264:     .asciz "H.264: contentor lido."
 md_str_h264b:    .asciz "MJPEG em AVI toca e edita."
+md_str_h264_construcao: .asciz "H.264 em constru\303\247\303\243o: sem descodificador ligado."
+md_str_h264_ok:  .asciz "Video H.264 pronto: Tocar."
+md_str_h264_err: .asciz "Erro do descodificador H.264."
+md_str_h264_profile:.asciz "H.264: perfil fora do subconjunto CAVLC I/P (66/77/100)."
+md_str_h264_cabac:.asciz "H.264 CABAC nao suportado (so CAVLC)."
+md_str_h264_slice:.asciz "H.264: fatia B/SP/SI (ou P sem inter) nao suportada."
+md_str_h264_interlace:.asciz "H.264 entrelacado nao suportado."
+md_str_h264_au:  .asciz "Amostra H.264 maior que o buffer (4 MB)."
+md_str_h264_read:.asciz "Falhou a leitura da amostra no PiOSFS."
+md_str_h264_hint:.asciz "Tocar; ,/. passo; +/- volume, m mudo."
+md_str_mp4_noavc:.asciz "MP4 sem faixa de video avc1/H.264."
+md_str_mp4_ctts: .asciz "MP4 com fatias B (ctts): ainda nao suportado."
+md_str_mp4_cap:  .asciz "Video grande demais p/ os tetos (amostras/AU)."
+md_str_mp4_avcc: .asciz "avcC invalido ou sem SPS/PPS."
+md_str_mp4_offset:.asciz "Amostras fora do arquivo (MP4 truncado?)."
+md_str_mp4_moov: .asciz "moov maior que 8 MB: nao suportado."
+md_str_mp4_codec:.asciz "Codec de video do MP4 nao e H.264/avc1."
+md_str_mp4_len:  .asciz "lengthSize 3 no avcC: invalido."
+md_str_mp4_tables:.asciz "Tabelas de amostras do MP4 invalidas."
+md_str_edit_avi: .asciz "Edicao (corte/juntar) so em AVI MJPEG."
+md_str_h264_mute:.asciz "Video H.264 pronto (sem audio: mudo): Tocar."
+md_str_h264_aac: .asciz "Video H.264 + audio AAC pronto: Tocar."
+md_str_h264_mp3: .asciz "Video H.264 + audio MP3 pronto: Tocar."
+md_str_h264_audunsup:.asciz "Video H.264 pronto; audio nao suportado (mudo)."
+md_str_aud_fail: .asciz "Falhou o audio: video continua mudo."
+md_str_aud_buffering:.asciz "A descodificar audio..."
+md_str_aud_ended:.asciz "Audio terminou: video continua mudo."
+md_str_aud_ended_trunc:.asciz "Audio ate ao teto PCM: video continua mudo."
+md_str_muted:    .asciz "Mudo (m para ligar o som)."
+md_str_unmuted:  .asciz "Som ligado."
+md_str_aud_avi:  .asciz "Audio: AVI MJPEG sem audio sincronizado (mudo)"
+md_str_aud_none: .asciz "Audio: sem faixa de audio (video mudo)"
+md_str_aud_unsup1:.asciz "Audio: "
+md_str_aud_unsup2:.asciz "nao suportado (video mudo)"
+md_str_aud_label:.asciz "Audio: "
+md_str_aac:      .asciz "AAC"
+md_str_mp3:      .asciz "MP3"
+md_str_space:    .asciz " "
+md_str_hz_ch:    .asciz " Hz "
+md_str_ch_vol:   .asciz " canais  Vol "
+md_str_muted_tag:.asciz " MUDO"
+md_str_aud_trunc:.asciz " (ate ao teto PCM)"
+md_str_video_end:.asciz "Fim do video."
+md_str_samples:  .asciz "Amostras:"
+md_str_fps:      .asciz "FPS:"
+md_str_profile:  .asciz "Perfil H.264:"
+md_str_ppm_hdr:  .asciz "P6\n"
+md_str_ppm_max:  .asciz "\n255\n"
+md_name_frame_ppm:.asciz "frame.ppm"
+md_str_savedppm: .asciz "Frame guardado: frame.ppm"
 md_str_playing:  .asciz "A tocar..."
 md_str_volset:   .asciz "Volume ajustado."
 md_str_saved:    .asciz "Guardado no PiOSFS."
@@ -10891,6 +15926,9 @@ md_name_editwav: .asciz "edit.wav"
 md_ext_aac:      .asciz ".aac"
 md_ext_m4a:      .asciz ".m4a"
 md_ext_mp4:      .asciz ".mp4"
+md_ext_mov:      .asciz ".mov"
+md_ext_h264:     .asciz ".h264"
+md_ext_264:      .asciz ".264"
 md_cc_riff: .ascii "RIFF"
 md_cc_wave: .ascii "WAVE"
 md_cc_fmt:  .ascii "fmt "
@@ -11023,6 +16061,16 @@ md_btn_video_l3: .asciz "Salvar"
 md_btn_video_l4: .asciz "Frame"
 md_btn_video_l5: .asciz "Juntar"
 .align 3
+md_btn_video_h264:
+    .quad md_btn_video_l0
+    .quad md_btn_video_l1
+    .quad md_btn_video_l2
+    .quad md_btn_vh_l3
+    .quad md_btn_vh_l4
+    .quad md_btn_video_l4
+md_btn_vh_l3: .asciz "Vol -"
+md_btn_vh_l4: .asciz "Vol +"
+.align 3
 md_btn_audioed:
     .quad md_btn_audioed_l0
     .quad md_btn_audioed_l1
@@ -11100,6 +16148,12 @@ md_ext_table:
     .quad md_ext_s15
     .word 13, 0
     .quad md_ext_s16
+    .word 13, 0
+    .quad md_ext_s21
+    .word 13, 0
+    .quad md_ext_s22
+    .word 13, 0
+    .quad md_ext_s23
     .word 14, 0
     .quad md_ext_s17
     .word 15, 0
@@ -11129,6 +16183,9 @@ md_ext_s17: .asciz ".wav"
 md_ext_s18: .asciz ".csv"
 md_ext_s19: .asciz ".prs"
 md_ext_s20: .asciz ".m4a"
+md_ext_s21: .asciz ".mov"
+md_ext_s22: .asciz ".h264"
+md_ext_s23: .asciz ".264"
 .align 3
 svg_color_names:
     .quad svg_cn0
@@ -11426,6 +16483,78 @@ mp4_dur_s: .word 0
 mp4_w: .word 0
 mp4_h: .word 0
 mp4_tracks: .word 0
+vid_kind: .word 0
+vid_src_file: .word 0
+vid_file_size: .word 0
+vid_next: .word 0
+vid_dropped: .word 0
+vid_h264_err: .word 0
+vid_send_spspps: .word 0
+vid_fi_w: .word 0
+vid_fi_h: .word 0
+vid_fi_stride: .word 0
+vid_fi_stride_c: .word 0
+mp4_timescale: .word 0
+mp4_length_size: .word 0
+mp4_profile: .word 0
+mp4_level: .word 0
+mp4_matrix: .word 0
+mp4_full_range: .word 0
+mp4_spspps_len: .word 0
+mp4_nsamp: .word 0
+mp4_nchunks: .word 0
+mp4_nstsc: .word 0
+mp4_nstts: .word 0
+mp4_nstss: .word 0
+mp4_has_stss: .word 0
+mp4_ctts_nonzero: .word 0
+mp4_stsz_fixed: .word 0
+mp4_fps_x100: .word 0
+mp4_err: .word 0
+mp4_movie_timescale: .word 0
+mp4_scan_codec: .word 0
+mp4_scan_handler: .word 0
+aud_present: .word 0
+aud_codec: .word 0
+aud_err: .word 0
+aud_timescale: .word 0
+aud_rate: .word 0
+aud_ch: .word 0
+aud_out_ch: .word 0
+aud_sf_index: .word 0
+aud_chan_config: .word 0
+aud_nsamp: .word 0
+aud_nsamp_total: .word 0
+aud_nchunks: .word 0
+aud_nstsc: .word 0
+aud_nstts: .word 0
+aud_stsz_fixed: .word 0
+aud_delay_ms: .word 0
+aud_skip_frames: .word 0
+aud_silence_frames: .word 0
+aud_clock_offset: .word 0
+aud_total_frames: .word 0
+aud_write_frame: .word 0
+aud_valid_from: .word 0
+aud_next_samp: .word 0
+aud_skip_left: .word 0
+aud_started: .word 0
+aud_ended: .word 0
+aud_buffering: .word 0
+aud_truncated: .word 0
+aud_decoded_samps: .word 0
+aud_underruns: .word 0
+aud_pending_frame: .word 0
+aud_mp3_ready: .word 0
+aud_muted: .word 0
+aud_vol_saved: .word 0
+ab_au_slice: .word 0
+ab_au_key: .word 0
+ab_expect_hdr: .word 0
+ab_zeros: .word 0
+ab_pend_key: .word 0
+ab_pend_first: .word 0
+ab_count: .word 0
 sh_depth: .word 0
 sh_err: .word 0
 sh_sum_c: .word 0
@@ -11475,6 +16604,31 @@ png_pal: .quad 0
 sh_ptr: .quad 0
 midi_last_ms: .quad 0
 vid_last_ms: .quad 0
+vid_deadline_ms: .quad 0
+vid_pause_remain: .quad 0
+vid_fi_y: .quad 0
+vid_fi_u: .quad 0
+vid_fi_v: .quad 0
+mp4_dur_ticks: .quad 0
+mp4_trak_ptr: .quad 0
+mp4_trak_end: .quad 0
+aud_trak_ptr: .quad 0
+aud_trak_end: .quad 0
+aud_dur_ticks: .quad 0
+aud_seg_frames: .quad 0
+aud_elst_delay: .quad 0
+aud_elst_media: .quad 0
+aud_elst_seg: .quad 0
+vid_elst_delay: .quad 0
+vid_elst_media: .quad 0
+vid_next_pts_ticks: .quad 0
+vid_start_ms: .quad 0
+elst_tmp_delay: .quad 0
+elst_tmp_media: .quad 0
+elst_tmp_seg: .quad 0
+ab_au_start: .quad 0
+ab_nal_start: .quad 0
+ab_pend_start: .quad 0
 piano_off_ms: .quad 0
 md_status_buf: .space 128
 md_time_buf: .space 16
@@ -11486,6 +16640,8 @@ md_list_hdr: .space 64
 md_title_buf: .space 64
 md_artist_buf: .space 64
 mp4_codec: .space 8
+aud_codec_cc: .space 8
+aud_line_buf: .space 160
 mp4_stack: .space 16*16
 jpg_comp_id: .space 4
 jpg_comp_h: .space 4
@@ -11520,6 +16676,20 @@ flac_lpc_coef: .space 128
 midi_tracks: .space 16*32
 vid_frames: .space 512*8
 vid_frames2: .space 512*8
+vid_samples: .space 32768*16
+vid_chunk_off: .space 8192*8
+vid_stsc: .space 1024*12
+vid_stts: .space 1024*8
+vid_stss: .space 8192*4
+vid_spspps: .space 4096
+aud_samples: .space 32768*16
+aud_chunk_off: .space 8192*8
+aud_stsc: .space 1024*12
+aud_stts: .space 1024*8
+aud_samp_buf: .space 262144
+vid_path_buf: .space 1024
+vid_scan_buf: .space 65536
+vid_au_buf: .space 4194304
 sh_cells: .space 8*12*24
 sl_slides: .space 12*480
 .align 3

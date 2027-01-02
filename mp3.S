@@ -13,6 +13,8 @@
 // md_mp3_decode: md_file_buf/md_file_len -> PCM16 interleaved
 // em md_pcm_buf; preenche md_aud_rate/ch/bits/frames/ptr/fmt
 // (=3) e md_mp3_bitrate (media kbps). -> w0=0 ok, -1 falha.
+// md_mp3_decode_buf: x0=buf w1=len, igual (fase 7: amostras
+// MP3 do MP4 juntas em buffer proprio, sem tocar md_file_buf).
 // Trunca no teto do buffer PCM (MD_PCM_CAP frames por canal
 // em estereo; o dobro em mono).
 // ============================================================
@@ -1459,14 +1461,19 @@ mp3_synth_sum:
 // Registos: x19=pos x20=fim w21=frames saida w22=canais
 // w23=taxa w24=soma bitrates w25=n frames audio w26=cap
 md_mp3_decode:
+    GP      x0, md_file_buf
+    GV      w1, md_file_len
+    b       md_mp3_decode_buf
+md_mp3_decode_buf:
     stp     x19, x20, [sp, #-112]!
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
-    GP      x19, md_file_buf
-    GV      w0, md_file_len
+    mov     x19, x0
+    SV      mp3_src_buf, x0
+    mov     w0, w1
     add     x20, x19, w0, uxtw     // fim
     // ID3v2?
     cmp     w0, #10
@@ -1497,7 +1504,7 @@ md_mp3_decode:
     add     x19, x19, x0
     add     x19, x19, #10
     // rodape ID3v2 (flag 0x10 no byte 5)?
-    GP      x0, md_file_buf
+    GV      x0, mp3_src_buf
     ldrb    w0, [x0, #5]
     tst     w0, #0x10
     b.eq    mp3_dec_init
@@ -1929,6 +1936,7 @@ mp3_clamp_lo: .float -32768.0
 
 .section .bss,"aw",@nobits
 .align 3
+mp3_src_buf: .space 8
 mp3_bs_base: .space 8
 mp3_bs_pos: .space 4
 mp3_hdr_ver: .space 4
