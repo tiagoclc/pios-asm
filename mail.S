@@ -206,10 +206,12 @@ mail_prefix_ci:
 mail_set_status:
     stp     x29, x30, [sp, #-16]!
     mov     x1, x0
-    ldr     x0, =mail_status_buf
+    adrp    x0, mail_status_buf
+    add     x0, x0, :lo12:mail_status_buf
     mov     w2, #96
     bl      mail_strcpy
-    ldr     x0, =mail_dirty
+    adrp    x0, mail_dirty
+    add     x0, x0, :lo12:mail_dirty
     mov     w1, #1
     str     w1, [x0]
     ldp     x29, x30, [sp], #16
@@ -222,9 +224,11 @@ mail_set_status_num:
     mov     x19, x0
     mov     w20, w1
     bl      mail_set_status
-    ldr     x0, =mail_status_buf
+    adrp    x0, mail_status_buf
+    add     x0, x0, :lo12:mail_status_buf
     bl      mail_strlen
-    ldr     x19, =mail_status_buf
+    adrp    x19, mail_status_buf
+    add     x19, x19, :lo12:mail_status_buf
     add     x19, x19, w0, uxtw        // fim
     // converter w20 (ate 10 digitos) invertido em pilha
     sub     sp, sp, #16
@@ -257,7 +261,8 @@ mail_set_status_num:
 // ---------- fila de envio (ponto de extensao TLS) ----------
 // mail_q_mem: x0=ptr w1=len -> w0=aceites na fila
 mail_q_mem:
-    ldr     x2, =mail_outq_len
+    adrp    x2, mail_outq_len
+    add     x2, x2, :lo12:mail_outq_len
     ldr     w3, [x2]
     mov     w4, #8192
     sub     w4, w4, w3
@@ -266,7 +271,8 @@ mail_q_mem:
     mov     w1, w4
 1:  cmp     w1, #0
     b.le    3f
-    ldr     x2, =mail_outq
+    adrp    x2, mail_outq
+    add     x2, x2, :lo12:mail_outq
     add     x2, x2, w3, uxtw
     mov     w4, #0
 2:  cmp     w4, w1
@@ -275,7 +281,8 @@ mail_q_mem:
     strb    w5, [x2, x4]
     add     w4, w4, #1
     b       2b
-4:  ldr     x2, =mail_outq_len
+4:  adrp    x2, mail_outq_len
+    add     x2, x2, :lo12:mail_outq_len
     ldr     w3, [x2]
     add     w3, w3, w1
     str     w3, [x2]
@@ -314,24 +321,30 @@ mail_q_flush:
     // sessao terminada a meio do tick: a fila e da sessao
     // anterior (pode ter senha); descartar, nunca escoar
     // pela camada errada
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     ldr     w0, [x0]
     cbnz    w0, 1f
-    ldr     x0, =mail_outq_len
+    adrp    x0, mail_outq_len
+    add     x0, x0, :lo12:mail_outq_len
     str     wzr, [x0]
     b       9f
-1:  ldr     x0, =mail_outq_len
+1:  adrp    x0, mail_outq_len
+    add     x0, x0, :lo12:mail_outq_len
     ldr     w19, [x0]
     cbz     w19, 9f
-    ldr     x0, =mail_outq
+    adrp    x0, mail_outq
+    add     x0, x0, :lo12:mail_outq
     mov     w1, w19
-    ldr     x2, =mail_tls_active
+    adrp    x2, mail_tls_active
+    add     x2, x2, :lo12:mail_tls_active
     ldr     w2, [x2]
     cbz     w2, 1f
     bl      tls_send
     cmp     w0, #0
     b.ge    2f
-    ldr     x0, =mail_tls_io_err
+    adrp    x0, mail_tls_io_err
+    add     x0, x0, :lo12:mail_tls_io_err
     mov     w1, #1
     str     w1, [x0]                  // tick termina a sessao
     b       9f
@@ -339,15 +352,18 @@ mail_q_flush:
 2:  cbz     w0, 9f
     mov     w20, w0                   // enviados
     sub     w19, w19, w20
-    ldr     x0, =mail_outq_len
+    adrp    x0, mail_outq_len
+    add     x0, x0, :lo12:mail_outq_len
     str     w19, [x0]
     cbz     w19, 3f
-    ldr     x0, =mail_outq
+    adrp    x0, mail_outq
+    add     x0, x0, :lo12:mail_outq
     add     x1, x0, w20, uxtw
     mov     w2, w19
     bl      net_memcpy                // sobreposto p/ a frente
 3:  // apagar os bytes ja enviados (podem ter a senha)
-    ldr     x0, =mail_outq
+    adrp    x0, mail_outq
+    add     x0, x0, :lo12:mail_outq
     add     x0, x0, w19, uxtw
     mov     w1, #0
     mov     w2, w20
@@ -361,7 +377,8 @@ mail_q_flush:
 //         4 user 5 pass 6 from 7 chat_ip 8 chat_port 9 nick
 // mail_cfg_field: w0=indice -> x0=ptr (64 bytes)
 mail_cfg_field:
-    ldr     x1, =mail_cfg_fields
+    adrp    x1, mail_cfg_fields
+    add     x1, x1, :lo12:mail_cfg_fields
     lsl     w0, w0, #6                // 64 bytes por campo
     add     x0, x1, w0, uxtw
     ret
@@ -379,22 +396,26 @@ mail_cfg_defaults:
     b       1b
 2:  mov     w0, #1
     bl      mail_cfg_field
-    ldr     x1, =mail_str_25
+    adrp    x1, mail_str_25
+    add     x1, x1, :lo12:mail_str_25
     mov     w2, #64
     bl      mail_strcpy
     mov     w0, #3
     bl      mail_cfg_field
-    ldr     x1, =mail_str_110
+    adrp    x1, mail_str_110
+    add     x1, x1, :lo12:mail_str_110
     mov     w2, #64
     bl      mail_strcpy
     mov     w0, #8
     bl      mail_cfg_field
-    ldr     x1, =mail_str_7777
+    adrp    x1, mail_str_7777
+    add     x1, x1, :lo12:mail_str_7777
     mov     w2, #64
     bl      mail_strcpy
     mov     w0, #9
     bl      mail_cfg_field
-    ldr     x1, =mail_str_pios
+    adrp    x1, mail_str_pios
+    add     x1, x1, :lo12:mail_str_pios
     mov     w2, #64
     bl      mail_strcpy
     ldr     x30, [sp, #16]
@@ -408,13 +429,16 @@ mail_cfg_load:
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
     bl      mail_cfg_defaults
-    ldr     x0, =mail_str_cfgname
-    ldr     x1, =mail_cfg_file_buf
+    adrp    x0, mail_str_cfgname
+    add     x0, x0, :lo12:mail_str_cfgname
+    adrp    x1, mail_cfg_file_buf
+    add     x1, x1, :lo12:mail_cfg_file_buf
     mov     w2, #1023
     bl      fs_read_file
     cmp     w0, #0
     b.le    mail_cfg_load_none
-    ldr     x20, =mail_cfg_file_buf
+    adrp    x20, mail_cfg_file_buf
+    add     x20, x20, :lo12:mail_cfg_file_buf
     strb    wzr, [x20, w0, uxtw]
     mov     x21, x20                  // cursor (inicio linha)
 mail_cfg_line_loop:
@@ -446,7 +470,8 @@ mail_cfg_line_loop:
     mov     w19, #0                   // campo candidato
 6:  cmp     w19, #MAIL_CFG_FIELDS
     b.ge    mail_cfg_next_line
-    ldr     x0, =mail_cfg_keys
+    adrp    x0, mail_cfg_keys
+    add     x0, x0, :lo12:mail_cfg_keys
     ldr     x1, [x0, w19, uxtw #3]
     mov     x0, x21
     bl      mail_streq
@@ -470,11 +495,13 @@ mail_cfg_next_line:
 9:  add     x21, x21, #1
     b       8b
 mail_cfg_load_ok:
-    ldr     x0, =mail_str_cfg_loaded
+    adrp    x0, mail_str_cfg_loaded
+    add     x0, x0, :lo12:mail_str_cfg_loaded
     bl      mail_set_status
     b       mail_cfg_load_ret
 mail_cfg_load_none:
-    ldr     x0, =mail_str_cfg_none
+    adrp    x0, mail_str_cfg_none
+    add     x0, x0, :lo12:mail_str_cfg_none
     bl      mail_set_status
 mail_cfg_load_ret:
     ldr     x30, [sp, #48]
@@ -488,12 +515,14 @@ mail_cfg_save:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x19, =mail_cfg_file_buf
+    adrp    x19, mail_cfg_file_buf
+    add     x19, x19, :lo12:mail_cfg_file_buf
     mov     w20, #0                   // comprimento
     mov     w21, #0                   // campo
 1:  cmp     w21, #MAIL_CFG_FIELDS
     b.ge    4f
-    ldr     x0, =mail_cfg_keys
+    adrp    x0, mail_cfg_keys
+    add     x0, x0, :lo12:mail_cfg_keys
     ldr     x22, [x0, w21, uxtw #3]   // chave
     mov     x0, x22
     bl      mail_strlen
@@ -519,16 +548,19 @@ mail_cfg_save:
     add     w20, w20, #1
     add     w21, w21, #1
     b       1b
-4:  ldr     x0, =mail_str_cfgname
+4:  adrp    x0, mail_str_cfgname
+    add     x0, x0, :lo12:mail_str_cfgname
     mov     x1, x19
     mov     w2, w20
     bl      fs_write_file
     cbnz    w0, 5f
-    ldr     x0, =mail_str_cfg_saved
+    adrp    x0, mail_str_cfg_saved
+    add     x0, x0, :lo12:mail_str_cfg_saved
     bl      mail_set_status
     mov     w0, #0
     b       6f
-5:  ldr     x0, =mail_str_cfg_save_err
+5:  adrp    x0, mail_str_cfg_save_err
+    add     x0, x0, :lo12:mail_str_cfg_save_err
     bl      mail_set_status
     mov     w0, #1
 6:  ldr     x30, [sp, #32]
@@ -539,15 +571,18 @@ mail_cfg_save:
 // mail_ensure_init: carrega config uma vez
 mail_ensure_init:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =mail_inited
+    adrp    x0, mail_inited
+    add     x0, x0, :lo12:mail_inited
     ldr     w0, [x0]
     cbnz    w0, 1f
-    ldr     x0, =mail_inited
+    adrp    x0, mail_inited
+    add     x0, x0, :lo12:mail_inited
     mov     w1, #1
     str     w1, [x0]
     bl      mail_cfg_load
     bl      mail_db_open
-    ldr     x0, =mail_db_n
+    adrp    x0, mail_db_n
+    add     x0, x0, :lo12:mail_db_n
     ldr     w0, [x0]
     cbnz    w0, 1f
     bl      mail_db_import_scan
@@ -559,9 +594,10 @@ mail_ensure_init:
 mail_sess_arm:
     stp     x29, x30, [sp, #-16]!
     bl      net_now_ms
-    ldr     x1, =10000
+    movz    x1, #10000
     add     x0, x0, x1
-    ldr     x1, =mail_sess_deadline
+    adrp    x1, mail_sess_deadline
+    add     x1, x1, :lo12:mail_sess_deadline
     str     x0, [x1]
     ldp     x29, x30, [sp], #16
     ret
@@ -571,7 +607,8 @@ mail_sess_fail:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     x19, x0
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     ldr     w0, [x0]
     cmp     w0, #MAIL_SESS_CHAT
     b.ne    1f
@@ -579,11 +616,14 @@ mail_sess_fail:
     bl      mail_chat_add_line
 1:  mov     x0, x19
     bl      mail_set_status
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     str     wzr, [x0]
-    ldr     x0, =mail_outq_len
+    adrp    x0, mail_outq_len
+    add     x0, x0, :lo12:mail_outq_len
     str     wzr, [x0]
-    ldr     x0, =mail_send_active
+    adrp    x0, mail_send_active
+    add     x0, x0, :lo12:mail_send_active
     str     wzr, [x0]
     bl      mail_abort_conn
     bl      mail_tls_reset
@@ -595,14 +635,18 @@ mail_sess_fail:
 // mensagem de estado atual (x0 ignorado)
 mail_sess_fail_keep_status:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     str     wzr, [x0]
-    ldr     x0, =mail_outq_len
+    adrp    x0, mail_outq_len
+    add     x0, x0, :lo12:mail_outq_len
     str     wzr, [x0]
-    ldr     x0, =mail_send_active
+    adrp    x0, mail_send_active
+    add     x0, x0, :lo12:mail_send_active
     str     wzr, [x0]
     bl      mail_abort_conn
-    ldr     x0, =mail_dirty
+    adrp    x0, mail_dirty
+    add     x0, x0, :lo12:mail_dirty
     mov     w1, #1
     str     w1, [x0]
     ldp     x19, x30, [sp], #16
@@ -610,13 +654,17 @@ mail_sess_fail_keep_status:
 
 // mail_tls_reset: limpa flags da conexao segura
 mail_tls_reset:
-    ldr     x0, =mail_tls_active
+    adrp    x0, mail_tls_active
+    add     x0, x0, :lo12:mail_tls_active
     str     wzr, [x0]
-    ldr     x0, =mail_tls_pending
+    adrp    x0, mail_tls_pending
+    add     x0, x0, :lo12:mail_tls_pending
     str     wzr, [x0]
-    ldr     x0, =mail_tls_io_err
+    adrp    x0, mail_tls_io_err
+    add     x0, x0, :lo12:mail_tls_io_err
     str     wzr, [x0]
-    ldr     x0, =mail_tls_upgraded
+    adrp    x0, mail_tls_upgraded
+    add     x0, x0, :lo12:mail_tls_upgraded
     str     wzr, [x0]
     ret
 
@@ -624,7 +672,8 @@ mail_tls_reset:
 // TCP por baixo; sem TLS e o fecho TCP de sempre
 mail_close_conn:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =mail_tls_active
+    adrp    x0, mail_tls_active
+    add     x0, x0, :lo12:mail_tls_active
     ldr     w0, [x0]
     cbz     w0, 1f
     bl      tls_close
@@ -635,7 +684,8 @@ mail_close_conn:
     ret
 mail_abort_conn:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =mail_tls_active
+    adrp    x0, mail_tls_active
+    add     x0, x0, :lo12:mail_tls_active
     ldr     w0, [x0]
     cbz     w0, 1f
     bl      tls_close
@@ -662,7 +712,8 @@ mail_tls_error_msg:
     b.eq    6f                        // prazo
     cmp     w0, #-15
     b.eq    9f                        // servidor invalido
-    ldr     x0, =mail_str_tls_fail
+    adrp    x0, mail_str_tls_fail
+    add     x0, x0, :lo12:mail_str_tls_fail
     b       mail_tls_msg_ret
 mail_tls_msg_cert:
     bl      tls_last_x509_error
@@ -672,19 +723,26 @@ mail_tls_msg_cert:
     b.eq    1f
     cmp     w0, #-5
     b.eq    2f
-3:  ldr     x0, =mail_str_cert_confianca
+3:  adrp    x0, mail_str_cert_confianca
+    add     x0, x0, :lo12:mail_str_cert_confianca
     b       mail_tls_msg_ret
-1:  ldr     x0, =mail_str_cert_validade
+1:  adrp    x0, mail_str_cert_validade
+    add     x0, x0, :lo12:mail_str_cert_validade
     b       mail_tls_msg_ret
-2:  ldr     x0, =mail_str_cert_nome
+2:  adrp    x0, mail_str_cert_nome
+    add     x0, x0, :lo12:mail_str_cert_nome
     b       mail_tls_msg_ret
-4:  ldr     x0, =mail_str_conn_refused
+4:  adrp    x0, mail_str_conn_refused
+    add     x0, x0, :lo12:mail_str_conn_refused
     b       mail_tls_msg_ret
-6:  ldr     x0, =mail_str_conn_timeout
+6:  adrp    x0, mail_str_conn_timeout
+    add     x0, x0, :lo12:mail_str_conn_timeout
     b       mail_tls_msg_ret
-8:  ldr     x0, =mail_str_clock_fail
+8:  adrp    x0, mail_str_clock_fail
+    add     x0, x0, :lo12:mail_str_clock_fail
     b       mail_tls_msg_ret
-9:  ldr     x0, =mail_str_cfg_bad_host
+9:  adrp    x0, mail_str_cfg_bad_host
+    add     x0, x0, :lo12:mail_str_cfg_bad_host
 mail_tls_msg_ret:
     ldp     x19, x30, [sp], #16
     ret
@@ -707,7 +765,8 @@ mail_tls_fail_status:
 // Chamado antes de cada tls_connect/tls_upgrade do e-mail;
 // o https (.pia) repoe "http/1.1" antes do seu connect.
 mail_tls_no_alpn:
-    ldr     x0, =mail_str_empty
+    adrp    x0, mail_str_empty
+    add     x0, x0, :lo12:mail_str_empty
     mov     x1, #0
     b       tls_set_alpn        // cauda: w0=0
 
@@ -719,51 +778,64 @@ mail_tls_no_alpn:
 mail_tls_upgrade_now:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =mail_str_tls_connecting
+    adrp    x0, mail_str_tls_connecting
+    add     x0, x0, :lo12:mail_str_tls_connecting
     bl      mail_set_status
 1:  bl      mail_q_flush
-    ldr     x0, =mail_outq_len
+    adrp    x0, mail_outq_len
+    add     x0, x0, :lo12:mail_outq_len
     ldr     w0, [x0]
     cbz     w0, 2f
     bl      net_poll
     bl      net_now_ms
-    ldr     x1, =mail_sess_deadline
+    adrp    x1, mail_sess_deadline
+    add     x1, x1, :lo12:mail_sess_deadline
     ldr     x1, [x1]
     cmp     x0, x1
     b.lt    1b
-    ldr     x0, =mail_str_conn_timeout
+    adrp    x0, mail_str_conn_timeout
+    add     x0, x0, :lo12:mail_str_conn_timeout
     bl      mail_set_status
     mov     w0, #1
     b       9f
-2:  ldr     x0, =mail_rx_len
+2:  adrp    x0, mail_rx_len
+    add     x0, x0, :lo12:mail_rx_len
     ldr     w0, [x0]
     cbnz    w0, 3f
-    ldr     x0, =tcp_rx_count
+    adrp    x0, tcp_rx_count
+    add     x0, x0, :lo12:tcp_rx_count
     ldr     w0, [x0]
     cbz     w0, 4f
-3:  ldr     x0, =mail_str_tls_fail
+3:  adrp    x0, mail_str_tls_fail
+    add     x0, x0, :lo12:mail_str_tls_fail
     bl      mail_set_status
     mov     w0, #1
     b       9f
 4:  bl      mail_tls_no_alpn
-    ldr     x0, =mail_sess_host
+    adrp    x0, mail_sess_host
+    add     x0, x0, :lo12:mail_sess_host
     bl      mail_strlen
     mov     w1, w0
-    ldr     x0, =mail_sess_host
+    adrp    x0, mail_sess_host
+    add     x0, x0, :lo12:mail_sess_host
     bl      tls_upgrade
     cbz     w0, 5f
     bl      mail_tls_fail_status
     mov     w0, #1
     b       9f
-5:  ldr     x0, =mail_tls_active
+5:  adrp    x0, mail_tls_active
+    add     x0, x0, :lo12:mail_tls_active
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =mail_tls_pending
+    adrp    x0, mail_tls_pending
+    add     x0, x0, :lo12:mail_tls_pending
     str     wzr, [x0]
-    ldr     x0, =mail_tls_upgraded
+    adrp    x0, mail_tls_upgraded
+    add     x0, x0, :lo12:mail_tls_upgraded
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =mail_rx_len
+    adrp    x0, mail_rx_len
+    add     x0, x0, :lo12:mail_rx_len
     str     wzr, [x0]
     bl      mail_sess_arm
     mov     w0, #0
@@ -807,7 +879,8 @@ mail_q_b64:
     stp     x23, x30, [sp, #32]
     mov     x19, x0
     mov     w20, w1
-    ldr     x21, =mail_auth_buf
+    adrp    x21, mail_auth_buf
+    add     x21, x21, :lo12:mail_auth_buf
     mov     w22, #0                   // lidos
     mov     w23, #0                   // escritos
 1:  cmp     w22, w20
@@ -850,7 +923,8 @@ mail_q_b64:
     ldr     w1, [sp, #52]
     lsr     w1, w1, w2
     and     w1, w1, #63
-    ldr     x0, =mail_b64_alphabet
+    adrp    x0, mail_b64_alphabet
+    add     x0, x0, :lo12:mail_b64_alphabet
     ldrb    w1, [x0, x1]
     strb    w1, [x21, x23]
 10: add     w23, w23, #1
@@ -888,10 +962,12 @@ mail_cfg_ip_port:
     mov     w0, w19
     bl      mail_cfg_field
     mov     x1, x0
-    ldr     x0, =mail_sess_host
+    adrp    x0, mail_sess_host
+    add     x0, x0, :lo12:mail_sess_host
     mov     w2, #64
     bl      mail_strcpy
-    ldr     x0, =mail_sess_host
+    adrp    x0, mail_sess_host
+    add     x0, x0, :lo12:mail_sess_host
     ldrb    w1, [x0]
     cbz     w1, 9f
     // sem espacos/controlos no servidor
@@ -910,13 +986,16 @@ mail_cfg_ip_port:
     cbz     w2, 9f
     cmp     w0, #0
     b.le    9f
-    ldr     w1, =65535
+    movz    w1, #65535
     cmp     w0, w1
     b.gt    9f
-    ldr     x1, =mail_sess_port
+    adrp    x1, mail_sess_port
+    add     x1, x1, :lo12:mail_sess_port
     str     w0, [x1]
-    ldr     x0, =mail_sess_host
-    ldr     x1, =mail_sess_ip
+    adrp    x0, mail_sess_host
+    add     x0, x0, :lo12:mail_sess_host
+    adrp    x1, mail_sess_ip
+    add     x1, x1, :lo12:mail_sess_ip
     bl      net_resolve               // IP literal ou DNS
     cbz     w0, 8f
     cmp     w0, #2
@@ -945,9 +1024,11 @@ mail_cfg_fail_status:
     b.eq    2f
     mov     x0, x19
     b       3f
-1:  ldr     x0, =mail_str_dns_fail
+1:  adrp    x0, mail_str_dns_fail
+    add     x0, x0, :lo12:mail_str_dns_fail
     b       3f
-2:  ldr     x0, =mail_str_no_net
+2:  adrp    x0, mail_str_no_net
+    add     x0, x0, :lo12:mail_str_no_net
 3:  bl      mail_set_status
     ldp     x19, x30, [sp], #16
     ret
@@ -963,24 +1044,32 @@ mail_sess_begin:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     w19, w0
-    ldr     x0, =mail_outq_len
+    adrp    x0, mail_outq_len
+    add     x0, x0, :lo12:mail_outq_len
     str     wzr, [x0]
-    ldr     x0, =mail_rx_len
+    adrp    x0, mail_rx_len
+    add     x0, x0, :lo12:mail_rx_len
     str     wzr, [x0]
-    ldr     x0, =mail_rx_raw
+    adrp    x0, mail_rx_raw
+    add     x0, x0, :lo12:mail_rx_raw
     str     wzr, [x0]
-    ldr     x0, =mail_send_active
+    adrp    x0, mail_send_active
+    add     x0, x0, :lo12:mail_send_active
     str     wzr, [x0]
-    ldr     x0, =mail_imap_literal
+    adrp    x0, mail_imap_literal
+    add     x0, x0, :lo12:mail_imap_literal
     str     wzr, [x0]
-    ldr     x0, =mail_smtp_cap_starttls
+    adrp    x0, mail_smtp_cap_starttls
+    add     x0, x0, :lo12:mail_smtp_cap_starttls
     str     wzr, [x0]
-    ldr     x0, =mail_smtp_cap_auth
+    adrp    x0, mail_smtp_cap_auth
+    add     x0, x0, :lo12:mail_smtp_cap_auth
     str     wzr, [x0]
     bl      mail_tls_reset
     // decidir modo: w20=0 simples 1 TLS ja 2 STARTTLS
     mov     w20, #0
-    ldr     x0, =mail_sess_port
+    adrp    x0, mail_sess_port
+    add     x0, x0, :lo12:mail_sess_port
     ldr     w0, [x0]
     cmp     w19, #MAIL_SESS_SMTP
     b.ne    1f
@@ -1003,80 +1092,103 @@ mail_sess_begin:
     cmp     w0, #995
     b.ne    mail_begin_tcp
 mail_begin_tls:
+    bl      bnet_close
     mov     w20, #1
-    ldr     x0, =mail_str_tls_connecting
+    adrp    x0, mail_str_tls_connecting
+    add     x0, x0, :lo12:mail_str_tls_connecting
     bl      mail_set_status
     bl      mail_tls_no_alpn
-    ldr     x0, =mail_sess_host
+    adrp    x0, mail_sess_host
+    add     x0, x0, :lo12:mail_sess_host
     bl      mail_strlen
     mov     x3, x0
-    ldr     x0, =mail_sess_ip
-    ldr     x1, =mail_sess_port
+    adrp    x0, mail_sess_ip
+    add     x0, x0, :lo12:mail_sess_ip
+    adrp    x1, mail_sess_port
+    add     x1, x1, :lo12:mail_sess_port
     ldr     w1, [x1]
-    ldr     x2, =mail_sess_host
+    adrp    x2, mail_sess_host
+    add     x2, x2, :lo12:mail_sess_host
     bl      tls_connect
     cbz     w0, mail_begin_tls_ok
     bl      mail_tls_fail_status      // certificado etc.
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     str     wzr, [x0]
     mov     w0, #1
     b       9f
 mail_begin_tls_ok:
-    ldr     x0, =mail_tls_active
+    adrp    x0, mail_tls_active
+    add     x0, x0, :lo12:mail_tls_active
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     str     w19, [x0]
-    ldr     x0, =mail_sess_step
+    adrp    x0, mail_sess_step
+    add     x0, x0, :lo12:mail_sess_step
     mov     w1, #1                    // a espera da saudacao
     str     w1, [x0]
     bl      mail_sess_arm
-    ldr     x0, =mail_str_tls_connected
+    adrp    x0, mail_str_tls_connected
+    add     x0, x0, :lo12:mail_str_tls_connected
     bl      mail_set_status
     mov     w0, #0
     b       9f
 mail_begin_tcp:
+    bl      bnet_close
     cmp     w20, #2
     b.ne    1f
-    ldr     x0, =mail_tls_pending
+    adrp    x0, mail_tls_pending
+    add     x0, x0, :lo12:mail_tls_pending
     mov     w1, #1
     str     w1, [x0]
-1:  ldr     x0, =mail_sess_ip
-    ldr     x1, =mail_sess_port
+1:  adrp    x0, mail_sess_ip
+    add     x0, x0, :lo12:mail_sess_ip
+    adrp    x1, mail_sess_port
+    add     x1, x1, :lo12:mail_sess_port
     ldr     w1, [x1]
     bl      tcp_connect
     cmp     w0, #1
     b.ne    1f
     // ligacao anterior ainda a fechar (FIN_WAIT): abortar e
     // tentar outra vez, senao trocar chat<->email falha
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     ldr     w0, [x0]
     cmp     w0, #3
     b.ne    3f
     bl      tcp_abort
-    ldr     x0, =mail_sess_ip
-    ldr     x1, =mail_sess_port
+    adrp    x0, mail_sess_ip
+    add     x0, x0, :lo12:mail_sess_ip
+    adrp    x1, mail_sess_port
+    add     x1, x1, :lo12:mail_sess_port
     ldr     w1, [x1]
     bl      tcp_connect
 1:  cmp     w0, #2
     b.eq    2f
     cbnz    w0, 3f
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     str     w19, [x0]
-    ldr     x0, =mail_sess_step
+    adrp    x0, mail_sess_step
+    add     x0, x0, :lo12:mail_sess_step
     str     wzr, [x0]                 // passo 0 = a ligar
     bl      mail_sess_arm
-    ldr     x0, =mail_str_connecting
+    adrp    x0, mail_str_connecting
+    add     x0, x0, :lo12:mail_str_connecting
     bl      mail_set_status
     mov     w0, #0
     b       9f
 2:  bl      mail_tls_reset
-    ldr     x0, =mail_str_no_net
+    adrp    x0, mail_str_no_net
+    add     x0, x0, :lo12:mail_str_no_net
     bl      mail_set_status
     mov     w0, #1
     b       9f
 3:  bl      mail_tls_reset
-    ldr     x0, =mail_str_busy
+    adrp    x0, mail_str_busy
+    add     x0, x0, :lo12:mail_str_busy
     bl      mail_set_status
     mov     w0, #1
 9:  ldr     x30, [sp, #16]
@@ -1088,7 +1200,8 @@ mail_begin_tcp:
 mail_start_pop:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     ldr     w0, [x0]
     cmp     w0, #MAIL_SESS_POP
     b.eq    9f
@@ -1107,7 +1220,8 @@ mail_start_pop:
     bl      mail_cfg_field
     ldrb    w0, [x0]
     cbz     w0, 6f
-    ldr     x0, =mail_sess_port
+    adrp    x0, mail_sess_port
+    add     x0, x0, :lo12:mail_sess_port
     ldr     w0, [x0]
     cmp     w0, #993
     b.eq    5f
@@ -1119,13 +1233,16 @@ mail_start_pop:
 4:  mov     w0, #MAIL_SESS_POP
     bl      mail_sess_begin
     b       9f
-6:  ldr     x0, =mail_str_cfg_bad_pop
+6:  adrp    x0, mail_str_cfg_bad_pop
+    add     x0, x0, :lo12:mail_str_cfg_bad_pop
     bl      mail_set_status
     b       9f
-7:  ldr     x1, =mail_str_cfg_bad_pop
+7:  adrp    x1, mail_str_cfg_bad_pop
+    add     x1, x1, :lo12:mail_str_cfg_bad_pop
     bl      mail_cfg_fail_status
     b       9f
-8:  ldr     x0, =mail_str_busy
+8:  adrp    x0, mail_str_busy
+    add     x0, x0, :lo12:mail_str_busy
     bl      mail_set_status
 9:  ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
@@ -1135,7 +1252,8 @@ mail_start_pop:
 mail_start_smtp:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     ldr     w0, [x0]
     cmp     w0, #MAIL_SESS_SMTP
     b.eq    9f
@@ -1146,7 +1264,8 @@ mail_start_smtp:
     cmp     w0, #MAIL_SESS_CHAT
     b.ne    1f
     bl      mail_chat_disconnect
-1:  ldr     x0, =mail_cmp_to
+1:  adrp    x0, mail_cmp_to
+    add     x0, x0, :lo12:mail_cmp_to
     ldrb    w0, [x0]
     cbz    w0, 6f
     mov     w0, #0                    // smtp_ip
@@ -1164,16 +1283,20 @@ mail_start_smtp:
 2:  mov     w0, #MAIL_SESS_SMTP
     bl      mail_sess_begin
     b       9f
-6:  ldr     x0, =mail_str_no_to
+6:  adrp    x0, mail_str_no_to
+    add     x0, x0, :lo12:mail_str_no_to
     bl      mail_set_status
     b       9f
-5:  ldr     x1, =mail_str_cfg_bad_smtp
+5:  adrp    x1, mail_str_cfg_bad_smtp
+    add     x1, x1, :lo12:mail_str_cfg_bad_smtp
     bl      mail_cfg_fail_status
     b       9f
-7:  ldr     x0, =mail_str_cfg_bad_smtp
+7:  adrp    x0, mail_str_cfg_bad_smtp
+    add     x0, x0, :lo12:mail_str_cfg_bad_smtp
     bl      mail_set_status
     b       9f
-8:  ldr     x0, =mail_str_busy
+8:  adrp    x0, mail_str_busy
+    add     x0, x0, :lo12:mail_str_busy
     bl      mail_set_status
     ldr     x30, [sp, #16]
 9:  ldr     x30, [sp, #16]
@@ -1183,18 +1306,23 @@ mail_start_smtp:
 // mail_chat_disconnect: fecha chat com aviso no historico
 mail_chat_disconnect:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     ldr     w0, [x0]
     cmp     w0, #MAIL_SESS_CHAT
     b.ne    1f
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     str     wzr, [x0]
-    ldr     x0, =mail_outq_len
+    adrp    x0, mail_outq_len
+    add     x0, x0, :lo12:mail_outq_len
     str     wzr, [x0]
     bl      mail_close_conn
-    ldr     x0, =mail_str_chat_off
+    adrp    x0, mail_str_chat_off
+    add     x0, x0, :lo12:mail_str_chat_off
     bl      mail_chat_add_line
-    ldr     x0, =mail_str_chat_off
+    adrp    x0, mail_str_chat_off
+    add     x0, x0, :lo12:mail_str_chat_off
     bl      mail_set_status
 1:  ldp     x29, x30, [sp], #16
     ret
@@ -1203,7 +1331,8 @@ mail_chat_disconnect:
 mail_start_chat:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     ldr     w0, [x0]
     cmp     w0, #MAIL_SESS_CHAT
     b.eq    9f
@@ -1215,15 +1344,19 @@ mail_start_chat:
     mov     w0, #MAIL_SESS_CHAT
     bl      mail_sess_begin
     cbz     w0, 9f
-    ldr     x0, =mail_str_chat_fail
+    adrp    x0, mail_str_chat_fail
+    add     x0, x0, :lo12:mail_str_chat_fail
     bl      mail_chat_add_line
     b       9f
-7:  ldr     x1, =mail_str_cfg_bad_chat
+7:  adrp    x1, mail_str_cfg_bad_chat
+    add     x1, x1, :lo12:mail_str_cfg_bad_chat
     bl      mail_cfg_fail_status
-    ldr     x0, =mail_status_buf
+    adrp    x0, mail_status_buf
+    add     x0, x0, :lo12:mail_status_buf
     bl      mail_chat_add_line
     b       9f
-8:  ldr     x0, =mail_str_busy_email
+8:  adrp    x0, mail_str_busy_email
+    add     x0, x0, :lo12:mail_str_busy_email
     bl      mail_set_status
     ldr     x30, [sp, #16]
 9:  ldr     x30, [sp, #16]
@@ -1235,17 +1368,20 @@ mail_chat_add_line:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     x19, x0
-    ldr     x0, =mail_chat_count
+    adrp    x0, mail_chat_count
+    add     x0, x0, :lo12:mail_chat_count
     ldr     w20, [x0]
     cmp     w20, #24
     b.lt    1f
     // cheio: deslocar tudo uma linha p/ cima
-    ldr     x0, =mail_chat_hist
+    adrp    x0, mail_chat_hist
+    add     x0, x0, :lo12:mail_chat_hist
     add     x1, x0, #100
     mov     w2, #(23 * 100)
     bl      net_memcpy
     mov     w20, #23
-1:  ldr     x0, =mail_chat_hist
+1:  adrp    x0, mail_chat_hist
+    add     x0, x0, :lo12:mail_chat_hist
     mov     w1, #100
     mul     w1, w20, w1
     add     x0, x0, w1, uxtw
@@ -1253,9 +1389,11 @@ mail_chat_add_line:
     mov     w2, #100
     bl      mail_strcpy
     add     w20, w20, #1
-    ldr     x0, =mail_chat_count
+    adrp    x0, mail_chat_count
+    add     x0, x0, :lo12:mail_chat_count
     str     w20, [x0]
-    ldr     x0, =mail_dirty
+    adrp    x0, mail_dirty
+    add     x0, x0, :lo12:mail_dirty
     mov     w1, #1
     str     w1, [x0]
     ldr     x30, [sp, #16]
@@ -1272,9 +1410,11 @@ mail_pump:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     mov     w21, #0                   // total lido
-1:  ldr     x0, =mail_rx_tmp
+1:  adrp    x0, mail_rx_tmp
+    add     x0, x0, :lo12:mail_rx_tmp
     mov     w1, #256
-    ldr     x2, =mail_tls_active
+    adrp    x2, mail_tls_active
+    add     x2, x2, :lo12:mail_tls_active
     ldr     w2, [x2]
     cbz     w2, mail_pump_tcp
     bl      tls_recv                  // 0 nenhum, -1 fechado/erro
@@ -1283,12 +1423,14 @@ mail_pump:
     b.eq    9f
     bl      tls_last_error
     cbnz    w0, mail_pump_tls_err     // truncado/erro, nao EOF
-    ldr     x0, =tcp_eof              // fecho limpo do TLS
+    adrp    x0, tcp_eof
+    add     x0, x0, :lo12:tcp_eof              // fecho limpo do TLS
     mov     w1, #1
     str     w1, [x0]
     b       9f
 mail_pump_tls_err:
-    ldr     x0, =mail_tls_io_err
+    adrp    x0, mail_tls_io_err
+    add     x0, x0, :lo12:mail_tls_io_err
     mov     w1, #1
     str     w1, [x0]
     b       9f
@@ -1301,10 +1443,12 @@ mail_pump_got:
     mov     w20, #0                   // i
 2:  cmp     w20, w19
     b.ge    1b
-    ldr     x0, =mail_rx_tmp
+    adrp    x0, mail_rx_tmp
+    add     x0, x0, :lo12:mail_rx_tmp
     ldrb    w1, [x0, x20]
     add     w20, w20, #1
-    ldr     x0, =mail_rx_raw
+    adrp    x0, mail_rx_raw
+    add     x0, x0, :lo12:mail_rx_raw
     ldr     w2, [x0]
     add     w2, w2, #1
     str     w2, [x0]
@@ -1312,43 +1456,52 @@ mail_pump_got:
     b.eq    3f
     cmp     w1, #'\r'
     b.eq    2b
-    ldr     x0, =mail_rx_len
+    adrp    x0, mail_rx_len
+    add     x0, x0, :lo12:mail_rx_len
     ldr     w2, [x0]
-    ldr     w3, =8191
+    movz    w3, #8191
     cmp     w2, w3
     b.ge    2b                        // linha longa: truncar
-    ldr     x3, =mail_rx_line
+    adrp    x3, mail_rx_line
+    add     x3, x3, :lo12:mail_rx_line
     strb    w1, [x3, x2]
     add     w2, w2, #1
     str     w2, [x0]
     b       2b
 3:  // linha completa
-    ldr     x0, =mail_rx_len
+    adrp    x0, mail_rx_len
+    add     x0, x0, :lo12:mail_rx_len
     ldr     w2, [x0]
-    ldr     x3, =mail_rx_line
+    adrp    x3, mail_rx_line
+    add     x3, x3, :lo12:mail_rx_line
     strb    wzr, [x3, x2]
     str     wzr, [x0]
-    ldr     x0, =mail_rx_raw
+    adrp    x0, mail_rx_raw
+    add     x0, x0, :lo12:mail_rx_raw
     ldr     w2, [x0]
-    ldr     x3, =mail_rx_raw_line
+    adrp    x3, mail_rx_raw_line
+    add     x3, x3, :lo12:mail_rx_raw_line
     str     w2, [x3]
     str     wzr, [x0]
     str     w19, [sp, #40]
     str     w20, [sp, #44]
     bl      mail_sess_arm             // progresso: novo prazo
-    ldr     x0, =mail_rx_line
+    adrp    x0, mail_rx_line
+    add     x0, x0, :lo12:mail_rx_line
     bl      mail_on_line
     ldr     w19, [sp, #40]
     ldr     w20, [sp, #44]
     // STARTTLS a meio do tmp: o resto seria texto simples
     // ja lido do TCP; nao e dados TLS, parar aqui
-    ldr     x0, =mail_tls_upgraded
+    adrp    x0, mail_tls_upgraded
+    add     x0, x0, :lo12:mail_tls_upgraded
     ldr     w1, [x0]
     cbz     w1, 4f
     str     wzr, [x0]
     b       9f
 4:  // sessao pode ter terminado a meio do tmp: parar
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     ldr     w0, [x0]
     cbz     w0, 9f
     b       2b
@@ -1363,7 +1516,8 @@ mail_on_line:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     x19, x0
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     ldr     w0, [x0]
     cmp     w0, #MAIL_SESS_POP
     b.ne    1f
@@ -1409,8 +1563,10 @@ mail_pop_line:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     // x19 ja vem de mail_on_line? nao: recarregar
-    ldr     x19, =mail_rx_line
-    ldr     x0, =mail_sess_step
+    adrp    x19, mail_rx_line
+    add     x19, x19, :lo12:mail_rx_line
+    adrp    x0, mail_sess_step
+    add     x0, x0, :lo12:mail_sess_step
     ldr     w20, [x0]
     cmp     w20, #6
     b.eq    mail_pop_body_line
@@ -1430,27 +1586,32 @@ mail_pop_line:
     b.eq    mail_pop_done
     b       mail_pop_ret
 mail_pop_send_user:
-    ldr     x0, =mail_str_pop_user
+    adrp    x0, mail_str_pop_user
+    add     x0, x0, :lo12:mail_str_pop_user
     bl      mail_q_str
     mov     w0, #4
     bl      mail_cfg_field
     bl      mail_q_str
-    ldr     x0, =mail_str_crlf
+    adrp    x0, mail_str_crlf
+    add     x0, x0, :lo12:mail_str_crlf
     bl      mail_q_str
     mov     w0, #2
     b       mail_pop_set_step
 mail_pop_send_pass:
-    ldr     x0, =mail_str_pop_pass
+    adrp    x0, mail_str_pop_pass
+    add     x0, x0, :lo12:mail_str_pop_pass
     bl      mail_q_str
     mov     w0, #5
     bl      mail_cfg_field
     bl      mail_q_str
-    ldr     x0, =mail_str_crlf
+    adrp    x0, mail_str_crlf
+    add     x0, x0, :lo12:mail_str_crlf
     bl      mail_q_str
     mov     w0, #3
     b       mail_pop_set_step
 mail_pop_send_stat:
-    ldr     x0, =mail_str_pop_stat
+    adrp    x0, mail_str_pop_stat
+    add     x0, x0, :lo12:mail_str_pop_stat
     bl      mail_q_str
     mov     w0, #4
     b       mail_pop_set_step
@@ -1463,27 +1624,34 @@ mail_pop_stat_reply:
     add     x0, x0, #1
     b       1b
 2:  bl      net_parse_dec
-    ldr     x1, =mail_pop_total
+    adrp    x1, mail_pop_total
+    add     x1, x1, :lo12:mail_pop_total
     str     w0, [x1]
-    ldr     x1, =mail_pop_received
+    adrp    x1, mail_pop_received
+    add     x1, x1, :lo12:mail_pop_received
     str     wzr, [x1]
-    ldr     x1, =mail_pop_index
+    adrp    x1, mail_pop_index
+    add     x1, x1, :lo12:mail_pop_index
     mov     w0, #1
     str     w0, [x1]
     b       mail_pop_next_retr
 mail_pop_next_retr:
-    ldr     x0, =mail_pop_index
+    adrp    x0, mail_pop_index
+    add     x0, x0, :lo12:mail_pop_index
     ldr     w0, [x0]
-    ldr     x1, =mail_pop_total
+    adrp    x1, mail_pop_total
+    add     x1, x1, :lo12:mail_pop_total
     ldr     w1, [x1]
     cmp     w0, w1
     b.gt    mail_pop_send_quit
     cmp     w0, #99
     b.gt    mail_pop_send_quit
     // "RETR <i>\r\n" (i 1..99)
-    ldr     x0, =mail_str_pop_retr
+    adrp    x0, mail_str_pop_retr
+    add     x0, x0, :lo12:mail_str_pop_retr
     bl      mail_q_str
-    ldr     x0, =mail_pop_index
+    adrp    x0, mail_pop_index
+    add     x0, x0, :lo12:mail_pop_index
     ldr     w0, [x0]
     cmp     w0, #10
     b.lt    1f
@@ -1496,16 +1664,20 @@ mail_pop_next_retr:
     ldr     w0, [sp, #40]
 1:  add     w0, w0, #'0'
     bl      mail_q_char
-    ldr     x0, =mail_str_crlf
+    adrp    x0, mail_str_crlf
+    add     x0, x0, :lo12:mail_str_crlf
     bl      mail_q_str
-    ldr     x0, =mail_str_receiving
-    ldr     x1, =mail_pop_index
+    adrp    x0, mail_str_receiving
+    add     x0, x0, :lo12:mail_str_receiving
+    adrp    x1, mail_pop_index
+    add     x1, x1, :lo12:mail_pop_index
     ldr     w1, [x1]
     bl      mail_set_status_num
     mov     w0, #5
     b       mail_pop_set_step
 mail_pop_retr_begin:
-    ldr     x0, =mail_pop_body_len
+    adrp    x0, mail_pop_body_len
+    add     x0, x0, :lo12:mail_pop_body_len
     str     wzr, [x0]
     mov     w0, #6
     b       mail_pop_set_step
@@ -1525,7 +1697,8 @@ mail_pop_body_content:
 1:  mov     x0, x20
     bl      mail_strlen
     mov     w21, w0
-    ldr     x0, =mail_pop_body_len
+    adrp    x0, mail_pop_body_len
+    add     x0, x0, :lo12:mail_pop_body_len
     ldr     w22, [x0]
     mov     w0, #MAIL_RAW_MAX
     sub     w0, w0, w22
@@ -1535,69 +1708,85 @@ mail_pop_body_content:
     mov     w21, w0
 2:  cmp     w21, #0
     b.lt    mail_pop_ret
-    ldr     x0, =mail_raw_buf
+    adrp    x0, mail_raw_buf
+    add     x0, x0, :lo12:mail_raw_buf
     add     x0, x0, w22, uxtw
     mov     x1, x20
     mov     w2, w21
     bl      mail_memcpy
     add     w22, w22, w21
-    ldr     x0, =mail_raw_buf
+    adrp    x0, mail_raw_buf
+    add     x0, x0, :lo12:mail_raw_buf
     mov     w1, #13
     strb    w1, [x0, x22]
     add     w22, w22, #1
     mov     w1, #10
     strb    w1, [x0, x22]
     add     w22, w22, #1
-    ldr     x0, =mail_pop_body_len
+    adrp    x0, mail_pop_body_len
+    add     x0, x0, :lo12:mail_pop_body_len
     str     w22, [x0]
     b       mail_pop_ret
 mail_pop_msg_done:
     mov     w0, #MAIL_FOLDER_INBOX
-    ldr     x1, =mail_raw_buf
-    ldr     x2, =mail_pop_body_len
+    adrp    x1, mail_raw_buf
+    add     x1, x1, :lo12:mail_raw_buf
+    adrp    x2, mail_pop_body_len
+    add     x2, x2, :lo12:mail_pop_body_len
     ldr     w2, [x2]
     bl      mail_db_add_raw
     cmp     w0, #0
     b.lt    1f
-    ldr     x0, =mail_pop_received
+    adrp    x0, mail_pop_received
+    add     x0, x0, :lo12:mail_pop_received
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
-1:  ldr     x0, =mail_pop_index
+1:  adrp    x0, mail_pop_index
+    add     x0, x0, :lo12:mail_pop_index
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
-    ldr     x0, =mail_dirty
+    adrp    x0, mail_dirty
+    add     x0, x0, :lo12:mail_dirty
     mov     w1, #1
     str     w1, [x0]
     b       mail_pop_next_retr
 mail_pop_send_quit:
-    ldr     x0, =mail_str_pop_quit
+    adrp    x0, mail_str_pop_quit
+    add     x0, x0, :lo12:mail_str_pop_quit
     bl      mail_q_str
     mov     w0, #7
     b       mail_pop_set_step
 mail_pop_done:
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     str     wzr, [x0]
     bl      mail_close_conn
-    ldr     x0, =mail_str_received
-    ldr     x1, =mail_pop_received
+    adrp    x0, mail_str_received
+    add     x0, x0, :lo12:mail_str_received
+    adrp    x1, mail_pop_received
+    add     x1, x1, :lo12:mail_pop_received
     ldr     w1, [x1]
     bl      mail_set_status_num
-    ldr     x0, =mail_sel
+    adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     str     wzr, [x0]
     b       mail_pop_ret
 mail_pop_err_reply:
     // mostrar a resposta do servidor (ex.: -ERR ...)
-    ldr     x0, =mail_str_pop_err
+    adrp    x0, mail_str_pop_err
+    add     x0, x0, :lo12:mail_str_pop_err
     bl      mail_set_status
     // acrescentar linha a seguir ao prefixo se couber
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     str     wzr, [x0]
     bl      mail_abort_conn
     b       mail_pop_ret
 mail_pop_set_step:
-    ldr     x1, =mail_sess_step
+    adrp    x1, mail_sess_step
+    add     x1, x1, :lo12:mail_sess_step
     str     w0, [x1]
 mail_pop_ret:
     ldr     x30, [sp, #32]
@@ -1642,7 +1831,8 @@ mail_q_quoted_field:
 
 mail_imap_send_login:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =mail_str_imap_login
+    adrp    x0, mail_str_imap_login
+    add     x0, x0, :lo12:mail_str_imap_login
     bl      mail_q_str
     mov     w0, #4                    // user
     bl      mail_q_quoted_field
@@ -1650,7 +1840,8 @@ mail_imap_send_login:
     bl      mail_q_char
     mov     w0, #5                    // pass
     bl      mail_q_quoted_field
-    ldr     x0, =mail_str_crlf
+    adrp    x0, mail_str_crlf
+    add     x0, x0, :lo12:mail_str_crlf
     bl      mail_q_str
     ldp     x19, x30, [sp], #16
     ret
@@ -1659,37 +1850,49 @@ mail_imap_send_login:
 // poe o passo (5 ou 7)
 mail_imap_next_fetch:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =mail_pop_index
+    adrp    x0, mail_pop_index
+    add     x0, x0, :lo12:mail_pop_index
     ldr     w0, [x0]
-    ldr     x1, =mail_pop_total
+    adrp    x1, mail_pop_total
+    add     x1, x1, :lo12:mail_pop_total
     ldr     w1, [x1]
     cmp     w0, w1
     b.gt    mail_imap_send_logout
-    ldr     x0, =mail_imap_literal
+    adrp    x0, mail_imap_literal
+    add     x0, x0, :lo12:mail_imap_literal
     str     wzr, [x0]
-    ldr     x0, =mail_imap_have
+    adrp    x0, mail_imap_have
+    add     x0, x0, :lo12:mail_imap_have
     str     wzr, [x0]
-    ldr     x0, =mail_pop_body_len
+    adrp    x0, mail_pop_body_len
+    add     x0, x0, :lo12:mail_pop_body_len
     str     wzr, [x0]
-    ldr     x0, =mail_str_imap_fetch
+    adrp    x0, mail_str_imap_fetch
+    add     x0, x0, :lo12:mail_str_imap_fetch
     bl      mail_q_str
-    ldr     x0, =mail_pop_index
+    adrp    x0, mail_pop_index
+    add     x0, x0, :lo12:mail_pop_index
     ldr     w0, [x0]
     bl      mail_q_dec
-    ldr     x0, =mail_str_imap_fetch2
+    adrp    x0, mail_str_imap_fetch2
+    add     x0, x0, :lo12:mail_str_imap_fetch2
     bl      mail_q_str
-    ldr     x0, =mail_str_receiving
-    ldr     x1, =mail_pop_index
+    adrp    x0, mail_str_receiving
+    add     x0, x0, :lo12:mail_str_receiving
+    adrp    x1, mail_pop_index
+    add     x1, x1, :lo12:mail_pop_index
     ldr     w1, [x1]
     bl      mail_set_status_num
     mov     w0, #5
     b       mail_imap_set_step_out
 mail_imap_send_logout:
-    ldr     x0, =mail_str_imap_logout
+    adrp    x0, mail_str_imap_logout
+    add     x0, x0, :lo12:mail_str_imap_logout
     bl      mail_q_str
     mov     w0, #7
 mail_imap_set_step_out:
-    ldr     x1, =mail_sess_step
+    adrp    x1, mail_sess_step
+    add     x1, x1, :lo12:mail_sess_step
     str     w0, [x1]
     ldp     x19, x30, [sp], #16
     ret
@@ -1698,11 +1901,14 @@ mail_imap_line:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x19, =mail_rx_line
-    ldr     x0, =mail_imap_literal
+    adrp    x19, mail_rx_line
+    add     x19, x19, :lo12:mail_rx_line
+    adrp    x0, mail_imap_literal
+    add     x0, x0, :lo12:mail_imap_literal
     ldr     w0, [x0]
     cbnz    w0, mail_imap_body_line
-    ldr     x0, =mail_sess_step
+    adrp    x0, mail_sess_step
+    add     x0, x0, :lo12:mail_sess_step
     ldr     w20, [x0]
     cmp     w20, #1
     b.eq    mail_imap_greeting
@@ -1720,24 +1926,29 @@ mail_imap_line:
 
 mail_imap_greeting:
     mov     x0, x19
-    ldr     x1, =mail_str_imap_bye
+    adrp    x1, mail_str_imap_bye
+    add     x1, x1, :lo12:mail_str_imap_bye
     mov     w2, #5
     bl      mail_prefix_ci
     cbnz    w0, mail_imap_err
     mov     x0, x19
-    ldr     x1, =mail_str_imap_ok
+    adrp    x1, mail_str_imap_ok
+    add     x1, x1, :lo12:mail_str_imap_ok
     mov     w2, #4
     bl      mail_prefix_ci
     cbnz    w0, 1f
     mov     x0, x19
-    ldr     x1, =mail_str_imap_preauth
+    adrp    x1, mail_str_imap_preauth
+    add     x1, x1, :lo12:mail_str_imap_preauth
     mov     w2, #9
     bl      mail_prefix_ci
     cbz     w0, mail_imap_ret         // outra linha: esperar
-1:  ldr     x0, =mail_tls_pending
+1:  adrp    x0, mail_tls_pending
+    add     x0, x0, :lo12:mail_tls_pending
     ldr     w0, [x0]
     cbz     w0, mail_imap_do_login
-    ldr     x0, =mail_str_imap_starttls
+    adrp    x0, mail_str_imap_starttls
+    add     x0, x0, :lo12:mail_str_imap_starttls
     bl      mail_q_str
     mov     w0, #2
     b       mail_imap_set_step
@@ -1747,67 +1958,81 @@ mail_imap_do_login:
     b       mail_imap_set_step
 mail_imap_starttls:
     mov     x0, x19
-    ldr     x1, =mail_str_imap_a001_ok
+    adrp    x1, mail_str_imap_a001_ok
+    add     x1, x1, :lo12:mail_str_imap_a001_ok
     mov     w2, #7
     bl      mail_prefix_ci
     cbz     w0, 1f
     bl      mail_q_flush
     bl      mail_tls_upgrade_now
     cbz     w0, mail_imap_do_login
-    ldr     x0, =mail_status_buf
+    adrp    x0, mail_status_buf
+    add     x0, x0, :lo12:mail_status_buf
     bl      mail_sess_fail_keep_status
     b       mail_imap_ret
 1:  mov     x0, x19
-    ldr     x1, =mail_str_imap_a001_no
+    adrp    x1, mail_str_imap_a001_no
+    add     x1, x1, :lo12:mail_str_imap_a001_no
     mov     w2, #7
     bl      mail_prefix_ci
     cbnz    w0, mail_imap_starttls_refused
     mov     x0, x19
-    ldr     x1, =mail_str_imap_a001_bad
+    adrp    x1, mail_str_imap_a001_bad
+    add     x1, x1, :lo12:mail_str_imap_a001_bad
     mov     w2, #8
     bl      mail_prefix_ci
     cbnz    w0, mail_imap_starttls_refused
     b       mail_imap_ret              // nao etiquetada: esperar
 mail_imap_starttls_refused:
-    ldr     x0, =mail_str_starttls_refused
+    adrp    x0, mail_str_starttls_refused
+    add     x0, x0, :lo12:mail_str_starttls_refused
     bl      mail_sess_fail             // senha nunca enviada
     b       mail_imap_ret
 mail_imap_login:
     mov     x0, x19
-    ldr     x1, =mail_str_imap_a002_ok
+    adrp    x1, mail_str_imap_a002_ok
+    add     x1, x1, :lo12:mail_str_imap_a002_ok
     mov     w2, #7
     bl      mail_prefix_ci
     cbz     w0, 1f
-    ldr     x0, =mail_pop_total
+    adrp    x0, mail_pop_total
+    add     x0, x0, :lo12:mail_pop_total
     str     wzr, [x0]
-    ldr     x0, =mail_pop_received
+    adrp    x0, mail_pop_received
+    add     x0, x0, :lo12:mail_pop_received
     str     wzr, [x0]
-    ldr     x0, =mail_str_imap_select
+    adrp    x0, mail_str_imap_select
+    add     x0, x0, :lo12:mail_str_imap_select
     bl      mail_q_str
     mov     w0, #4
     b       mail_imap_set_step
 1:  mov     x0, x19
-    ldr     x1, =mail_str_imap_a002_no
+    adrp    x1, mail_str_imap_a002_no
+    add     x1, x1, :lo12:mail_str_imap_a002_no
     mov     w2, #7
     bl      mail_prefix_ci
     cbnz    w0, mail_imap_auth_err
     mov     x0, x19
-    ldr     x1, =mail_str_imap_a002_bad
+    adrp    x1, mail_str_imap_a002_bad
+    add     x1, x1, :lo12:mail_str_imap_a002_bad
     mov     w2, #8
     bl      mail_prefix_ci
     cbnz    w0, mail_imap_auth_err
     b       mail_imap_ret
 mail_imap_auth_err:
-    ldr     x0, =mail_str_auth_fail
+    adrp    x0, mail_str_auth_fail
+    add     x0, x0, :lo12:mail_str_auth_fail
     bl      mail_sess_fail
     b       mail_imap_ret
 mail_imap_select:
     mov     x0, x19
-    ldr     x1, =mail_str_imap_a003_ok
+    adrp    x1, mail_str_imap_a003_ok
+    add     x1, x1, :lo12:mail_str_imap_a003_ok
     mov     w2, #7
     bl      mail_prefix_ci
     cbz     w0, 1f
-    ldr     x0, =mail_pop_total
+    adrp    x0, mail_pop_total
+    add     x0, x0, :lo12:mail_pop_total
     ldr     w0, [x0]
     cbz     w0, mail_imap_send_logout_in
     cmp     w0, #10
@@ -1815,7 +2040,8 @@ mail_imap_select:
     sub     w0, w0, #9                // ultimas 10
     b       3f
 2:  mov     w0, #1
-3:  ldr     x1, =mail_pop_index
+3:  adrp    x1, mail_pop_index
+    add     x1, x1, :lo12:mail_pop_index
     str     w0, [x1]
     bl      mail_imap_next_fetch
     b       mail_imap_ret
@@ -1823,18 +2049,21 @@ mail_imap_send_logout_in:
     bl      mail_imap_send_logout
     b       mail_imap_ret
 1:  mov     x0, x19
-    ldr     x1, =mail_str_imap_a003_no
+    adrp    x1, mail_str_imap_a003_no
+    add     x1, x1, :lo12:mail_str_imap_a003_no
     mov     w2, #7
     bl      mail_prefix_ci
     cbnz    w0, mail_imap_err
     mov     x0, x19
-    ldr     x1, =mail_str_imap_a003_bad
+    adrp    x1, mail_str_imap_a003_bad
+    add     x1, x1, :lo12:mail_str_imap_a003_bad
     mov     w2, #8
     bl      mail_prefix_ci
     cbnz    w0, mail_imap_err
     // "* N EXISTS"
     mov     x0, x19
-    ldr     x1, =mail_str_imap_exists
+    adrp    x1, mail_str_imap_exists
+    add     x1, x1, :lo12:mail_str_imap_exists
     bl      mail_contains_ci
     cbz     w0, mail_imap_ret
     ldrb    w0, [x19]
@@ -1843,45 +2072,55 @@ mail_imap_send_logout_in:
     add     x0, x19, #2
     bl      net_parse_dec
     cbz     w2, mail_imap_ret
-    ldr     x1, =mail_pop_total
+    adrp    x1, mail_pop_total
+    add     x1, x1, :lo12:mail_pop_total
     str     w0, [x1]
     b       mail_imap_ret
 mail_imap_fetch:
     mov     x0, x19
-    ldr     x1, =mail_str_imap_a005_ok
+    adrp    x1, mail_str_imap_a005_ok
+    add     x1, x1, :lo12:mail_str_imap_a005_ok
     mov     w2, #7
     bl      mail_prefix_ci
     cbz     w0, 1f
-    ldr     x0, =mail_imap_have
+    adrp    x0, mail_imap_have
+    add     x0, x0, :lo12:mail_imap_have
     ldr     w0, [x0]
     cbz     w0, 2f
     mov     w0, #MAIL_FOLDER_INBOX
-    ldr     x1, =mail_raw_buf
-    ldr     x2, =mail_pop_body_len
+    adrp    x1, mail_raw_buf
+    add     x1, x1, :lo12:mail_raw_buf
+    adrp    x2, mail_pop_body_len
+    add     x2, x2, :lo12:mail_pop_body_len
     ldr     w2, [x2]
     bl      mail_db_add_raw
     cmp     w0, #0
     b.lt    2f
-    ldr     x0, =mail_pop_received
+    adrp    x0, mail_pop_received
+    add     x0, x0, :lo12:mail_pop_received
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
-2:  ldr     x0, =mail_pop_index
+2:  adrp    x0, mail_pop_index
+    add     x0, x0, :lo12:mail_pop_index
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
-    ldr     x0, =mail_dirty
+    adrp    x0, mail_dirty
+    add     x0, x0, :lo12:mail_dirty
     mov     w1, #1
     str     w1, [x0]
     bl      mail_imap_next_fetch
     b       mail_imap_ret
 1:  mov     x0, x19
-    ldr     x1, =mail_str_imap_a005_no
+    adrp    x1, mail_str_imap_a005_no
+    add     x1, x1, :lo12:mail_str_imap_a005_no
     mov     w2, #7
     bl      mail_prefix_ci
     cbnz    w0, mail_imap_err
     mov     x0, x19
-    ldr     x1, =mail_str_imap_a005_bad
+    adrp    x1, mail_str_imap_a005_bad
+    add     x1, x1, :lo12:mail_str_imap_a005_bad
     mov     w2, #8
     bl      mail_prefix_ci
     cbnz    w0, mail_imap_err
@@ -1900,12 +2139,15 @@ mail_imap_fetch:
     ldrb    w1, [x1]                  // confirmar '}'
     cmp     w1, #'}'
     b.ne    mail_imap_ret
-    ldr     x1, =mail_imap_literal
+    adrp    x1, mail_imap_literal
+    add     x1, x1, :lo12:mail_imap_literal
     str     w0, [x1]
-    ldr     x1, =mail_pop_body_len
+    adrp    x1, mail_pop_body_len
+    add     x1, x1, :lo12:mail_pop_body_len
     str     wzr, [x1]
     cbnz    w0, mail_imap_ret
-    ldr     x1, =mail_imap_have       // mensagem vazia
+    adrp    x1, mail_imap_have
+    add     x1, x1, :lo12:mail_imap_have       // mensagem vazia
     mov     w0, #1
     str     w0, [x1]
     b       mail_imap_ret
@@ -1914,9 +2156,11 @@ mail_imap_body_line:
     mov     x0, x19
     bl      mail_strlen
     mov     w21, w0                   // conteudo visivel
-    ldr     x0, =mail_rx_raw_line
+    adrp    x0, mail_rx_raw_line
+    add     x0, x0, :lo12:mail_rx_raw_line
     ldr     w22, [x0]                 // bytes crus da linha
-    ldr     x0, =mail_imap_literal
+    adrp    x0, mail_imap_literal
+    add     x0, x0, :lo12:mail_imap_literal
     ldr     w0, [x0]                  // faltam
     cmp     w22, w0
     b.lt    1f
@@ -1928,19 +2172,23 @@ mail_imap_body_line:
     b       3f
 2:  mov     w1, #1
     str     w1, [sp, #40]             // CRLF faz parte
-3:  ldr     x0, =mail_imap_literal
+3:  adrp    x0, mail_imap_literal
+    add     x0, x0, :lo12:mail_imap_literal
     str     wzr, [x0]
-    ldr     x0, =mail_imap_have
+    adrp    x0, mail_imap_have
+    add     x0, x0, :lo12:mail_imap_have
     mov     w1, #1
     str     w1, [x0]
     b       4f
 1:  sub     w0, w0, w22
-    ldr     x1, =mail_imap_literal
+    adrp    x1, mail_imap_literal
+    add     x1, x1, :lo12:mail_imap_literal
     str     w0, [x1]
     mov     w1, #1
     str     w1, [sp, #40]
 4:  // acumular em mail_raw_buf (teto MAIL_RAW_MAX)
-    ldr     x0, =mail_pop_body_len
+    adrp    x0, mail_pop_body_len
+    add     x0, x0, :lo12:mail_pop_body_len
     ldr     w22, [x0]
     mov     w0, #MAIL_RAW_MAX
     sub     w0, w0, w22
@@ -1950,7 +2198,8 @@ mail_imap_body_line:
     mov     w21, w0
 5:  cmp     w21, #0
     b.lt    mail_imap_ret
-    ldr     x0, =mail_raw_buf
+    adrp    x0, mail_raw_buf
+    add     x0, x0, :lo12:mail_raw_buf
     add     x0, x0, w22, uxtw
     mov     x1, x19
     mov     w2, w21
@@ -1958,44 +2207,54 @@ mail_imap_body_line:
     add     w22, w22, w21
     ldr     w0, [sp, #40]
     cbz     w0, 6f
-    ldr     x0, =mail_raw_buf
+    adrp    x0, mail_raw_buf
+    add     x0, x0, :lo12:mail_raw_buf
     mov     w1, #13
     strb    w1, [x0, x22]
     add     w22, w22, #1
     mov     w1, #10
     strb    w1, [x0, x22]
     add     w22, w22, #1
-6:  ldr     x0, =mail_pop_body_len
+6:  adrp    x0, mail_pop_body_len
+    add     x0, x0, :lo12:mail_pop_body_len
     str     w22, [x0]
     b       mail_imap_ret
 mail_imap_logout:
     mov     x0, x19
-    ldr     x1, =mail_str_imap_a006_ok
+    adrp    x1, mail_str_imap_a006_ok
+    add     x1, x1, :lo12:mail_str_imap_a006_ok
     mov     w2, #7
     bl      mail_prefix_ci
     cbnz    w0, mail_imap_done
     mov     x0, x19
-    ldr     x1, =mail_str_imap_bye
+    adrp    x1, mail_str_imap_bye
+    add     x1, x1, :lo12:mail_str_imap_bye
     mov     w2, #5
     bl      mail_prefix_ci
     cbz     w0, mail_imap_ret
 mail_imap_done:
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     str     wzr, [x0]
     bl      mail_close_conn
-    ldr     x0, =mail_str_received
-    ldr     x1, =mail_pop_received
+    adrp    x0, mail_str_received
+    add     x0, x0, :lo12:mail_str_received
+    adrp    x1, mail_pop_received
+    add     x1, x1, :lo12:mail_pop_received
     ldr     w1, [x1]
     bl      mail_set_status_num
-    ldr     x0, =mail_sel
+    adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     str     wzr, [x0]
     b       mail_imap_ret
 mail_imap_err:
-    ldr     x0, =mail_str_imap_err
+    adrp    x0, mail_str_imap_err
+    add     x0, x0, :lo12:mail_str_imap_err
     bl      mail_sess_fail
     b       mail_imap_ret
 mail_imap_set_step:
-    ldr     x1, =mail_sess_step
+    adrp    x1, mail_sess_step
+    add     x1, x1, :lo12:mail_sess_step
     str     w0, [x1]
 mail_imap_ret:
     ldr     x30, [sp, #32]
@@ -2015,7 +2274,8 @@ mail_smtp_line:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x19, =mail_rx_line
+    adrp    x19, mail_rx_line
+    add     x19, x19, :lo12:mail_rx_line
     // codigo de 3 digitos; "250-" = continuacao
     mov     w20, #0                   // codigo (3 digitos)
     mov     w1, #0
@@ -2033,7 +2293,8 @@ mail_smtp_line:
     add     w1, w1, #1
     b       1b
 2:  // capacidades EHLO em qualquer linha 250 (passo 2)
-    ldr     x0, =mail_sess_step
+    adrp    x0, mail_sess_step
+    add     x0, x0, :lo12:mail_sess_step
     ldr     w21, [x0]
     cmp     w21, #2
     b.ne    3f
@@ -2072,29 +2333,36 @@ mail_smtp_line:
 mail_smtp_scan_caps:
     stp     x19, x30, [sp, #-16]!
     mov     x0, x19
-    ldr     x1, =mail_str_cap_starttls
+    adrp    x1, mail_str_cap_starttls
+    add     x1, x1, :lo12:mail_str_cap_starttls
     bl      mail_contains_ci
     cbz     w0, 1f
-    ldr     x0, =mail_smtp_cap_starttls
+    adrp    x0, mail_smtp_cap_starttls
+    add     x0, x0, :lo12:mail_smtp_cap_starttls
     mov     w1, #1
     str     w1, [x0]
 1:  mov     x0, x19
-    ldr     x1, =mail_str_cap_auth
+    adrp    x1, mail_str_cap_auth
+    add     x1, x1, :lo12:mail_str_cap_auth
     bl      mail_contains_ci
     cbz     w0, 9f
     mov     x0, x19
-    ldr     x1, =mail_str_cap_login
+    adrp    x1, mail_str_cap_login
+    add     x1, x1, :lo12:mail_str_cap_login
     bl      mail_contains_ci
     cbz     w0, 2f
-    ldr     x0, =mail_smtp_cap_auth
+    adrp    x0, mail_smtp_cap_auth
+    add     x0, x0, :lo12:mail_smtp_cap_auth
     ldr     w1, [x0]
     orr     w1, w1, #1                // bit0 LOGIN
     str     w1, [x0]
 2:  mov     x0, x19
-    ldr     x1, =mail_str_cap_plain
+    adrp    x1, mail_str_cap_plain
+    add     x1, x1, :lo12:mail_str_cap_plain
     bl      mail_contains_ci
     cbz     w0, 9f
-    ldr     x0, =mail_smtp_cap_auth
+    adrp    x0, mail_smtp_cap_auth
+    add     x0, x0, :lo12:mail_smtp_cap_auth
     ldr     w1, [x0]
     orr     w1, w1, #2                // bit1 PLAIN
     str     w1, [x0]
@@ -2105,19 +2373,25 @@ mail_smtp_scan_caps:
 // limpa capacidades. Passo fica 2 (chamador poe).
 mail_smtp_send_ehlo:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =mail_smtp_cap_starttls
+    adrp    x0, mail_smtp_cap_starttls
+    add     x0, x0, :lo12:mail_smtp_cap_starttls
     str     wzr, [x0]
-    ldr     x0, =mail_smtp_cap_auth
+    adrp    x0, mail_smtp_cap_auth
+    add     x0, x0, :lo12:mail_smtp_cap_auth
     str     wzr, [x0]
-    ldr     x0, =mail_tls_active
+    adrp    x0, mail_tls_active
+    add     x0, x0, :lo12:mail_tls_active
     ldr     w0, [x0]
     cbnz    w0, 1f
-    ldr     x0, =mail_tls_pending
+    adrp    x0, mail_tls_pending
+    add     x0, x0, :lo12:mail_tls_pending
     ldr     w0, [x0]
     cbz     w0, 2f
-1:  ldr     x0, =mail_str_smtp_ehlo
+1:  adrp    x0, mail_str_smtp_ehlo
+    add     x0, x0, :lo12:mail_str_smtp_ehlo
     b       3f
-2:  ldr     x0, =mail_str_smtp_helo
+2:  adrp    x0, mail_str_smtp_helo
+    add     x0, x0, :lo12:mail_str_smtp_helo
 3:  bl      mail_q_str
     ldp     x19, x30, [sp], #16
     ret
@@ -2132,16 +2406,20 @@ mail_smtp_helo_ok:
     cmp     w20, #250
     b.ne    mail_smtp_err_reply
     // STARTTLS pendente: obrigatorio antes de tudo o resto
-    ldr     x0, =mail_tls_pending
+    adrp    x0, mail_tls_pending
+    add     x0, x0, :lo12:mail_tls_pending
     ldr     w0, [x0]
     cbz     w0, mail_smtp_maybe_auth
-    ldr     x0, =mail_smtp_cap_starttls
+    adrp    x0, mail_smtp_cap_starttls
+    add     x0, x0, :lo12:mail_smtp_cap_starttls
     ldr     w0, [x0]
     cbnz    w0, 1f
-    ldr     x0, =mail_str_starttls_missing
+    adrp    x0, mail_str_starttls_missing
+    add     x0, x0, :lo12:mail_str_starttls_missing
     bl      mail_sess_fail             // nunca em texto simples
     b       mail_smtp_ret
-1:  ldr     x0, =mail_str_smtp_starttls
+1:  adrp    x0, mail_str_smtp_starttls
+    add     x0, x0, :lo12:mail_str_smtp_starttls
     bl      mail_q_str
     mov     w0, #8
     b       mail_smtp_set_step
@@ -2153,14 +2431,16 @@ mail_smtp_starttls_ok:
     bl      mail_tls_upgrade_now
     cbz     w0, 1f
     // estado ja posto (certificado/TLS): terminar sessao
-    ldr     x0, =mail_status_buf
+    adrp    x0, mail_status_buf
+    add     x0, x0, :lo12:mail_status_buf
     bl      mail_sess_fail_keep_status
     b       mail_smtp_ret
 1:  bl      mail_smtp_send_ehlo       // EHLO outra vez, ja seguro
     mov     w0, #2
     b       mail_smtp_set_step
 mail_smtp_maybe_auth:
-    ldr     x0, =mail_tls_active
+    adrp    x0, mail_tls_active
+    add     x0, x0, :lo12:mail_tls_active
     ldr     w0, [x0]
     cbz     w0, mail_smtp_send_mail   // local simples: como antes
     mov     w0, #4                    // user
@@ -2171,10 +2451,12 @@ mail_smtp_maybe_auth:
     bl      mail_cfg_field
     ldrb    w0, [x0]
     cbz     w0, mail_smtp_send_mail
-    ldr     x0, =mail_smtp_cap_auth
+    adrp    x0, mail_smtp_cap_auth
+    add     x0, x0, :lo12:mail_smtp_cap_auth
     ldr     w0, [x0]
     tbz     w0, #0, 1f                // LOGIN?
-    ldr     x0, =mail_str_smtp_auth_login
+    adrp    x0, mail_str_smtp_auth_login
+    add     x0, x0, :lo12:mail_str_smtp_auth_login
     bl      mail_q_str
     mov     w0, #9
     b       mail_smtp_set_step
@@ -2182,7 +2464,8 @@ mail_smtp_maybe_auth:
     bl      mail_smtp_send_auth_plain
     mov     w0, #11
     b       mail_smtp_set_step
-2:  ldr     x0, =mail_str_auth_missing
+2:  adrp    x0, mail_str_auth_missing
+    add     x0, x0, :lo12:mail_str_auth_missing
     bl      mail_sess_fail             // nao enviar a senha
     b       mail_smtp_ret
 mail_smtp_auth_user:
@@ -2195,7 +2478,8 @@ mail_smtp_auth_user:
     mov     w1, w0
     mov     x0, x19
     bl      mail_q_b64
-    ldr     x0, =mail_str_crlf
+    adrp    x0, mail_str_crlf
+    add     x0, x0, :lo12:mail_str_crlf
     bl      mail_q_str
     mov     w0, #10
     b       mail_smtp_set_step
@@ -2209,7 +2493,8 @@ mail_smtp_auth_pass:
     mov     w1, w0
     mov     x0, x19
     bl      mail_q_b64
-    ldr     x0, =mail_str_crlf
+    adrp    x0, mail_str_crlf
+    add     x0, x0, :lo12:mail_str_crlf
     bl      mail_q_str
     mov     w0, #11
     b       mail_smtp_set_step
@@ -2218,7 +2503,8 @@ mail_smtp_auth_ok:
     b.ne    mail_smtp_auth_err
     b       mail_smtp_send_mail
 mail_smtp_auth_err:
-    ldr     x0, =mail_str_auth_fail
+    adrp    x0, mail_str_auth_fail
+    add     x0, x0, :lo12:mail_str_auth_fail
     bl      mail_sess_fail
     b       mail_smtp_ret
 // AUTH PLAIN base64("\0usuario\0senha") numa linha
@@ -2226,7 +2512,8 @@ mail_smtp_send_auth_plain:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x19, =mail_auth_plain_buf
+    adrp    x19, mail_auth_plain_buf
+    add     x19, x19, :lo12:mail_auth_plain_buf
     strb    wzr, [x19]
     mov     w20, #1
     mov     w0, #4
@@ -2247,12 +2534,14 @@ mail_smtp_send_auth_plain:
     strb    w1, [x19, x20]
     add     w20, w20, #1
     b       3b
-4:  ldr     x0, =mail_str_smtp_auth_plain
+4:  adrp    x0, mail_str_smtp_auth_plain
+    add     x0, x0, :lo12:mail_str_smtp_auth_plain
     bl      mail_q_str
     mov     x0, x19
     mov     w1, w20
     bl      mail_q_b64
-    ldr     x0, =mail_str_crlf
+    adrp    x0, mail_str_crlf
+    add     x0, x0, :lo12:mail_str_crlf
     bl      mail_q_str
     mov     x0, x19
     mov     w1, #0
@@ -2263,7 +2552,8 @@ mail_smtp_send_auth_plain:
     ldp     x19, x20, [sp], #48
     ret
 mail_smtp_send_mail:
-    ldr     x0, =mail_str_smtp_mailfrom
+    adrp    x0, mail_str_smtp_mailfrom
+    add     x0, x0, :lo12:mail_str_smtp_mailfrom
     bl      mail_q_str
     mov     w0, #6                    // from
     bl      mail_cfg_field
@@ -2272,18 +2562,22 @@ mail_smtp_send_mail:
     mov     w0, #4                    // user
     bl      mail_cfg_field
 1:  bl      mail_q_str
-    ldr     x0, =mail_str_smtp_gt_crlf
+    adrp    x0, mail_str_smtp_gt_crlf
+    add     x0, x0, :lo12:mail_str_smtp_gt_crlf
     bl      mail_q_str
     mov     w0, #3
     b       mail_smtp_set_step
 mail_smtp_mail_ok:
     cmp     w20, #250
     b.ne    mail_smtp_err_reply
-    ldr     x0, =mail_str_smtp_rcpt
+    adrp    x0, mail_str_smtp_rcpt
+    add     x0, x0, :lo12:mail_str_smtp_rcpt
     bl      mail_q_str
-    ldr     x0, =mail_cmp_to
+    adrp    x0, mail_cmp_to
+    add     x0, x0, :lo12:mail_cmp_to
     bl      mail_q_str
-    ldr     x0, =mail_str_smtp_gt_crlf
+    adrp    x0, mail_str_smtp_gt_crlf
+    add     x0, x0, :lo12:mail_str_smtp_gt_crlf
     bl      mail_q_str
     mov     w0, #4
     b       mail_smtp_set_step
@@ -2292,7 +2586,8 @@ mail_smtp_rcpt_ok:
     b.eq    1f
     cmp     w20, #251
     b.ne    mail_smtp_err_reply
-1:  ldr     x0, =mail_str_smtp_data
+1:  adrp    x0, mail_str_smtp_data
+    add     x0, x0, :lo12:mail_str_smtp_data
     bl      mail_q_str
     mov     w0, #5
     b       mail_smtp_set_step
@@ -2300,60 +2595,76 @@ mail_smtp_data_ok:
     cmp     w20, #354
     b.ne    mail_smtp_err_reply
     bl      mail_build_message
-    ldr     x0, =mail_send_pos
+    adrp    x0, mail_send_pos
+    add     x0, x0, :lo12:mail_send_pos
     str     wzr, [x0]
-    ldr     x0, =mail_send_line_start
+    adrp    x0, mail_send_line_start
+    add     x0, x0, :lo12:mail_send_line_start
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =mail_send_active
+    adrp    x0, mail_send_active
+    add     x0, x0, :lo12:mail_send_active
     mov     w1, #1
     str     w1, [x0]
     bl      mail_smtp_stream_refill
-    ldr     x0, =mail_str_sending
+    adrp    x0, mail_str_sending
+    add     x0, x0, :lo12:mail_str_sending
     bl      mail_set_status
     b       mail_smtp_ret
 mail_smtp_body_ok:
     cmp     w20, #250
     b.ne    mail_smtp_err_reply
     mov     w0, #MAIL_FOLDER_SENT
-    ldr     x1, =mail_build_buf
-    ldr     x2, =mail_build_len
+    adrp    x1, mail_build_buf
+    add     x1, x1, :lo12:mail_build_buf
+    adrp    x2, mail_build_len
+    add     x2, x2, :lo12:mail_build_len
     ldr     w2, [x2]
     bl      mail_db_add_raw
-    ldr     x0, =mail_cmp_draft_id
+    adrp    x0, mail_cmp_draft_id
+    add     x0, x0, :lo12:mail_cmp_draft_id
     ldr     w0, [x0]
     cbz     w0, 1f
     bl      mail_db_delete_permanent
-    ldr     x0, =mail_cmp_draft_id
+    adrp    x0, mail_cmp_draft_id
+    add     x0, x0, :lo12:mail_cmp_draft_id
     str     wzr, [x0]
 1:  bl      mail_compose_clear_attachments
-    ldr     x0, =mail_str_smtp_quit
+    adrp    x0, mail_str_smtp_quit
+    add     x0, x0, :lo12:mail_str_smtp_quit
     bl      mail_q_str
     mov     w0, #7
     b       mail_smtp_set_step
 mail_smtp_done:
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     str     wzr, [x0]
     bl      mail_close_conn
-    ldr     x0, =mail_str_sent
+    adrp    x0, mail_str_sent
+    add     x0, x0, :lo12:mail_str_sent
     bl      mail_set_status
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     str     wzr, [x0]                 // voltar a lista
     b       mail_smtp_ret
 mail_smtp_err_reply:
-    ldr     x0, =mail_str_smtp_err
+    adrp    x0, mail_str_smtp_err
+    add     x0, x0, :lo12:mail_str_smtp_err
     mov     w1, w20
     bl      mail_set_status_num
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     str     wzr, [x0]
     bl      mail_abort_conn
     b       mail_smtp_ret
 mail_smtp_bad_reply:
-    ldr     x0, =mail_str_smtp_bad
+    adrp    x0, mail_str_smtp_bad
+    add     x0, x0, :lo12:mail_str_smtp_bad
     bl      mail_sess_fail
     b       mail_smtp_ret
 mail_smtp_set_step:
-    ldr     x1, =mail_sess_step
+    adrp    x1, mail_sess_step
+    add     x1, x1, :lo12:mail_sess_step
     str     w0, [x1]
 mail_smtp_ret:
     ldr     x30, [sp, #32]
@@ -2367,26 +2678,33 @@ mail_smtp_ret:
 mail_smtp_stream_refill:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x30, [sp, #16]
-    ldr     x0, =mail_send_active
+    adrp    x0, mail_send_active
+    add     x0, x0, :lo12:mail_send_active
     ldr     w0, [x0]
     cbz     w0, 9f
-1:  ldr     x0, =mail_outq_len
+1:  adrp    x0, mail_outq_len
+    add     x0, x0, :lo12:mail_outq_len
     ldr     w19, [x0]
-    ldr     w0, =7000
+    movz    w0, #7000
     cmp     w19, w0
     b.ge    9f
-    ldr     x0, =mail_send_pos
+    adrp    x0, mail_send_pos
+    add     x0, x0, :lo12:mail_send_pos
     ldr     w20, [x0]
-    ldr     x0, =mail_build_len
+    adrp    x0, mail_build_len
+    add     x0, x0, :lo12:mail_build_len
     ldr     w0, [x0]
     cmp     w20, w0
     b.ge    5f
-    ldr     x0, =mail_build_buf
+    adrp    x0, mail_build_buf
+    add     x0, x0, :lo12:mail_build_buf
     ldrb    w21, [x0, x20]
     add     w20, w20, #1
-    ldr     x0, =mail_send_pos
+    adrp    x0, mail_send_pos
+    add     x0, x0, :lo12:mail_send_pos
     str     w20, [x0]
-    ldr     x0, =mail_send_line_start
+    adrp    x0, mail_send_line_start
+    add     x0, x0, :lo12:mail_send_line_start
     ldr     w0, [x0]
     cbz     w0, 2f
     cmp     w21, #'.'
@@ -2395,7 +2713,8 @@ mail_smtp_stream_refill:
     bl      mail_q_char
 2:  mov     w0, w21
     bl      mail_q_char
-    ldr     x0, =mail_send_line_start
+    adrp    x0, mail_send_line_start
+    add     x0, x0, :lo12:mail_send_line_start
     cmp     w21, #10
     b.eq    3f
     str     wzr, [x0]
@@ -2403,11 +2722,14 @@ mail_smtp_stream_refill:
 3:  mov     w1, #1
     str     w1, [x0]
     b       1b
-5:  ldr     x0, =mail_str_smtp_end
+5:  adrp    x0, mail_str_smtp_end
+    add     x0, x0, :lo12:mail_str_smtp_end
     bl      mail_q_str
-    ldr     x0, =mail_send_active
+    adrp    x0, mail_send_active
+    add     x0, x0, :lo12:mail_send_active
     str     wzr, [x0]
-    ldr     x0, =mail_sess_step
+    adrp    x0, mail_sess_step
+    add     x0, x0, :lo12:mail_sess_step
     mov     w1, #6
     str     w1, [x0]
     bl      mail_sess_arm
@@ -2423,12 +2745,15 @@ mail_tick:
     str     x30, [sp, #16]
     bl      mail_ensure_init
     bl      net_poll                  // RX + tcp_tick
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     ldr     w19, [x0]
     cbz     w19, mail_tick_done
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     ldr     w20, [x0]
-    ldr     x0, =mail_sess_step
+    adrp    x0, mail_sess_step
+    add     x0, x0, :lo12:mail_sess_step
     ldr     w0, [x0]
     cbnz    w0, mail_tick_active
     // passo 0: a ligar
@@ -2437,40 +2762,49 @@ mail_tick:
     cbz     w20, mail_tick_conn_failed
     b       mail_tick_deadline
 mail_tick_connected:
-    ldr     x0, =mail_sess_step
+    adrp    x0, mail_sess_step
+    add     x0, x0, :lo12:mail_sess_step
     mov     w1, #1
     str     w1, [x0]
     bl      mail_sess_arm
     cmp     w19, #MAIL_SESS_CHAT
     b.ne    mail_tick_active
     // chat: apresentar-se
-    ldr     x0, =mail_str_chat_nick
+    adrp    x0, mail_str_chat_nick
+    add     x0, x0, :lo12:mail_str_chat_nick
     bl      mail_q_str
     mov     w0, #9                    // nick
     bl      mail_cfg_field
     ldrb    w1, [x0]
     cbnz    w1, 1f
-    ldr     x0, =mail_str_pios
+    adrp    x0, mail_str_pios
+    add     x0, x0, :lo12:mail_str_pios
 1:  bl      mail_q_str
     mov     w0, #'\n'
     bl      mail_q_char
-    ldr     x0, =mail_str_chat_on
+    adrp    x0, mail_str_chat_on
+    add     x0, x0, :lo12:mail_str_chat_on
     bl      mail_set_status
-    ldr     x0, =mail_str_chat_on
+    adrp    x0, mail_str_chat_on
+    add     x0, x0, :lo12:mail_str_chat_on
     bl      mail_chat_add_line
     b       mail_tick_active
 mail_tick_conn_failed:
-    ldr     x0, =tcp_err
+    adrp    x0, tcp_err
+    add     x0, x0, :lo12:tcp_err
     ldr     w1, [x0]
     cmp     w1, #2
     b.eq    1f
     cmp     w1, #3
     b.eq    2f
-    ldr     x0, =mail_str_conn_timeout
+    adrp    x0, mail_str_conn_timeout
+    add     x0, x0, :lo12:mail_str_conn_timeout
     b       3f
-1:  ldr     x0, =mail_str_conn_refused
+1:  adrp    x0, mail_str_conn_refused
+    add     x0, x0, :lo12:mail_str_conn_refused
     b       3f
-2:  ldr     x0, =mail_str_conn_arp
+2:  adrp    x0, mail_str_conn_arp
+    add     x0, x0, :lo12:mail_str_conn_arp
 3:  bl      mail_sess_fail
     b       mail_tick_done
 mail_tick_active:
@@ -2479,31 +2813,38 @@ mail_tick_active:
     bl      mail_pump
     bl      mail_smtp_stream_refill
     bl      mail_q_flush               // respostas do pump saem ja
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     ldr     w19, [x0]
     cbz     w19, mail_tick_done
-    ldr     x0, =mail_tls_io_err
+    adrp    x0, mail_tls_io_err
+    add     x0, x0, :lo12:mail_tls_io_err
     ldr     w0, [x0]
     cbz     w0, mail_tick_eof_check
-    ldr     x0, =mail_str_tls_interrupted
+    adrp    x0, mail_str_tls_interrupted
+    add     x0, x0, :lo12:mail_str_tls_interrupted
     bl      mail_sess_fail             // erro TLS a meio: claro
     b       mail_tick_done
 mail_tick_eof_check:
     // par fechou e ja nao ha dados?
-    ldr     x0, =tcp_eof
+    adrp    x0, tcp_eof
+    add     x0, x0, :lo12:tcp_eof
     ldr     w0, [x0]
     cbz     w0, mail_tick_deadline
     // FIN do par e pump ja drenou: sessao acabou
     cmp     w19, #MAIL_SESS_CHAT
     b.eq    1f
-    ldr     x0, =mail_sess_step
+    adrp    x0, mail_sess_step
+    add     x0, x0, :lo12:mail_sess_step
     ldr     w0, [x0]
     cmp     w0, #7                    // a esperar QUIT: ok fechar
     b.eq    2f
-    ldr     x0, =mail_str_conn_closed
+    adrp    x0, mail_str_conn_closed
+    add     x0, x0, :lo12:mail_str_conn_closed
     bl      mail_sess_fail
     b       mail_tick_done
-2:  ldr     x0, =mail_sess
+2:  adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     str     wzr, [x0]
     bl      mail_close_conn
     cmp     w19, #MAIL_SESS_POP
@@ -2511,32 +2852,40 @@ mail_tick_eof_check:
     cmp     w19, #MAIL_SESS_IMAP
     b.ne    3f
 4:
-    ldr     x0, =mail_str_received
-    ldr     x1, =mail_pop_received
+    adrp    x0, mail_str_received
+    add     x0, x0, :lo12:mail_str_received
+    adrp    x1, mail_pop_received
+    add     x1, x1, :lo12:mail_pop_received
     ldr     w1, [x1]
     bl      mail_set_status_num
     b       mail_tick_done
-3:  ldr     x0, =mail_str_sent
+3:  adrp    x0, mail_str_sent
+    add     x0, x0, :lo12:mail_str_sent
     bl      mail_set_status
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     str     wzr, [x0]
     b       mail_tick_done
-1:  ldr     x0, =mail_str_chat_closed
+1:  adrp    x0, mail_str_chat_closed
+    add     x0, x0, :lo12:mail_str_chat_closed
     bl      mail_sess_fail
     b       mail_tick_done
 mail_tick_deadline:
     cmp     w19, #MAIL_SESS_CHAT
     b.eq    mail_tick_done                 // chat sem prazo (idle ok)
-    ldr     x0, =mail_sess_step
+    adrp    x0, mail_sess_step
+    add     x0, x0, :lo12:mail_sess_step
     ldr     w0, [x0]
     cmp     w0, #1
     b.lt    mail_tick_done                 // a ligar: TCP tem o seu RTO
     bl      net_now_ms
-    ldr     x1, =mail_sess_deadline
+    adrp    x1, mail_sess_deadline
+    add     x1, x1, :lo12:mail_sess_deadline
     ldr     x1, [x1]
     cmp     x0, x1
     b.lt    mail_tick_done
-    ldr     x0, =mail_str_sess_timeout
+    adrp    x0, mail_str_sess_timeout
+    add     x0, x0, :lo12:mail_str_sess_timeout
     bl      mail_sess_fail
 mail_tick_done:
     ldr     x30, [sp, #16]
@@ -2546,27 +2895,35 @@ mail_tick_done:
 // ---------- desenho ----------
 // mail_geom_load: win_content_* -> mail_cx/cy/cw/ch
 mail_geom_load:
-    ldr     x0, =win_content_x
+    adrp    x0, win_content_x
+    add     x0, x0, :lo12:win_content_x
     ldr     w0, [x0]
-    ldr     x1, =mail_cx
+    adrp    x1, mail_cx
+    add     x1, x1, :lo12:mail_cx
     str     w0, [x1]
-    ldr     x0, =win_content_y
+    adrp    x0, win_content_y
+    add     x0, x0, :lo12:win_content_y
     ldr     w0, [x0]
-    ldr     x1, =mail_cy
+    adrp    x1, mail_cy
+    add     x1, x1, :lo12:mail_cy
     str     w0, [x1]
-    ldr     x0, =win_content_w
+    adrp    x0, win_content_w
+    add     x0, x0, :lo12:win_content_w
     ldr     w0, [x0]
     cmp     w0, #320
     b.ge    1f
     mov     w0, #320
-1:  ldr     x1, =mail_cw
+1:  adrp    x1, mail_cw
+    add     x1, x1, :lo12:mail_cw
     str     w0, [x1]
-    ldr     x0, =win_content_h
+    adrp    x0, win_content_h
+    add     x0, x0, :lo12:win_content_h
     ldr     w0, [x0]
     cmp     w0, #240
     b.ge    2f
     mov     w0, #240
-2:  ldr     x1, =mail_ch
+2:  adrp    x1, mail_ch
+    add     x1, x1, :lo12:mail_ch
     str     w0, [x1]
     ret
 
@@ -2582,13 +2939,15 @@ mail_text_trunc:
     cmp     w4, #120
     b.le    1f
     mov     w4, #120
-1:  ldr     x0, =mail_draw_scratch
+1:  adrp    x0, mail_draw_scratch
+    add     x0, x0, :lo12:mail_draw_scratch
     mov     x1, x21
     add     w2, w4, #1
     bl      mail_strcpy
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =mail_draw_scratch
+    adrp    x2, mail_draw_scratch
+    add     x2, x2, :lo12:mail_draw_scratch
     mov     w3, w22
     bl      draw_text_t
     ldr     x30, [sp, #32]
@@ -2615,33 +2974,38 @@ mail_field_draw:
     mov     w1, w20
     mov     w2, w21
     mov     w3, w22
-    ldr     w4, =MAIL_COL_FIELD
+    movz    w4, #65012
+    movk    w4, #255, lsl #16
     bl      fill_rect
     mov     w0, w19
     mov     w1, w20
     mov     w2, w21
     mov     w3, #1
-    ldr     w4, =MAIL_COL_EDGE
+    movz    w4, #43144
+    movk    w4, #180, lsl #16
     bl      fill_rect
     mov     w0, w19
     add     w1, w20, w22
     sub     w1, w1, #1
     mov     w2, w21
     mov     w3, #1
-    ldr     w4, =MAIL_COL_EDGE
+    movz    w4, #43144
+    movk    w4, #180, lsl #16
     bl      fill_rect
     mov     w0, w19
     mov     w1, w20
     mov     w2, #1
     mov     w3, w22
-    ldr     w4, =MAIL_COL_EDGE
+    movz    w4, #43144
+    movk    w4, #180, lsl #16
     bl      fill_rect
     add     w0, w19, w21
     sub     w0, w0, #1
     mov     w1, w20
     mov     w2, #1
     mov     w3, w22
-    ldr     w4, =MAIL_COL_EDGE
+    movz    w4, #43144
+    movk    w4, #180, lsl #16
     bl      fill_rect
     cbz     w24, 1f
     // foco: faixa ambar em baixo
@@ -2650,7 +3014,8 @@ mail_field_draw:
     sub     w1, w1, #3
     mov     w2, w21
     mov     w3, #3
-    ldr     w4, =0x00E88B3A
+    movz    w4, #35642
+    movk    w4, #232, lsl #16
     bl      fill_rect
 1:  // texto (cauda) + cursor se focado
     sub     w4, w21, #16
@@ -2669,7 +3034,8 @@ mail_field_draw:
 3:  ldr     w6, [sp, #56]
     cbz     w6, 4f
     // mascara: asteriscos
-    ldr     x0, =mail_draw_scratch
+    adrp    x0, mail_draw_scratch
+    add     x0, x0, :lo12:mail_draw_scratch
     mov     w1, #0
 5:  ldrb    w2, [x23, x1]
     cbz     w2, 6f
@@ -2680,11 +3046,13 @@ mail_field_draw:
     add     w1, w1, #1
     b       5b
 6:  strb    wzr, [x0, x1]
-    ldr     x23, =mail_draw_scratch
+    adrp    x23, mail_draw_scratch
+    add     x23, x23, :lo12:mail_draw_scratch
 4:  add     w0, w19, #8
     add     w1, w20, #6
     mov     x2, x23
-    ldr     w3, =MAIL_COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     ldr     w4, [sp, #60]
     bl      mail_text_trunc
     cbz     w24, 9f
@@ -2698,8 +3066,10 @@ mail_field_draw:
     add     w0, w0, w19
     add     w0, w0, #8
     add     w1, w20, #6
-    ldr     x2, =mail_str_cursor
-    ldr     w3, =MAIL_COL_INK
+    adrp    x2, mail_str_cursor
+    add     x2, x2, :lo12:mail_str_cursor
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
 9:  ldr     x30, [sp, #48]
     ldp     x23, x24, [sp, #32]
@@ -2712,11 +3082,13 @@ mail_field_draw:
 mail_toolbar:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =mail_draw_app_id
+    adrp    x0, mail_draw_app_id
+    add     x0, x0, :lo12:mail_draw_app_id
     ldr     w19, [x0]
     cmp     w19, #MAIL_APP_CHAT
     b.eq    mail_tb_chat
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     ldr     w0, [x0]
     cmp     w0, #MAIL_MODE_CONFIG
     b.eq    mail_tb_config
@@ -2728,80 +3100,101 @@ mail_toolbar:
     b.eq    mail_tb_read
     // lista: Receber | Escrever | Importar | Config
     mov     w0, #0
-    ldr     x1, =mail_str_btn_receive
+    adrp    x1, mail_str_btn_receive
+    add     x1, x1, :lo12:mail_str_btn_receive
     bl      mail_button
     mov     w0, #1
-    ldr     x1, =mail_str_btn_compose
+    adrp    x1, mail_str_btn_compose
+    add     x1, x1, :lo12:mail_str_btn_compose
     bl      mail_button
     mov     w0, #2
-    ldr     x1, =mail_str_btn_import
+    adrp    x1, mail_str_btn_import
+    add     x1, x1, :lo12:mail_str_btn_import
     bl      mail_button
     mov     w0, #3
-    ldr     x1, =mail_str_btn_config
+    adrp    x1, mail_str_btn_config
+    add     x1, x1, :lo12:mail_str_btn_config
     bl      mail_button
     b       mail_tb_ret
 mail_tb_read:
     mov     w0, #0
-    ldr     x1, =mail_str_btn_back
+    adrp    x1, mail_str_btn_back
+    add     x1, x1, :lo12:mail_str_btn_back
     bl      mail_button
     mov     w0, #1
-    ldr     x1, =mail_str_btn_reply
+    adrp    x1, mail_str_btn_reply
+    add     x1, x1, :lo12:mail_str_btn_reply
     bl      mail_button
     mov     w0, #2
-    ldr     x1, =mail_str_btn_forward
+    adrp    x1, mail_str_btn_forward
+    add     x1, x1, :lo12:mail_str_btn_forward
     bl      mail_button
     mov     w0, #3
-    ldr     x1, =mail_str_btn_delete
+    adrp    x1, mail_str_btn_delete
+    add     x1, x1, :lo12:mail_str_btn_delete
     bl      mail_button
     b       mail_tb_ret
 mail_tb_compose:
     mov     w0, #0
-    ldr     x1, =mail_str_btn_send
+    adrp    x1, mail_str_btn_send
+    add     x1, x1, :lo12:mail_str_btn_send
     bl      mail_button
     mov     w0, #1
-    ldr     x1, =mail_str_btn_back
+    adrp    x1, mail_str_btn_back
+    add     x1, x1, :lo12:mail_str_btn_back
     bl      mail_button
     mov     w0, #2
-    ldr     x1, =mail_str_btn_attach
+    adrp    x1, mail_str_btn_attach
+    add     x1, x1, :lo12:mail_str_btn_attach
     bl      mail_button
     mov     w0, #3
-    ldr     x1, =mail_str_btn_draft
+    adrp    x1, mail_str_btn_draft
+    add     x1, x1, :lo12:mail_str_btn_draft
     bl      mail_button
     b       mail_tb_ret
 mail_tb_picker:
     mov     w0, #0
-    ldr     x1, =mail_str_btn_back
+    adrp    x1, mail_str_btn_back
+    add     x1, x1, :lo12:mail_str_btn_back
     bl      mail_button
     b       mail_tb_ret
 mail_tb_config:
     mov     w0, #0
-    ldr     x1, =mail_str_btn_save
+    adrp    x1, mail_str_btn_save
+    add     x1, x1, :lo12:mail_str_btn_save
     bl      mail_button
     mov     w0, #1
-    ldr     x1, =mail_str_btn_load
+    adrp    x1, mail_str_btn_load
+    add     x1, x1, :lo12:mail_str_btn_load
     bl      mail_button
     mov     w0, #2
-    ldr     x1, =mail_str_btn_back
+    adrp    x1, mail_str_btn_back
+    add     x1, x1, :lo12:mail_str_btn_back
     bl      mail_button
     b       mail_tb_ret
 mail_tb_chat:
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     ldr     w0, [x0]
     cmp     w0, #MAIL_MODE_CONFIG
     b.eq    mail_tb_config
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     ldr     w0, [x0]
     cmp     w0, #MAIL_SESS_CHAT
     b.eq    1f
     mov     w0, #0
-    ldr     x1, =mail_str_btn_connect
+    adrp    x1, mail_str_btn_connect
+    add     x1, x1, :lo12:mail_str_btn_connect
     bl      mail_button
     b       2f
 1:  mov     w0, #0
-    ldr     x1, =mail_str_btn_disconnect
+    adrp    x1, mail_str_btn_disconnect
+    add     x1, x1, :lo12:mail_str_btn_disconnect
     bl      mail_button
 2:  mov     w0, #1
-    ldr     x1, =mail_str_btn_config
+    adrp    x1, mail_str_btn_config
+    add     x1, x1, :lo12:mail_str_btn_config
     bl      mail_button
 mail_tb_ret:
     ldr     x30, [sp, #16]
@@ -2816,10 +3209,12 @@ mail_button:
     mov     x20, x1
     mov     w1, #118
     mul     w0, w19, w1
-    ldr     x1, =mail_cx
+    adrp    x1, mail_cx
+    add     x1, x1, :lo12:mail_cx
     ldr     w1, [x1]
     add     w0, w0, w1
-    ldr     x1, =mail_cy
+    adrp    x1, mail_cy
+    add     x1, x1, :lo12:mail_cy
     ldr     w1, [x1]
     mov     w2, #110
     mov     w3, #26
@@ -2832,17 +3227,23 @@ mail_button:
 // mail_status_draw: linha de estado em baixo
 mail_status_draw:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w0, [x0]
-    ldr     x1, =mail_cy
+    adrp    x1, mail_cy
+    add     x1, x1, :lo12:mail_cy
     ldr     w1, [x1]
-    ldr     x2, =mail_ch
+    adrp    x2, mail_ch
+    add     x2, x2, :lo12:mail_ch
     ldr     w2, [x2]
     add     w1, w1, w2
     sub     w1, w1, #18
-    ldr     x2, =mail_status_buf
-    ldr     w3, =MAIL_COL_MUTED
-    ldr     x4, =mail_cw
+    adrp    x2, mail_status_buf
+    add     x2, x2, :lo12:mail_status_buf
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
+    adrp    x4, mail_cw
+    add     x4, x4, :lo12:mail_cw
     ldr     w4, [x4]
     lsr     w4, w4, #3
     bl      mail_text_trunc
@@ -2861,7 +3262,8 @@ mail_draw_wrapped:
     mov     w21, w2                   // y
     mov     w22, w3                   // linhas max
     mov     w23, w4                   // scroll
-    ldr     x0, =mail_cw
+    adrp    x0, mail_cw
+    add     x0, x0, :lo12:mail_cw
     ldr     w0, [x0]
     sub     w0, w0, #24
     lsr     w24, w0, #3               // carateres por linha
@@ -2873,7 +3275,8 @@ mail_draw_wrapped:
     ldrb    w0, [x19]
     cbz     w0, mail_wrap_ret
     // recolher uma linha logica (ate \n ou largura)
-    ldr     x1, =mail_draw_scratch
+    adrp    x1, mail_draw_scratch
+    add     x1, x1, :lo12:mail_draw_scratch
     mov     w2, #0
 2:  cmp     w2, w24
     b.ge    3f
@@ -2895,8 +3298,10 @@ mail_draw_wrapped:
     b       1b
 5:  mov     w0, w20
     mov     w1, w21
-    ldr     x2, =mail_draw_scratch
-    ldr     w3, =MAIL_COL_INK
+    adrp    x2, mail_draw_scratch
+    add     x2, x2, :lo12:mail_draw_scratch
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     add     w21, w21, #18
     sub     w22, w22, #1
@@ -2913,52 +3318,65 @@ mail_draw_list:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w19, [x0]
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w20, [x0]
     add     w20, w20, #40             // primeira linha
-    ldr     x0, =mail_count
+    adrp    x0, mail_count
+    add     x0, x0, :lo12:mail_count
     ldr     w21, [x0]
     cbnz    w21, 1f
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =mail_str_no_msgs
-    ldr     w3, =MAIL_COL_MUTED
+    adrp    x2, mail_str_no_msgs
+    add     x2, x2, :lo12:mail_str_no_msgs
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     add     w20, w20, #22
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =mail_str_no_msgs2
-    ldr     w3, =MAIL_COL_MUTED
+    adrp    x2, mail_str_no_msgs2
+    add     x2, x2, :lo12:mail_str_no_msgs2
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     b       mail_list_ret
 1:  mov     w22, #0                   // i
 mail_list_loop:
     cmp     w22, w21
     b.ge    mail_list_ret
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w0, [x0]
-    ldr     x1, =mail_ch
+    adrp    x1, mail_ch
+    add     x1, x1, :lo12:mail_ch
     ldr     w1, [x1]
     add     w0, w0, w1
     sub     w0, w0, #70
     cmp     w20, w0
     b.ge    mail_list_ret                 // sem espaco
-    ldr     x0, =mail_sel
+    adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     ldr     w0, [x0]
     cmp     w0, w22
     b.ne    2f
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =mail_cw
+    adrp    x2, mail_cw
+    add     x2, x2, :lo12:mail_cw
     ldr     w2, [x2]
     mov     w3, #34
-    ldr     w4, =MAIL_COL_SEL
+    movz    w4, #55720
+    movk    w4, #243, lsl #16
     bl      fill_rect
-2:  ldr     w0, =MAIL_MSG_STRIDE
+2:  mov     w0, #1168
     mul     w0, w22, w0
-    ldr     x1, =mail_store
+    adrp    x1, mail_store
+    add     x1, x1, :lo12:mail_store
     add     x1, x1, w0, uxtw          // entrada
     str     x1, [sp, #40]
     add     x2, x1, #MAIL_MSG_SUBJ
@@ -2966,9 +3384,12 @@ mail_list_loop:
     add     w1, w20, #2
     ldrb    w3, [x2]
     cbnz    w3, 3f
-    ldr     x2, =mail_str_no_subject
-3:  ldr     w3, =MAIL_COL_INK
-    ldr     x4, =mail_cw
+    adrp    x2, mail_str_no_subject
+    add     x2, x2, :lo12:mail_str_no_subject
+3:  movz    w3, #12859
+    movk    w3, #23, lsl #16
+    adrp    x4, mail_cw
+    add     x4, x4, :lo12:mail_cw
     ldr     w4, [x4]
     sub     w4, w4, #16
     lsr     w4, w4, #3
@@ -2977,8 +3398,10 @@ mail_list_loop:
     add     x2, x1, #MAIL_MSG_FROM
     add     w0, w19, #8
     add     w1, w20, #18
-    ldr     w3, =MAIL_COL_MUTED
-    ldr     x4, =mail_cw
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
+    adrp    x4, mail_cw
+    add     x4, x4, :lo12:mail_cw
     ldr     w4, [x4]
     sub     w4, w4, #16
     lsr     w4, w4, #3
@@ -2996,20 +3419,25 @@ mail_draw_read:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =mail_sel
+    adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     ldr     w0, [x0]
-    ldr     x1, =mail_count
+    adrp    x1, mail_count
+    add     x1, x1, :lo12:mail_count
     ldr     w1, [x1]
     cmp     w0, w1
     b.lt    1f
     mov     w0, #0
-1:  ldr     w1, =MAIL_MSG_STRIDE
+1:  mov     w1, #1168
     mul     w0, w0, w1
-    ldr     x19, =mail_store
+    adrp    x19, mail_store
+    add     x19, x19, :lo12:mail_store
     add     x19, x19, w0, uxtw
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w20, [x0]
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w21, [x0]
     add     w21, w21, #40
     mov     w0, w20
@@ -3017,9 +3445,12 @@ mail_draw_read:
     add     x2, x19, #MAIL_MSG_SUBJ
     ldrb    w3, [x2]
     cbnz    w3, 2f
-    ldr     x2, =mail_str_no_subject
-2:  ldr     w3, =MAIL_COL_INK
-    ldr     x4, =mail_cw
+    adrp    x2, mail_str_no_subject
+    add     x2, x2, :lo12:mail_str_no_subject
+2:  movz    w3, #12859
+    movk    w3, #23, lsl #16
+    adrp    x4, mail_cw
+    add     x4, x4, :lo12:mail_cw
     ldr     w4, [x4]
     lsr     w4, w4, #3
     bl      mail_text_trunc
@@ -3027,14 +3458,17 @@ mail_draw_read:
     mov     w0, w20
     mov     w1, w21
     add     x2, x19, #MAIL_MSG_FROM
-    ldr     w3, =MAIL_COL_MUTED
-    ldr     x4, =mail_cw
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
+    adrp    x4, mail_cw
+    add     x4, x4, :lo12:mail_cw
     ldr     w4, [x4]
     lsr     w4, w4, #3
     bl      mail_text_trunc
     add     w21, w21, #26
     // corpo com scroll
-    ldr     x0, =mail_ch
+    adrp    x0, mail_ch
+    add     x0, x0, :lo12:mail_ch
     ldr     w0, [x0]
     sub     w0, w0, #130
     mov     w1, #18
@@ -3042,7 +3476,8 @@ mail_draw_read:
     add     x0, x19, #MAIL_MSG_BODY
     mov     w1, w20
     mov     w2, w21
-    ldr     x4, =mail_read_scroll
+    adrp    x4, mail_read_scroll
+    add     x4, x4, :lo12:mail_read_scroll
     ldr     w4, [x4]
     bl      mail_draw_wrapped
     ldr     x30, [sp, #32]
@@ -3054,25 +3489,32 @@ mail_draw_compose:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w19, [x0]
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w20, [x0]
     add     w20, w20, #40
     // Para
     mov     w0, w19
     add     w1, w20, #6
-    ldr     x2, =mail_str_lbl_to
-    ldr     w3, =MAIL_COL_MUTED
+    adrp    x2, mail_str_lbl_to
+    add     x2, x2, :lo12:mail_str_lbl_to
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     add     w0, w19, #80
     mov     w1, w20
-    ldr     x2, =mail_cw
+    adrp    x2, mail_cw
+    add     x2, x2, :lo12:mail_cw
     ldr     w2, [x2]
     sub     w2, w2, #80
     mov     w3, #28
-    ldr     x4, =mail_cmp_to
-    ldr     x5, =mail_cmp_focus
+    adrp    x4, mail_cmp_to
+    add     x4, x4, :lo12:mail_cmp_to
+    adrp    x5, mail_cmp_focus
+    add     x5, x5, :lo12:mail_cmp_focus
     ldr     w5, [x5]
     cmp     w5, #0
     cset    w5, eq
@@ -3082,17 +3524,22 @@ mail_draw_compose:
     // Assunto
     mov     w0, w19
     add     w1, w20, #6
-    ldr     x2, =mail_str_lbl_subject
-    ldr     w3, =MAIL_COL_MUTED
+    adrp    x2, mail_str_lbl_subject
+    add     x2, x2, :lo12:mail_str_lbl_subject
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     add     w0, w19, #80
     mov     w1, w20
-    ldr     x2, =mail_cw
+    adrp    x2, mail_cw
+    add     x2, x2, :lo12:mail_cw
     ldr     w2, [x2]
     sub     w2, w2, #80
     mov     w3, #28
-    ldr     x4, =mail_cmp_subject
-    ldr     x5, =mail_cmp_focus
+    adrp    x4, mail_cmp_subject
+    add     x4, x4, :lo12:mail_cmp_subject
+    adrp    x5, mail_cmp_focus
+    add     x5, x5, :lo12:mail_cmp_focus
     ldr     w5, [x5]
     cmp     w5, #1
     cset    w5, eq
@@ -3102,35 +3549,45 @@ mail_draw_compose:
     // Corpo (caixa + texto com wrap)
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =mail_cw
+    adrp    x2, mail_cw
+    add     x2, x2, :lo12:mail_cw
     ldr     w2, [x2]
-    ldr     x3, =mail_ch
+    adrp    x3, mail_ch
+    add     x3, x3, :lo12:mail_ch
     ldr     w3, [x3]
     sub     w3, w3, #140
-    ldr     w4, =MAIL_COL_FIELD
+    movz    w4, #65012
+    movk    w4, #255, lsl #16
     bl      fill_rect
-    ldr     x5, =mail_cmp_focus
+    adrp    x5, mail_cmp_focus
+    add     x5, x5, :lo12:mail_cmp_focus
     ldr     w5, [x5]
     cmp     w5, #2
     b.ne    1f
     mov     w0, w19
-    ldr     x1, =mail_cy
+    adrp    x1, mail_cy
+    add     x1, x1, :lo12:mail_cy
     ldr     w1, [x1]
-    ldr     x2, =mail_ch
+    adrp    x2, mail_ch
+    add     x2, x2, :lo12:mail_ch
     ldr     w2, [x2]
     add     w1, w1, w2
     sub     w1, w1, #31
-    ldr     x2, =mail_cw
+    adrp    x2, mail_cw
+    add     x2, x2, :lo12:mail_cw
     ldr     w2, [x2]
     mov     w3, #3
-    ldr     w4, =0x00E88B3A
+    movz    w4, #35642
+    movk    w4, #232, lsl #16
     bl      fill_rect
-1:  ldr     x0, =mail_ch
+1:  adrp    x0, mail_ch
+    add     x0, x0, :lo12:mail_ch
     ldr     w0, [x0]
     sub     w0, w0, #150
     mov     w1, #18
     udiv    w3, w0, w1
-    ldr     x0, =mail_cmp_body
+    adrp    x0, mail_cmp_body
+    add     x0, x0, :lo12:mail_cmp_body
     add     w1, w19, #8
     add     w2, w20, #6
     mov     w4, #0
@@ -3144,9 +3601,11 @@ mail_draw_config:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w19, [x0]
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w20, [x0]
     add     w20, w20, #40
     mov     w21, #0                   // campo
@@ -3155,13 +3614,16 @@ mail_cfg_draw_loop:
     b.ge    mail_cfg_draw_note
     mov     w0, w19
     add     w1, w20, #6
-    ldr     x2, =mail_cfg_labels
+    adrp    x2, mail_cfg_labels
+    add     x2, x2, :lo12:mail_cfg_labels
     ldr     x2, [x2, w21, uxtw #3]
-    ldr     w3, =MAIL_COL_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     add     w0, w19, #150
     mov     w1, w20
-    ldr     x2, =mail_cw
+    adrp    x2, mail_cw
+    add     x2, x2, :lo12:mail_cw
     ldr     w2, [x2]
     sub     w2, w2, #150
     mov     w3, #26
@@ -3172,7 +3634,8 @@ mail_cfg_draw_loop:
     ldr     w20, [sp, #40]
     add     w0, w19, #150
     mov     w1, w20
-    ldr     x5, =mail_cfg_focus
+    adrp    x5, mail_cfg_focus
+    add     x5, x5, :lo12:mail_cfg_focus
     ldr     w5, [x5]
     cmp     w5, w21
     cset    w5, eq
@@ -3185,25 +3648,34 @@ mail_cfg_draw_loop:
 mail_cfg_draw_note:
     mov     w0, w19
     add     w1, w20, #4
-    ldr     x2, =mail_str_cfg_note
-    ldr     w3, =MAIL_COL_MUTED
-    ldr     x4, =mail_cw
+    adrp    x2, mail_str_cfg_note
+    add     x2, x2, :lo12:mail_str_cfg_note
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
+    adrp    x4, mail_cw
+    add     x4, x4, :lo12:mail_cw
     ldr     w4, [x4]
     lsr     w4, w4, #3
     bl      mail_text_trunc
     mov     w0, w19
     add     w1, w20, #26
-    ldr     x2, =mail_str_cfg_note2
-    ldr     w3, =MAIL_COL_MUTED
-    ldr     x4, =mail_cw
+    adrp    x2, mail_str_cfg_note2
+    add     x2, x2, :lo12:mail_str_cfg_note2
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
+    adrp    x4, mail_cw
+    add     x4, x4, :lo12:mail_cw
     ldr     w4, [x4]
     lsr     w4, w4, #3
     bl      mail_text_trunc
     mov     w0, w19
     add     w1, w20, #48
-    ldr     x2, =mail_str_cfg_note3
-    ldr     w3, =MAIL_COL_ERR
-    ldr     x4, =mail_cw
+    adrp    x2, mail_str_cfg_note3
+    add     x2, x2, :lo12:mail_str_cfg_note3
+    movz    w3, #14890
+    movk    w3, #176, lsl #16
+    adrp    x4, mail_cw
+    add     x4, x4, :lo12:mail_cw
     ldr     w4, [x4]
     lsr     w4, w4, #3
     bl      mail_text_trunc
@@ -3217,28 +3689,35 @@ mail_draw_chat:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w19, [x0]
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w20, [x0]
     // historico: painel escuro
     add     w1, w20, #40
     mov     w0, w19
-    ldr     x2, =mail_cw
+    adrp    x2, mail_cw
+    add     x2, x2, :lo12:mail_cw
     ldr     w2, [x2]
-    ldr     x3, =mail_ch
+    adrp    x3, mail_ch
+    add     x3, x3, :lo12:mail_ch
     ldr     w3, [x3]
     sub     w3, w3, #118
     mov     w4, #8
-    ldr     w5, =MAIL_COL_PANEL
+    movz    w5, #9775
+    movk    w5, #16, lsl #16
     bl      fill_rounded_rect
     // linhas visiveis (ultimas que cabem)
-    ldr     x0, =mail_ch
+    adrp    x0, mail_ch
+    add     x0, x0, :lo12:mail_ch
     ldr     w0, [x0]
     sub     w0, w0, #134
     mov     w1, #18
     udiv    w21, w0, w1               // max linhas
-    ldr     x0, =mail_chat_count
+    adrp    x0, mail_chat_count
+    add     x0, x0, :lo12:mail_chat_count
     ldr     w22, [x0]
     mov     w1, #0                    // primeira a mostrar
     cmp     w22, w21
@@ -3250,14 +3729,17 @@ mail_chat_draw_loop:
     ldr     w1, [sp, #40]
     cmp     w1, w22
     b.ge    mail_chat_draw_input
-    ldr     x0, =mail_chat_hist
+    adrp    x0, mail_chat_hist
+    add     x0, x0, :lo12:mail_chat_hist
     mov     w2, #100
     mul     w2, w1, w2
     add     x2, x0, w2, uxtw
     add     w0, w19, #10
     mov     w1, w20
-    ldr     w3, =MAIL_COL_PANEL_TX
-    ldr     x4, =mail_cw
+    movz    w3, #58312
+    movk    w3, #191, lsl #16
+    adrp    x4, mail_cw
+    add     x4, x4, :lo12:mail_cw
     ldr     w4, [x4]
     sub     w4, w4, #20
     lsr     w4, w4, #3
@@ -3268,17 +3750,21 @@ mail_chat_draw_loop:
     str     w1, [sp, #40]
     b       mail_chat_draw_loop
 mail_chat_draw_input:
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w1, [x0]
-    ldr     x2, =mail_ch
+    adrp    x2, mail_ch
+    add     x2, x2, :lo12:mail_ch
     ldr     w2, [x2]
     add     w1, w1, w2
     sub     w1, w1, #68
     mov     w0, w19
-    ldr     x2, =mail_cw
+    adrp    x2, mail_cw
+    add     x2, x2, :lo12:mail_cw
     ldr     w2, [x2]
     mov     w3, #30
-    ldr     x4, =mail_chat_input
+    adrp    x4, mail_chat_input
+    add     x4, x4, :lo12:mail_chat_input
     mov     w5, #1                     // sempre focado
     mov     w6, #0
     bl      mail_field_draw
@@ -3292,14 +3778,16 @@ mail_draw_app:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     w19, w0
-    ldr     x0, =mail_draw_app_id
+    adrp    x0, mail_draw_app_id
+    add     x0, x0, :lo12:mail_draw_app_id
     str     w19, [x0]
     bl      mail_ensure_init
     bl      mail_geom_load
     bl      mail_toolbar
     cmp     w19, #MAIL_APP_CHAT
     b.eq    mail_draw_chat_app
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     ldr     w0, [x0]
     cmp     w0, #MAIL_MODE_READ
     b.eq    1f
@@ -3320,14 +3808,16 @@ mail_draw_app:
 3:  bl      mail_draw_config
     b       mail_draw_status
 mail_draw_chat_app:
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     ldr     w0, [x0]
     cmp     w0, #MAIL_MODE_CONFIG
     b.eq    3b
     bl      mail_draw_chat
 mail_draw_status:
     bl      mail_status_draw
-    ldr     x0, =mail_dirty
+    adrp    x0, mail_dirty
+    add     x0, x0, :lo12:mail_dirty
     str     wzr, [x0]
     ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
@@ -3358,10 +3848,12 @@ mail_click:
     str     x30, [sp, #32]
     str     w3, [sp, #48]             // botao direito?
     mov     w19, w0                   // app
-    ldr     x0, =win_cur_x
+    adrp    x0, win_cur_x
+    add     x0, x0, :lo12:win_cur_x
     ldr     w0, [x0]
     add     w20, w1, w0               // px absoluto
-    ldr     x0, =win_cur_y
+    adrp    x0, win_cur_y
+    add     x0, x0, :lo12:win_cur_y
     ldr     w0, [x0]
     add     w21, w2, w0               // py absoluto
     bl      mail_ensure_init
@@ -3376,10 +3868,12 @@ mail_click:
     str     w1, [sp, #40]
     mov     w2, #118
     mul     w2, w1, w2
-    ldr     x3, =mail_cx
+    adrp    x3, mail_cx
+    add     x3, x3, :lo12:mail_cx
     ldr     w3, [x3]
     add     w2, w2, w3
-    ldr     x3, =mail_cy
+    adrp    x3, mail_cy
+    add     x3, x3, :lo12:mail_cy
     ldr     w3, [x3]
     mov     w0, w20
     mov     w1, w21
@@ -3397,7 +3891,8 @@ mail_click:
     // acao do botao conforme app/modo
     cmp     w19, #MAIL_APP_CHAT
     b.eq    mail_click_btn_chat
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     ldr     w0, [x0]
     cmp     w0, #MAIL_MODE_CONFIG
     b.eq    mail_click_btn_config
@@ -3420,7 +3915,8 @@ mail_click:
 mail_click_btn_picker:
     cmp     w22, #0
     b.ne    mail_click_done
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     mov     w1, #MAIL_MODE_COMPOSE
     str     w1, [x0]
     b       mail_click_done
@@ -3441,10 +3937,12 @@ mail_click_forward:
     bl      mail_compose_forward
     b       mail_click_done
 mail_click_delete_cur:
-    ldr     x0, =mail_cur_id
+    adrp    x0, mail_cur_id
+    add     x0, x0, :lo12:mail_cur_id
     ldr     w0, [x0]
     bl      mail_db_delete
-    ldr     x0, =mail_str_deleted
+    adrp    x0, mail_str_deleted
+    add     x0, x0, :lo12:mail_str_deleted
     bl      mail_set_status
     b       mail_click_back_list
 mail_click_compose_new:
@@ -3452,7 +3950,8 @@ mail_click_compose_new:
     b       mail_click_done
 mail_click_import:
     bl      mail_db_import_scan
-    ldr     x0, =mail_str_imported
+    adrp    x0, mail_str_imported
+    add     x0, x0, :lo12:mail_str_imported
     mov     w1, w0
     bl      mail_set_status_num
     b       mail_click_done
@@ -3468,7 +3967,8 @@ mail_click_btn_compose:
     b       mail_click_done
 mail_click_attach_open:
     bl      mail_picker_refresh
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     mov     w1, #MAIL_MODE_PICKER
     str     w1, [x0]
     b       mail_click_done
@@ -3484,7 +3984,8 @@ mail_click_btn_config:
     b.eq    mail_click_cfg_back
     b       mail_click_done
 mail_click_btn_chat:
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     ldr     w0, [x0]
     cmp     w0, #MAIL_MODE_CONFIG
     b.eq    mail_click_btn_config
@@ -3497,21 +3998,26 @@ mail_click_receive:
     bl      mail_start_pop
     b       mail_click_done
 mail_click_compose_open:
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     mov     w1, #MAIL_MODE_COMPOSE
     str     w1, [x0]
     b       mail_click_done
 mail_click_config_open:
-    ldr     x0, =mail_cfg_return_mode
-    ldr     x1, =mail_mode
+    adrp    x0, mail_cfg_return_mode
+    add     x0, x0, :lo12:mail_cfg_return_mode
+    adrp    x1, mail_mode
+    add     x1, x1, :lo12:mail_mode
     ldr     w1, [x1]
     str     w1, [x0]
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     mov     w1, #MAIL_MODE_CONFIG
     str     w1, [x0]
     b       mail_click_done
 mail_click_back_list:
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     str     wzr, [x0]
     b       mail_click_done
 mail_click_send:
@@ -3524,13 +4030,16 @@ mail_click_cfg_load:
     bl      mail_cfg_load
     b       mail_click_done
 mail_click_cfg_back:
-    ldr     x0, =mail_cfg_return_mode
+    adrp    x0, mail_cfg_return_mode
+    add     x0, x0, :lo12:mail_cfg_return_mode
     ldr     w1, [x0]
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     str     w1, [x0]
     b       mail_click_done
 mail_click_chat_toggle:
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     ldr     w0, [x0]
     cmp     w0, #MAIL_SESS_CHAT
     b.eq    1f
@@ -3539,7 +4048,8 @@ mail_click_chat_toggle:
 1:  bl      mail_chat_disconnect
     b       mail_click_done
 mail_click_content:
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     ldr     w0, [x0]
     cmp     w0, #MAIL_MODE_CONFIG
     b.eq    mail_click_cfg_fields
@@ -3554,7 +4064,8 @@ mail_click_content:
     cmp     w0, #MAIL_MODE_LIST
     b.ne    mail_click_done
     // linha da lista
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w0, [x0]
     add     w0, w0, #40
     sub     w1, w21, w0
@@ -3562,20 +4073,25 @@ mail_click_content:
     b.lt    mail_click_done
     mov     w2, #36
     udiv    w1, w1, w2                // indice
-    ldr     x0, =mail_count
+    adrp    x0, mail_count
+    add     x0, x0, :lo12:mail_count
     ldr     w0, [x0]
     cmp     w1, w0
     b.ge    mail_click_done
-    ldr     x0, =mail_sel
+    adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     str     w1, [x0]
-    ldr     x0, =mail_read_scroll
+    adrp    x0, mail_read_scroll
+    add     x0, x0, :lo12:mail_read_scroll
     str     wzr, [x0]
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     mov     w1, #MAIL_MODE_READ
     str     w1, [x0]
     b       mail_click_done
 mail_click_cmp_fields:
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w0, [x0]
     add     w0, w0, #40
     sub     w1, w21, w0
@@ -3594,11 +4110,13 @@ mail_click_cmp_fields:
 1:  mov     w1, #0
     b       3f
 2:  mov     w1, #1
-3:  ldr     x0, =mail_cmp_focus
+3:  adrp    x0, mail_cmp_focus
+    add     x0, x0, :lo12:mail_cmp_focus
     str     w1, [x0]
     b       mail_click_done
 mail_click_cfg_fields:
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w0, [x0]
     add     w0, w0, #40
     sub     w1, w21, w0
@@ -3608,10 +4126,12 @@ mail_click_cfg_fields:
     udiv    w1, w1, w2
     cmp     w1, #MAIL_CFG_FIELDS
     b.ge    mail_click_done
-    ldr     x0, =mail_cfg_focus
+    adrp    x0, mail_cfg_focus
+    add     x0, x0, :lo12:mail_cfg_focus
     str     w1, [x0]
 mail_click_done:
-    ldr     x0, =mail_dirty
+    adrp    x0, mail_dirty
+    add     x0, x0, :lo12:mail_dirty
     mov     w1, #1
     str     w1, [x0]
     mov     w0, #1
@@ -3623,13 +4143,15 @@ mail_click_done:
 // Botao direito na lista/leitura: seleciona a linha (sem
 // abrir) e abre o menu contextual do sistema (ctx=5).
 mail_click_right_menu:
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     ldr     w0, [x0]
     cmp     w0, #MAIL_MODE_READ
     b.eq    2f
     cmp     w0, #MAIL_MODE_LIST
     b.ne    mail_click_done
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w0, [x0]
     add     w0, w0, #96
     sub     w1, w21, w0
@@ -3637,15 +4159,18 @@ mail_click_right_menu:
     b.lt    mail_click_done
     mov     w2, #36
     udiv    w1, w1, w2
-    ldr     x0, =mail_list_n
+    adrp    x0, mail_list_n
+    add     x0, x0, :lo12:mail_list_n
     ldr     w0, [x0]
     cmp     w1, w0
     b.ge    mail_click_done
-    ldr     x0, =mail_sel
+    adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     str     w1, [x0]
 2:  mov     w0, w20
     mov     w1, w21
-    ldr     x2, =mail_menu_items
+    adrp    x2, mail_menu_items
+    add     x2, x2, :lo12:mail_menu_items
     mov     w3, #4
     mov     w4, #5
     mov     w5, #0
@@ -3663,11 +4188,13 @@ mail_menu_action:
     cmp     w19, #4
     b.eq    mail_menu_delete
     // abrir a selecionada se ainda estamos na lista
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     ldr     w0, [x0]
     cmp     w0, #MAIL_MODE_LIST
     b.ne    1f
-    ldr     x0, =mail_sel
+    adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     ldr     w0, [x0]
     bl      mail_list_entry
     cbz     x0, mail_menu_done
@@ -3690,26 +4217,32 @@ mail_menu_action:
     bl      mail_compose_forward
     b       mail_menu_done
 mail_menu_delete:
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     ldr     w0, [x0]
     cmp     w0, #MAIL_MODE_READ
     b.eq    1f
-    ldr     x0, =mail_sel
+    adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     ldr     w0, [x0]
     bl      mail_list_entry
     cbz     x0, mail_menu_done
     ldr     w0, [x0]
     b       2f
-1:  ldr     x0, =mail_cur_id
+1:  adrp    x0, mail_cur_id
+    add     x0, x0, :lo12:mail_cur_id
     ldr     w0, [x0]
 2:  bl      mail_db_delete
-    ldr     x0, =mail_str_deleted
+    adrp    x0, mail_str_deleted
+    add     x0, x0, :lo12:mail_str_deleted
     bl      mail_set_status
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     str     wzr, [x0]
     bl      mail_db_refresh_list
 mail_menu_done:
-    ldr     x0, =mail_dirty
+    adrp    x0, mail_dirty
+    add     x0, x0, :lo12:mail_dirty
     mov     w1, #1
     str     w1, [x0]
     ldr     x30, [sp, #32]
@@ -3762,7 +4295,8 @@ mail_key:
     mov     w19, w0
     mov     w20, w1
     bl      mail_ensure_init
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     ldr     w0, [x0]
     cmp     w0, #MAIL_MODE_CONFIG
     b.eq    mail_key_config
@@ -3781,27 +4315,33 @@ mail_key:
     cmp     w20, #10
     b.eq    3f
     b       mail_key_done
-1:  ldr     x0, =mail_sel
+1:  adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     ldr     w1, [x0]
     add     w1, w1, #1
-    ldr     x2, =mail_count
+    adrp    x2, mail_count
+    add     x2, x2, :lo12:mail_count
     ldr     w2, [x2]
     cmp     w1, w2
     b.ge    mail_key_done
     str     w1, [x0]
     b       mail_key_done
-2:  ldr     x0, =mail_sel
+2:  adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     ldr     w1, [x0]
     cbz     w1, mail_key_done
     sub     w1, w1, #1
     str     w1, [x0]
     b       mail_key_done
-3:  ldr     x0, =mail_count
+3:  adrp    x0, mail_count
+    add     x0, x0, :lo12:mail_count
     ldr     w0, [x0]
     cbz     w0, mail_key_done
-    ldr     x0, =mail_read_scroll
+    adrp    x0, mail_read_scroll
+    add     x0, x0, :lo12:mail_read_scroll
     str     wzr, [x0]
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     mov     w1, #MAIL_MODE_READ
     str     w1, [x0]
     b       mail_key_done
@@ -3810,13 +4350,15 @@ mail_key_read:
     b.eq    1f
     cmp     w20, #256
     b.ne    mail_key_done
-    ldr     x0, =mail_read_scroll
+    adrp    x0, mail_read_scroll
+    add     x0, x0, :lo12:mail_read_scroll
     ldr     w1, [x0]
     cbz     w1, mail_key_done
     sub     w1, w1, #1
     str     w1, [x0]
     b       mail_key_done
-1:  ldr     x0, =mail_read_scroll
+1:  adrp    x0, mail_read_scroll
+    add     x0, x0, :lo12:mail_read_scroll
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -3824,7 +4366,8 @@ mail_key_read:
 mail_key_compose:
     cmp     w20, #9                   // Tab: campo seguinte
     b.eq    1f
-    ldr     x0, =mail_cmp_focus
+    adrp    x0, mail_cmp_focus
+    add     x0, x0, :lo12:mail_cmp_focus
     ldr     w0, [x0]
     cmp     w0, #2
     b.eq    mail_key_cmp_body
@@ -3834,15 +4377,18 @@ mail_key_compose:
     b.eq    1f
     cmp     w0, #0
     b.eq    2f
-    ldr     x0, =mail_cmp_subject
+    adrp    x0, mail_cmp_subject
+    add     x0, x0, :lo12:mail_cmp_subject
     mov     w1, #96
     b       3f
-2:  ldr     x0, =mail_cmp_to
+2:  adrp    x0, mail_cmp_to
+    add     x0, x0, :lo12:mail_cmp_to
     mov     w1, #64
 3:  mov     w2, w20
     bl      mail_edit_key
     b       mail_key_done
-1:  ldr     x0, =mail_cmp_focus
+1:  adrp    x0, mail_cmp_focus
+    add     x0, x0, :lo12:mail_cmp_focus
     ldr     w1, [x0]
     add     w1, w1, #1
     cmp     w1, #3
@@ -3855,17 +4401,20 @@ mail_key_cmp_body:
     b.eq    1f
     cmp     w20, #10
     b.eq    1f
-    ldr     x0, =mail_cmp_body
+    adrp    x0, mail_cmp_body
+    add     x0, x0, :lo12:mail_cmp_body
     mov     w1, #1024
     mov     w2, w20
     bl      mail_edit_key
     b       mail_key_done
 1:  // Enter no corpo = nova linha
-    ldr     x0, =mail_cmp_body
+    adrp    x0, mail_cmp_body
+    add     x0, x0, :lo12:mail_cmp_body
     bl      mail_strlen
     cmp     w0, #1022
     b.ge    mail_key_done
-    ldr     x1, =mail_cmp_body
+    adrp    x1, mail_cmp_body
+    add     x1, x1, :lo12:mail_cmp_body
     mov     w2, #'\n'
     strb    w2, [x1, x0]
     add     w0, w0, #1
@@ -3882,14 +4431,16 @@ mail_key_config:
     b.eq    1f
     cmp     w20, #256
     b.eq    2f
-    ldr     x0, =mail_cfg_focus
+    adrp    x0, mail_cfg_focus
+    add     x0, x0, :lo12:mail_cfg_focus
     ldr     w0, [x0]
     bl      mail_cfg_field
     mov     w1, #48
     mov     w2, w20
     bl      mail_edit_key
     b       mail_key_done
-1:  ldr     x0, =mail_cfg_focus
+1:  adrp    x0, mail_cfg_focus
+    add     x0, x0, :lo12:mail_cfg_focus
     ldr     w1, [x0]
     add     w1, w1, #1
     cmp     w1, #MAIL_CFG_FIELDS
@@ -3897,7 +4448,8 @@ mail_key_config:
     mov     w1, #0
 3:  str     w1, [x0]
     b       mail_key_done
-2:  ldr     x0, =mail_cfg_focus
+2:  adrp    x0, mail_cfg_focus
+    add     x0, x0, :lo12:mail_cfg_focus
     ldr     w1, [x0]
     cbz     w1, mail_key_done
     sub     w1, w1, #1
@@ -3908,35 +4460,43 @@ mail_key_chat:
     b.eq    mail_chat_send_line
     cmp     w20, #10
     b.eq    mail_chat_send_line
-    ldr     x0, =mail_chat_input
+    adrp    x0, mail_chat_input
+    add     x0, x0, :lo12:mail_chat_input
     mov     w1, #128
     mov     w2, w20
     bl      mail_edit_key
     b       mail_key_done
 mail_chat_send_line:
-    ldr     x0, =mail_sess
+    adrp    x0, mail_sess
+    add     x0, x0, :lo12:mail_sess
     ldr     w0, [x0]
     cmp     w0, #MAIL_SESS_CHAT
     b.ne    1f
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     ldr     w0, [x0]
     cmp     w0, #2
     b.ne    1f
-    ldr     x0, =mail_chat_input
+    adrp    x0, mail_chat_input
+    add     x0, x0, :lo12:mail_chat_input
     ldrb    w0, [x0]
     cbz     w0, mail_key_done
-    ldr     x0, =mail_chat_input
+    adrp    x0, mail_chat_input
+    add     x0, x0, :lo12:mail_chat_input
     bl      mail_q_str
     mov     w0, #'\n'
     bl      mail_q_char
     bl      mail_q_flush
-    ldr     x0, =mail_chat_input
+    adrp    x0, mail_chat_input
+    add     x0, x0, :lo12:mail_chat_input
     strb    wzr, [x0]
     b       mail_key_done
-1:  ldr     x0, =mail_str_chat_not_conn
+1:  adrp    x0, mail_str_chat_not_conn
+    add     x0, x0, :lo12:mail_str_chat_not_conn
     bl      mail_set_status
 mail_key_done:
-    ldr     x0, =mail_dirty
+    adrp    x0, mail_dirty
+    add     x0, x0, :lo12:mail_dirty
     mov     w1, #1
     str     w1, [x0]
     mov     w0, #1
@@ -4173,18 +4733,21 @@ mail_open_eml:
     cmp     w0, #0
     b.lt    mail_eml_fail
     mov     w20, w0
-    ldr     x0, =mail_folder
+    adrp    x0, mail_folder
+    add     x0, x0, :lo12:mail_folder
     str     wzr, [x0]
     bl      mail_db_refresh_list
     mov     w0, w20
     bl      mail_open_message
     cbnz    w0, mail_eml_fail
-    ldr     x0, =mail_str_eml_ok
+    adrp    x0, mail_str_eml_ok
+    add     x0, x0, :lo12:mail_str_eml_ok
     bl      mail_set_status
     mov     w0, #0
     b       mail_eml_done
 mail_eml_fail:
-    ldr     x0, =mail_str_eml_fail
+    adrp    x0, mail_str_eml_fail
+    add     x0, x0, :lo12:mail_str_eml_fail
     bl      mail_set_status
     mov     w0, #-1
 mail_eml_done:
@@ -4308,7 +4871,8 @@ mail_crc32:
     and     w6, w2, #1
     lsr     w2, w2, #1
     cbz     w6, 4f
-    ldr     w6, =0xEDB88320
+    movz    w6, #33568
+    movk    w6, #60856, lsl #16
     eor     w2, w2, w6
 4:  sub     w5, w5, #1
     b       2b
@@ -4517,15 +5081,18 @@ mail_charset_convert:
     ldrb    w0, [x23]
     cbz     w0, 1f
     mov     x0, x23
-    ldr     x1, =mail_cs_iso
+    adrp    x1, mail_cs_iso
+    add     x1, x1, :lo12:mail_cs_iso
     bl      mail_contains_ci
     cbnz    w0, 2f
     mov     x0, x23
-    ldr     x1, =mail_cs_1252
+    adrp    x1, mail_cs_1252
+    add     x1, x1, :lo12:mail_cs_1252
     bl      mail_contains_ci
     cbnz    w0, 2f
     mov     x0, x23
-    ldr     x1, =mail_cs_latin
+    adrp    x1, mail_cs_latin
+    add     x1, x1, :lo12:mail_cs_latin
     bl      mail_contains_ci
     cbz     w0, 1f
 2:  mov     w24, #1
@@ -4656,7 +5223,8 @@ mail_dw_loop:
 4:  add     w25, w25, #1
     b       3b
 5:  // copiar charset p/ buffer
-    ldr     x0, =mail_dw_charset
+    adrp    x0, mail_dw_charset
+    add     x0, x0, :lo12:mail_dw_charset
     mov     w1, #0
 6:  add     w2, w24, w1
     ldrb    w3, [x19, x2]
@@ -4672,7 +5240,8 @@ mail_dw_loop:
     ldr     w1, [sp, #72]
     add     x0, x19, w1, uxtw
     sub     w1, w25, w1
-    ldr     x2, =mail_dw_scratch
+    adrp    x2, mail_dw_scratch
+    add     x2, x2, :lo12:mail_dw_scratch
     mov     w3, #1024
     cmp     w26, #'B'
     b.eq    8f
@@ -4683,11 +5252,13 @@ mail_dw_loop:
     b       9f
 8:  bl      mail_b64_decode
 9:  mov     w1, w0
-    ldr     x0, =mail_dw_scratch
+    adrp    x0, mail_dw_scratch
+    add     x0, x0, :lo12:mail_dw_scratch
     add     x2, x20, w22, uxtw
     sub     w3, w21, w22
     sub     w3, w3, #1
-    ldr     x4, =mail_dw_charset
+    adrp    x4, mail_dw_charset
+    add     x4, x4, :lo12:mail_dw_charset
     bl      mail_charset_convert
     add     w22, w22, w0
     add     w23, w25, #2            // apos ?=
@@ -4882,25 +5453,35 @@ mail_parse_headers:
     mov     x20, x1
     str     w2, [sp, #72]
     // limpar mp_*
-    ldr     x0, =mp_ctype
+    adrp    x0, mp_ctype
+    add     x0, x0, :lo12:mp_ctype
     strb    wzr, [x0]
-    ldr     x0, =mp_boundary
+    adrp    x0, mp_boundary
+    add     x0, x0, :lo12:mp_boundary
     strb    wzr, [x0]
-    ldr     x0, =mp_encoding
+    adrp    x0, mp_encoding
+    add     x0, x0, :lo12:mp_encoding
     strb    wzr, [x0]
-    ldr     x0, =mp_charset
+    adrp    x0, mp_charset
+    add     x0, x0, :lo12:mp_charset
     strb    wzr, [x0]
-    ldr     x0, =mp_filename
+    adrp    x0, mp_filename
+    add     x0, x0, :lo12:mp_filename
     strb    wzr, [x0]
-    ldr     x0, =mp_name
+    adrp    x0, mp_name
+    add     x0, x0, :lo12:mp_name
     strb    wzr, [x0]
-    ldr     x0, =mp_cid
+    adrp    x0, mp_cid
+    add     x0, x0, :lo12:mp_cid
     strb    wzr, [x0]
-    ldr     x0, =mp_disposition
+    adrp    x0, mp_disposition
+    add     x0, x0, :lo12:mp_disposition
     strb    wzr, [x0]
-    ldr     x0, =mp_hdr_name
+    adrp    x0, mp_hdr_name
+    add     x0, x0, :lo12:mp_hdr_name
     strb    wzr, [x0]
-    ldr     x0, =mp_hdr_val
+    adrp    x0, mp_hdr_val
+    add     x0, x0, :lo12:mp_hdr_val
     strb    wzr, [x0]
 mail_ph_loop:
     cmp     x19, x20
@@ -4941,7 +5522,8 @@ mail_ph_loop:
     b.eq    5f
     add     x23, x23, #1
     b       4b
-5:  ldr     x0, =mp_hdr_name
+5:  adrp    x0, mp_hdr_name
+    add     x0, x0, :lo12:mp_hdr_name
     mov     w1, #64
     mov     x2, x19
     mov     x3, x23
@@ -4949,7 +5531,8 @@ mail_ph_loop:
     cmp     x23, x22
     b.ge    6f
     add     x23, x23, #1
-6:  ldr     x0, =mp_hdr_val
+6:  adrp    x0, mp_hdr_val
+    add     x0, x0, :lo12:mp_hdr_val
     mov     w1, #1024
     mov     x2, x23
     mov     x3, x22
@@ -4958,12 +5541,14 @@ mail_ph_loop:
     b       mail_ph_loop
 mail_ph_cont:
     // continuacao: juntar com espaco
-    ldr     x0, =mp_hdr_val
+    adrp    x0, mp_hdr_val
+    add     x0, x0, :lo12:mp_hdr_val
     bl      mail_strlen
     mov     w24, w0
     cmp     w24, #1000
     b.ge    9f
-    ldr     x0, =mp_hdr_val
+    adrp    x0, mp_hdr_val
+    add     x0, x0, :lo12:mp_hdr_val
     mov     w1, #' '
     strb    w1, [x0, x24]
     add     w24, w24, #1
@@ -4990,54 +5575,68 @@ mail_ph_done:
 mail_ph_process:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x30, [sp, #16]
-    ldr     x0, =mp_hdr_name
+    adrp    x0, mp_hdr_name
+    add     x0, x0, :lo12:mp_hdr_name
     ldrb    w0, [x0]
     cbz     w0, mail_ph_ret
-    ldr     x19, =mp_hdr_name
-    ldr     x20, =mp_hdr_val
+    adrp    x19, mp_hdr_name
+    add     x19, x19, :lo12:mp_hdr_name
+    adrp    x20, mp_hdr_val
+    add     x20, x20, :lo12:mp_hdr_val
     mov     x0, x19
-    ldr     x1, =mail_hn_ctype
+    adrp    x1, mail_hn_ctype
+    add     x1, x1, :lo12:mail_hn_ctype
     bl      mail_streq_ci
     cbnz    w0, mail_ph_ctype
     mov     x0, x19
-    ldr     x1, =mail_hn_encoding
+    adrp    x1, mail_hn_encoding
+    add     x1, x1, :lo12:mail_hn_encoding
     bl      mail_streq_ci
     cbnz    w0, mail_ph_encoding
     mov     x0, x19
-    ldr     x1, =mail_hn_disposition
+    adrp    x1, mail_hn_disposition
+    add     x1, x1, :lo12:mail_hn_disposition
     bl      mail_streq_ci
     cbnz    w0, mail_ph_disposition
     mov     x0, x19
-    ldr     x1, =mail_hn_cid
+    adrp    x1, mail_hn_cid
+    add     x1, x1, :lo12:mail_hn_cid
     bl      mail_streq_ci
     cbnz    w0, mail_ph_cid
-    ldr     x0, =mp_depth
+    adrp    x0, mp_depth
+    add     x0, x0, :lo12:mp_depth
     ldr     w0, [x0]
     cbnz    w0, mail_ph_ret
     mov     x0, x19
-    ldr     x1, =mail_hn_subject
+    adrp    x1, mail_hn_subject
+    add     x1, x1, :lo12:mail_hn_subject
     bl      mail_streq_ci
     cbnz    w0, mail_ph_subject
     mov     x0, x19
-    ldr     x1, =mail_hn_from
+    adrp    x1, mail_hn_from
+    add     x1, x1, :lo12:mail_hn_from
     bl      mail_streq_ci
     cbnz    w0, mail_ph_from
     mov     x0, x19
-    ldr     x1, =mail_hn_to
+    adrp    x1, mail_hn_to
+    add     x1, x1, :lo12:mail_hn_to
     bl      mail_streq_ci
     cbnz    w0, mail_ph_to
     mov     x0, x19
-    ldr     x1, =mail_hn_date
+    adrp    x1, mail_hn_date
+    add     x1, x1, :lo12:mail_hn_date
     bl      mail_streq_ci
     cbnz    w0, mail_ph_date
     mov     x0, x19
-    ldr     x1, =mail_hn_msgid
+    adrp    x1, mail_hn_msgid
+    add     x1, x1, :lo12:mail_hn_msgid
     bl      mail_streq_ci
     cbnz    w0, mail_ph_msgid
     b       mail_ph_ret
 mail_ph_ctype:
     // tipo ate ';' em minusculas
-    ldr     x0, =mp_ctype
+    adrp    x0, mp_ctype
+    add     x0, x0, :lo12:mp_ctype
     mov     w1, #0
 1:  ldrb    w2, [x20, x1]
     cbz     w2, 2f
@@ -5058,29 +5657,37 @@ mail_ph_ctype:
     b       1b
 2:  strb    wzr, [x0, x1]
     mov     x0, x20
-    ldr     x1, =mail_p_boundary
-    ldr     x2, =mp_boundary
+    adrp    x1, mail_p_boundary
+    add     x1, x1, :lo12:mail_p_boundary
+    adrp    x2, mp_boundary
+    add     x2, x2, :lo12:mp_boundary
     mov     w3, #96
     bl      mail_hdr_param
     mov     x0, x20
-    ldr     x1, =mail_p_charset
-    ldr     x2, =mp_charset
+    adrp    x1, mail_p_charset
+    add     x1, x1, :lo12:mail_p_charset
+    adrp    x2, mp_charset
+    add     x2, x2, :lo12:mp_charset
     mov     w3, #32
     bl      mail_hdr_param
     mov     x0, x20
-    ldr     x1, =mail_p_name
-    ldr     x2, =mp_name
+    adrp    x1, mail_p_name
+    add     x1, x1, :lo12:mail_p_name
+    adrp    x2, mp_name
+    add     x2, x2, :lo12:mp_name
     mov     w3, #96
     bl      mail_hdr_param
     b       mail_ph_ret
 mail_ph_encoding:
-    ldr     x0, =mp_encoding
+    adrp    x0, mp_encoding
+    add     x0, x0, :lo12:mp_encoding
     mov     x1, x20
     mov     w2, #32
     bl      mail_strcpy
     b       mail_ph_ret
 mail_ph_disposition:
-    ldr     x0, =mp_disposition
+    adrp    x0, mp_disposition
+    add     x0, x0, :lo12:mp_disposition
     mov     w1, #0
 1:  ldrb    w2, [x20, x1]
     cbz     w2, 2f
@@ -5098,30 +5705,37 @@ mail_ph_disposition:
     b       1b
 2:  strb    wzr, [x0, x1]
     mov     x0, x20
-    ldr     x1, =mail_p_filename
-    ldr     x2, =mp_filename
+    adrp    x1, mail_p_filename
+    add     x1, x1, :lo12:mail_p_filename
+    adrp    x2, mp_filename
+    add     x2, x2, :lo12:mp_filename
     mov     w3, #96
     bl      mail_hdr_param
     cbnz    w0, mail_ph_ret
     mov     x0, x20
-    ldr     x1, =mail_p_filename_star
-    ldr     x2, =mp_filename
+    adrp    x1, mail_p_filename_star
+    add     x1, x1, :lo12:mail_p_filename_star
+    adrp    x2, mp_filename
+    add     x2, x2, :lo12:mp_filename
     mov     w3, #96
     bl      mail_hdr_param
     b       mail_ph_ret
 mail_ph_cid:
-    ldr     x0, =mp_cid
+    adrp    x0, mp_cid
+    add     x0, x0, :lo12:mp_cid
     mov     w1, #64
     mov     x2, x20
     mov     x0, x20
     bl      mail_strlen
     add     x3, x20, w0, uxtw
-    ldr     x0, =mp_cid
+    adrp    x0, mp_cid
+    add     x0, x0, :lo12:mp_cid
     mov     w1, #64
     mov     x2, x20
     bl      mail_trim_copy
     // tirar <> das pontas
-    ldr     x0, =mp_cid
+    adrp    x0, mp_cid
+    add     x0, x0, :lo12:mp_cid
     ldrb    w1, [x0]
     cmp     w1, #'<'
     b.ne    1f
@@ -5132,11 +5746,13 @@ mail_ph_cid:
     cbz     w3, 1f
     add     w1, w1, #1
     b       2b
-1:  ldr     x0, =mp_cid
+1:  adrp    x0, mp_cid
+    add     x0, x0, :lo12:mp_cid
     bl      mail_strlen
     cbz     w0, mail_ph_ret
     sub     w0, w0, #1
-    ldr     x1, =mp_cid
+    adrp    x1, mp_cid
+    add     x1, x1, :lo12:mp_cid
     ldrb    w2, [x1, x0]
     cmp     w2, #'>'
     b.ne    mail_ph_ret
@@ -5144,35 +5760,41 @@ mail_ph_cid:
     b       mail_ph_ret
 mail_ph_subject:
     mov     x0, x20
-    ldr     x1, =mail_hdr_subject
+    adrp    x1, mail_hdr_subject
+    add     x1, x1, :lo12:mail_hdr_subject
     mov     w2, #256
     bl      mail_decode_word
     b       mail_ph_ret
 mail_ph_from:
     mov     x0, x20
-    ldr     x1, =mail_hdr_from
+    adrp    x1, mail_hdr_from
+    add     x1, x1, :lo12:mail_hdr_from
     mov     w2, #192
     bl      mail_decode_word
     b       mail_ph_ret
 mail_ph_to:
     mov     x0, x20
-    ldr     x1, =mail_hdr_to
+    adrp    x1, mail_hdr_to
+    add     x1, x1, :lo12:mail_hdr_to
     mov     w2, #192
     bl      mail_decode_word
     b       mail_ph_ret
 mail_ph_date:
-    ldr     x0, =mail_hdr_date
+    adrp    x0, mail_hdr_date
+    add     x0, x0, :lo12:mail_hdr_date
     mov     x1, x20
     mov     w2, #96
     bl      mail_strcpy
     b       mail_ph_ret
 mail_ph_msgid:
-    ldr     x0, =mail_hdr_msgid
+    adrp    x0, mail_hdr_msgid
+    add     x0, x0, :lo12:mail_hdr_msgid
     mov     x1, x20
     mov     w2, #128
     bl      mail_strcpy
 mail_ph_ret:
-    ldr     x0, =mp_hdr_name
+    adrp    x0, mp_hdr_name
+    add     x0, x0, :lo12:mp_hdr_name
     strb    wzr, [x0]
     ldp     x21, x30, [sp, #16]
     ldp     x19, x20, [sp], #48
@@ -5188,12 +5810,16 @@ mail_decode_body:
     sub     w20, w1, w0
     mov     x21, x2
     mov     w22, w3
-    ldr     x0, =mp_encoding
-    ldr     x1, =mail_enc_base64
+    adrp    x0, mp_encoding
+    add     x0, x0, :lo12:mp_encoding
+    adrp    x1, mail_enc_base64
+    add     x1, x1, :lo12:mail_enc_base64
     bl      mail_contains_ci
     cbnz    w0, 1f
-    ldr     x0, =mp_encoding
-    ldr     x1, =mail_enc_qp
+    adrp    x0, mp_encoding
+    add     x0, x0, :lo12:mp_encoding
+    adrp    x1, mail_enc_qp
+    add     x1, x1, :lo12:mail_enc_qp
     bl      mail_contains_ci
     cbnz    w0, 2f
     // 7bit/8bit/binary/sem: copiar (CRLF -> LF)
@@ -5243,43 +5869,56 @@ mail_add_attachment:
     mov     x19, x0
     mov     x20, x1
     str     w2, [sp, #56]
-    ldr     x0, =mail_att_n
+    adrp    x0, mail_att_n
+    add     x0, x0, :lo12:mail_att_n
     ldr     w21, [x0]
     cmp     w21, #MAIL_ATT_MAX
     b.ge    mail_att_ret
     mov     w0, #MAIL_ATT_STRIDE
     mul     w0, w21, w0
-    ldr     x22, =mail_atts
+    adrp    x22, mail_atts
+    add     x22, x22, :lo12:mail_atts
     add     x22, x22, w0, uxtw
     mov     x0, x22
     mov     w1, #0
     mov     w2, #MAIL_ATT_STRIDE
     bl      mail_memset
     // nome: filename, name, cid, ou gerado
-    ldr     x0, =mp_filename
+    adrp    x0, mp_filename
+    add     x0, x0, :lo12:mp_filename
     ldrb    w0, [x0]
     cbnz    w0, 1f
-    ldr     x0, =mp_name
+    adrp    x0, mp_name
+    add     x0, x0, :lo12:mp_name
     ldrb    w0, [x0]
     cbnz    w0, 2f
-    ldr     x0, =mp_cid
+    adrp    x0, mp_cid
+    add     x0, x0, :lo12:mp_cid
     ldrb    w0, [x0]
     cbnz    w0, 3f
-    ldr     x1, =mail_str_att_default
+    adrp    x1, mail_str_att_default
+    add     x1, x1, :lo12:mail_str_att_default
     b       4f
-1:  ldr     x0, =mp_filename
-    ldr     x1, =mail_dw_scratch
+1:  adrp    x0, mp_filename
+    add     x0, x0, :lo12:mp_filename
+    adrp    x1, mail_dw_scratch
+    add     x1, x1, :lo12:mail_dw_scratch
     mov     w2, #256
     bl      mail_decode_word
-    ldr     x1, =mail_dw_scratch
+    adrp    x1, mail_dw_scratch
+    add     x1, x1, :lo12:mail_dw_scratch
     b       4f
-2:  ldr     x0, =mp_name
-    ldr     x1, =mail_dw_scratch
+2:  adrp    x0, mp_name
+    add     x0, x0, :lo12:mp_name
+    adrp    x1, mail_dw_scratch
+    add     x1, x1, :lo12:mail_dw_scratch
     mov     w2, #256
     bl      mail_decode_word
-    ldr     x1, =mail_dw_scratch
+    adrp    x1, mail_dw_scratch
+    add     x1, x1, :lo12:mail_dw_scratch
     b       4f
-3:  ldr     x1, =mp_cid
+3:  adrp    x1, mp_cid
+    add     x1, x1, :lo12:mp_cid
 4:  // basename (tirar caminho)
     mov     x23, x1
     mov     w0, #0
@@ -5299,20 +5938,24 @@ mail_add_attachment:
     mov     w2, #96
     bl      mail_strcpy
     add     x0, x22, #96
-    ldr     x1, =mp_ctype
+    adrp    x1, mp_ctype
+    add     x1, x1, :lo12:mp_ctype
     ldrb    w2, [x1]
     cbnz    w2, 9f
-    ldr     x1, =mail_mime_octet
+    adrp    x1, mail_mime_octet
+    add     x1, x1, :lo12:mail_mime_octet
 9:  mov     w2, #64
     bl      mail_strcpy
     add     x0, x22, #160
-    ldr     x1, =mp_cid
+    adrp    x1, mp_cid
+    add     x1, x1, :lo12:mp_cid
     mov     w2, #64
     bl      mail_strcpy
     ldr     w0, [sp, #56]
     str     w0, [x22, #232]
     // descodificar para a pool
-    ldr     x0, =mail_att_pool_len
+    adrp    x0, mail_att_pool_len
+    add     x0, x0, :lo12:mail_att_pool_len
     ldr     w23, [x0]
     str     w23, [x22, #224]
     mov     w0, #MAIL_ATT_POOL_MAX
@@ -5321,18 +5964,21 @@ mail_add_attachment:
     b.le    10f
     mov     x0, x19
     mov     x1, x20
-    ldr     x2, =mail_att_pool
+    adrp    x2, mail_att_pool
+    add     x2, x2, :lo12:mail_att_pool
     add     x2, x2, w23, uxtw
     mov     w3, w24
     bl      mail_decode_body
     str     w0, [x22, #228]
     add     w23, w23, w0
-    ldr     x0, =mail_att_pool_len
+    adrp    x0, mail_att_pool_len
+    add     x0, x0, :lo12:mail_att_pool_len
     str     w23, [x0]
     b       11f
 10: str     wzr, [x22, #228]
 11: add     w21, w21, #1
-    ldr     x0, =mail_att_n
+    adrp    x0, mail_att_n
+    add     x0, x0, :lo12:mail_att_n
     str     w21, [x0]
 mail_att_ret:
     ldr     x30, [sp, #48]
@@ -5351,7 +5997,8 @@ mail_parse_part:
     mov     x19, x0
     mov     x20, x1
     mov     w21, w2
-    ldr     x0, =mp_depth
+    adrp    x0, mp_depth
+    add     x0, x0, :lo12:mp_depth
     str     w21, [x0]
     mov     x0, x19
     mov     x1, x20
@@ -5359,18 +6006,22 @@ mail_parse_part:
     bl      mail_parse_headers
     mov     x22, x0                 // corpo
     // multipart?
-    ldr     x0, =mp_ctype
-    ldr     x1, =mail_mime_multipart
+    adrp    x0, mp_ctype
+    add     x0, x0, :lo12:mp_ctype
+    adrp    x1, mail_mime_multipart
+    add     x1, x1, :lo12:mail_mime_multipart
     bl      mail_contains_ci
     cbz     w0, mail_pp_leaf
-    ldr     x0, =mp_boundary
+    adrp    x0, mp_boundary
+    add     x0, x0, :lo12:mp_boundary
     ldrb    w0, [x0]
     cbz     w0, mail_pp_leaf
     cmp     w21, #4
     b.ge    mail_pp_leaf
     // guardar boundary na pilha (96B em sp+80)
     add     x0, sp, #80
-    ldr     x1, =mp_boundary
+    adrp    x1, mp_boundary
+    add     x1, x1, :lo12:mp_boundary
     mov     w2, #96
     bl      mail_strcpy
     mov     x23, x22                // cursor
@@ -5447,32 +6098,44 @@ mail_pp_multi_done:
     b       mail_pp_ret
 mail_pp_leaf:
     // texto/html/anexo
-    ldr     x0, =mp_disposition
-    ldr     x1, =mail_disp_attachment
+    adrp    x0, mp_disposition
+    add     x0, x0, :lo12:mp_disposition
+    adrp    x1, mail_disp_attachment
+    add     x1, x1, :lo12:mail_disp_attachment
     bl      mail_contains_ci
     cbnz    w0, mail_pp_att
-    ldr     x0, =mp_cid
+    adrp    x0, mp_cid
+    add     x0, x0, :lo12:mp_cid
     ldrb    w0, [x0]
     cbnz    w0, mail_pp_inline
-    ldr     x0, =mp_filename
+    adrp    x0, mp_filename
+    add     x0, x0, :lo12:mp_filename
     ldrb    w0, [x0]
     cbnz    w0, mail_pp_att
-    ldr     x0, =mp_ctype
-    ldr     x1, =mail_mime_text_html
+    adrp    x0, mp_ctype
+    add     x0, x0, :lo12:mp_ctype
+    adrp    x1, mail_mime_text_html
+    add     x1, x1, :lo12:mail_mime_text_html
     bl      mail_streq_ci
     cbnz    w0, mail_pp_html
-    ldr     x0, =mp_ctype
+    adrp    x0, mp_ctype
+    add     x0, x0, :lo12:mp_ctype
     ldrb    w0, [x0]
     cbz     w0, mail_pp_text
-    ldr     x0, =mp_ctype
-    ldr     x1, =mail_mime_text_plain
+    adrp    x0, mp_ctype
+    add     x0, x0, :lo12:mp_ctype
+    adrp    x1, mail_mime_text_plain
+    add     x1, x1, :lo12:mail_mime_text_plain
     bl      mail_streq_ci
     cbnz    w0, mail_pp_text
-    ldr     x0, =mp_cid
+    adrp    x0, mp_cid
+    add     x0, x0, :lo12:mp_cid
     ldrb    w0, [x0]
     cbnz    w0, mail_pp_inline
-    ldr     x0, =mp_ctype
-    ldr     x1, =mail_mime_image
+    adrp    x0, mp_ctype
+    add     x0, x0, :lo12:mp_ctype
+    adrp    x1, mail_mime_image
+    add     x1, x1, :lo12:mail_mime_image
     bl      mail_contains_ci
     cbnz    w0, mail_pp_inline
     // outro tipo sem nome: anexo generico
@@ -5490,43 +6153,57 @@ mail_pp_att:
     bl      mail_add_attachment
     b       mail_pp_ret
 mail_pp_html:
-    ldr     x0, =mail_html_len
+    adrp    x0, mail_html_len
+    add     x0, x0, :lo12:mail_html_len
     ldr     w0, [x0]
     cbnz    w0, mail_pp_ret         // primeiro HTML vence
     mov     x0, x22
     mov     x1, x20
-    ldr     x2, =mail_part_scratch
+    adrp    x2, mail_part_scratch
+    add     x2, x2, :lo12:mail_part_scratch
     mov     w3, #MAIL_HTML_MAX
     bl      mail_decode_body
     mov     w1, w0
-    ldr     x0, =mail_part_scratch
-    ldr     x2, =mail_html_buf
+    adrp    x0, mail_part_scratch
+    add     x0, x0, :lo12:mail_part_scratch
+    adrp    x2, mail_html_buf
+    add     x2, x2, :lo12:mail_html_buf
     mov     w3, #MAIL_HTML_MAX
-    ldr     x4, =mp_charset
+    adrp    x4, mp_charset
+    add     x4, x4, :lo12:mp_charset
     bl      mail_charset_convert
-    ldr     x1, =mail_html_len
+    adrp    x1, mail_html_len
+    add     x1, x1, :lo12:mail_html_len
     str     w0, [x1]
-    ldr     x1, =mail_html_buf
+    adrp    x1, mail_html_buf
+    add     x1, x1, :lo12:mail_html_buf
     strb    wzr, [x1, x0]
     b       mail_pp_ret
 mail_pp_text:
-    ldr     x0, =mail_text_len
+    adrp    x0, mail_text_len
+    add     x0, x0, :lo12:mail_text_len
     ldr     w0, [x0]
     cbnz    w0, mail_pp_ret
     mov     x0, x22
     mov     x1, x20
-    ldr     x2, =mail_part_scratch
+    adrp    x2, mail_part_scratch
+    add     x2, x2, :lo12:mail_part_scratch
     mov     w3, #MAIL_TEXT_MAX
     bl      mail_decode_body
     mov     w1, w0
-    ldr     x0, =mail_part_scratch
-    ldr     x2, =mail_text_buf
+    adrp    x0, mail_part_scratch
+    add     x0, x0, :lo12:mail_part_scratch
+    adrp    x2, mail_text_buf
+    add     x2, x2, :lo12:mail_text_buf
     mov     w3, #MAIL_TEXT_MAX
-    ldr     x4, =mp_charset
+    adrp    x4, mp_charset
+    add     x4, x4, :lo12:mp_charset
     bl      mail_charset_convert
-    ldr     x1, =mail_text_len
+    adrp    x1, mail_text_len
+    add     x1, x1, :lo12:mail_text_len
     str     w0, [x1]
-    ldr     x1, =mail_text_buf
+    adrp    x1, mail_text_buf
+    add     x1, x1, :lo12:mail_text_buf
     strb    wzr, [x1, x0]
 mail_pp_ret:
     ldr     x30, [sp, #64]
@@ -5542,48 +6219,65 @@ mail_parse_raw:
     stp     x21, x30, [sp, #16]
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =mail_hdr_subject
+    adrp    x0, mail_hdr_subject
+    add     x0, x0, :lo12:mail_hdr_subject
     strb    wzr, [x0]
-    ldr     x0, =mail_hdr_from
+    adrp    x0, mail_hdr_from
+    add     x0, x0, :lo12:mail_hdr_from
     strb    wzr, [x0]
-    ldr     x0, =mail_hdr_to
+    adrp    x0, mail_hdr_to
+    add     x0, x0, :lo12:mail_hdr_to
     strb    wzr, [x0]
-    ldr     x0, =mail_hdr_date
+    adrp    x0, mail_hdr_date
+    add     x0, x0, :lo12:mail_hdr_date
     strb    wzr, [x0]
-    ldr     x0, =mail_hdr_msgid
+    adrp    x0, mail_hdr_msgid
+    add     x0, x0, :lo12:mail_hdr_msgid
     strb    wzr, [x0]
-    ldr     x0, =mail_text_len
+    adrp    x0, mail_text_len
+    add     x0, x0, :lo12:mail_text_len
     str     wzr, [x0]
-    ldr     x0, =mail_html_len
+    adrp    x0, mail_html_len
+    add     x0, x0, :lo12:mail_html_len
     str     wzr, [x0]
-    ldr     x0, =mail_att_n
+    adrp    x0, mail_att_n
+    add     x0, x0, :lo12:mail_att_n
     str     wzr, [x0]
-    ldr     x0, =mail_att_pool_len
+    adrp    x0, mail_att_pool_len
+    add     x0, x0, :lo12:mail_att_pool_len
     str     wzr, [x0]
-    ldr     x0, =mail_text_buf
+    adrp    x0, mail_text_buf
+    add     x0, x0, :lo12:mail_text_buf
     strb    wzr, [x0]
-    ldr     x0, =mail_html_buf
+    adrp    x0, mail_html_buf
+    add     x0, x0, :lo12:mail_html_buf
     strb    wzr, [x0]
     mov     x0, x19
     add     x1, x19, w20, uxtw
     mov     w2, #0
     bl      mail_parse_part
     // sem HTML: sintetizar do texto (escape + paragrafos)
-    ldr     x0, =mail_html_len
+    adrp    x0, mail_html_len
+    add     x0, x0, :lo12:mail_html_len
     ldr     w0, [x0]
     cbnz    w0, 1f
     bl      mail_text_to_html
-1:  ldr     x0, =mail_text_len
+1:  adrp    x0, mail_text_len
+    add     x0, x0, :lo12:mail_text_len
     ldr     w0, [x0]
     cbnz    w0, 2f
     // sem texto: derivar do HTML
-    ldr     x0, =mail_html_buf
-    ldr     x1, =mail_html_len
+    adrp    x0, mail_html_buf
+    add     x0, x0, :lo12:mail_html_buf
+    adrp    x1, mail_html_len
+    add     x1, x1, :lo12:mail_html_len
     ldr     w1, [x1]
-    ldr     x2, =mail_text_buf
+    adrp    x2, mail_text_buf
+    add     x2, x2, :lo12:mail_text_buf
     mov     w3, #MAIL_TEXT_MAX
     bl      html_to_text
-    ldr     x1, =mail_text_len
+    adrp    x1, mail_text_len
+    add     x1, x1, :lo12:mail_text_len
     str     w0, [x1]
 2:  mov     w0, #0
     ldp     x21, x30, [sp, #16]
@@ -5595,12 +6289,16 @@ mail_text_to_html:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x19, =mail_text_buf
-    ldr     x0, =mail_text_len
+    adrp    x19, mail_text_buf
+    add     x19, x19, :lo12:mail_text_buf
+    adrp    x0, mail_text_len
+    add     x0, x0, :lo12:mail_text_len
     ldr     w20, [x0]
-    ldr     x21, =mail_html_buf
+    adrp    x21, mail_html_buf
+    add     x21, x21, :lo12:mail_html_buf
     mov     w22, #0                 // escritos
-    ldr     x0, =mail_str_html_pre_open
+    adrp    x0, mail_str_html_pre_open
+    add     x0, x0, :lo12:mail_str_html_pre_open
     bl      mail_t2h_puts
     mov     w0, #0
     str     w0, [sp, #40]
@@ -5612,29 +6310,35 @@ mail_text_to_html:
     str     w0, [sp, #40]
     cmp     w1, #'&'
     b.ne    2f
-    ldr     x0, =mail_str_ent_amp
+    adrp    x0, mail_str_ent_amp
+    add     x0, x0, :lo12:mail_str_ent_amp
     bl      mail_t2h_puts
     b       1b
 2:  cmp     w1, #'<'
     b.ne    3f
-    ldr     x0, =mail_str_ent_lt
+    adrp    x0, mail_str_ent_lt
+    add     x0, x0, :lo12:mail_str_ent_lt
     bl      mail_t2h_puts
     b       1b
 3:  cmp     w1, #'>'
     b.ne    4f
-    ldr     x0, =mail_str_ent_gt
+    adrp    x0, mail_str_ent_gt
+    add     x0, x0, :lo12:mail_str_ent_gt
     bl      mail_t2h_puts
     b       1b
-4:  ldr     w3, =(MAIL_HTML_MAX - 64)
+4:  movz    w3, #65472
+    movk    w3, #1, lsl #16
     cmp     w22, w3
     b.ge    9f
     strb    w1, [x21, x22]
     add     w22, w22, #1
     b       1b
-9:  ldr     x0, =mail_str_html_pre_close
+9:  adrp    x0, mail_str_html_pre_close
+    add     x0, x0, :lo12:mail_str_html_pre_close
     bl      mail_t2h_puts
     strb    wzr, [x21, x22]
-    ldr     x0, =mail_html_len
+    adrp    x0, mail_html_len
+    add     x0, x0, :lo12:mail_html_len
     str     w22, [x0]
     ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -5646,7 +6350,8 @@ mail_t2h_puts:
     mov     w1, #0
 1:  ldrb    w2, [x0, x1]
     cbz     w2, 2f
-    ldr     w3, =(MAIL_HTML_MAX - 64)
+    movz    w3, #65472
+    movk    w3, #1, lsl #16
     cmp     w22, w3
     b.ge    2f
     strb    w2, [x21, x22]
@@ -5658,7 +6363,8 @@ mail_t2h_puts:
 // acessores de anexos recebidos
 mail_att_entry:
     // w0=i -> x0=ptr ou 0
-    ldr     x1, =mail_att_n
+    adrp    x1, mail_att_n
+    add     x1, x1, :lo12:mail_att_n
     ldr     w1, [x1]
     cmp     w0, w1
     b.ge    1f
@@ -5666,14 +6372,16 @@ mail_att_entry:
     b.lt    1f
     mov     w1, #MAIL_ATT_STRIDE
     mul     w0, w0, w1
-    ldr     x1, =mail_atts
+    adrp    x1, mail_atts
+    add     x1, x1, :lo12:mail_atts
     add     x0, x1, w0, uxtw
     ret
 1:  mov     x0, #0
     ret
 
 mail_att_count:
-    ldr     x0, =mail_att_n
+    adrp    x0, mail_att_n
+    add     x0, x0, :lo12:mail_att_n
     ldr     w0, [x0]
     ret
 
@@ -5706,7 +6414,8 @@ mail_att_data:
     cbz     x0, 1f
     ldr     w1, [x0, #228]
     ldr     w2, [x0, #224]
-    ldr     x0, =mail_att_pool
+    adrp    x0, mail_att_pool
+    add     x0, x0, :lo12:mail_att_pool
     add     x0, x0, w2, uxtw
     b       2f
 1:  mov     w1, #0
@@ -5735,7 +6444,8 @@ mail_mime_for_name:
     b.lt    mail_mime_default
     add     x19, x19, w21, uxtw
     add     x19, x19, #1            // extensao
-    ldr     x0, =mail_mime_table
+    adrp    x0, mail_mime_table
+    add     x0, x0, :lo12:mail_mime_table
 4:  ldr     x1, [x0]
     cbz     x1, mail_mime_default
     str     x0, [sp, #32]
@@ -5749,25 +6459,29 @@ mail_mime_for_name:
 5:  ldr     x0, [x0, #8]
     b       6f
 mail_mime_default:
-    ldr     x0, =mail_mime_octet
+    adrp    x0, mail_mime_octet
+    add     x0, x0, :lo12:mail_mime_octet
 6:  ldp     x21, x30, [sp, #16]
     ldp     x19, x20, [sp], #48
     ret
 
 mail_compose_att_count:
-    ldr     x0, =mail_cmp_att_n
+    adrp    x0, mail_cmp_att_n
+    add     x0, x0, :lo12:mail_cmp_att_n
     ldr     w0, [x0]
     ret
 
 // mail_compose_att_info: w0=i -> x0=nome w1=tamanho x2=caminho
 mail_compose_att_info:
-    ldr     x1, =mail_cmp_att_n
+    adrp    x1, mail_cmp_att_n
+    add     x1, x1, :lo12:mail_cmp_att_n
     ldr     w1, [x1]
     cmp     w0, w1
     b.ge    1f
     mov     w1, #MAIL_CMP_ATT_STRIDE
     mul     w0, w0, w1
-    ldr     x1, =mail_cmp_atts
+    adrp    x1, mail_cmp_atts
+    add     x1, x1, :lo12:mail_cmp_atts
     add     x0, x1, w0, uxtw
     ldr     w1, [x0, #224]
     add     x2, x0, #96
@@ -5784,11 +6498,13 @@ mail_compose_add_attachment:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     mov     x19, x0
-    ldr     x0, =mail_cmp_att_n
+    adrp    x0, mail_cmp_att_n
+    add     x0, x0, :lo12:mail_cmp_att_n
     ldr     w20, [x0]
     cmp     w20, #MAIL_CMP_ATT_MAX
     b.ge    8f
-    ldr     x0, =mail_cmp_att_pool_len
+    adrp    x0, mail_cmp_att_pool_len
+    add     x0, x0, :lo12:mail_cmp_att_pool_len
     ldr     w21, [x0]
     mov     w0, #MAIL_ATT_POOL_MAX
     sub     w22, w0, w21
@@ -5798,7 +6514,8 @@ mail_compose_add_attachment:
 1:  cmp     w22, #0
     b.le    8f
     mov     x0, x19
-    ldr     x1, =mail_cmp_att_pool
+    adrp    x1, mail_cmp_att_pool
+    add     x1, x1, :lo12:mail_cmp_att_pool
     add     x1, x1, w21, uxtw
     mov     w2, w22
     bl      fs_read_path
@@ -5807,7 +6524,8 @@ mail_compose_add_attachment:
     str     w0, [sp, #40]           // tamanho
     mov     w0, #MAIL_CMP_ATT_STRIDE
     mul     w0, w20, w0
-    ldr     x22, =mail_cmp_atts
+    adrp    x22, mail_cmp_atts
+    add     x22, x22, :lo12:mail_cmp_atts
     add     x22, x22, w0, uxtw
     mov     x0, x22
     mov     w1, #0
@@ -5835,10 +6553,12 @@ mail_compose_add_attachment:
     str     w0, [x22, #224]
     str     w21, [x22, #228]
     add     w21, w21, w0
-    ldr     x0, =mail_cmp_att_pool_len
+    adrp    x0, mail_cmp_att_pool_len
+    add     x0, x0, :lo12:mail_cmp_att_pool_len
     str     w21, [x0]
     add     w20, w20, #1
-    ldr     x0, =mail_cmp_att_n
+    adrp    x0, mail_cmp_att_n
+    add     x0, x0, :lo12:mail_cmp_att_n
     str     w20, [x0]
     mov     w0, #0
     b       9f
@@ -5856,7 +6576,8 @@ mail_compose_remove_attachment:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     mov     w19, w0
-    ldr     x0, =mail_cmp_att_n
+    adrp    x0, mail_cmp_att_n
+    add     x0, x0, :lo12:mail_cmp_att_n
     ldr     w20, [x0]
     cmp     w19, w20
     b.ge    9f
@@ -5864,22 +6585,26 @@ mail_compose_remove_attachment:
     b.lt    9f
     mov     w0, #MAIL_CMP_ATT_STRIDE
     mul     w0, w19, w0
-    ldr     x21, =mail_cmp_atts
+    adrp    x21, mail_cmp_atts
+    add     x21, x21, :lo12:mail_cmp_atts
     add     x21, x21, w0, uxtw
     ldr     w22, [x21, #224]         // tamanho removido
     ldr     w0, [x21, #228]         // offset pool
     str     w0, [sp, #40]
     // compactar pool
-    ldr     x1, =mail_cmp_att_pool_len
+    adrp    x1, mail_cmp_att_pool_len
+    add     x1, x1, :lo12:mail_cmp_att_pool_len
     ldr     w1, [x1]
     sub     w2, w1, w0
     sub     w2, w2, w22
-    ldr     x0, =mail_cmp_att_pool
+    adrp    x0, mail_cmp_att_pool
+    add     x0, x0, :lo12:mail_cmp_att_pool
     ldr     w3, [sp, #40]
     add     x0, x0, w3, uxtw
     add     x1, x0, w22, uxtw
     bl      mail_memmove
-    ldr     x0, =mail_cmp_att_pool_len
+    adrp    x0, mail_cmp_att_pool_len
+    add     x0, x0, :lo12:mail_cmp_att_pool_len
     ldr     w1, [x0]
     sub     w1, w1, w22
     str     w1, [x0]
@@ -5889,7 +6614,8 @@ mail_compose_remove_attachment:
     b.ge    2f
     mov     w0, #MAIL_CMP_ATT_STRIDE
     mul     w0, w19, w0
-    ldr     x1, =mail_cmp_atts
+    adrp    x1, mail_cmp_atts
+    add     x1, x1, :lo12:mail_cmp_atts
     add     x1, x1, w0, uxtw
     sub     x0, x1, #MAIL_CMP_ATT_STRIDE
     mov     w2, #MAIL_CMP_ATT_STRIDE
@@ -5901,7 +6627,8 @@ mail_compose_remove_attachment:
     add     w19, w19, #1
     b       1b
 2:  sub     w20, w20, #1
-    ldr     x0, =mail_cmp_att_n
+    adrp    x0, mail_cmp_att_n
+    add     x0, x0, :lo12:mail_cmp_att_n
     str     w20, [x0]
 9:  ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -5909,22 +6636,26 @@ mail_compose_remove_attachment:
     ret
 
 mail_compose_clear_attachments:
-    ldr     x0, =mail_cmp_att_n
+    adrp    x0, mail_cmp_att_n
+    add     x0, x0, :lo12:mail_cmp_att_n
     str     wzr, [x0]
-    ldr     x0, =mail_cmp_att_pool_len
+    adrp    x0, mail_cmp_att_pool_len
+    add     x0, x0, :lo12:mail_cmp_att_pool_len
     str     wzr, [x0]
     ret
 
 // ---------- builder ----------
 // mb_putc/mb_puts/mb_put_mem sobre mail_build_buf
 mb_putc:
-    ldr     x1, =mail_build_len
+    adrp    x1, mail_build_len
+    add     x1, x1, :lo12:mail_build_len
     ldr     w2, [x1]
-    ldr     w3, =MAIL_BUILD_MAX
+    mov     w3, #1048576
     sub     w3, w3, #1
     cmp     w2, w3
     b.ge    1f
-    ldr     x3, =mail_build_buf
+    adrp    x3, mail_build_buf
+    add     x3, x3, :lo12:mail_build_buf
     strb    w0, [x3, x2]
     add     w2, w2, #1
     str     w2, [x1]
@@ -5949,7 +6680,8 @@ mb_put_dec:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     w19, w0
-    ldr     x0, =mail_num_buf
+    adrp    x0, mail_num_buf
+    add     x0, x0, :lo12:mail_num_buf
     mov     w1, #0
     cmp     w19, #0
     b.ne    1f
@@ -6051,16 +6783,19 @@ mb_put_b64:
     ldr     w1, [sp, #44]
     lsr     w1, w1, w2
     and     w1, w1, #63
-    ldr     x0, =mail_b64_alphabet
+    adrp    x0, mail_b64_alphabet
+    add     x0, x0, :lo12:mail_b64_alphabet
     ldrb    w0, [x0, x1]
     bl      mb_putc
 7:  add     w22, w22, #1
-    ldr     x0, =mb_b64_oneline
+    adrp    x0, mb_b64_oneline
+    add     x0, x0, :lo12:mb_b64_oneline
     ldr     w0, [x0]
     cbnz    w0, 10f
     cmp     w22, #76
     b.lt    10f
-    ldr     x0, =mail_str_crlf
+    adrp    x0, mail_str_crlf
+    add     x0, x0, :lo12:mail_str_crlf
     bl      mb_puts
     mov     w22, #0
 10: ldr     w0, [sp, #48]
@@ -6070,11 +6805,13 @@ mb_put_b64:
 8:  ldr     w0, [sp, #40]
     add     w21, w21, w0
     b       1b
-9:  ldr     x0, =mb_b64_oneline
+9:  adrp    x0, mb_b64_oneline
+    add     x0, x0, :lo12:mb_b64_oneline
     ldr     w0, [x0]
     cbnz    w0, 11f
     cbz     w22, 11f
-    ldr     x0, =mail_str_crlf
+    adrp    x0, mail_str_crlf
+    add     x0, x0, :lo12:mail_str_crlf
     bl      mb_puts
 11: ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -6096,17 +6833,21 @@ mb_put_header_value:
 3:  add     w20, w20, #1
     b       1b
 2:  cbz     w21, 4f
-    ldr     x0, =mail_str_ew_open
+    adrp    x0, mail_str_ew_open
+    add     x0, x0, :lo12:mail_str_ew_open
     bl      mb_puts
-    ldr     x0, =mb_b64_oneline
+    adrp    x0, mb_b64_oneline
+    add     x0, x0, :lo12:mb_b64_oneline
     mov     w1, #1
     str     w1, [x0]
     mov     x0, x19
     mov     w1, w20
     bl      mb_put_b64
-    ldr     x0, =mb_b64_oneline
+    adrp    x0, mb_b64_oneline
+    add     x0, x0, :lo12:mb_b64_oneline
     str     wzr, [x0]
-    ldr     x0, =mail_str_ew_close
+    adrp    x0, mail_str_ew_close
+    add     x0, x0, :lo12:mail_str_ew_close
     bl      mb_puts
     b       5f
 4:  mov     x0, x19
@@ -6121,10 +6862,12 @@ mail_now_parts:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x30, [sp, #16]
     bl      uptime_seconds
-    ldr     x1, =clock_offset
+    adrp    x1, clock_offset
+    add     x1, x1, :lo12:clock_offset
     ldr     x1, [x1]
     add     x19, x0, x1             // segundos desde base 00:00
-    ldr     x1, =86400
+    movz    x1, #20864
+    movk    x1, #1, lsl #16
     udiv    x20, x19, x1            // dias
     msub    x19, x20, x1, x19
     mov     x1, #3600
@@ -6136,11 +6879,14 @@ mail_now_parts:
     str     w21, [sp, #32]
     str     w2, [sp, #36]
     str     w3, [sp, #40]
-    ldr     x0, =cal_base_year
+    adrp    x0, cal_base_year
+    add     x0, x0, :lo12:cal_base_year
     ldr     w0, [x0]
-    ldr     x1, =cal_base_month
+    adrp    x1, cal_base_month
+    add     x1, x1, :lo12:cal_base_month
     ldr     w1, [x1]
-    ldr     x2, =cal_base_day
+    adrp    x2, cal_base_day
+    add     x2, x2, :lo12:cal_base_day
     ldr     w2, [x2]
     // avancar x20 dias (simples, meses de 30/31/fev 28)
 1:  cbz     x20, 9f
@@ -6230,7 +6976,8 @@ mail_date_sortable:
 3:  add     w20, w20, #1
     b       1b
 2:  // mes pelo nome
-    ldr     x0, =mail_month_names
+    adrp    x0, mail_month_names
+    add     x0, x0, :lo12:mail_month_names
     mov     w1, #1
 8:  cmp     w1, #12
     b.gt    9f
@@ -6255,7 +7002,8 @@ mail_date_sortable:
     mul     x1, x22, x1
     add     x0, x0, x1
     add     x0, x0, w23, uxtw
-    ldr     x1, =1000000
+    movz    x1, #16960
+    movk    x1, #15, lsl #16
     mul     x0, x0, x1
     ldp     x23, x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -6269,27 +7017,33 @@ mail_build_message:
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
-    ldr     x0, =mail_build_len
+    adrp    x0, mail_build_len
+    add     x0, x0, :lo12:mail_build_len
     str     wzr, [x0]
     // serializar corpos
-    ldr     x0, =mail_ser_text
+    adrp    x0, mail_ser_text
+    add     x0, x0, :lo12:mail_ser_text
     mov     w1, #16384
     bl      hdoc_serialize_text
     str     w0, [sp, #56]
-    ldr     x0, =mail_ser_html
+    adrp    x0, mail_ser_html
+    add     x0, x0, :lo12:mail_ser_html
     mov     w1, #24576
     bl      hdoc_serialize_html
     str     w0, [sp, #60]
     // fronteiras unicas por contador+tempo
-    ldr     x0, =mail_boundary_ctr
+    adrp    x0, mail_boundary_ctr
+    add     x0, x0, :lo12:mail_boundary_ctr
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
     bl      net_now_ms
-    ldr     x1, =mail_boundary_seed
+    adrp    x1, mail_boundary_seed
+    add     x1, x1, :lo12:mail_boundary_seed
     str     x0, [x1]
     // From
-    ldr     x0, =mail_str_hdr_from_sp
+    adrp    x0, mail_str_hdr_from_sp
+    add     x0, x0, :lo12:mail_str_hdr_from_sp
     bl      mb_puts
     mov     w0, #6
     bl      mail_cfg_field
@@ -6298,22 +7052,30 @@ mail_build_message:
     mov     w0, #4
     bl      mail_cfg_field
 1:  bl      mb_puts
-    ldr     x0, =mail_str_crlf
+    adrp    x0, mail_str_crlf
+    add     x0, x0, :lo12:mail_str_crlf
     bl      mb_puts
-    ldr     x0, =mail_str_hdr_to_sp
+    adrp    x0, mail_str_hdr_to_sp
+    add     x0, x0, :lo12:mail_str_hdr_to_sp
     bl      mb_puts
-    ldr     x0, =mail_cmp_to
+    adrp    x0, mail_cmp_to
+    add     x0, x0, :lo12:mail_cmp_to
     bl      mb_puts
-    ldr     x0, =mail_str_crlf
+    adrp    x0, mail_str_crlf
+    add     x0, x0, :lo12:mail_str_crlf
     bl      mb_puts
-    ldr     x0, =mail_str_hdr_subject_sp
+    adrp    x0, mail_str_hdr_subject_sp
+    add     x0, x0, :lo12:mail_str_hdr_subject_sp
     bl      mb_puts
-    ldr     x0, =mail_cmp_subject
+    adrp    x0, mail_cmp_subject
+    add     x0, x0, :lo12:mail_cmp_subject
     bl      mb_put_header_value
-    ldr     x0, =mail_str_crlf
+    adrp    x0, mail_str_crlf
+    add     x0, x0, :lo12:mail_str_crlf
     bl      mb_puts
     // Date
-    ldr     x0, =mail_str_hdr_date
+    adrp    x0, mail_str_hdr_date
+    add     x0, x0, :lo12:mail_str_hdr_date
     bl      mb_puts
     bl      mail_now_parts
     str     w0, [sp, #64]
@@ -6327,7 +7089,8 @@ mail_build_message:
     bl      mb_putc
     ldr     w1, [sp, #68]
     sub     w1, w1, #1
-    ldr     x0, =mail_month_names
+    adrp    x0, mail_month_names
+    add     x0, x0, :lo12:mail_month_names
     add     x0, x0, w1, uxtw #2
     bl      mb_puts
     mov     w0, #' '
@@ -6349,52 +7112,66 @@ mail_build_message:
     bl      mail_now_parts
     mov     w0, w5
     bl      mb_put_dec2
-    ldr     x0, =mail_str_date_tz
+    adrp    x0, mail_str_date_tz
+    add     x0, x0, :lo12:mail_str_date_tz
     bl      mb_puts
     // Message-ID
-    ldr     x0, =mail_str_hdr_msgid
+    adrp    x0, mail_str_hdr_msgid
+    add     x0, x0, :lo12:mail_str_hdr_msgid
     bl      mb_puts
-    ldr     x0, =mail_boundary_seed
+    adrp    x0, mail_boundary_seed
+    add     x0, x0, :lo12:mail_boundary_seed
     ldr     x0, [x0]
     mov     w0, w0
     bl      mb_put_dec
-    ldr     x0, =mail_str_msgid_domain
+    adrp    x0, mail_str_msgid_domain
+    add     x0, x0, :lo12:mail_str_msgid_domain
     bl      mb_puts
-    ldr     x0, =mail_str_mime_version
+    adrp    x0, mail_str_mime_version
+    add     x0, x0, :lo12:mail_str_mime_version
     bl      mb_puts
     // Content-Type principal
-    ldr     x0, =mail_cmp_att_n
+    adrp    x0, mail_cmp_att_n
+    add     x0, x0, :lo12:mail_cmp_att_n
     ldr     w19, [x0]
     cbz     w19, mail_bm_alt_only
-    ldr     x0, =mail_str_ct_mixed
+    adrp    x0, mail_str_ct_mixed
+    add     x0, x0, :lo12:mail_str_ct_mixed
     bl      mb_puts
     mov     w0, #1
     bl      mb_put_boundary_name
-    ldr     x0, =mail_str_quote_crlf2
+    adrp    x0, mail_str_quote_crlf2
+    add     x0, x0, :lo12:mail_str_quote_crlf2
     bl      mb_puts
     mov     w0, #1
     bl      mb_put_delimiter
 mail_bm_alt_only:
-    ldr     x0, =mail_str_ct_alt
+    adrp    x0, mail_str_ct_alt
+    add     x0, x0, :lo12:mail_str_ct_alt
     bl      mb_puts
     mov     w0, #2
     bl      mb_put_boundary_name
-    ldr     x0, =mail_str_quote_crlf2
+    adrp    x0, mail_str_quote_crlf2
+    add     x0, x0, :lo12:mail_str_quote_crlf2
     bl      mb_puts
     // parte texto
     mov     w0, #2
     bl      mb_put_delimiter
-    ldr     x0, =mail_str_ct_text
+    adrp    x0, mail_str_ct_text
+    add     x0, x0, :lo12:mail_str_ct_text
     bl      mb_puts
-    ldr     x0, =mail_ser_text
+    adrp    x0, mail_ser_text
+    add     x0, x0, :lo12:mail_ser_text
     ldr     w1, [sp, #56]
     bl      mb_put_b64
     // parte html
     mov     w0, #2
     bl      mb_put_delimiter
-    ldr     x0, =mail_str_ct_html
+    adrp    x0, mail_str_ct_html
+    add     x0, x0, :lo12:mail_str_ct_html
     bl      mb_puts
-    ldr     x0, =mail_ser_html
+    adrp    x0, mail_ser_html
+    add     x0, x0, :lo12:mail_ser_html
     ldr     w1, [sp, #60]
     bl      mb_put_b64
     mov     w0, #2
@@ -6409,29 +7186,37 @@ mail_bm_att_loop:
     bl      mb_put_delimiter
     mov     w0, #MAIL_CMP_ATT_STRIDE
     mul     w0, w20, w0
-    ldr     x21, =mail_cmp_atts
+    adrp    x21, mail_cmp_atts
+    add     x21, x21, :lo12:mail_cmp_atts
     add     x21, x21, w0, uxtw
-    ldr     x0, =mail_str_ct_att1
+    adrp    x0, mail_str_ct_att1
+    add     x0, x0, :lo12:mail_str_ct_att1
     bl      mb_puts
     mov     x0, x21
     bl      mail_mime_for_name
     bl      mb_puts
-    ldr     x0, =mail_str_ct_att_name
+    adrp    x0, mail_str_ct_att_name
+    add     x0, x0, :lo12:mail_str_ct_att_name
     bl      mb_puts
     mov     x0, x21
     bl      mb_puts
-    ldr     x0, =mail_str_quote_crlf
+    adrp    x0, mail_str_quote_crlf
+    add     x0, x0, :lo12:mail_str_quote_crlf
     bl      mb_puts
-    ldr     x0, =mail_str_cte_b64
+    adrp    x0, mail_str_cte_b64
+    add     x0, x0, :lo12:mail_str_cte_b64
     bl      mb_puts
-    ldr     x0, =mail_str_disp_att
+    adrp    x0, mail_str_disp_att
+    add     x0, x0, :lo12:mail_str_disp_att
     bl      mb_puts
     mov     x0, x21
     bl      mb_puts
-    ldr     x0, =mail_str_quote_crlf2
+    adrp    x0, mail_str_quote_crlf2
+    add     x0, x0, :lo12:mail_str_quote_crlf2
     bl      mb_puts
     ldr     w0, [x21, #228]
-    ldr     x1, =mail_cmp_att_pool
+    adrp    x1, mail_cmp_att_pool
+    add     x1, x1, :lo12:mail_cmp_att_pool
     add     x0, x1, w0, uxtw
     ldr     w1, [x21, #224]
     bl      mb_put_b64
@@ -6441,9 +7226,11 @@ mail_bm_att_done:
     mov     w0, #1
     bl      mb_put_delimiter_end
 mail_bm_done:
-    ldr     x0, =mail_build_len
+    adrp    x0, mail_build_len
+    add     x0, x0, :lo12:mail_build_len
     ldr     w0, [x0]
-    ldr     x1, =mail_build_buf
+    adrp    x1, mail_build_buf
+    add     x1, x1, :lo12:mail_build_buf
     strb    wzr, [x1, x0]
     ldr     x30, [sp, #48]
     ldp     x23, x24, [sp, #32]
@@ -6456,18 +7243,21 @@ mb_put_boundary_name:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     w19, w0
-    ldr     x0, =mail_str_boundary_prefix
+    adrp    x0, mail_str_boundary_prefix
+    add     x0, x0, :lo12:mail_str_boundary_prefix
     bl      mb_puts
     mov     w0, w19
     bl      mb_put_dec
     mov     w0, #'-'
     bl      mb_putc
-    ldr     x0, =mail_boundary_ctr
+    adrp    x0, mail_boundary_ctr
+    add     x0, x0, :lo12:mail_boundary_ctr
     ldr     w0, [x0]
     bl      mb_put_dec
     mov     w0, #'-'
     bl      mb_putc
-    ldr     x0, =mail_boundary_seed
+    adrp    x0, mail_boundary_seed
+    add     x0, x0, :lo12:mail_boundary_seed
     ldr     x0, [x0]
     mov     w0, w0
     bl      mb_put_dec
@@ -6479,11 +7269,13 @@ mb_put_delimiter:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     w19, w0
-    ldr     x0, =mail_str_dashdash
+    adrp    x0, mail_str_dashdash
+    add     x0, x0, :lo12:mail_str_dashdash
     bl      mb_puts
     mov     w0, w19
     bl      mb_put_boundary_name
-    ldr     x0, =mail_str_crlf
+    adrp    x0, mail_str_crlf
+    add     x0, x0, :lo12:mail_str_crlf
     bl      mb_puts
     ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
@@ -6493,11 +7285,13 @@ mb_put_delimiter_end:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     w19, w0
-    ldr     x0, =mail_str_dashdash
+    adrp    x0, mail_str_dashdash
+    add     x0, x0, :lo12:mail_str_dashdash
     bl      mb_puts
     mov     w0, w19
     bl      mb_put_boundary_name
-    ldr     x0, =mail_str_dashdash_crlf
+    adrp    x0, mail_str_dashdash_crlf
+    add     x0, x0, :lo12:mail_str_dashdash_crlf
     bl      mb_puts
     ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
@@ -6559,11 +7353,14 @@ mb_put_delimiter_end:
 // mail_db_path_str etc. nos dados
 mail_db_ensure_dirs:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =mail_str_dir_sistema
+    adrp    x0, mail_str_dir_sistema
+    add     x0, x0, :lo12:mail_str_dir_sistema
     bl      fs_mkdir
-    ldr     x0, =mail_str_dir_apps
+    adrp    x0, mail_str_dir_apps
+    add     x0, x0, :lo12:mail_str_dir_apps
     bl      fs_mkdir
-    ldr     x0, =mail_str_dir_dados
+    adrp    x0, mail_str_dir_dados
+    add     x0, x0, :lo12:mail_str_dir_dados
     bl      fs_mkdir
     ldp     x19, x30, [sp], #16
     ret
@@ -6572,22 +7369,28 @@ mail_db_ensure_dirs:
 mail_db_header_crc:
     stp     x19, x30, [sp, #-32]!
     str     x20, [sp, #16]
-    ldr     x0, =mail_db_buf
+    adrp    x0, mail_db_buf
+    add     x0, x0, :lo12:mail_db_buf
     mov     w1, #36
     bl      mail_crc32
     mov     w19, w0
     // combinar com bytes 40..63 via crc do conjunto copiado
-    ldr     x0, =mail_crc_scratch
-    ldr     x1, =mail_db_buf
+    adrp    x0, mail_crc_scratch
+    add     x0, x0, :lo12:mail_crc_scratch
+    adrp    x1, mail_db_buf
+    add     x1, x1, :lo12:mail_db_buf
     mov     w2, #36
     bl      mail_memcpy
-    ldr     x0, =mail_crc_scratch
+    adrp    x0, mail_crc_scratch
+    add     x0, x0, :lo12:mail_crc_scratch
     add     x0, x0, #36
-    ldr     x1, =mail_db_buf
+    adrp    x1, mail_db_buf
+    add     x1, x1, :lo12:mail_db_buf
     add     x1, x1, #40
     mov     w2, #24
     bl      mail_memcpy
-    ldr     x0, =mail_crc_scratch
+    adrp    x0, mail_crc_scratch
+    add     x0, x0, :lo12:mail_crc_scratch
     mov     w1, #60
     bl      mail_crc32
     ldr     x20, [sp, #16]
@@ -6597,31 +7400,39 @@ mail_db_header_crc:
 // mail_db_write_header: atualiza campos + crc (usa globais)
 mail_db_write_header:
     stp     x19, x30, [sp, #-16]!
-    ldr     x19, =mail_db_buf
-    ldr     x0, =mail_db_magic
+    adrp    x19, mail_db_buf
+    add     x19, x19, :lo12:mail_db_buf
+    adrp    x0, mail_db_magic
+    add     x0, x0, :lo12:mail_db_magic
     mov     x1, x19
     // magic 8 bytes
-    ldr     x0, =mail_db_magic
+    adrp    x0, mail_db_magic
+    add     x0, x0, :lo12:mail_db_magic
     ldr     x0, [x0]
     str     x0, [x19]
     mov     w0, #1
     str     w0, [x19, #8]
     mov     w0, #64
     str     w0, [x19, #12]
-    ldr     x0, =mail_db_n
+    adrp    x0, mail_db_n
+    add     x0, x0, :lo12:mail_db_n
     ldr     w0, [x0]
     str     w0, [x19, #16]
-    ldr     x0, =mail_db_next_id
+    adrp    x0, mail_db_next_id
+    add     x0, x0, :lo12:mail_db_next_id
     ldr     w0, [x0]
     str     w0, [x19, #20]
-    ldr     x0, =mail_db_records_end
+    adrp    x0, mail_db_records_end
+    add     x0, x0, :lo12:mail_db_records_end
     ldr     w0, [x0]
     str     w0, [x19, #24]
-    ldr     x0, =mail_db_n
+    adrp    x0, mail_db_n
+    add     x0, x0, :lo12:mail_db_n
     ldr     w0, [x0]
     lsl     w0, w0, #5
     str     w0, [x19, #28]
-    ldr     x0, =mail_db_free
+    adrp    x0, mail_db_free
+    add     x0, x0, :lo12:mail_db_free
     ldr     w0, [x0]
     str     w0, [x19, #32]
     str     wzr, [x19, #36]
@@ -6641,18 +7452,22 @@ mail_db_write_index_footer:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =mail_db_records_end
+    adrp    x0, mail_db_records_end
+    add     x0, x0, :lo12:mail_db_records_end
     ldr     w19, [x0]
-    ldr     x0, =mail_db_n
+    adrp    x0, mail_db_n
+    add     x0, x0, :lo12:mail_db_n
     ldr     w20, [x0]
     mov     w21, #0
 1:  cmp     w21, w20
     b.ge    2f
     mov     w0, #MAIL_DB_IDX_STRIDE
     mul     w0, w21, w0
-    ldr     x1, =mail_db_idx
+    adrp    x1, mail_db_idx
+    add     x1, x1, :lo12:mail_db_idx
     add     x1, x1, w0, uxtw        // entrada RAM
-    ldr     x0, =mail_db_buf
+    adrp    x0, mail_db_buf
+    add     x0, x0, :lo12:mail_db_buf
     add     x0, x0, w19, uxtw
     mov     w2, #32
     mul     w2, w21, w2
@@ -6668,7 +7483,8 @@ mail_db_write_index_footer:
     ldr     w2, [x1, #20]
     str     w2, [x0, #20]
     // payload crc do registo
-    ldr     x2, =mail_db_buf
+    adrp    x2, mail_db_buf
+    add     x2, x2, :lo12:mail_db_buf
     ldr     w3, [x1, #16]
     add     x2, x2, w3, uxtw
     ldr     w2, [x2, #56]
@@ -6678,19 +7494,23 @@ mail_db_write_index_footer:
     b       1b
 2:  lsl     w21, w20, #5            // index_len
     add     w22, w19, w21           // footer off
-    ldr     x0, =mail_db_buf
+    adrp    x0, mail_db_buf
+    add     x0, x0, :lo12:mail_db_buf
     add     x0, x0, w19, uxtw
     mov     w1, w21
     bl      mail_crc32
-    ldr     x1, =mail_db_buf
+    adrp    x1, mail_db_buf
+    add     x1, x1, :lo12:mail_db_buf
     add     x1, x1, w22, uxtw
-    ldr     x2, =mail_db_footer_magic
+    adrp    x2, mail_db_footer_magic
+    add     x2, x2, :lo12:mail_db_footer_magic
     ldr     x2, [x2]
     str     x2, [x1]
     str     w0, [x1, #8]
     add     w0, w22, #16
     str     w0, [x1, #12]
-    ldr     x1, =mail_db_len
+    adrp    x1, mail_db_len
+    add     x1, x1, :lo12:mail_db_len
     str     w0, [x1]
     ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -6703,9 +7523,12 @@ mail_db_save:
     bl      mail_db_write_header
     bl      mail_db_write_index_footer
     bl      mail_db_write_header
-    ldr     x0, =mail_db_path
-    ldr     x1, =mail_db_buf
-    ldr     x2, =mail_db_len
+    adrp    x0, mail_db_path
+    add     x0, x0, :lo12:mail_db_path
+    adrp    x1, mail_db_buf
+    add     x1, x1, :lo12:mail_db_buf
+    adrp    x2, mail_db_len
+    add     x2, x2, :lo12:mail_db_len
     ldr     w2, [x2]
     bl      fs_write_path
     cmp     w0, #0
@@ -6721,7 +7544,8 @@ mail_db_sort:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =mail_db_n
+    adrp    x0, mail_db_n
+    add     x0, x0, :lo12:mail_db_n
     ldr     w19, [x0]
     mov     w20, #0
 1:  cmp     w20, w19
@@ -6732,14 +7556,16 @@ mail_db_sort:
     b.ge    3f
     mov     w0, #MAIL_DB_IDX_STRIDE
     mul     w0, w21, w0
-    ldr     x1, =mail_db_idx
+    adrp    x1, mail_db_idx
+    add     x1, x1, :lo12:mail_db_idx
     add     x1, x1, w0, uxtw
     ldr     x2, [x1, #8]
     ldr     x3, [x1, #MAIL_DB_IDX_STRIDE + 8]
     cmp     x2, x3
     b.ge    4f
     // trocar entradas via scratch
-    ldr     x0, =mail_idx_scratch
+    adrp    x0, mail_idx_scratch
+    add     x0, x0, :lo12:mail_idx_scratch
     mov     w2, #MAIL_DB_IDX_STRIDE
     bl      mail_memcpy
     mov     x0, x1
@@ -6748,10 +7574,12 @@ mail_db_sort:
     bl      mail_memcpy
     mov     w0, #MAIL_DB_IDX_STRIDE
     mul     w0, w21, w0
-    ldr     x1, =mail_db_idx
+    adrp    x1, mail_db_idx
+    add     x1, x1, :lo12:mail_db_idx
     add     x0, x1, w0, uxtw
     add     x0, x0, #MAIL_DB_IDX_STRIDE
-    ldr     x1, =mail_idx_scratch
+    adrp    x1, mail_idx_scratch
+    add     x1, x1, :lo12:mail_idx_scratch
     mov     w2, #MAIL_DB_IDX_STRIDE
     bl      mail_memcpy
 4:  add     w21, w21, #1
@@ -6771,14 +7599,18 @@ mail_db_scan:
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
     mov     w19, #0                 // erros
-    ldr     x0, =mail_db_n
+    adrp    x0, mail_db_n
+    add     x0, x0, :lo12:mail_db_n
     str     wzr, [x0]
-    ldr     x0, =mail_db_free
+    adrp    x0, mail_db_free
+    add     x0, x0, :lo12:mail_db_free
     str     wzr, [x0]
     mov     w20, #64                // offset
-    ldr     x0, =mail_db_records_end
+    adrp    x0, mail_db_records_end
+    add     x0, x0, :lo12:mail_db_records_end
     ldr     w21, [x0]
-    ldr     x0, =mail_db_next_id
+    adrp    x0, mail_db_next_id
+    add     x0, x0, :lo12:mail_db_next_id
     mov     w1, #1
     str     w1, [x0]
 mail_db_scan_loop:
@@ -6787,10 +7619,12 @@ mail_db_scan_loop:
     add     w0, w20, #64
     cmp     w0, w21
     b.gt    mail_db_scan_bad
-    ldr     x22, =mail_db_buf
+    adrp    x22, mail_db_buf
+    add     x22, x22, :lo12:mail_db_buf
     add     x22, x22, w20, uxtw
     ldr     w0, [x22]
-    ldr     w1, =0x3147534D         // "MSG1"
+    movz    w1, #21325         // "MSG1"
+    movk    w1, #12615, lsl #16
     cmp     w0, w1
     b.ne    mail_db_scan_bad
     ldr     w23, [x22, #4]          // total_len
@@ -6818,18 +7652,21 @@ mail_db_scan_loop:
 2:  ldrb    w0, [x22, #12]
     cmp     w0, #255
     b.ne    3f
-    ldr     x0, =mail_db_free
+    adrp    x0, mail_db_free
+    add     x0, x0, :lo12:mail_db_free
     ldr     w1, [x0]
     add     w1, w1, w23
     str     w1, [x0]
     b       mail_db_scan_next
-3:  ldr     x0, =mail_db_n
+3:  adrp    x0, mail_db_n
+    add     x0, x0, :lo12:mail_db_n
     ldr     w24, [x0]
     cmp     w24, #MAIL_DB_MAX_MSGS
     b.ge    mail_db_scan_next
     mov     w0, #MAIL_DB_IDX_STRIDE
     mul     w0, w24, w0
-    ldr     x1, =mail_db_idx
+    adrp    x1, mail_db_idx
+    add     x1, x1, :lo12:mail_db_idx
     add     x1, x1, w0, uxtw
     str     x1, [sp, #56]
     mov     x0, x1
@@ -6892,12 +7729,14 @@ mail_db_scan_loop:
     ldr     x1, [sp, #56]
     ldr     w0, [sp, #64]
     str     w0, [x1, #316]
-    ldr     x0, =mail_db_n
+    adrp    x0, mail_db_n
+    add     x0, x0, :lo12:mail_db_n
     add     w24, w24, #1
     str     w24, [x0]
     ldr     w0, [x22, #8]
     add     w0, w0, #1
-    ldr     x1, =mail_db_next_id
+    adrp    x1, mail_db_next_id
+    add     x1, x1, :lo12:mail_db_next_id
     ldr     w2, [x1]
     cmp     w0, w2
     b.le    mail_db_scan_next
@@ -6907,7 +7746,8 @@ mail_db_scan_next:
     b       mail_db_scan_loop
 mail_db_scan_bad:
     add     w19, w19, #1
-    ldr     x0, =mail_db_records_end
+    adrp    x0, mail_db_records_end
+    add     x0, x0, :lo12:mail_db_records_end
     str     w20, [x0]
     mov     w21, w20
 mail_db_scan_done:
@@ -6924,16 +7764,20 @@ mail_db_open:
     stp     x19, x20, [sp, #-48]!
     str     x30, [sp, #16]
     bl      mail_db_ensure_dirs
-    ldr     x0, =mail_db_path
-    ldr     x1, =mail_db_buf
+    adrp    x0, mail_db_path
+    add     x0, x0, :lo12:mail_db_path
+    adrp    x1, mail_db_buf
+    add     x1, x1, :lo12:mail_db_buf
     mov     w2, #MAIL_DB_MAX
     bl      fs_read_path
     cmp     w0, #64
     b.lt    mail_db_create
     str     w0, [sp, #24]
-    ldr     x19, =mail_db_buf
+    adrp    x19, mail_db_buf
+    add     x19, x19, :lo12:mail_db_buf
     ldr     x0, [x19]
-    ldr     x1, =mail_db_magic
+    adrp    x1, mail_db_magic
+    add     x1, x1, :lo12:mail_db_magic
     ldr     x1, [x1]
     cmp     x0, x1
     b.ne    mail_db_create
@@ -6941,13 +7785,16 @@ mail_db_open:
     cmp     w0, #1
     b.ne    mail_db_create
     ldr     w0, [x19, #24]
-    ldr     x1, =mail_db_records_end
+    adrp    x1, mail_db_records_end
+    add     x1, x1, :lo12:mail_db_records_end
     str     w0, [x1]
     ldr     w0, [x19, #20]
-    ldr     x1, =mail_db_next_id
+    adrp    x1, mail_db_next_id
+    add     x1, x1, :lo12:mail_db_next_id
     str     w0, [x1]
     ldr     w0, [sp, #24]
-    ldr     x1, =mail_db_len
+    adrp    x1, mail_db_len
+    add     x1, x1, :lo12:mail_db_len
     str     w0, [x1]
     // records_end dentro do arquivo?
     ldr     w0, [x19, #24]
@@ -6958,24 +7805,30 @@ mail_db_open:
     b.gt    mail_db_create
     bl      mail_db_scan
     str     w0, [sp, #28]
-    ldr     x0, =mail_db_opened
+    adrp    x0, mail_db_opened
+    add     x0, x0, :lo12:mail_db_opened
     mov     w1, #1
     str     w1, [x0]
     bl      mail_db_refresh_list
     mov     w0, #0
     b       mail_db_open_ret
 mail_db_create:
-    ldr     x0, =mail_db_n
+    adrp    x0, mail_db_n
+    add     x0, x0, :lo12:mail_db_n
     str     wzr, [x0]
-    ldr     x0, =mail_db_next_id
+    adrp    x0, mail_db_next_id
+    add     x0, x0, :lo12:mail_db_next_id
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =mail_db_records_end
+    adrp    x0, mail_db_records_end
+    add     x0, x0, :lo12:mail_db_records_end
     mov     w1, #64
     str     w1, [x0]
-    ldr     x0, =mail_db_free
+    adrp    x0, mail_db_free
+    add     x0, x0, :lo12:mail_db_free
     str     wzr, [x0]
-    ldr     x0, =mail_db_opened
+    adrp    x0, mail_db_opened
+    add     x0, x0, :lo12:mail_db_opened
     mov     w1, #1
     str     w1, [x0]
     bl      mail_db_save
@@ -6992,7 +7845,8 @@ mail_db_count:
     mov     w19, w0
     mov     w20, #0
     mov     w1, #0
-1:  ldr     x0, =mail_db_n
+1:  adrp    x0, mail_db_n
+    add     x0, x0, :lo12:mail_db_n
     ldr     w0, [x0]
     cmp     w1, w0
     b.ge    9f
@@ -7000,7 +7854,8 @@ mail_db_count:
     b.lt    2f
     mov     w0, #MAIL_DB_IDX_STRIDE
     mul     w0, w1, w0
-    ldr     x2, =mail_db_idx
+    adrp    x2, mail_db_idx
+    add     x2, x2, :lo12:mail_db_idx
     add     x2, x2, w0, uxtw
     ldr     w0, [x2, #4]
     cmp     w0, w19
@@ -7016,13 +7871,15 @@ mail_db_count:
 // mail_db_find: w0=id -> x0=entrada RAM ou 0, w1=indice
 mail_db_find:
     mov     w1, #0
-1:  ldr     x2, =mail_db_n
+1:  adrp    x2, mail_db_n
+    add     x2, x2, :lo12:mail_db_n
     ldr     w2, [x2]
     cmp     w1, w2
     b.ge    9f
     mov     w2, #MAIL_DB_IDX_STRIDE
     mul     w2, w1, w2
-    ldr     x3, =mail_db_idx
+    adrp    x3, mail_db_idx
+    add     x3, x3, :lo12:mail_db_idx
     add     x3, x3, w2, uxtw
     ldr     w2, [x3]
     cmp     w2, w0
@@ -7048,11 +7905,13 @@ mail_db_add_raw:
     cmp     w21, #MAIL_RAW_MAX
     b.le    1f
     mov     w21, #MAIL_RAW_MAX
-1:  ldr     x0, =mail_db_opened
+1:  adrp    x0, mail_db_opened
+    add     x0, x0, :lo12:mail_db_opened
     ldr     w0, [x0]
     cbnz    w0, 2f
     bl      mail_db_open
-2:  ldr     x0, =mail_db_n
+2:  adrp    x0, mail_db_n
+    add     x0, x0, :lo12:mail_db_n
     ldr     w0, [x0]
     cmp     w0, #MAIL_DB_MAX_MSGS
     b.ge    mail_db_add_fail
@@ -7061,41 +7920,48 @@ mail_db_add_raw:
     mov     w1, w21
     bl      mail_parse_raw
     // deduplicar por Message-ID (se existir na mesma pasta)
-    ldr     x0, =mail_hdr_msgid
+    adrp    x0, mail_hdr_msgid
+    add     x0, x0, :lo12:mail_hdr_msgid
     ldrb    w0, [x0]
     cbz     w0, mail_db_add_go
     mov     w22, #0
-3:  ldr     x0, =mail_db_n
+3:  adrp    x0, mail_db_n
+    add     x0, x0, :lo12:mail_db_n
     ldr     w0, [x0]
     cmp     w22, w0
     b.ge    mail_db_add_go
     mov     w0, #MAIL_DB_IDX_STRIDE
     mul     w0, w22, w0
-    ldr     x1, =mail_db_idx
+    adrp    x1, mail_db_idx
+    add     x1, x1, :lo12:mail_db_idx
     add     x1, x1, w0, uxtw
     ldr     w0, [x1, #4]
     cmp     w0, w19
     b.ne    4f
     // comparar msgid no raw guardado (procura substring)
     ldr     w0, [x1, #24]
-    ldr     x2, =mail_db_buf
+    adrp    x2, mail_db_buf
+    add     x2, x2, :lo12:mail_db_buf
     add     x2, x2, w0, uxtw
     ldr     w3, [x1, #28]
     str     x1, [sp, #72]
     // copiar raw p/ scratch NUL e procurar
-    ldr     w4, =8191
+    movz    w4, #8191
     cmp     w3, w4
     b.le    5f
     mov     w3, #8191
-5:  ldr     x0, =mail_search_scratch
+5:  adrp    x0, mail_search_scratch
+    add     x0, x0, :lo12:mail_search_scratch
     mov     x1, x2
     mov     w2, w3
     str     w3, [sp, #80]
     bl      mail_memcpy
     ldr     w3, [sp, #80]
-    ldr     x0, =mail_search_scratch
+    adrp    x0, mail_search_scratch
+    add     x0, x0, :lo12:mail_search_scratch
     strb    wzr, [x0, x3]
-    ldr     x1, =mail_hdr_msgid
+    adrp    x1, mail_hdr_msgid
+    add     x1, x1, :lo12:mail_hdr_msgid
     bl      mail_contains_ci
     ldr     x1, [sp, #72]
     cbz     w0, 4f
@@ -7105,13 +7971,16 @@ mail_db_add_raw:
     b       3b
 mail_db_add_go:
     // tamanhos strings
-    ldr     x0, =mail_hdr_subject
+    adrp    x0, mail_hdr_subject
+    add     x0, x0, :lo12:mail_hdr_subject
     bl      mail_strlen
     str     w0, [sp, #72]
-    ldr     x0, =mail_hdr_from
+    adrp    x0, mail_hdr_from
+    add     x0, x0, :lo12:mail_hdr_from
     bl      mail_strlen
     str     w0, [sp, #76]
-    ldr     x0, =mail_hdr_to
+    adrp    x0, mail_hdr_to
+    add     x0, x0, :lo12:mail_hdr_to
     bl      mail_strlen
     str     w0, [sp, #80]
     mov     w22, #64
@@ -7124,59 +7993,73 @@ mail_db_add_go:
     add     w22, w22, w21
     add     w22, w22, #7
     and     w22, w22, #-8           // total_len
-    ldr     x0, =mail_db_records_end
+    adrp    x0, mail_db_records_end
+    add     x0, x0, :lo12:mail_db_records_end
     ldr     w23, [x0]
     add     w0, w23, w22
-    ldr     x1, =mail_db_n
+    adrp    x1, mail_db_n
+    add     x1, x1, :lo12:mail_db_n
     ldr     w1, [x1]
     add     w1, w1, #1
     lsl     w1, w1, #5
     add     w0, w0, w1
     add     w0, w0, #16
-    ldr     w1, =MAIL_DB_MAX
+    mov     w1, #1048576
     cmp     w0, w1
     b.gt    mail_db_add_fail
     // deslocar indice+footer para a frente
-    ldr     x0, =mail_db_len
+    adrp    x0, mail_db_len
+    add     x0, x0, :lo12:mail_db_len
     ldr     w0, [x0]
     sub     w2, w0, w23
-    ldr     x0, =mail_db_buf
+    adrp    x0, mail_db_buf
+    add     x0, x0, :lo12:mail_db_buf
     add     x0, x0, w23, uxtw
     add     x0, x0, w22, uxtw
-    ldr     x1, =mail_db_buf
+    adrp    x1, mail_db_buf
+    add     x1, x1, :lo12:mail_db_buf
     add     x1, x1, w23, uxtw
     bl      mail_memmove
     // escrever registo em w23
-    ldr     x24, =mail_db_buf
+    adrp    x24, mail_db_buf
+    add     x24, x24, :lo12:mail_db_buf
     add     x24, x24, w23, uxtw
     mov     x0, x24
     mov     w1, #0
     mov     w2, w22
     bl      mail_memset
-    ldr     w0, =0x3147534D
+    movz    w0, #21325
+    movk    w0, #12615, lsl #16
     str     w0, [x24]
     str     w22, [x24, #4]
-    ldr     x0, =mail_db_next_id
+    adrp    x0, mail_db_next_id
+    add     x0, x0, :lo12:mail_db_next_id
     ldr     w25, [x0]
     str     w25, [x24, #8]
     add     w1, w25, #1
     str     w1, [x0]
     strb    w19, [x24, #12]
     strb    wzr, [x24, #13]
-    ldr     x0, =mail_hdr_date
+    adrp    x0, mail_hdr_date
+    add     x0, x0, :lo12:mail_hdr_date
     ldrb    w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =mail_hdr_date
+    adrp    x0, mail_hdr_date
+    add     x0, x0, :lo12:mail_hdr_date
     bl      mail_date_sortable
     b       2f
 1:  // sem Date: agora (ano*10^10+mes*10^8+dia*10^6)
     bl      mail_now_parts
-    ldr     x6, =10000000000
+    movz    x6, #58368
+    movk    x6, #21515, lsl #16
+    movk    x6, #2, lsl #32
     mul     x0, x0, x6
-    ldr     x6, =100000000
+    movz    x6, #57600
+    movk    x6, #1525, lsl #16
     mul     x1, x1, x6
     add     x0, x0, x1
-    ldr     x6, =1000000
+    movz    x6, #16960
+    movk    x6, #15, lsl #16
     mul     x2, x2, x6
     add     x0, x0, x2
 2:  str     x0, [x24, #16]
@@ -7185,7 +8068,8 @@ mail_db_add_go:
     ldr     w0, [sp, #72]
     str     w0, [x24, #28]
     add     x0, x24, w26, uxtw
-    ldr     x1, =mail_hdr_subject
+    adrp    x1, mail_hdr_subject
+    add     x1, x1, :lo12:mail_hdr_subject
     ldr     w2, [sp, #72]
     bl      mail_memcpy
     ldr     w0, [sp, #72]
@@ -7194,7 +8078,8 @@ mail_db_add_go:
     ldr     w0, [sp, #76]
     str     w0, [x24, #36]
     add     x0, x24, w26, uxtw
-    ldr     x1, =mail_hdr_from
+    adrp    x1, mail_hdr_from
+    add     x1, x1, :lo12:mail_hdr_from
     ldr     w2, [sp, #76]
     bl      mail_memcpy
     ldr     w0, [sp, #76]
@@ -7203,7 +8088,8 @@ mail_db_add_go:
     ldr     w0, [sp, #80]
     str     w0, [x24, #44]
     add     x0, x24, w26, uxtw
-    ldr     x1, =mail_hdr_to
+    adrp    x1, mail_hdr_to
+    add     x1, x1, :lo12:mail_hdr_to
     ldr     w2, [sp, #80]
     bl      mail_memcpy
     ldr     w0, [sp, #80]
@@ -7223,7 +8109,8 @@ mail_db_add_go:
     bl      mail_crc32
     str     w0, [x24, #60]
     add     w23, w23, w22
-    ldr     x0, =mail_db_records_end
+    adrp    x0, mail_db_records_end
+    add     x0, x0, :lo12:mail_db_records_end
     str     w23, [x0]
     bl      mail_db_scan
     bl      mail_db_save
@@ -7251,7 +8138,8 @@ mail_db_update_record:
     cbz     x0, 9f
     mov     x21, x0
     ldr     w0, [x21, #16]
-    ldr     x22, =mail_db_buf
+    adrp    x22, mail_db_buf
+    add     x22, x22, :lo12:mail_db_buf
     add     x22, x22, w0, uxtw
     cmp     w19, #0
     b.lt    1f
@@ -7313,11 +8201,13 @@ mail_db_compact:
     str     x30, [sp, #32]
     mov     w19, #64                // leitura
     mov     w20, #64                // escrita
-    ldr     x0, =mail_db_records_end
+    adrp    x0, mail_db_records_end
+    add     x0, x0, :lo12:mail_db_records_end
     ldr     w21, [x0]
 1:  cmp     w19, w21
     b.ge    9f
-    ldr     x22, =mail_db_buf
+    adrp    x22, mail_db_buf
+    add     x22, x22, :lo12:mail_db_buf
     add     x22, x22, w19, uxtw
     ldr     w0, [x22, #4]
     str     w0, [sp, #40]
@@ -7326,7 +8216,8 @@ mail_db_compact:
     b.eq    2f
     cmp     w19, w20
     b.eq    2f
-    ldr     x0, =mail_db_buf
+    adrp    x0, mail_db_buf
+    add     x0, x0, :lo12:mail_db_buf
     add     x0, x0, w20, uxtw
     mov     x1, x22
     ldr     w2, [sp, #40]
@@ -7339,12 +8230,14 @@ mail_db_compact:
 3:  ldr     w0, [sp, #40]
     add     w19, w19, w0
     b       1b
-9:  ldr     x0, =mail_db_records_end
+9:  adrp    x0, mail_db_records_end
+    add     x0, x0, :lo12:mail_db_records_end
     str     w20, [x0]
     bl      mail_db_scan
     bl      mail_db_save
     bl      mail_db_refresh_list
-    ldr     x0, =mail_db_len
+    adrp    x0, mail_db_len
+    add     x0, x0, :lo12:mail_db_len
     ldr     w0, [x0]
     ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -7356,14 +8249,17 @@ mail_db_verify:
     bl      mail_db_scan
     mov     w19, w0
     // indice gravado confere?
-    ldr     x0, =mail_db_records_end
+    adrp    x0, mail_db_records_end
+    add     x0, x0, :lo12:mail_db_records_end
     ldr     w0, [x0]
-    ldr     x1, =mail_db_n
+    adrp    x1, mail_db_n
+    add     x1, x1, :lo12:mail_db_n
     ldr     w1, [x1]
     lsl     w1, w1, #5
     add     w0, w0, w1
     add     w0, w0, #16
-    ldr     x1, =mail_db_len
+    adrp    x1, mail_db_len
+    add     x1, x1, :lo12:mail_db_len
     ldr     w1, [x1]
     cmp     w0, w1
     b.eq    1f
@@ -7382,7 +8278,8 @@ mail_db_export_eml:
     mov     x20, x0
     mov     x0, x19
     ldr     w1, [x20, #24]
-    ldr     x2, =mail_db_buf
+    adrp    x2, mail_db_buf
+    add     x2, x2, :lo12:mail_db_buf
     add     x1, x2, w1, uxtw
     ldr     w2, [x20, #28]
     bl      fs_write_path
@@ -7401,14 +8298,16 @@ mail_db_import_eml:
     str     x30, [sp, #16]
     mov     x19, x0
     mov     w20, w1
-    ldr     x1, =mail_raw_buf
+    adrp    x1, mail_raw_buf
+    add     x1, x1, :lo12:mail_raw_buf
     mov     w2, #MAIL_RAW_MAX
     bl      fs_read_path
     cmp     w0, #0
     b.le    8f
     mov     w2, w0
     mov     w0, w20
-    ldr     x1, =mail_raw_buf
+    adrp    x1, mail_raw_buf
+    add     x1, x1, :lo12:mail_raw_buf
     bl      mail_db_add_raw
     b       9f
 8:  mov     w0, #-1
@@ -7423,10 +8322,12 @@ mail_db_import_scan:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     mov     w19, #0
-    ldr     x0, =mail_str_root
+    adrp    x0, mail_str_root
+    add     x0, x0, :lo12:mail_str_root
     bl      mail_import_dir
     add     w19, w19, w0
-    ldr     x0, =mail_str_dir_documentos
+    adrp    x0, mail_str_dir_documentos
+    add     x0, x0, :lo12:mail_str_dir_documentos
     bl      mail_import_dir
     add     w19, w19, w0
     mov     w0, w19
@@ -7441,7 +8342,8 @@ mail_import_dir:
     stp     x21, x22, [sp, #16]
     stp     x23, x30, [sp, #32]
     mov     x19, x0
-    ldr     x1, =mail_dir_entries
+    adrp    x1, mail_dir_entries
+    add     x1, x1, :lo12:mail_dir_entries
     mov     w2, #64
     bl      fs_list_path
     cmp     w0, #0
@@ -7453,7 +8355,8 @@ mail_import_dir:
     b.ge    9f
     mov     w0, #288
     mul     w0, w21, w0
-    ldr     x23, =mail_dir_entries
+    adrp    x23, mail_dir_entries
+    add     x23, x23, :lo12:mail_dir_entries
     add     x23, x23, w0, uxtw
     ldr     w0, [x23, #268]
     cbnz    w0, 8f                  // pasta: saltar
@@ -7463,19 +8366,23 @@ mail_import_dir:
     b.lt    8f
     sub     w0, w0, #4
     add     x0, x23, w0, uxtw
-    ldr     x1, =mail_str_dot_eml
+    adrp    x1, mail_str_dot_eml
+    add     x1, x1, :lo12:mail_str_dot_eml
     bl      mail_streq_ci
     cbz     w0, 8f
     // caminho completo
-    ldr     x0, =mail_path_scratch
+    adrp    x0, mail_path_scratch
+    add     x0, x0, :lo12:mail_path_scratch
     mov     x1, x19
     mov     w2, #256
     bl      mail_strcpy
-    ldr     x0, =mail_path_scratch
+    adrp    x0, mail_path_scratch
+    add     x0, x0, :lo12:mail_path_scratch
     bl      mail_strlen
     cmp     w0, #1
     b.le    2f
-    ldr     x1, =mail_path_scratch
+    adrp    x1, mail_path_scratch
+    add     x1, x1, :lo12:mail_path_scratch
     sub     w2, w0, #1
     ldrb    w2, [x1, x2]
     cmp     w2, #'/'
@@ -7484,14 +8391,17 @@ mail_import_dir:
     strb    w2, [x1, x0]
     add     w0, w0, #1
     strb    wzr, [x1, x0]
-2:  ldr     x0, =mail_path_scratch
+2:  adrp    x0, mail_path_scratch
+    add     x0, x0, :lo12:mail_path_scratch
     bl      mail_strlen
-    ldr     x1, =mail_path_scratch
+    adrp    x1, mail_path_scratch
+    add     x1, x1, :lo12:mail_path_scratch
     add     x0, x1, w0, uxtw
     mov     x1, x23
     mov     w2, #128
     bl      mail_strcpy
-    ldr     x0, =mail_path_scratch
+    adrp    x0, mail_path_scratch
+    add     x0, x0, :lo12:mail_path_scratch
     mov     w1, #MAIL_FOLDER_INBOX
     bl      mail_db_import_eml
     cmp     w0, #0
@@ -7512,63 +8422,78 @@ mail_db_refresh_list:
     str     x30, [sp, #32]
     mov     w19, #0                 // i indice
     mov     w20, #0                 // visiveis
-1:  ldr     x0, =mail_db_n
+1:  adrp    x0, mail_db_n
+    add     x0, x0, :lo12:mail_db_n
     ldr     w0, [x0]
     cmp     w19, w0
     b.ge    9f
     mov     w0, #MAIL_DB_IDX_STRIDE
     mul     w0, w19, w0
-    ldr     x21, =mail_db_idx
+    adrp    x21, mail_db_idx
+    add     x21, x21, :lo12:mail_db_idx
     add     x21, x21, w0, uxtw
     ldr     w0, [x21, #4]
-    ldr     x1, =mail_folder
+    adrp    x1, mail_folder
+    add     x1, x1, :lo12:mail_folder
     ldr     w1, [x1]
     cmp     w0, w1
     b.ne    8f
-    ldr     x0, =mail_search_buf
+    adrp    x0, mail_search_buf
+    add     x0, x0, :lo12:mail_search_buf
     ldrb    w0, [x0]
     cbz     w0, 7f
     // busca assunto/remetente/para
     add     x0, x21, #32
-    ldr     x1, =mail_search_buf
+    adrp    x1, mail_search_buf
+    add     x1, x1, :lo12:mail_search_buf
     bl      mail_contains_ci
     cbnz    w0, 7f
     add     x0, x21, #160
-    ldr     x1, =mail_search_buf
+    adrp    x1, mail_search_buf
+    add     x1, x1, :lo12:mail_search_buf
     bl      mail_contains_ci
     cbnz    w0, 7f
     add     x0, x21, #256
-    ldr     x1, =mail_search_buf
+    adrp    x1, mail_search_buf
+    add     x1, x1, :lo12:mail_search_buf
     bl      mail_contains_ci
     cbnz    w0, 7f
     // corpo descodificado
     ldr     w0, [x21, #24]
-    ldr     x1, =mail_db_buf
+    adrp    x1, mail_db_buf
+    add     x1, x1, :lo12:mail_db_buf
     add     x0, x1, w0, uxtw
     ldr     w1, [x21, #28]
     str     w19, [sp, #40]
     str     w20, [sp, #44]
     bl      mail_parse_raw
-    ldr     x0, =mail_text_buf
-    ldr     x1, =mail_search_buf
+    adrp    x0, mail_text_buf
+    add     x0, x0, :lo12:mail_text_buf
+    adrp    x1, mail_search_buf
+    add     x1, x1, :lo12:mail_search_buf
     bl      mail_contains_ci
     ldr     w19, [sp, #40]
     ldr     w20, [sp, #44]
     cbz     w0, 8f
-7:  ldr     x0, =mail_list_view
+7:  adrp    x0, mail_list_view
+    add     x0, x0, :lo12:mail_list_view
     strh    w19, [x0, x20, lsl #1]
     add     w20, w20, #1
 8:  add     w19, w19, #1
     b       1b
-9:  ldr     x0, =mail_list_n
+9:  adrp    x0, mail_list_n
+    add     x0, x0, :lo12:mail_list_n
     str     w20, [x0]
-    ldr     x0, =mail_count
+    adrp    x0, mail_count
+    add     x0, x0, :lo12:mail_count
     str     w20, [x0]
-    ldr     x0, =mail_sel
+    adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     ldr     w0, [x0]
     cmp     w0, w20
     b.lt    10f
-    ldr     x0, =mail_sel
+    adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     str     wzr, [x0]
 10: ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -7577,17 +8502,20 @@ mail_db_refresh_list:
 
 // mail_list_entry: w0=posicao visivel -> x0=entrada RAM/0
 mail_list_entry:
-    ldr     x1, =mail_list_n
+    adrp    x1, mail_list_n
+    add     x1, x1, :lo12:mail_list_n
     ldr     w1, [x1]
     cmp     w0, w1
     b.ge    1f
     cmp     w0, #0
     b.lt    1f
-    ldr     x1, =mail_list_view
+    adrp    x1, mail_list_view
+    add     x1, x1, :lo12:mail_list_view
     ldrh    w0, [x1, x0, lsl #1]
     mov     w1, #MAIL_DB_IDX_STRIDE
     mul     w0, w0, w1
-    ldr     x1, =mail_db_idx
+    adrp    x1, mail_db_idx
+    add     x1, x1, :lo12:mail_db_idx
     add     x0, x1, w0, uxtw
     ret
 1:  mov     x0, #0
@@ -7601,17 +8529,21 @@ mail_open_message:
     bl      mail_db_find
     cbz     x0, 8f
     mov     x20, x0
-    ldr     x0, =mail_cur_id
+    adrp    x0, mail_cur_id
+    add     x0, x0, :lo12:mail_cur_id
     str     w19, [x0]
     ldr     w0, [x20, #24]
-    ldr     x1, =mail_db_buf
+    adrp    x1, mail_db_buf
+    add     x1, x1, :lo12:mail_db_buf
     add     x0, x1, w0, uxtw
     ldr     w1, [x20, #28]
     bl      mail_parse_raw
     bl      mail_images_prepare
-    ldr     x0, =mail_read_scroll
+    adrp    x0, mail_read_scroll
+    add     x0, x0, :lo12:mail_read_scroll
     str     wzr, [x0]
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     mov     w1, #MAIL_MODE_READ
     str     w1, [x0]
     // marcar lida
@@ -7638,12 +8570,15 @@ mail_open_message:
 mail_images_prepare:
     stp     x19, x30, [sp, #-16]!
     // limpar cache e registar gancho no motor HTML
-    ldr     x0, =mail_img_cache
+    adrp    x0, mail_img_cache
+    add     x0, x0, :lo12:mail_img_cache
     mov     w1, #0
     mov     w2, #(MAIL_IMG_SLOTS * 320)
     bl      mail_memset
-    ldr     x0, =html_img_hook
-    ldr     x1, =mail_img_hook
+    adrp    x0, html_img_hook
+    add     x0, x0, :lo12:html_img_hook
+    adrp    x1, mail_img_hook
+    add     x1, x1, :lo12:mail_img_hook
     str     x1, [x0]
     ldr     x19, [sp, #16]
     ldp     x19, x30, [sp], #16
@@ -7659,7 +8594,8 @@ mail_img_slot:
     b.ge    3f
     mov     w0, #320
     mul     w0, w20, w0
-    ldr     x21, =mail_img_cache
+    adrp    x21, mail_img_cache
+    add     x21, x21, :lo12:mail_img_cache
     add     x21, x21, w0, uxtw
     ldr     w0, [x21, #200]
     cbz     w0, 2f
@@ -7678,7 +8614,8 @@ mail_img_slot:
     str     w0, [x21, #200]
     b       9f
 3:  // cheio: reutilizar slot 0
-    ldr     x21, =mail_img_cache
+    adrp    x21, mail_img_cache
+    add     x21, x21, :lo12:mail_img_cache
     mov     x0, x21
     mov     x1, x19
     mov     w2, #192
@@ -7702,28 +8639,33 @@ mail_img_load:
     mov     x20, x19                // src
     // https: mesmo caminho do http, com TLS verificado
     mov     x0, x20
-    ldr     x1, =mail_str_https
+    adrp    x1, mail_str_https
+    add     x1, x1, :lo12:mail_str_https
     mov     w2, #8
     bl      mail_prefix_ci
     cbnz    w0, mail_img_http
     mov     x0, x20
-    ldr     x1, =mail_str_cid
+    adrp    x1, mail_str_cid
+    add     x1, x1, :lo12:mail_str_cid
     mov     w2, #4
     bl      mail_prefix_ci
     cbnz    w0, mail_img_cid
     mov     x0, x20
-    ldr     x1, =mail_str_data
+    adrp    x1, mail_str_data
+    add     x1, x1, :lo12:mail_str_data
     mov     w2, #5
     bl      mail_prefix_ci
     cbnz    w0, mail_img_data
     mov     x0, x20
-    ldr     x1, =mail_str_http
+    adrp    x1, mail_str_http
+    add     x1, x1, :lo12:mail_str_http
     mov     w2, #7
     bl      mail_prefix_ci
     cbnz    w0, mail_img_http
     b       mail_img_err_src
 mail_img_err_src:
-    ldr     x1, =mail_str_img_src_err
+    adrp    x1, mail_str_img_src_err
+    add     x1, x1, :lo12:mail_str_img_src_err
     b       mail_img_set_err
 mail_img_set_err:
     add     x0, x19, #204
@@ -7739,7 +8681,8 @@ mail_img_set_err:
 mail_img_cid:
     add     x21, x20, #4            // cid pedido
     mov     w22, #0
-1:  ldr     x0, =mail_att_n
+1:  adrp    x0, mail_att_n
+    add     x0, x0, :lo12:mail_att_n
     ldr     w0, [x0]
     cmp     w22, w0
     b.ge    mail_img_err_src
@@ -7759,11 +8702,13 @@ mail_img_cid:
     mov     x3, x0
     str     w1, [sp, #40]
     mov     w2, w1
-    ldr     x0, =md_file_buf
+    adrp    x0, md_file_buf
+    add     x0, x0, :lo12:md_file_buf
     mov     x1, x3
     bl      mail_memcpy
     ldr     w0, [sp, #40]
-    ldr     x1, =md_file_len
+    adrp    x1, md_file_len
+    add     x1, x1, :lo12:md_file_len
     str     w0, [x1]
     b       mail_img_decode
 mail_img_data:
@@ -7777,7 +8722,8 @@ mail_img_data:
     b       1b
 2:  add     x21, x21, #1
     mov     x0, x20
-    ldr     x1, =mail_enc_base64
+    adrp    x1, mail_enc_base64
+    add     x1, x1, :lo12:mail_enc_base64
     bl      mail_contains_ci
     mov     w22, w0
     mov     x0, x21
@@ -7785,29 +8731,34 @@ mail_img_data:
     mov     w1, w0
     cbz     w22, 3f
     mov     x0, x21
-    ldr     x2, =md_file_buf
+    adrp    x2, md_file_buf
+    add     x2, x2, :lo12:md_file_buf
     mov     w3, #1048576
     bl      mail_b64_decode
     b       4f
 3:  mov     x0, x21
-    ldr     x2, =md_file_buf
+    adrp    x2, md_file_buf
+    add     x2, x2, :lo12:md_file_buf
     mov     w3, #1048576
     mov     w4, #0
     bl      mail_qp_decode
-4:  ldr     x1, =md_file_len
+4:  adrp    x1, md_file_len
+    add     x1, x1, :lo12:md_file_len
     str     w0, [x1]
     cmp     w0, #0
     b.le    mail_img_err_src
     b       mail_img_decode
 mail_img_http:
     mov     x0, x20
-    ldr     x1, =md_file_buf
+    adrp    x1, md_file_buf
+    add     x1, x1, :lo12:md_file_buf
     mov     w2, #1048576
     mov     w3, #8000
     bl      pia_api_http_get
     cmp     w0, #0
     b.le    mail_img_err_http
-    ldr     x1, =md_file_len
+    adrp    x1, md_file_len
+    add     x1, x1, :lo12:md_file_len
     str     w0, [x1]
     b       mail_img_decode
 mail_img_err_http:
@@ -7823,30 +8774,38 @@ mail_img_err_http:
     b.eq    mail_img_err_tls
     cmp     w0, #-33
     b.eq    mail_img_err_clock
-    ldr     x1, =mail_str_img_http_err
+    adrp    x1, mail_str_img_http_err
+    add     x1, x1, :lo12:mail_str_img_http_err
     b       mail_img_set_err
 mail_img_err_cert_validade:
-    ldr     x1, =mail_str_img_cert_validade
+    adrp    x1, mail_str_img_cert_validade
+    add     x1, x1, :lo12:mail_str_img_cert_validade
     b       mail_img_set_err
 mail_img_err_cert_nome:
-    ldr     x1, =mail_str_img_cert_nome
+    adrp    x1, mail_str_img_cert_nome
+    add     x1, x1, :lo12:mail_str_img_cert_nome
     b       mail_img_set_err
 mail_img_err_cert_confianca:
-    ldr     x1, =mail_str_img_cert_confianca
+    adrp    x1, mail_str_img_cert_confianca
+    add     x1, x1, :lo12:mail_str_img_cert_confianca
     b       mail_img_set_err
 mail_img_err_tls:
-    ldr     x1, =mail_str_img_tls_err
+    adrp    x1, mail_str_img_tls_err
+    add     x1, x1, :lo12:mail_str_img_tls_err
     b       mail_img_set_err
 mail_img_err_clock:
-    ldr     x1, =mail_str_img_clock_err
+    adrp    x1, mail_str_img_clock_err
+    add     x1, x1, :lo12:mail_str_img_clock_err
     b       mail_img_set_err
 mail_img_decode:
     bl      md_decode_image
     cbnz    w0, mail_img_err_fmt
     // reduzir p/ cache (vizinho mais proximo)
-    ldr     x0, =md_img_w
+    adrp    x0, md_img_w
+    add     x0, x0, :lo12:md_img_w
     ldr     w20, [x0]
-    ldr     x0, =md_img_h
+    adrp    x0, md_img_h
+    add     x0, x0, :lo12:md_img_h
     ldr     w21, [x0]
     cmp     w20, #0
     b.le    mail_img_err_fmt
@@ -7871,13 +8830,16 @@ mail_img_decode:
     str     w0, [x19, #196]
     str     w0, [sp, #40]
     // indice do slot
-    ldr     x0, =mail_img_cache
+    adrp    x0, mail_img_cache
+    add     x0, x0, :lo12:mail_img_cache
     sub     x0, x19, x0
     mov     w1, #320
     udiv    w0, w0, w1
-    ldr     w1, =(MAIL_IMG_W * MAIL_IMG_H * 4)
+    movz    w1, #52224
+    movk    w1, #3, lsl #16
     mul     w0, w0, w1
-    ldr     x1, =mail_img_cache_px
+    adrp    x1, mail_img_cache_px
+    add     x1, x1, :lo12:mail_img_cache_px
     add     x1, x1, w0, uxtw
     str     x1, [sp, #48]
     mov     w2, #0                  // y destino
@@ -7894,7 +8856,8 @@ mail_img_scale_x:
     b.ge    mail_img_scale_next
     mul     w5, w4, w20
     udiv    w5, w5, w22
-    ldr     x6, =md_img_buf
+    adrp    x6, md_img_buf
+    add     x6, x6, :lo12:md_img_buf
     mul     w7, w3, w20
     add     w7, w7, w5
     ldr     w7, [x6, w7, uxtw #2]
@@ -7913,7 +8876,8 @@ mail_img_scale_done:
     str     w0, [x19, #200]
     b       mail_img_load_ret
 mail_img_err_fmt:
-    ldr     x1, =mail_str_img_fmt_err
+    adrp    x1, mail_str_img_fmt_err
+    add     x1, x1, :lo12:mail_str_img_fmt_err
     b       mail_img_set_err
 mail_img_load_ret:
     ldr     x30, [sp, #32]
@@ -7956,13 +8920,16 @@ mail_img_hook_draw:
     cmp     w0, #1
     b.ne    mail_img_hook_err
     // blit com escala p/ w21xw22, clip simples via fb
-    ldr     x0, =mail_img_cache
+    adrp    x0, mail_img_cache
+    add     x0, x0, :lo12:mail_img_cache
     sub     x0, x23, x0
     mov     w1, #320
     udiv    w0, w0, w1
-    ldr     w1, =(MAIL_IMG_W * MAIL_IMG_H * 4)
+    movz    w1, #52224
+    movk    w1, #3, lsl #16
     mul     w0, w0, w1
-    ldr     x24, =mail_img_cache_px
+    adrp    x24, mail_img_cache_px
+    add     x24, x24, :lo12:mail_img_cache_px
     add     x24, x24, w0, uxtw
     mov     w0, #0
     str     w0, [sp, #88]           // y destino
@@ -8011,12 +8978,14 @@ mail_img_hook_err:
     mov     w1, w20
     mov     w2, w21
     mov     w3, w22
-    ldr     w4, =0x00F3E2D8
+    movz    w4, #58072
+    movk    w4, #243, lsl #16
     bl      fill_rect
     add     w0, w19, #8
     add     w1, w20, #8
     add     x2, x23, #204
-    ldr     w3, =MAIL_COL_ERR
+    movz    w3, #14890
+    movk    w3, #176, lsl #16
     mov     w4, #0
     mov     w5, #0
     bl      html_draw_text
@@ -8045,17 +9014,23 @@ mail_attachment_save:
     bl      mail_att_entry
     cbz     x0, 8f
     mov     x20, x0
-    ldr     x0, =mail_str_dir_usuario
+    adrp    x0, mail_str_dir_usuario
+    add     x0, x0, :lo12:mail_str_dir_usuario
     bl      fs_mkdir
-    ldr     x0, =mail_str_dir_downloads
+    adrp    x0, mail_str_dir_downloads
+    add     x0, x0, :lo12:mail_str_dir_downloads
     bl      fs_mkdir
-    ldr     x0, =mail_att_path
-    ldr     x1, =mail_str_dir_downloads
+    adrp    x0, mail_att_path
+    add     x0, x0, :lo12:mail_att_path
+    adrp    x1, mail_str_dir_downloads
+    add     x1, x1, :lo12:mail_str_dir_downloads
     mov     w2, #256
     bl      mail_strcpy
-    ldr     x0, =mail_att_path
+    adrp    x0, mail_att_path
+    add     x0, x0, :lo12:mail_att_path
     bl      mail_strlen
-    ldr     x1, =mail_att_path
+    adrp    x1, mail_att_path
+    add     x1, x1, :lo12:mail_att_path
     mov     w2, #'/'
     strb    w2, [x1, x0]
     add     w0, w0, #1
@@ -8068,7 +9043,8 @@ mail_attachment_save:
     bl      mail_att_data
     mov     x2, x0
     mov     w3, w1
-    ldr     x0, =mail_att_path
+    adrp    x0, mail_att_path
+    add     x0, x0, :lo12:mail_att_path
     mov     x1, x2
     mov     w2, w3
     bl      fs_write_path
@@ -8089,7 +9065,8 @@ mail_attachment_open:
     mov     w19, w0
     bl      mail_attachment_save
     cbnz    w0, 8f
-    ldr     x0, =mail_att_path
+    adrp    x0, mail_att_path
+    add     x0, x0, :lo12:mail_att_path
     bl      mail_open_path_by_type
     b       9f
 8:  mov     w0, #-1
@@ -8123,7 +9100,8 @@ mail_open_path_by_type:
     add     x21, x19, w21, uxtw
     add     x21, x21, #1            // extensao
     // tabela extensao -> app
-    ldr     x22, =mail_open_table
+    adrp    x22, mail_open_table
+    add     x22, x22, :lo12:mail_open_table
 4:  ldr     x1, [x22]
     cbz     x1, mail_open_unknown
     mov     x0, x21
@@ -8153,7 +9131,8 @@ mail_open_path_by_type:
     mov     w0, w20
     b       mail_open_ret
 mail_open_editor:
-    ldr     x0, =ed_filename
+    adrp    x0, ed_filename
+    add     x0, x0, :lo12:ed_filename
     mov     x1, x19
     mov     w2, #128
     bl      mail_strcpy
@@ -8197,19 +9176,25 @@ mail_open_ret:
 // ---------- compor: novo/responder/encaminhar/rascunho ----------
 mail_compose_new:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =mail_cmp_to
+    adrp    x0, mail_cmp_to
+    add     x0, x0, :lo12:mail_cmp_to
     strb    wzr, [x0]
-    ldr     x0, =mail_cmp_subject
+    adrp    x0, mail_cmp_subject
+    add     x0, x0, :lo12:mail_cmp_subject
     strb    wzr, [x0]
     bl      hdoc_clear
     bl      mail_compose_clear_attachments
-    ldr     x0, =mail_cmp_draft_id
+    adrp    x0, mail_cmp_draft_id
+    add     x0, x0, :lo12:mail_cmp_draft_id
     str     wzr, [x0]
-    ldr     x0, =mail_cmp_focus
+    adrp    x0, mail_cmp_focus
+    add     x0, x0, :lo12:mail_cmp_focus
     str     wzr, [x0]
-    ldr     x0, =mail_cmp_scroll
+    adrp    x0, mail_cmp_scroll
+    add     x0, x0, :lo12:mail_cmp_scroll
     str     wzr, [x0]
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     mov     w1, #MAIL_MODE_COMPOSE
     str     w1, [x0]
     ldp     x19, x30, [sp], #16
@@ -8229,7 +9214,8 @@ mail_extract_addr:
     b       1b
 2:  add     x19, x19, w20, uxtw
     add     x19, x19, #1
-    ldr     x0, =mail_cmp_to
+    adrp    x0, mail_cmp_to
+    add     x0, x0, :lo12:mail_cmp_to
     mov     w1, #0
 3:  ldrb    w2, [x19, x1]
     cbz     w2, 5f
@@ -8242,7 +9228,8 @@ mail_extract_addr:
     b       3b
 5:  strb    wzr, [x0, x1]
     b       9f
-4:  ldr     x0, =mail_cmp_to
+4:  adrp    x0, mail_cmp_to
+    add     x0, x0, :lo12:mail_cmp_to
     mov     x1, x19
     mov     w2, #64
     bl      mail_strcpy
@@ -8253,24 +9240,32 @@ mail_extract_addr:
 mail_compose_reply:
     stp     x19, x30, [sp, #-32]!
     str     x20, [sp, #16]
-    ldr     x0, =mail_hdr_from
+    adrp    x0, mail_hdr_from
+    add     x0, x0, :lo12:mail_hdr_from
     bl      mail_extract_addr
-    ldr     x0, =mail_cmp_subject
-    ldr     x1, =mail_str_re
+    adrp    x0, mail_cmp_subject
+    add     x0, x0, :lo12:mail_cmp_subject
+    adrp    x1, mail_str_re
+    add     x1, x1, :lo12:mail_str_re
     mov     w2, #96
     bl      mail_strcpy
-    ldr     x0, =mail_cmp_subject
+    adrp    x0, mail_cmp_subject
+    add     x0, x0, :lo12:mail_cmp_subject
     bl      mail_strlen
-    ldr     x1, =mail_cmp_subject
+    adrp    x1, mail_cmp_subject
+    add     x1, x1, :lo12:mail_cmp_subject
     add     x0, x1, w0, uxtw
-    ldr     x1, =mail_hdr_subject
+    adrp    x1, mail_hdr_subject
+    add     x1, x1, :lo12:mail_hdr_subject
     mov     w2, #80
     bl      mail_strcpy
     bl      mail_compose_clear_attachments
     // importar HTML original como citacao (bloco 9) e
     // por a introducao no inicio
-    ldr     x0, =mail_html_buf
-    ldr     x1, =mail_html_len
+    adrp    x0, mail_html_buf
+    add     x0, x0, :lo12:mail_html_buf
+    adrp    x1, mail_html_len
+    add     x1, x1, :lo12:mail_html_len
     ldr     w1, [x1]
     bl      hdoc_load_html
     bl      hdoc_select_all
@@ -8278,20 +9273,26 @@ mail_compose_reply:
     bl      hdoc_set_block
     mov     w0, #0
     bl      hdoc_set_cursor
-    ldr     x0, =mail_str_quote_intro
+    adrp    x0, mail_str_quote_intro
+    add     x0, x0, :lo12:mail_str_quote_intro
     bl      hdoc_insert_text
-    ldr     x0, =mail_hdr_from
+    adrp    x0, mail_hdr_from
+    add     x0, x0, :lo12:mail_hdr_from
     bl      hdoc_insert_text
-    ldr     x0, =mail_str_quote_intro2
+    adrp    x0, mail_str_quote_intro2
+    add     x0, x0, :lo12:mail_str_quote_intro2
     bl      hdoc_insert_text
     mov     w0, #0
     bl      hdoc_set_cursor
-    ldr     x0, =mail_cmp_draft_id
+    adrp    x0, mail_cmp_draft_id
+    add     x0, x0, :lo12:mail_cmp_draft_id
     str     wzr, [x0]
-    ldr     x0, =mail_cmp_focus
+    adrp    x0, mail_cmp_focus
+    add     x0, x0, :lo12:mail_cmp_focus
     mov     w1, #2
     str     w1, [x0]
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     mov     w1, #MAIL_MODE_COMPOSE
     str     w1, [x0]
     ldr     x20, [sp, #16]
@@ -8306,11 +9307,13 @@ mail_compose_copy_received_attachments:
     str     x30, [sp, #16]
     bl      mail_compose_clear_attachments
     mov     w19, #0
-1:  ldr     x0, =mail_att_n
+1:  adrp    x0, mail_att_n
+    add     x0, x0, :lo12:mail_att_n
     ldr     w0, [x0]
     cmp     w19, w0
     b.ge    9f
-    ldr     x0, =mail_cmp_att_n
+    adrp    x0, mail_cmp_att_n
+    add     x0, x0, :lo12:mail_cmp_att_n
     ldr     w0, [x0]
     cmp     w0, #MAIL_CMP_ATT_MAX
     b.ge    9f
@@ -8319,11 +9322,13 @@ mail_compose_copy_received_attachments:
     mov     x20, x0
     ldr     w0, [x20, #232]
     cbnz    w0, 8f                  // inline nao copia
-    ldr     x0, =mail_cmp_att_n
+    adrp    x0, mail_cmp_att_n
+    add     x0, x0, :lo12:mail_cmp_att_n
     ldr     w0, [x0]
     mov     w1, #MAIL_CMP_ATT_STRIDE
     mul     w0, w0, w1
-    ldr     x1, =mail_cmp_atts
+    adrp    x1, mail_cmp_atts
+    add     x1, x1, :lo12:mail_cmp_atts
     add     x1, x1, w0, uxtw
     str     x1, [sp, #24]
     mov     x0, x1
@@ -8335,7 +9340,8 @@ mail_compose_copy_received_attachments:
     b.le    2f
     mov     w0, #MAIL_CMP_ATT_EACH
 2:  // pool tem espaco?
-    ldr     x1, =mail_cmp_att_pool_len
+    adrp    x1, mail_cmp_att_pool_len
+    add     x1, x1, :lo12:mail_cmp_att_pool_len
     ldr     w1, [x1]
     add     w2, w1, w0
     cmp     w2, #MAIL_ATT_POOL_MAX
@@ -8343,22 +9349,27 @@ mail_compose_copy_received_attachments:
     str     w0, [sp, #32]
     ldr     x1, [sp, #24]
     str     w0, [x1, #224]
-    ldr     x0, =mail_cmp_att_pool_len
+    adrp    x0, mail_cmp_att_pool_len
+    add     x0, x0, :lo12:mail_cmp_att_pool_len
     ldr     w0, [x0]
     str     w0, [x1, #228]
-    ldr     x1, =mail_cmp_att_pool
+    adrp    x1, mail_cmp_att_pool
+    add     x1, x1, :lo12:mail_cmp_att_pool
     add     x0, x1, w0, uxtw
     ldr     w1, [x20, #224]
-    ldr     x2, =mail_att_pool
+    adrp    x2, mail_att_pool
+    add     x2, x2, :lo12:mail_att_pool
     add     x1, x2, w1, uxtw
     ldr     w2, [sp, #32]
     bl      mail_memcpy
-    ldr     x0, =mail_cmp_att_pool_len
+    adrp    x0, mail_cmp_att_pool_len
+    add     x0, x0, :lo12:mail_cmp_att_pool_len
     ldr     w1, [x0]
     ldr     w2, [sp, #32]
     add     w1, w1, w2
     str     w1, [x0]
-    ldr     x0, =mail_cmp_att_n
+    adrp    x0, mail_cmp_att_n
+    add     x0, x0, :lo12:mail_cmp_att_n
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -8371,30 +9382,41 @@ mail_compose_copy_received_attachments:
 mail_compose_forward:
     stp     x19, x20, [sp, #-48]!
     str     x30, [sp, #16]
-    ldr     x0, =mail_cmp_to
+    adrp    x0, mail_cmp_to
+    add     x0, x0, :lo12:mail_cmp_to
     strb    wzr, [x0]
-    ldr     x0, =mail_cmp_subject
-    ldr     x1, =mail_str_fwd
+    adrp    x0, mail_cmp_subject
+    add     x0, x0, :lo12:mail_cmp_subject
+    adrp    x1, mail_str_fwd
+    add     x1, x1, :lo12:mail_str_fwd
     mov     w2, #96
     bl      mail_strcpy
-    ldr     x0, =mail_cmp_subject
+    adrp    x0, mail_cmp_subject
+    add     x0, x0, :lo12:mail_cmp_subject
     bl      mail_strlen
-    ldr     x1, =mail_cmp_subject
+    adrp    x1, mail_cmp_subject
+    add     x1, x1, :lo12:mail_cmp_subject
     add     x0, x1, w0, uxtw
-    ldr     x1, =mail_hdr_subject
+    adrp    x1, mail_hdr_subject
+    add     x1, x1, :lo12:mail_hdr_subject
     mov     w2, #80
     bl      mail_strcpy
     // corpo = original
-    ldr     x0, =mail_html_buf
-    ldr     x1, =mail_html_len
+    adrp    x0, mail_html_buf
+    add     x0, x0, :lo12:mail_html_buf
+    adrp    x1, mail_html_len
+    add     x1, x1, :lo12:mail_html_len
     ldr     w1, [x1]
     bl      hdoc_load_html
     bl      mail_compose_copy_received_attachments
-9:  ldr     x0, =mail_cmp_draft_id
+9:  adrp    x0, mail_cmp_draft_id
+    add     x0, x0, :lo12:mail_cmp_draft_id
     str     wzr, [x0]
-    ldr     x0, =mail_cmp_focus
+    adrp    x0, mail_cmp_focus
+    add     x0, x0, :lo12:mail_cmp_focus
     str     wzr, [x0]
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     mov     w1, #MAIL_MODE_COMPOSE
     str     w1, [x0]
     ldr     x30, [sp, #16]
@@ -8408,21 +9430,26 @@ mail_draft_save:
     bl      mail_build_message
     mov     w2, w0
     mov     w0, #MAIL_FOLDER_DRAFTS
-    ldr     x1, =mail_build_buf
+    adrp    x1, mail_build_buf
+    add     x1, x1, :lo12:mail_build_buf
     bl      mail_db_add_raw
     mov     w19, w0
     cmp     w0, #0
     b.lt    1f
-    ldr     x0, =mail_cmp_draft_id
+    adrp    x0, mail_cmp_draft_id
+    add     x0, x0, :lo12:mail_cmp_draft_id
     ldr     w0, [x0]
     cbz     w0, 2f
     bl      mail_db_delete_permanent
-2:  ldr     x0, =mail_cmp_draft_id
+2:  adrp    x0, mail_cmp_draft_id
+    add     x0, x0, :lo12:mail_cmp_draft_id
     str     w19, [x0]
-    ldr     x0, =mail_str_draft_saved
+    adrp    x0, mail_str_draft_saved
+    add     x0, x0, :lo12:mail_str_draft_saved
     bl      mail_set_status
     b       9f
-1:  ldr     x0, =mail_str_draft_err
+1:  adrp    x0, mail_str_draft_err
+    add     x0, x0, :lo12:mail_str_draft_err
     bl      mail_set_status
 9:  ldr     x20, [sp, #16]
     ldp     x19, x30, [sp], #32
@@ -8437,29 +9464,39 @@ mail_draft_open:
     cbz     x0, 8f
     mov     x20, x0
     ldr     w0, [x20, #24]
-    ldr     x1, =mail_db_buf
+    adrp    x1, mail_db_buf
+    add     x1, x1, :lo12:mail_db_buf
     add     x0, x1, w0, uxtw
     ldr     w1, [x20, #28]
     bl      mail_parse_raw
-    ldr     x0, =mail_cmp_to
-    ldr     x1, =mail_hdr_to
+    adrp    x0, mail_cmp_to
+    add     x0, x0, :lo12:mail_cmp_to
+    adrp    x1, mail_hdr_to
+    add     x1, x1, :lo12:mail_hdr_to
     mov     w2, #64
     bl      mail_strcpy
-    ldr     x0, =mail_cmp_subject
-    ldr     x1, =mail_hdr_subject
+    adrp    x0, mail_cmp_subject
+    add     x0, x0, :lo12:mail_cmp_subject
+    adrp    x1, mail_hdr_subject
+    add     x1, x1, :lo12:mail_hdr_subject
     mov     w2, #96
     bl      mail_strcpy
-    ldr     x0, =mail_html_buf
-    ldr     x1, =mail_html_len
+    adrp    x0, mail_html_buf
+    add     x0, x0, :lo12:mail_html_buf
+    adrp    x1, mail_html_len
+    add     x1, x1, :lo12:mail_html_len
     ldr     w1, [x1]
     bl      hdoc_load_html
     bl      mail_compose_copy_received_attachments
-    ldr     x0, =mail_cmp_draft_id
+    adrp    x0, mail_cmp_draft_id
+    add     x0, x0, :lo12:mail_cmp_draft_id
     str     w19, [x0]
-    ldr     x0, =mail_cmp_focus
+    adrp    x0, mail_cmp_focus
+    add     x0, x0, :lo12:mail_cmp_focus
     mov     w1, #2
     str     w1, [x0]
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     mov     w1, #MAIL_MODE_COMPOSE
     str     w1, [x0]
     mov     w0, #0
@@ -8475,7 +9512,8 @@ mail_format_size:
     stp     x19, x20, [sp, #-48]!
     str     x30, [sp, #16]
     mov     w19, w0
-    ldr     x20, =mail_size_buf
+    adrp    x20, mail_size_buf
+    add     x20, x20, :lo12:mail_size_buf
     cmp     w19, #1024
     b.ge    1f
     mov     w0, w19
@@ -8485,24 +9523,31 @@ mail_format_size:
     b.ge    2f
     lsr     w0, w19, #10
     bl      mail_dec_to_buf
-    ldr     x0, =mail_str_kb
+    adrp    x0, mail_str_kb
+    add     x0, x0, :lo12:mail_str_kb
     b       3f
 2:  lsr     w0, w19, #20
     bl      mail_dec_to_buf
-    ldr     x0, =mail_str_mb
+    adrp    x0, mail_str_mb
+    add     x0, x0, :lo12:mail_str_mb
 3:  mov     x1, x0
-    ldr     x0, =mail_size_buf
+    adrp    x0, mail_size_buf
+    add     x0, x0, :lo12:mail_size_buf
     bl      mail_strlen
-    ldr     x2, =mail_size_buf
+    adrp    x2, mail_size_buf
+    add     x2, x2, :lo12:mail_size_buf
     add     x0, x2, w0, uxtw
     mov     w2, #8
     bl      mail_strcpy
     b       9f
-4:  ldr     x0, =mail_size_buf
+4:  adrp    x0, mail_size_buf
+    add     x0, x0, :lo12:mail_size_buf
     bl      mail_strlen
-    ldr     x1, =mail_size_buf
+    adrp    x1, mail_size_buf
+    add     x1, x1, :lo12:mail_size_buf
     add     x0, x1, w0, uxtw
-    ldr     x1, =mail_str_bytes
+    adrp    x1, mail_str_bytes
+    add     x1, x1, :lo12:mail_str_bytes
     mov     w2, #8
     bl      mail_strcpy
 9:  ldr     x30, [sp, #16]
@@ -8511,7 +9556,8 @@ mail_format_size:
 
 // mail_dec_to_buf: w0 -> mail_size_buf
 mail_dec_to_buf:
-    ldr     x1, =mail_size_buf
+    adrp    x1, mail_size_buf
+    add     x1, x1, :lo12:mail_size_buf
     mov     w2, #0
     cmp     w0, #0
     b.ne    1f
@@ -8549,13 +9595,16 @@ mail_draw_list2:
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w19, [x0]
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w20, [x0]
     // separadores de pasta
     mov     w21, #0
-    ldr     x0, =mail_tab_i
+    adrp    x0, mail_tab_i
+    add     x0, x0, :lo12:mail_tab_i
     str     wzr, [x0]
 mail_folder_tab_loop:
     cmp     w21, #4
@@ -8566,12 +9615,14 @@ mail_folder_tab_loop:
     add     w1, w20, #34
     mov     w2, #110
     mov     w3, #24
-    ldr     x4, =mail_folder_names
+    adrp    x4, mail_folder_names
+    add     x4, x4, :lo12:mail_folder_names
     ldr     x4, [x4, w21, uxtw #3]
     str     w21, [sp, #56]
     bl      draw_button
     ldr     w21, [sp, #56]
-    ldr     x0, =mail_folder
+    adrp    x0, mail_folder
+    add     x0, x0, :lo12:mail_folder
     ldr     w0, [x0]
     cmp     w0, w21
     b.ne    1f
@@ -8581,7 +9632,8 @@ mail_folder_tab_loop:
     add     w1, w20, #56
     mov     w2, #110
     mov     w3, #3
-    ldr     w4, =0x00E88B3A
+    movz    w4, #35642
+    movk    w4, #232, lsl #16
     bl      fill_rect
 1:  // contagem
     mov     w0, w21
@@ -8600,69 +9652,85 @@ mail_folder_tab_loop:
 2:  strb    w2, [sp, #56]
     strb    wzr, [sp, #57]
     add     x2, sp, #56
-    ldr     w3, =MAIL_COL_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     ldr     w21, [sp, #56]
     // w21 foi sobrescrito pelo digito: recuperar do ciclo
     // (guardado em mail_tab_i)
-    ldr     x0, =mail_tab_i
+    adrp    x0, mail_tab_i
+    add     x0, x0, :lo12:mail_tab_i
     ldr     w21, [x0]
     add     w21, w21, #1
     str     w21, [x0]
     b       mail_folder_tab_loop
 mail_folder_tabs_done:
-    ldr     x0, =mail_tab_i
+    adrp    x0, mail_tab_i
+    add     x0, x0, :lo12:mail_tab_i
     str     wzr, [x0]
     // busca
     mov     w0, w19
     add     w1, w20, #66
-    ldr     x2, =mail_str_lbl_search
-    ldr     w3, =MAIL_COL_MUTED
+    adrp    x2, mail_str_lbl_search
+    add     x2, x2, :lo12:mail_str_lbl_search
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     add     w0, w19, #70
     add     w1, w20, #62
-    ldr     x2, =mail_cw
+    adrp    x2, mail_cw
+    add     x2, x2, :lo12:mail_cw
     ldr     w2, [x2]
     sub     w2, w2, #70
     mov     w3, #26
-    ldr     x4, =mail_search_buf
-    ldr     x5, =mail_search_focus
+    adrp    x4, mail_search_buf
+    add     x4, x4, :lo12:mail_search_buf
+    adrp    x5, mail_search_focus
+    add     x5, x5, :lo12:mail_search_focus
     ldr     w5, [x5]
     mov     w6, #0
     bl      mail_field_draw
     // mensagens
     add     w20, w20, #96
-    ldr     x0, =mail_list_n
+    adrp    x0, mail_list_n
+    add     x0, x0, :lo12:mail_list_n
     ldr     w21, [x0]
     cbnz    w21, 1f
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =mail_str_no_msgs_db
-    ldr     w3, =MAIL_COL_MUTED
+    adrp    x2, mail_str_no_msgs_db
+    add     x2, x2, :lo12:mail_str_no_msgs_db
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     b       mail_list2_ret
 1:  mov     w22, #0
 mail_list2_loop:
     cmp     w22, w21
     b.ge    mail_list2_ret
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w0, [x0]
-    ldr     x1, =mail_ch
+    adrp    x1, mail_ch
+    add     x1, x1, :lo12:mail_ch
     ldr     w1, [x1]
     add     w0, w0, w1
     sub     w0, w0, #60
     cmp     w20, w0
     b.ge    mail_list2_ret
-    ldr     x0, =mail_sel
+    adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     ldr     w0, [x0]
     cmp     w0, w22
     b.ne    2f
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =mail_cw
+    adrp    x2, mail_cw
+    add     x2, x2, :lo12:mail_cw
     ldr     w2, [x2]
     mov     w3, #34
-    ldr     w4, =MAIL_COL_SEL
+    movz    w4, #55720
+    movk    w4, #243, lsl #16
     bl      fill_rect
 2:  mov     w0, w22
     bl      mail_list_entry
@@ -8676,16 +9744,20 @@ mail_list2_loop:
     add     w1, w20, #6
     mov     w2, #6
     mov     w3, #6
-    ldr     w4, =0x00E88B3A
+    movz    w4, #35642
+    movk    w4, #232, lsl #16
     bl      fill_rect
 3:  add     x2, x23, #32
     ldrb    w3, [x2]
     cbnz    w3, 4f
-    ldr     x2, =mail_str_no_subject
+    adrp    x2, mail_str_no_subject
+    add     x2, x2, :lo12:mail_str_no_subject
 4:  add     w0, w19, #12
     add     w1, w20, #2
-    ldr     w3, =MAIL_COL_INK
-    ldr     x4, =mail_cw
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
+    adrp    x4, mail_cw
+    add     x4, x4, :lo12:mail_cw
     ldr     w4, [x4]
     sub     w4, w4, #20
     lsr     w4, w4, #3
@@ -8693,8 +9765,10 @@ mail_list2_loop:
     add     x2, x23, #160
     add     w0, w19, #12
     add     w1, w20, #18
-    ldr     w3, =MAIL_COL_MUTED
-    ldr     x4, =mail_cw
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
+    adrp    x4, mail_cw
+    add     x4, x4, :lo12:mail_cw
     ldr     w4, [x4]
     sub     w4, w4, #20
     lsr     w4, w4, #3
@@ -8713,13 +9787,15 @@ mail_list2_ret:
 mail_att_visible_count:
     mov     w0, #0
     mov     w1, #0
-1:  ldr     x2, =mail_att_n
+1:  adrp    x2, mail_att_n
+    add     x2, x2, :lo12:mail_att_n
     ldr     w2, [x2]
     cmp     w1, w2
     b.ge    9f
     mov     w2, #MAIL_ATT_STRIDE
     mul     w2, w1, w2
-    ldr     x3, =mail_atts
+    adrp    x3, mail_atts
+    add     x3, x3, :lo12:mail_atts
     add     x3, x3, w2, uxtw
     ldr     w2, [x3, #232]
     cbnz    w2, 2f
@@ -8735,32 +9811,41 @@ mail_draw_read2:
     stp     x23, x24, [sp, #32]
     stp     x25, x26, [sp, #48]
     str     x30, [sp, #64]
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w19, [x0]
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w20, [x0]
     add     w20, w20, #34
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =mail_hdr_subject
+    adrp    x2, mail_hdr_subject
+    add     x2, x2, :lo12:mail_hdr_subject
     ldrb    w3, [x2]
     cbnz    w3, 1f
-    ldr     x2, =mail_str_no_subject
-1:  ldr     w3, =MAIL_COL_INK
+    adrp    x2, mail_str_no_subject
+    add     x2, x2, :lo12:mail_str_no_subject
+1:  movz    w3, #12859
+    movk    w3, #23, lsl #16
     mov     w4, #2
     bl      draw_text_p
     add     w20, w20, #28
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =mail_hdr_from
-    ldr     w3, =MAIL_COL_MUTED
+    adrp    x2, mail_hdr_from
+    add     x2, x2, :lo12:mail_hdr_from
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     mov     w4, #1
     bl      draw_text_p
     add     w20, w20, #20
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =mail_hdr_date
-    ldr     w3, =MAIL_COL_MUTED
+    adrp    x2, mail_hdr_date
+    add     x2, x2, :lo12:mail_hdr_date
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     mov     w4, #0
     bl      draw_text_p
     add     w20, w20, #20
@@ -8770,14 +9855,17 @@ mail_draw_read2:
     cbz     w21, mail_read_html
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =mail_str_attachments
-    ldr     w3, =MAIL_COL_MUTED
+    adrp    x2, mail_str_attachments
+    add     x2, x2, :lo12:mail_str_attachments
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     add     w20, w20, #18
     mov     w22, #0                 // indice anexo
     mov     w23, w19                // x chip
 mail_read_chip_loop:
-    ldr     x0, =mail_att_n
+    adrp    x0, mail_att_n
+    add     x0, x0, :lo12:mail_att_n
     ldr     w0, [x0]
     cmp     w22, w0
     b.ge    mail_read_chips_done
@@ -8791,25 +9879,31 @@ mail_read_chip_loop:
     mov     w1, w20
     mov     w2, #220
     mov     w3, #24
-    ldr     w4, =0x00FFF3D6
+    movz    w4, #62422
+    movk    w4, #255, lsl #16
     bl      fill_rect
     add     w0, w23, #6
     add     w1, w20, #4
     mov     x2, x24
-    ldr     w3, =MAIL_COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     mov     w4, #22
     bl      mail_text_trunc
     ldr     w0, [x24, #228]
     bl      mail_format_size
     add     w0, w23, #150
     add     w1, w20, #4
-    ldr     x2, =mail_size_buf
-    ldr     w3, =MAIL_COL_MUTED
+    adrp    x2, mail_size_buf
+    add     x2, x2, :lo12:mail_size_buf
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     add     w23, w23, #228
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w0, [x0]
-    ldr     x1, =mail_cw
+    adrp    x1, mail_cw
+    add     x1, x1, :lo12:mail_cw
     ldr     w1, [x1]
     add     w0, w0, w1
     sub     w0, w0, #228
@@ -8824,43 +9918,56 @@ mail_read_chips_done:
     add     w20, w20, #30
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =mail_str_att_hint
-    ldr     w3, =MAIL_COL_MUTED
+    adrp    x2, mail_str_att_hint
+    add     x2, x2, :lo12:mail_str_att_hint
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     add     w20, w20, #18
 mail_read_html:
     // fundo branco da area HTML
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =mail_cw
+    adrp    x2, mail_cw
+    add     x2, x2, :lo12:mail_cw
     ldr     w2, [x2]
-    ldr     x3, =mail_cy
+    adrp    x3, mail_cy
+    add     x3, x3, :lo12:mail_cy
     ldr     w3, [x3]
-    ldr     x4, =mail_ch
+    adrp    x4, mail_ch
+    add     x4, x4, :lo12:mail_ch
     ldr     w4, [x4]
     add     w3, w3, w4
     sub     w3, w3, w20
     sub     w3, w3, #24
     str     w3, [sp, #72]
-    ldr     w4, =0x00FFFFFF
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     bl      fill_rect
-    ldr     x0, =html_view_h
+    adrp    x0, html_view_h
+    add     x0, x0, :lo12:html_view_h
     ldr     w1, [sp, #72]
     str     w1, [x0]
-    ldr     x0, =mail_html_buf
-    ldr     x1, =mail_html_len
+    adrp    x0, mail_html_buf
+    add     x0, x0, :lo12:mail_html_buf
+    adrp    x1, mail_html_len
+    add     x1, x1, :lo12:mail_html_len
     ldr     w1, [x1]
-    ldr     x2, =mail_cw
+    adrp    x2, mail_cw
+    add     x2, x2, :lo12:mail_cw
     ldr     w2, [x2]
     sub     w2, w2, #16
     add     w3, w19, #8
     add     w4, w20, #4
-    ldr     x5, =mail_read_scroll
+    adrp    x5, mail_read_scroll
+    add     x5, x5, :lo12:mail_read_scroll
     ldr     w5, [x5]
     bl      html_draw
-    ldr     x1, =mail_read_h
+    adrp    x1, mail_read_h
+    add     x1, x1, :lo12:mail_read_h
     str     w0, [x1]
-    ldr     x1, =mail_read_y
+    adrp    x1, mail_read_y
+    add     x1, x1, :lo12:mail_read_y
     str     w20, [x1]
     ldr     x30, [sp, #64]
     ldp     x25, x26, [sp, #48]
@@ -8875,24 +9982,31 @@ mail_draw_compose2:
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w19, [x0]
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w20, [x0]
     add     w20, w20, #34
     mov     w0, w19
     add     w1, w20, #6
-    ldr     x2, =mail_str_lbl_to
-    ldr     w3, =MAIL_COL_MUTED
+    adrp    x2, mail_str_lbl_to
+    add     x2, x2, :lo12:mail_str_lbl_to
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     add     w0, w19, #80
     mov     w1, w20
-    ldr     x2, =mail_cw
+    adrp    x2, mail_cw
+    add     x2, x2, :lo12:mail_cw
     ldr     w2, [x2]
     sub     w2, w2, #80
     mov     w3, #28
-    ldr     x4, =mail_cmp_to
-    ldr     x5, =mail_cmp_focus
+    adrp    x4, mail_cmp_to
+    add     x4, x4, :lo12:mail_cmp_to
+    adrp    x5, mail_cmp_focus
+    add     x5, x5, :lo12:mail_cmp_focus
     ldr     w5, [x5]
     cmp     w5, #0
     cset    w5, eq
@@ -8901,17 +10015,22 @@ mail_draw_compose2:
     add     w20, w20, #36
     mov     w0, w19
     add     w1, w20, #6
-    ldr     x2, =mail_str_lbl_subject
-    ldr     w3, =MAIL_COL_MUTED
+    adrp    x2, mail_str_lbl_subject
+    add     x2, x2, :lo12:mail_str_lbl_subject
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     add     w0, w19, #80
     mov     w1, w20
-    ldr     x2, =mail_cw
+    adrp    x2, mail_cw
+    add     x2, x2, :lo12:mail_cw
     ldr     w2, [x2]
     sub     w2, w2, #80
     mov     w3, #28
-    ldr     x4, =mail_cmp_subject
-    ldr     x5, =mail_cmp_focus
+    adrp    x4, mail_cmp_subject
+    add     x4, x4, :lo12:mail_cmp_subject
+    adrp    x5, mail_cmp_focus
+    add     x5, x5, :lo12:mail_cmp_focus
     ldr     w5, [x5]
     cmp     w5, #1
     cset    w5, eq
@@ -8929,7 +10048,8 @@ mail_fmt_loop:
     mov     w1, w20
     mov     w2, #44
     mov     w3, #24
-    ldr     x4, =mail_fmt_labels
+    adrp    x4, mail_fmt_labels
+    add     x4, x4, :lo12:mail_fmt_labels
     ldr     x4, [x4, w21, uxtw #3]
     str     w21, [sp, #56]
     bl      draw_button
@@ -8939,7 +10059,8 @@ mail_fmt_loop:
 mail_fmt_done:
     add     w20, w20, #30
     // chips de anexos a enviar
-    ldr     x0, =mail_cmp_att_n
+    adrp    x0, mail_cmp_att_n
+    add     x0, x0, :lo12:mail_cmp_att_n
     ldr     w21, [x0]
     cbz     w21, mail_cmp_editor
     mov     w22, #0
@@ -8955,30 +10076,38 @@ mail_cmp_chip_loop:
     mov     w1, w20
     mov     w2, #240
     mov     w3, #24
-    ldr     w4, =0x00E8F0E4
+    movz    w4, #61668
+    movk    w4, #232, lsl #16
     bl      fill_rect
     add     w0, w23, #6
     add     w1, w20, #4
     mov     x2, x24
-    ldr     w3, =MAIL_COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     mov     w4, #20
     bl      mail_text_trunc
     ldr     w0, [sp, #60]
     bl      mail_format_size
     add     w0, w23, #160
     add     w1, w20, #4
-    ldr     x2, =mail_size_buf
-    ldr     w3, =MAIL_COL_MUTED
+    adrp    x2, mail_size_buf
+    add     x2, x2, :lo12:mail_size_buf
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     add     w0, w23, #222
     add     w1, w20, #4
-    ldr     x2, =mail_str_x
-    ldr     w3, =MAIL_COL_ERR
+    adrp    x2, mail_str_x
+    add     x2, x2, :lo12:mail_str_x
+    movz    w3, #14890
+    movk    w3, #176, lsl #16
     bl      draw_text_t
     add     w23, w23, #248
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w0, [x0]
-    ldr     x1, =mail_cw
+    adrp    x1, mail_cw
+    add     x1, x1, :lo12:mail_cw
     ldr     w1, [x1]
     add     w0, w0, w1
     sub     w0, w0, #248
@@ -8993,39 +10122,49 @@ mail_cmp_chips_done:
 mail_cmp_editor:
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =mail_cw
+    adrp    x2, mail_cw
+    add     x2, x2, :lo12:mail_cw
     ldr     w2, [x2]
-    ldr     x3, =mail_cy
+    adrp    x3, mail_cy
+    add     x3, x3, :lo12:mail_cy
     ldr     w3, [x3]
-    ldr     x4, =mail_ch
+    adrp    x4, mail_ch
+    add     x4, x4, :lo12:mail_ch
     ldr     w4, [x4]
     add     w3, w3, w4
     sub     w3, w3, w20
     sub     w3, w3, #24
     str     w3, [sp, #72]
-    ldr     w4, =0x00FFFFFF
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     bl      fill_rect
-    ldr     x0, =mail_cmp_editor_y
+    adrp    x0, mail_cmp_editor_y
+    add     x0, x0, :lo12:mail_cmp_editor_y
     str     w20, [x0]
     add     w0, w19, #8
     add     w1, w20, #4
-    ldr     x2, =mail_cw
+    adrp    x2, mail_cw
+    add     x2, x2, :lo12:mail_cw
     ldr     w2, [x2]
     sub     w2, w2, #16
     ldr     w3, [sp, #72]
     sub     w3, w3, #8
-    ldr     x4, =mail_cmp_scroll
+    adrp    x4, mail_cmp_scroll
+    add     x4, x4, :lo12:mail_cmp_scroll
     ldr     w4, [x4]
     mov     w5, #0x10000
     cmp     w4, w5                 // scroll saneado
     b.le    1f
     mov     w4, #0
-    ldr     x4, =mail_cmp_scroll
+    adrp    x4, mail_cmp_scroll
+    add     x4, x4, :lo12:mail_cmp_scroll
     str     w4, [x4]
-1:  ldr     x4, =mail_cmp_scroll
+1:  adrp    x4, mail_cmp_scroll
+    add     x4, x4, :lo12:mail_cmp_scroll
     ldr     w4, [x4]
     bl      hdoc_draw
-    ldr     x1, =mail_cmp_h
+    adrp    x1, mail_cmp_h
+    add     x1, x1, :lo12:mail_cmp_h
     str     w0, [x1]
     // seguir cursor (so com y saneado)
     mov     w2, #0x10000
@@ -9033,11 +10172,13 @@ mail_cmp_editor:
     b.gt    2f
     cmp     w1, #0
     b.lt    2f
-    ldr     x0, =mail_cmp_scroll
+    adrp    x0, mail_cmp_scroll
+    add     x0, x0, :lo12:mail_cmp_scroll
     ldr     w0, [x0]
     cmp     w1, w0
     b.ge    1f
-    ldr     x0, =mail_cmp_scroll
+    adrp    x0, mail_cmp_scroll
+    add     x0, x0, :lo12:mail_cmp_scroll
     str     w1, [x0]
     b       2f
 1:  ldr     w2, [sp, #72]
@@ -9047,7 +10188,8 @@ mail_cmp_editor:
     b.le    2f
     sub     w1, w1, w2
     add     w0, w0, w1
-    ldr     x1, =mail_cmp_scroll
+    adrp    x1, mail_cmp_scroll
+    add     x1, x1, :lo12:mail_cmp_scroll
     str     w0, [x1]
 2:  ldr     x30, [sp, #48]
     ldp     x23, x24, [sp, #32]
@@ -9058,21 +10200,27 @@ mail_cmp_editor:
 // mail_picker_refresh
 mail_picker_refresh:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =mail_picker_path
+    adrp    x0, mail_picker_path
+    add     x0, x0, :lo12:mail_picker_path
     ldrb    w0, [x0]
     cbnz    w0, 1f
-    ldr     x0, =mail_picker_path
-    ldr     x1, =mail_str_dir_usuario
+    adrp    x0, mail_picker_path
+    add     x0, x0, :lo12:mail_picker_path
+    adrp    x1, mail_str_dir_usuario
+    add     x1, x1, :lo12:mail_str_dir_usuario
     mov     w2, #256
     bl      mail_strcpy
-1:  ldr     x0, =mail_picker_path
-    ldr     x1, =mail_dir_entries
+1:  adrp    x0, mail_picker_path
+    add     x0, x0, :lo12:mail_picker_path
+    adrp    x1, mail_dir_entries
+    add     x1, x1, :lo12:mail_dir_entries
     mov     w2, #64
     bl      fs_list_path
     cmp     w0, #0
     b.ge    2f
     mov     w0, #0
-2:  ldr     x1, =mail_picker_n
+2:  adrp    x1, mail_picker_n
+    add     x1, x1, :lo12:mail_picker_n
     str     w0, [x1]
     ldp     x19, x30, [sp], #16
     ret
@@ -9081,39 +10229,50 @@ mail_draw_picker:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w19, [x0]
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w20, [x0]
     add     w20, w20, #34
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =mail_str_picker_title
-    ldr     w3, =MAIL_COL_INK
+    adrp    x2, mail_str_picker_title
+    add     x2, x2, :lo12:mail_str_picker_title
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     mov     w4, #1
     bl      draw_text_p
     add     w20, w20, #24
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =mail_picker_path
-    ldr     w3, =MAIL_COL_MUTED
+    adrp    x2, mail_picker_path
+    add     x2, x2, :lo12:mail_picker_path
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     mov     w4, #80
     bl      mail_text_trunc
     add     w20, w20, #26
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =mail_str_picker_up
-    ldr     w3, =MAIL_COL_INK
+    adrp    x2, mail_str_picker_up
+    add     x2, x2, :lo12:mail_str_picker_up
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     add     w20, w20, #24
-    ldr     x0, =mail_picker_n
+    adrp    x0, mail_picker_n
+    add     x0, x0, :lo12:mail_picker_n
     ldr     w21, [x0]
     mov     w22, #0
 1:  cmp     w22, w21
     b.ge    9f
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w0, [x0]
-    ldr     x1, =mail_ch
+    adrp    x1, mail_ch
+    add     x1, x1, :lo12:mail_ch
     ldr     w1, [x1]
     add     w0, w0, w1
     sub     w0, w0, #50
@@ -9121,20 +10280,24 @@ mail_draw_picker:
     b.ge    9f
     mov     w0, #288
     mul     w0, w22, w0
-    ldr     x1, =mail_dir_entries
+    adrp    x1, mail_dir_entries
+    add     x1, x1, :lo12:mail_dir_entries
     add     x1, x1, w0, uxtw
     str     x1, [sp, #40]
     ldr     w0, [x1, #268]
     cbz     w0, 2f
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =mail_str_folder_icon
-    ldr     w3, =MAIL_COL_MUTED
+    adrp    x2, mail_str_folder_icon
+    add     x2, x2, :lo12:mail_str_folder_icon
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
 2:  add     w0, w19, #28
     mov     w1, w20
     ldr     x2, [sp, #40]
-    ldr     w3, =MAIL_COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     mov     w4, #60
     bl      mail_text_trunc
     ldr     x1, [sp, #40]
@@ -9142,15 +10305,19 @@ mail_draw_picker:
     cbnz    w0, 3f
     ldr     x0, [x1, #256]
     bl      mail_format_size
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w0, [x0]
-    ldr     x1, =mail_cw
+    adrp    x1, mail_cw
+    add     x1, x1, :lo12:mail_cw
     ldr     w1, [x1]
     add     w0, w0, w1
     sub     w0, w0, #90
     mov     w1, w20
-    ldr     x2, =mail_size_buf
-    ldr     w3, =MAIL_COL_MUTED
+    adrp    x2, mail_size_buf
+    add     x2, x2, :lo12:mail_size_buf
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
 3:  add     w20, w20, #24
     add     w22, w22, #1
@@ -9167,7 +10334,8 @@ mail_click_rich:
     str     x30, [sp, #32]
     mov     w19, w0
     mov     w20, w1
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     ldr     w0, [x0]
     cmp     w0, #MAIL_MODE_PICKER
     b.eq    mail_click_picker
@@ -9178,7 +10346,8 @@ mail_click_rich:
     cmp     w0, #MAIL_MODE_LIST
     b.ne    mail_click_rich_ret
     // lista: separadores
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w0, [x0]
     add     w0, w0, #34
     cmp     w20, w0
@@ -9186,7 +10355,8 @@ mail_click_rich:
     add     w0, w0, #24
     cmp     w20, w0
     b.ge    mail_click_list_search
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w0, [x0]
     sub     w1, w19, w0
     cmp     w1, #0
@@ -9195,14 +10365,17 @@ mail_click_rich:
     udiv    w1, w1, w2
     cmp     w1, #4
     b.ge    mail_click_rich_ret
-    ldr     x0, =mail_folder
+    adrp    x0, mail_folder
+    add     x0, x0, :lo12:mail_folder
     str     w1, [x0]
-    ldr     x0, =mail_sel
+    adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     str     wzr, [x0]
     bl      mail_db_refresh_list
     b       mail_click_rich_ret
 mail_click_list_search:
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w0, [x0]
     add     w0, w0, #62
     cmp     w20, w0
@@ -9210,14 +10383,17 @@ mail_click_list_search:
     add     w0, w0, #26
     cmp     w20, w0
     b.ge    mail_click_list_rows
-    ldr     x0, =mail_search_focus
+    adrp    x0, mail_search_focus
+    add     x0, x0, :lo12:mail_search_focus
     mov     w1, #1
     str     w1, [x0]
     b       mail_click_rich_ret
 mail_click_list_rows:
-    ldr     x0, =mail_search_focus
+    adrp    x0, mail_search_focus
+    add     x0, x0, :lo12:mail_search_focus
     str     wzr, [x0]
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w0, [x0]
     add     w0, w0, #96
     sub     w1, w20, w0
@@ -9225,11 +10401,13 @@ mail_click_list_rows:
     b.lt    mail_click_rich_ret
     mov     w2, #36
     udiv    w1, w1, w2
-    ldr     x0, =mail_list_n
+    adrp    x0, mail_list_n
+    add     x0, x0, :lo12:mail_list_n
     ldr     w0, [x0]
     cmp     w1, w0
     b.ge    mail_click_rich_ret
-    ldr     x0, =mail_sel
+    adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     str     w1, [x0]
     mov     w0, w1
     bl      mail_list_entry
@@ -9248,16 +10426,19 @@ mail_click_read2:
     // chips de anexos: recalcular posicoes como no desenho
     bl      mail_att_visible_count
     cbz     w0, mail_click_read_html
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w21, [x0]
     add     w21, w21, #34+28+20+20+18
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w22, [x0]
     mov     w0, #0
     str     w0, [sp, #40]
 mail_click_chip_loop:
     ldr     w0, [sp, #40]
-    ldr     x1, =mail_att_n
+    adrp    x1, mail_att_n
+    add     x1, x1, :lo12:mail_att_n
     ldr     w1, [x1]
     cmp     w0, w1
     b.ge    mail_click_read_html
@@ -9276,23 +10457,28 @@ mail_click_chip_loop:
     bl      mail_attachment_open
     cmp     w0, #0
     b.lt    1f
-    ldr     x0, =mail_str_att_opened
+    adrp    x0, mail_str_att_opened
+    add     x0, x0, :lo12:mail_str_att_opened
     bl      mail_set_status
     b       mail_click_rich_ret
-1:  ldr     x0, =mail_str_att_saved_dl
+1:  adrp    x0, mail_str_att_saved_dl
+    add     x0, x0, :lo12:mail_str_att_saved_dl
     bl      mail_set_status
     b       mail_click_rich_ret
 mail_click_chip_adv:
     add     w22, w22, #228
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w0, [x0]
-    ldr     x1, =mail_cw
+    adrp    x1, mail_cw
+    add     x1, x1, :lo12:mail_cw
     ldr     w1, [x1]
     add     w0, w0, w1
     sub     w0, w0, #228
     cmp     w22, w0
     b.le    mail_click_chip_next
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w22, [x0]
     add     w21, w21, #28
 mail_click_chip_next:
@@ -9306,22 +10492,28 @@ mail_click_read_html:
     bl      html_link_at
     cbz     x0, mail_click_rich_ret
     mov     x1, x0
-    ldr     x0, =mail_last_link
+    adrp    x0, mail_last_link
+    add     x0, x0, :lo12:mail_last_link
     mov     w2, #256
     bl      mail_strcpy
-    ldr     x0, =mail_str_link_prefix
+    adrp    x0, mail_str_link_prefix
+    add     x0, x0, :lo12:mail_str_link_prefix
     bl      mail_set_status
     // acrescentar URL ao estado se couber
-    ldr     x0, =mail_status_buf
+    adrp    x0, mail_status_buf
+    add     x0, x0, :lo12:mail_status_buf
     bl      mail_strlen
-    ldr     x1, =mail_status_buf
+    adrp    x1, mail_status_buf
+    add     x1, x1, :lo12:mail_status_buf
     add     x0, x1, w0, uxtw
-    ldr     x1, =mail_last_link
+    adrp    x1, mail_last_link
+    add     x1, x1, :lo12:mail_last_link
     mov     w2, #60
     bl      mail_strcpy
     b       mail_click_rich_ret
 mail_click_compose2:
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w0, [x0]
     add     w0, w0, #34
     sub     w1, w20, w0
@@ -9338,43 +10530,53 @@ mail_click_compose2:
     cmp     w1, #96
     b.lt    mail_click_fmt
     // chips/editor: posicao do editor guardada
-    ldr     x0, =mail_cmp_editor_y
+    adrp    x0, mail_cmp_editor_y
+    add     x0, x0, :lo12:mail_cmp_editor_y
     ldr     w0, [x0]
     cmp     w20, w0
     b.lt    mail_click_cmp_chips
     // clique no editor
-    ldr     x0, =mail_cmp_focus
+    adrp    x0, mail_cmp_focus
+    add     x0, x0, :lo12:mail_cmp_focus
     mov     w1, #2
     str     w1, [x0]
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w0, [x0]
     sub     w0, w19, w0
     sub     w0, w0, #8
-    ldr     x1, =mail_cmp_editor_y
+    adrp    x1, mail_cmp_editor_y
+    add     x1, x1, :lo12:mail_cmp_editor_y
     ldr     w1, [x1]
     sub     w1, w20, w1
     sub     w1, w1, #4
-    ldr     x2, =mail_cw
+    adrp    x2, mail_cw
+    add     x2, x2, :lo12:mail_cw
     ldr     w2, [x2]
     sub     w2, w2, #16
-    ldr     x3, =mail_cmp_scroll
+    adrp    x3, mail_cmp_scroll
+    add     x3, x3, :lo12:mail_cmp_scroll
     ldr     w3, [x3]
     bl      hdoc_click
     b       mail_click_rich_ret
 mail_cmp_focus0:
-    ldr     x0, =mail_cmp_focus
+    adrp    x0, mail_cmp_focus
+    add     x0, x0, :lo12:mail_cmp_focus
     str     wzr, [x0]
     b       mail_click_rich_ret
 mail_cmp_focus1:
-    ldr     x0, =mail_cmp_focus
+    adrp    x0, mail_cmp_focus
+    add     x0, x0, :lo12:mail_cmp_focus
     mov     w1, #1
     str     w1, [x0]
     b       mail_click_rich_ret
 mail_click_fmt:
-    ldr     x0, =mail_cmp_focus
+    adrp    x0, mail_cmp_focus
+    add     x0, x0, :lo12:mail_cmp_focus
     mov     w1, #2
     str     w1, [x0]
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w0, [x0]
     sub     w1, w19, w0
     cmp     w1, #0
@@ -9388,15 +10590,18 @@ mail_click_fmt:
     b       mail_click_rich_ret
 mail_click_cmp_chips:
     // chips a partir de cy+34+36+38+30
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w21, [x0]
     add     w21, w21, #138
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w22, [x0]
     mov     w0, #0
     str     w0, [sp, #40]
 1:  ldr     w0, [sp, #40]
-    ldr     x1, =mail_cmp_att_n
+    adrp    x1, mail_cmp_att_n
+    add     x1, x1, :lo12:mail_cmp_att_n
     ldr     w1, [x1]
     cmp     w0, w1
     b.ge    mail_click_rich_ret
@@ -9414,19 +10619,23 @@ mail_click_cmp_chips:
     b.lt    mail_click_rich_ret
     ldr     w0, [sp, #40]
     bl      mail_compose_remove_attachment
-    ldr     x0, =mail_str_att_removed
+    adrp    x0, mail_str_att_removed
+    add     x0, x0, :lo12:mail_str_att_removed
     bl      mail_set_status
     b       mail_click_rich_ret
 2:  add     w22, w22, #248
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w0, [x0]
-    ldr     x1, =mail_cw
+    adrp    x1, mail_cw
+    add     x1, x1, :lo12:mail_cw
     ldr     w1, [x1]
     add     w0, w0, w1
     sub     w0, w0, #248
     cmp     w22, w0
     b.le    3f
-    ldr     x0, =mail_cx
+    adrp    x0, mail_cx
+    add     x0, x0, :lo12:mail_cx
     ldr     w22, [x0]
     add     w21, w21, #28
 3:  ldr     w0, [sp, #40]
@@ -9434,7 +10643,8 @@ mail_click_cmp_chips:
     str     w0, [sp, #40]
     b       1b
 mail_click_picker:
-    ldr     x0, =mail_cy
+    adrp    x0, mail_cy
+    add     x0, x0, :lo12:mail_cy
     ldr     w0, [x0]
     add     w0, w0, #34+24+26
     sub     w1, w20, w0
@@ -9444,24 +10654,30 @@ mail_click_picker:
     udiv    w21, w1, w2
     cbz     w21, mail_picker_up
     sub     w21, w21, #1
-    ldr     x0, =mail_picker_n
+    adrp    x0, mail_picker_n
+    add     x0, x0, :lo12:mail_picker_n
     ldr     w0, [x0]
     cmp     w21, w0
     b.ge    mail_click_rich_ret
     mov     w0, #288
     mul     w0, w21, w0
-    ldr     x1, =mail_dir_entries
+    adrp    x1, mail_dir_entries
+    add     x1, x1, :lo12:mail_dir_entries
     add     x21, x1, w0, uxtw
     // caminho completo
-    ldr     x0, =mail_path_scratch
-    ldr     x1, =mail_picker_path
+    adrp    x0, mail_path_scratch
+    add     x0, x0, :lo12:mail_path_scratch
+    adrp    x1, mail_picker_path
+    add     x1, x1, :lo12:mail_picker_path
     mov     w2, #256
     bl      mail_strcpy
-    ldr     x0, =mail_path_scratch
+    adrp    x0, mail_path_scratch
+    add     x0, x0, :lo12:mail_path_scratch
     bl      mail_strlen
     cmp     w0, #1
     b.le    1f
-    ldr     x1, =mail_path_scratch
+    adrp    x1, mail_path_scratch
+    add     x1, x1, :lo12:mail_path_scratch
     sub     w2, w0, #1
     ldrb    w2, [x1, x2]
     cmp     w2, #'/'
@@ -9470,40 +10686,50 @@ mail_click_picker:
     strb    w2, [x1, x0]
     add     w0, w0, #1
     strb    wzr, [x1, x0]
-1:  ldr     x0, =mail_path_scratch
+1:  adrp    x0, mail_path_scratch
+    add     x0, x0, :lo12:mail_path_scratch
     bl      mail_strlen
-    ldr     x1, =mail_path_scratch
+    adrp    x1, mail_path_scratch
+    add     x1, x1, :lo12:mail_path_scratch
     add     x0, x1, w0, uxtw
     mov     x1, x21
     mov     w2, #96
     bl      mail_strcpy
     ldr     w0, [x21, #268]
     cbnz    w0, 2f
-    ldr     x0, =mail_path_scratch
+    adrp    x0, mail_path_scratch
+    add     x0, x0, :lo12:mail_path_scratch
     bl      mail_compose_add_attachment
     cbnz    w0, 3f
-    ldr     x0, =mail_str_att_added
+    adrp    x0, mail_str_att_added
+    add     x0, x0, :lo12:mail_str_att_added
     bl      mail_set_status
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     mov     w1, #MAIL_MODE_COMPOSE
     str     w1, [x0]
     b       mail_click_rich_ret
-3:  ldr     x0, =mail_str_att_add_err
+3:  adrp    x0, mail_str_att_add_err
+    add     x0, x0, :lo12:mail_str_att_add_err
     bl      mail_set_status
     b       mail_click_rich_ret
-2:  ldr     x0, =mail_picker_path
-    ldr     x1, =mail_path_scratch
+2:  adrp    x0, mail_picker_path
+    add     x0, x0, :lo12:mail_picker_path
+    adrp    x1, mail_path_scratch
+    add     x1, x1, :lo12:mail_path_scratch
     mov     w2, #256
     bl      mail_strcpy
     bl      mail_picker_refresh
     b       mail_click_rich_ret
 mail_picker_up:
-    ldr     x0, =mail_picker_path
+    adrp    x0, mail_picker_path
+    add     x0, x0, :lo12:mail_picker_path
     bl      mail_strlen
     mov     w1, w0
 1:  cbz     w1, 2f
     sub     w1, w1, #1
-    ldr     x0, =mail_picker_path
+    adrp    x0, mail_picker_path
+    add     x0, x0, :lo12:mail_picker_path
     ldrb    w2, [x0, x1]
     cmp     w2, #'/'
     b.ne    1b
@@ -9568,13 +10794,16 @@ mail_fmt_action:
 8:  cmp     w19, #8
     b.ne    10f
     // Link: usa URL guardado ou exemplo editavel
-    ldr     x0, =mail_last_link
+    adrp    x0, mail_last_link
+    add     x0, x0, :lo12:mail_last_link
     ldrb    w0, [x0]
     cbnz    w0, 11f
-    ldr     x0, =mail_str_https_example
+    adrp    x0, mail_str_https_example
+    add     x0, x0, :lo12:mail_str_https_example
     bl      hdoc_insert_link
     b       9f
-11: ldr     x0, =mail_last_link
+11: adrp    x0, mail_last_link
+    add     x0, x0, :lo12:mail_last_link
     bl      hdoc_insert_link
     b       9f
 10: cmp     w19, #9
@@ -9583,14 +10812,16 @@ mail_fmt_action:
     bl      hdoc_set_block
     b       9f
 12: // Cor: ciclar paleta
-    ldr     x0, =mail_color_idx
+    adrp    x0, mail_color_idx
+    add     x0, x0, :lo12:mail_color_idx
     ldr     w1, [x0]
     add     w1, w1, #1
     cmp     w1, #6
     b.lt    13f
     mov     w1, #0
 13: str     w1, [x0]
-    ldr     x0, =mail_color_palette
+    adrp    x0, mail_color_palette
+    add     x0, x0, :lo12:mail_color_palette
     ldr     w0, [x0, w1, uxtw #2]
     bl      hdoc_set_color
 9:  ldr     x20, [sp, #16]
@@ -9603,7 +10834,8 @@ mail_key_rich:
     stp     x19, x20, [sp, #-48]!
     str     x30, [sp, #16]
     mov     w19, w0
-    ldr     x0, =mail_mode
+    adrp    x0, mail_mode
+    add     x0, x0, :lo12:mail_mode
     ldr     w0, [x0]
     cmp     w0, #MAIL_MODE_COMPOSE
     b.eq    mail_key_cmp2
@@ -9611,17 +10843,20 @@ mail_key_rich:
     b.eq    mail_key_read2
     cmp     w0, #MAIL_MODE_LIST
     b.ne    mail_key_rich_no
-    ldr     x0, =mail_search_focus
+    adrp    x0, mail_search_focus
+    add     x0, x0, :lo12:mail_search_focus
     ldr     w0, [x0]
     cbz     w0, mail_key_list2
     cmp     w19, #13
     b.eq    1f
     cmp     w19, #10
     b.ne    2f
-1:  ldr     x0, =mail_search_focus
+1:  adrp    x0, mail_search_focus
+    add     x0, x0, :lo12:mail_search_focus
     str     wzr, [x0]
     b       mail_key_rich_yes
-2:  ldr     x0, =mail_search_buf
+2:  adrp    x0, mail_search_buf
+    add     x0, x0, :lo12:mail_search_buf
     mov     w1, #64
     mov     w2, w19
     bl      mail_edit_key
@@ -9641,31 +10876,37 @@ mail_key_list2:
     cmp     w19, #8
     b.ne    mail_key_rich_no
 4:  // apagar: Lixeira/tombstone
-    ldr     x0, =mail_sel
+    adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     ldr     w0, [x0]
     bl      mail_list_entry
     cbz     x0, mail_key_rich_yes
     ldr     w0, [x0]
     bl      mail_db_delete
-    ldr     x0, =mail_str_deleted
+    adrp    x0, mail_str_deleted
+    add     x0, x0, :lo12:mail_str_deleted
     bl      mail_set_status
     b       mail_key_rich_yes
-1:  ldr     x0, =mail_sel
+1:  adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     ldr     w1, [x0]
     add     w1, w1, #1
-    ldr     x2, =mail_list_n
+    adrp    x2, mail_list_n
+    add     x2, x2, :lo12:mail_list_n
     ldr     w2, [x2]
     cmp     w1, w2
     b.ge    mail_key_rich_yes
     str     w1, [x0]
     b       mail_key_rich_yes
-2:  ldr     x0, =mail_sel
+2:  adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     ldr     w1, [x0]
     cbz     w1, mail_key_rich_yes
     sub     w1, w1, #1
     str     w1, [x0]
     b       mail_key_rich_yes
-3:  ldr     x0, =mail_sel
+3:  adrp    x0, mail_sel
+    add     x0, x0, :lo12:mail_sel
     ldr     w0, [x0]
     bl      mail_list_entry
     cbz     x0, mail_key_rich_yes
@@ -9689,17 +10930,20 @@ mail_key_read2:
     cmp     w19, #'f'
     b.eq    4f
     b       mail_key_rich_no
-1:  ldr     x0, =mail_read_scroll
+1:  adrp    x0, mail_read_scroll
+    add     x0, x0, :lo12:mail_read_scroll
     ldr     w1, [x0]
     add     w1, w1, #48
-    ldr     x2, =mail_read_h
+    adrp    x2, mail_read_h
+    add     x2, x2, :lo12:mail_read_h
     ldr     w2, [x2]
     cmp     w1, w2
     b.le    5f
     mov     w1, w2
 5:  str     w1, [x0]
     b       mail_key_rich_yes
-2:  ldr     x0, =mail_read_scroll
+2:  adrp    x0, mail_read_scroll
+    add     x0, x0, :lo12:mail_read_scroll
     ldr     w1, [x0]
     sub     w1, w1, #48
     cmp     w1, #0
@@ -9714,7 +10958,8 @@ mail_key_read2:
 mail_key_cmp2:
     cmp     w19, #9
     b.eq    1f
-    ldr     x0, =mail_cmp_focus
+    adrp    x0, mail_cmp_focus
+    add     x0, x0, :lo12:mail_cmp_focus
     ldr     w0, [x0]
     cmp     w0, #2
     b.eq    2f
@@ -9724,10 +10969,12 @@ mail_key_cmp2:
     b.eq    1f
     cmp     w0, #0
     b.eq    3f
-    ldr     x0, =mail_cmp_subject
+    adrp    x0, mail_cmp_subject
+    add     x0, x0, :lo12:mail_cmp_subject
     mov     w1, #96
     b       4f
-3:  ldr     x0, =mail_cmp_to
+3:  adrp    x0, mail_cmp_to
+    add     x0, x0, :lo12:mail_cmp_to
     mov     w1, #64
 4:  mov     w2, w19
     bl      mail_edit_key
@@ -9735,7 +10982,8 @@ mail_key_cmp2:
 2:  mov     w0, w19
     bl      hdoc_key
     b       mail_key_rich_yes
-1:  ldr     x0, =mail_cmp_focus
+1:  adrp    x0, mail_cmp_focus
+    add     x0, x0, :lo12:mail_cmp_focus
     ldr     w1, [x0]
     add     w1, w1, #1
     cmp     w1, #3

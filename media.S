@@ -166,15 +166,18 @@
 // GV reg, var: le palavra da variavel; SV var, reg: guarda.
 // Usam x16 como scratch (nunca vivo entre instrucoes nossas).
 .macro GV r, v
-    ldr     x16, =\v
+    adrp    x16, \v
+    add     x16, x16, :lo12:\v
     ldr     \r, [x16]
 .endm
 .macro SV v, r
-    ldr     x16, =\v
+    adrp    x16, \v
+    add     x16, x16, :lo12:\v
     str     \r, [x16]
 .endm
 .macro GP r, v
-    ldr     \r, =\v
+    adrp    \r, \v
+    add     \r, \r, :lo12:\v
 .endm
 
 // ------------------------------------------------------------
@@ -512,11 +515,15 @@ md_button:
     mov     w3, #32
     mov     w4, #9
     cbz     w23, 1f
-    ldr     w5, =MD_AMBER_L
-    ldr     w6, =MD_AMBER
+    movz    w5, #50780
+    movk    w5, #255, lsl #16
+    movz    w6, #35642
+    movk    w6, #232, lsl #16
     b       2f
-1:  ldr     w5, =0x00F7F2E6
-    ldr     w6, =MD_PANEL2
+1:  movz    w5, #62182
+    movk    w5, #247, lsl #16
+    movz    w6, #58066
+    movk    w6, #233, lsl #16
 2:  bl      gradient_rounded_rect
     GV      w0, md_wx
     add     w0, w0, w19
@@ -527,7 +534,8 @@ md_button:
     sub     w2, w21, #6
     mov     w3, #13
     mov     w4, #6
-    ldr     w5, =0x00FFFFFF
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     mov     w6, #42
     bl      blend_rounded_rect
     mov     x0, x22
@@ -537,7 +545,8 @@ md_button:
     add     w0, w19, w0
     add     w1, w20, #7
     mov     x2, x22
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      md_text
     ldr     x30, [sp, #48]
     ldp     x23, x24, [sp, #32]
@@ -568,7 +577,8 @@ md_progress:
     mov     w2, w21
     mov     w3, #12
     mov     w4, #6
-    ldr     w5, =0x00E3DCC8
+    movz    w5, #56520
+    movk    w5, #227, lsl #16
     bl      fill_rounded_rect
     mul     w2, w21, w22
     mov     w0, #1000
@@ -581,8 +591,10 @@ md_progress:
     add     w1, w1, w20
     mov     w3, #12
     mov     w4, #6
-    ldr     w5, =MD_AMBER_L
-    ldr     w6, =MD_AMBER
+    movz    w5, #50780
+    movk    w5, #255, lsl #16
+    movz    w6, #35642
+    movk    w6, #232, lsl #16
     bl      gradient_rounded_rect
 3:  ldr     w0, [sp, #40]
     GV      w1, md_wx
@@ -592,7 +604,8 @@ md_progress:
     add     w1, w1, w20
     add     w1, w1, #6
     mov     w2, #9
-    ldr     w3, =0x00041C26
+    movz    w3, #7206
+    movk    w3, #4, lsl #16
     bl      fill_circle
     ldr     w0, [sp, #40]
     GV      w1, md_wx
@@ -602,7 +615,8 @@ md_progress:
     add     w1, w1, w20
     add     w1, w1, #5
     mov     w2, #9
-    ldr     w3, =0x00FFFFFF
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      fill_circle
     ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -720,7 +734,7 @@ md_hover_caption:
     mov     w0, w21
     mov     w1, w22
     mov     x2, x19
-    ldr     w3, =0x00000000        // preto, sem pilula
+    movz    w3, #0        // preto, sem pilula
     mov     w4, #1
     bl      draw_text_p
     ldr     x30, [sp, #32]
@@ -780,14 +794,16 @@ md_draw_buttons:
     // hover? guarda a legenda do slot p/ o canto inferior
     str     w0, [sp, #40]
     str     w1, [sp, #44]
-    ldr     x3, =mouse_x
+    adrp    x3, mouse_x
+    add     x3, x3, :lo12:mouse_x
     ldr     w3, [x3]
     cmp     w3, w0
     b.lt    7f
     add     w4, w0, w2
     cmp     w3, w4
     b.ge    7f
-    ldr     x3, =mouse_y
+    adrp    x3, mouse_y
+    add     x3, x3, :lo12:mouse_y
     ldr     w3, [x3]
     cmp     w3, w1
     b.lt    7f
@@ -984,7 +1000,7 @@ md_load_name:
     bl      md_strcpy
     mov     x0, x19
     GP      x1, md_file_buf
-    ldr     w2, =MD_FILE_CAP
+    mov     w2, #8388608
     bl      fs_read_file
     cmp     w0, #0
     b.gt    md_load_ok
@@ -1101,13 +1117,15 @@ md_draw_list:
     GV      w2, md_list_w
     GV      w3, md_wh
     sub     w3, w3, #118            // ate status
-    ldr     w4, =MD_PANEL
+    movz    w4, #59866
+    movk    w4, #239, lsl #16
     bl      md_rect
     bl      md_list_header           // "Arquivos (n)" ou "Busca: x"
     mov     w0, #18
     mov     w1, #52
     GP      x2, md_list_hdr
-    ldr     w3, =MD_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      md_text
     GV      w19, md_list_count
     cbz     w19, md_list_empty
@@ -1133,14 +1151,16 @@ md_list_loop:
     GV      w2, md_list_w
     sub     w2, w2, #4
     mov     w3, #21
-    ldr     w4, =MD_SEL
+    movz    w4, #57784
+    movk    w4, #255, lsl #16
     bl      md_rect
 1:  mov     w0, #18
     mov     w1, w21
     GP      x2, md_list_names
     lsl     w9, w20, #8
     add     x2, x2, x9
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      md_text
     add     w20, w20, #1
     b       md_list_loop
@@ -1148,12 +1168,14 @@ md_list_empty:
     mov     w0, #18
     mov     w1, #80
     GP      x2, md_str_nofiles
-    ldr     w3, =MD_RED
+    movz    w3, #20285
+    movk    w3, #217, lsl #16
     bl      md_text
     mov     w0, #18
     mov     w1, #100
     GP      x2, md_str_nofiles2
-    ldr     w3, =MD_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      md_text
 md_list_done:
     GV      w0, md_list_embed
@@ -1162,7 +1184,8 @@ md_list_done:
     GV      w1, md_wh
     sub     w1, w1, #88
     GP      x2, md_str_embed
-    ldr     w3, =MD_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      md_text
 1:  ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -1183,7 +1206,8 @@ md_draw_frame:
     sub     w2, w2, #16
     GV      w3, md_wh
     sub     w3, w3, #48
-    ldr     w4, =0x00F7F2E6
+    movz    w4, #62182
+    movk    w4, #247, lsl #16
     bl      md_rect
     cbz     w21, 1f
     bl      md_draw_list
@@ -1192,7 +1216,8 @@ md_draw_frame:
     GV      w1, md_wh
     sub     w1, w1, #62
     GP      x2, md_status_buf
-    ldr     w3, =MD_TEAL
+    movz    w3, #19034
+    movk    w3, #14, lsl #16
     bl      md_text
     mov     w0, w19
     mov     w1, w20
@@ -2116,7 +2141,8 @@ md_dec_gif:
     ldrh    w1, [x19, #8]
     bl      md_img_check
     cbnz    w0, gif_fail
-    ldr     w0, =0x00FFFFFF
+    movz    w0, #65535
+    movk    w0, #255, lsl #16
     bl      md_img_fill
     ldrb    w21, [x19, #10]         // packed LSD
     add     x22, x19, #13           // ptr
@@ -2538,7 +2564,8 @@ png_plte:
 png_idat:
     GV      w0, png_idat_len
     add     w1, w0, w22
-    ldr     w2, =1048576
+    movz    w2, #0
+    movk    w2, #16, lsl #16
     cmp     w1, w2
     b.gt    png_fail
     GP      x0, md_scratch
@@ -2600,7 +2627,8 @@ png_decode:
     GV      w1, png_idat_len
     sub     w1, w1, #2
     GP      x2, md_raw_buf
-    ldr     w3, =3145728
+    movz    w3, #0
+    movk    w3, #48, lsl #16
     bl      md_inflate
     cmp     w0, #0
     b.lt    png_fail
@@ -3639,7 +3667,7 @@ jpg_to_rgb:
     str     w1, [sp, #84]
     ldr     w1, [sp, #76]
     sub     w1, w1, #128
-    ldr     w2, =454
+    movz    w2, #454
     mul     w1, w1, w2
     add     w1, w0, w1
     asr     w2, w1, #8              // B
@@ -3863,7 +3891,8 @@ psd_compose:
     cmp     w21, #3
     b.lt    4f
     ldr     w2, [sp, #72]
-    ldr     w3, =786432
+    movz    w3, #0
+    movk    w3, #12, lsl #16
     add     w2, w2, w3
     ldrb    w4, [x1, x2]
     add     w2, w2, w3
@@ -4300,7 +4329,8 @@ svg_setup:
     GV      w1, svg_ch
     bl      md_img_check
     cbnz    w0, svg_fail
-    ldr     w0, =0x00FFFFFF
+    movz    w0, #65535
+    movk    w0, #255, lsl #16
     bl      md_img_fill
     GV      w0, svg_cw
     lsl     w0, w0, #8
@@ -5265,7 +5295,8 @@ wav_done:
     GV      w21, md_aud_frames
     GV      w22, md_aud_ch
     mul     w21, w21, w22           // amostras
-    ldr     w0, =16777216           // amostras no PCM 32 MiB
+    movz    w0, #0           // amostras no PCM 32 MiB
+    movk    w0, #256, lsl #16
     cmp     w21, w0
     b.le    2f
     mov     w21, w0
@@ -5311,7 +5342,8 @@ md_audio_to_pcm16:
     GV      w19, md_aud_frames
     GV      w20, md_aud_ch
     mul     w21, w19, w20           // amostras
-    ldr     w0, =1048576
+    movz    w0, #0
+    movk    w0, #16, lsl #16
     cmp     w21, w0
     b.le    1f
     mov     w21, w0
@@ -5416,7 +5448,8 @@ flac_rice:
     bl      flac_bits
     cbnz    w0, 2f
     add     w20, w20, #1
-    ldr     w1, =100000
+    movz    w1, #34464
+    movk    w1, #1, lsl #16
     cmp     w20, w1
     b.lt    1b
 2:  mov     w0, w19
@@ -5506,7 +5539,8 @@ flac_meta_next:
     SV      md_aud_frames, w0
 flac_frame:
     GV      w0, md_aud_frames
-    ldr     w1, =8388608            // teto PCM 32 MiB estereo
+    movz    w1, #0            // teto PCM 32 MiB estereo
+    movk    w1, #128, lsl #16
     cmp     w0, w1
     b.ge    flac_done
     // sincronismo: espreitar sem consumir alem do preciso
@@ -5522,7 +5556,7 @@ flac_frame:
     b.gt    flac_done
     mov     w0, #14
     bl      flac_bits
-    ldr     w1, =0x3FFE
+    movz    w1, #16382
     cmp     w0, w1
     b.ne    flac_done               // fim/invalido: parar
     mov     w0, #1
@@ -5595,7 +5629,7 @@ flac_bs_16:
     add     w21, w0, #1
 flac_bs_set:
     SV      flac_blocksize, w21
-    ldr     w0, =65535
+    movz    w0, #65535
     cmp     w21, w0
     b.gt    flac_done
     // bps do frame
@@ -5669,7 +5703,8 @@ flac_frame_out:
     add     w2, w0, w1
     GV      w3, md_aud_ch
     mul     w2, w2, w3
-    ldr     w3, =1048576
+    movz    w3, #0
+    movk    w3, #16, lsl #16
     cmp     w2, w3
     b.gt    flac_done               // buffer cheio: parar
     mov     w22, #0                 // i
@@ -6455,7 +6490,8 @@ midi_scan_done:
     mov     w0, #0
     SV      midi_playing, w0
     SV      midi_cur_tick, w0
-    ldr     w0, =500000
+    movz    w0, #41248
+    movk    w0, #7, lsl #16
     SV      midi_tempo, w0
     mov     w0, #0
     b       midi_ret
@@ -6571,7 +6607,8 @@ midi_start:
     mov     w0, #0
     SV      midi_cur_tick, w0
     SV      midi_rem, w0
-    ldr     w0, =500000
+    movz    w0, #41248
+    movk    w0, #7, lsl #16
     SV      midi_tempo, w0
     mov     w0, #1
     SV      midi_playing, w0
@@ -7085,7 +7122,8 @@ avi_append_frame:
     sub     x0, x19, x0
     add     x0, x0, x21
     add     x0, x0, #16
-    ldr     w1, =8388608
+    movz    w1, #0
+    movk    w1, #128, lsl #16
     cmp     x0, x1
     b.gt    9f
     GP      x0, md_cc_00dc
@@ -7187,20 +7225,20 @@ avi_append_frame:
 
 // md_h264_available -> w0=1 se o descodificador esta ligado
 md_h264_available:
-    ldr     x0, =h264_decode_au
+    ldr     x0, =h264_decode_au  // fraco: 0 se ausente
     cmp     x0, #0
     cset    w0, ne
     ret
 
 md_h264_reset_wrap:
-    ldr     x9, =h264_reset
+    ldr     x9, =h264_reset  // fraco: 0 se ausente
     cbz     x9, 1f
     br      x9
 1:  ret
 
 // md_h264_decode: x0=ptr x1=len w2=modo -> w0 (ABI acima)
 md_h264_decode:
-    ldr     x9, =h264_decode_au
+    ldr     x9, =h264_decode_au  // fraco: 0 se ausente
     cbz     x9, 1f
     br      x9
 1:  mov     w0, #MD_H264_ERR_NODEC
@@ -7209,7 +7247,7 @@ md_h264_decode:
 // md_h264_frame_info: -> w0=0 ok (vid_fi_* preenchidos)
 md_h264_frame_info:
     stp     x19, x30, [sp, #-16]!
-    ldr     x9, =h264_frame_info
+    ldr     x9, =h264_frame_info  // fraco: 0 se ausente
     cbz     x9, 9f
     blr     x9
     SV      vid_fi_w, w0
@@ -7225,6 +7263,7 @@ md_h264_frame_info:
 9:  mov     w0, #MD_H264_ERR_NODEC
     ldp     x19, x30, [sp], #16
     ret
+    .ltorg
 
 // ------------------------------------------------------------
 // Fonte de video: memoria (md_file_buf) ou arquivo PiOSFS
@@ -7305,7 +7344,8 @@ md_vid_resolve_path:
     bl      fs_perm_id
     cbz     w0, 2f
     ldr     x0, [x21, #256]         // tamanho u64
-    ldr     x1, =0xFFFFFFFF
+    movz    x1, #65535
+    movk    x1, #65535, lsl #16
     cmp     x0, x1
     b.hi    9f                      // >=4GB: fs_read_at u32
     SV      vid_file_size, w0
@@ -7557,7 +7597,8 @@ mp4_walk_top:
     mov     x21, x2                 // box_end
     mov     w22, w3                 // hdr
     ldr     w0, [x19, #4]
-    ldr     w1, =0x766f6f6d         // "moov"
+    movz    w1, #28525         // "moov"
+    movk    w1, #30319, lsl #16
     cmp     w0, w1
     b.ne    2f
     add     x0, x19, w22, uxtw
@@ -7585,14 +7626,16 @@ mp4_walk_moov:
     mov     x21, x2
     mov     w22, w3
     ldr     w23, [x19, #4]
-    ldr     w1, =0x6468766d         // "mvhd"
+    movz    w1, #30317         // "mvhd"
+    movk    w1, #25704, lsl #16
     cmp     w23, w1
     b.ne    2f
     add     x0, x19, w22, uxtw
     sub     x1, x21, x0
     bl      mp4_parse_mvhd
     b       8f
-2:  ldr     w1, =0x6b617274         // "trak"
+2:  movz    w1, #29300         // "trak"
+    movk    w1, #27489, lsl #16
     cmp     w23, w1
     b.ne    8f
     GV      w0, mp4_tracks
@@ -7603,7 +7646,8 @@ mp4_walk_moov:
     mov     w2, #0
     bl      mp4_trak_scan           // codec/handler da faixa
     GV      w0, mp4_scan_codec
-    ldr     w1, =0x31637661         // avc1
+    movz    w1, #30305         // avc1
+    movk    w1, #12643, lsl #16
     cmp     w0, w1
     b.ne    21f
     GV      x0, mp4_trak_ptr
@@ -7614,14 +7658,17 @@ mp4_walk_moov:
 21: GV      x0, aud_trak_ptr
     cbnz    x0, 8f                  // audio ja escolhido
     GV      w0, mp4_scan_handler
-    ldr     w1, =0x6e756f73         // "soun"
+    movz    w1, #28531         // "soun"
+    movk    w1, #28277, lsl #16
     cmp     w0, w1
     b.eq    22f
     GV      w0, mp4_scan_codec      // sem hdlr: codec de audio?
-    ldr     w1, =0x6134706d         // mp4a
+    movz    w1, #28781         // mp4a
+    movk    w1, #24884, lsl #16
     cmp     w0, w1
     b.eq    22f
-    ldr     w1, =0x33706d2e         // .mp3
+    movz    w1, #27950         // .mp3
+    movk    w1, #13168, lsl #16
     cmp     w0, w1
     b.ne    8f
 22: SV      aud_trak_ptr, x19
@@ -7705,13 +7752,16 @@ mp4_trak_scan:
     mov     w22, w3
     ldr     w23, [x19, #4]
     // contentores: mdia/minf/stbl
-    ldr     w1, =0x6169646d         // mdia
+    movz    w1, #25709         // mdia
+    movk    w1, #24937, lsl #16
     cmp     w23, w1
     b.eq    3f
-    ldr     w1, =0x666e696d         // minf
+    movz    w1, #26989         // minf
+    movk    w1, #26222, lsl #16
     cmp     w23, w1
     b.eq    3f
-    ldr     w1, =0x6c627473         // stbl
+    movz    w1, #29811         // stbl
+    movk    w1, #27746, lsl #16
     cmp     w23, w1
     b.ne    4f
 3:  add     x0, x19, w22, uxtw
@@ -7719,7 +7769,8 @@ mp4_trak_scan:
     add     w2, w24, #1
     bl      mp4_trak_scan
     b       8f
-4:  ldr     w1, =0x726c6468         // hdlr
+4:  movz    w1, #25704         // hdlr
+    movk    w1, #29292, lsl #16
     cmp     w23, w1
     b.ne    5f
     // payload: ver/flags(4) pre_defined(4) handler_type(4)
@@ -7730,7 +7781,8 @@ mp4_trak_scan:
     ldr     w0, [x0, #8]
     SV      mp4_scan_handler, w0
     b       8f
-5:  ldr     w1, =0x64737473         // stsd
+5:  movz    w1, #29811         // stsd
+    movk    w1, #25715, lsl #16
     cmp     w23, w1
     b.ne    8f
     // payload: ver/flags(4) count(4) entrada(size+codec)
@@ -7778,43 +7830,55 @@ mp4_walk_trak:
     mov     w22, w3                 // hdr
     ldr     w23, [x19, #4]          // tipo
     // contentores
-    ldr     w1, =0x6b617274         // trak
+    movz    w1, #29300         // trak
+    movk    w1, #27489, lsl #16
     cmp     w23, w1
     b.eq    2f
-    ldr     w1, =0x6169646d         // mdia
+    movz    w1, #25709         // mdia
+    movk    w1, #24937, lsl #16
     cmp     w23, w1
     b.eq    2f
-    ldr     w1, =0x666e696d         // minf
+    movz    w1, #26989         // minf
+    movk    w1, #26222, lsl #16
     cmp     w23, w1
     b.eq    2f
-    ldr     w1, =0x6c627473         // stbl
+    movz    w1, #29811         // stbl
+    movk    w1, #27746, lsl #16
     cmp     w23, w1
     b.eq    2f
-    ldr     w1, =0x666e6964         // dinf (sem tabelas)
+    movz    w1, #26980         // dinf (sem tabelas)
+    movk    w1, #26222, lsl #16
     cmp     w23, w1
     b.eq    8f
-    ldr     w1, =0x73746465         // edts: descer p/ o elst
+    movz    w1, #25701         // edts: descer p/ o elst
+    movk    w1, #29556, lsl #16
     cmp     w23, w1
     b.eq    2f
     // folhas: x0=payload x1=len
     add     x0, x19, w22, uxtw
     sub     x1, x21, x0
-    ldr     w2, =0x64686b74         // tkhd
+    movz    w2, #27508         // tkhd
+    movk    w2, #25704, lsl #16
     cmp     w23, w2
     b.eq    3f
-    ldr     w2, =0x6468646d         // mdhd
+    movz    w2, #25709         // mdhd
+    movk    w2, #25704, lsl #16
     cmp     w23, w2
     b.eq    4f
-    ldr     w2, =0x64737473         // stsd
+    movz    w2, #29811         // stsd
+    movk    w2, #25715, lsl #16
     cmp     w23, w2
     b.eq    5f
-    ldr     w2, =0x73747473         // stts
+    movz    w2, #29811         // stts
+    movk    w2, #29556, lsl #16
     cmp     w23, w2
     b.eq    6f
-    ldr     w2, =0x73747463         // ctts
+    movz    w2, #29795         // ctts
+    movk    w2, #29556, lsl #16
     cmp     w23, w2
     b.eq    7f
-    ldr     w2, =0x74736c65         // elst
+    movz    w2, #27749         // elst
+    movk    w2, #29811, lsl #16
     cmp     w23, w2
     b.eq    12f
     bl      mp4_leaf2               // stss/stsc/stsz/stco/...
@@ -7852,22 +7916,28 @@ mp4_walk_trak:
 mp4_leaf2:
     stp     x19, x30, [sp, #-16]!
     mov     x19, x0
-    ldr     w2, =0x73737473         // stss
+    movz    w2, #29811         // stss
+    movk    w2, #29555, lsl #16
     cmp     w23, w2
     b.eq    1f
-    ldr     w2, =0x63737473         // stsc
+    movz    w2, #29811         // stsc
+    movk    w2, #25459, lsl #16
     cmp     w23, w2
     b.eq    2f
-    ldr     w2, =0x7a737473         // stsz
+    movz    w2, #29811         // stsz
+    movk    w2, #31347, lsl #16
     cmp     w23, w2
     b.eq    3f
-    ldr     w2, =0x6f637473         // stco
+    movz    w2, #29811         // stco
+    movk    w2, #28515, lsl #16
     cmp     w23, w2
     b.eq    4f
-    ldr     w2, =0x34366f63         // co64
+    movz    w2, #28515         // co64
+    movk    w2, #13366, lsl #16
     cmp     w23, w2
     b.eq    5f
-    ldr     w2, =0x327a7473         // stz2: nao suportado
+    movz    w2, #29811         // stz2: nao suportado
+    movk    w2, #12922, lsl #16
     cmp     w23, w2
     b.eq    6f
     mov     w0, #0                  // hdlr/vmhd/...: ignorar
@@ -8079,7 +8149,8 @@ mp4_parse_colr:
     cmp     x20, #10
     b.lt    8f
     ldr     w0, [x19]
-    ldr     w1, =0x636c636e         // "nclc"
+    movz    w1, #25454         // "nclc"
+    movk    w1, #25452, lsl #16
     cmp     w0, w1
     b.ne    8f                      // prof: ignorar
     add     x0, x19, #8
@@ -8132,7 +8203,8 @@ mp4_parse_stsd:
     GP      x1, mp4_codec
     str     w0, [x1]
     strb    wzr, [x1, #4]
-    ldr     w1, =0x31637661         // avc1
+    movz    w1, #30305         // avc1
+    movk    w1, #12643, lsl #16
     cmp     w0, w1
     b.ne    8f
     add     x0, x21, #32
@@ -8153,10 +8225,12 @@ mp4_parse_stsd:
     mov     x21, x2                 // box_end (reusa)
     mov     w22, w3
     ldr     w0, [x23, #4]
-    ldr     w1, =0x43637661         // avcC
+    movz    w1, #30305         // avcC
+    movk    w1, #17251, lsl #16
     cmp     w0, w1
     b.eq    2f
-    ldr     w1, =0x726c6f63         // colr
+    movz    w1, #28515         // colr
+    movk    w1, #29292, lsl #16
     cmp     w0, w1
     b.eq    3f
     b       6f
@@ -8743,11 +8817,12 @@ md_mp4_open_stream:
     b.lt    90f
     str     w0, [sp, #40]           // box size
     ldr     w0, [x21, #4]
-    ldr     w1, =0x766f6f6d         // moov
+    movz    w1, #28525         // moov
+    movk    w1, #30319, lsl #16
     cmp     w0, w1
     b.ne    4f
     ldr     w0, [sp, #40]
-    ldr     w1, =MD_FILE_CAP
+    mov     w1, #8388608
     cmp     w0, w1
     b.gt    91f
     GP      x0, md_file_buf
@@ -8795,7 +8870,7 @@ ab_close_au:
     b.ge    9f
     sub     x3, x0, x1              // tamanho AU
     cbz     x3, 8f
-    ldr     x4, =VID_AU_CAP
+    mov     x4, #4194304
     cmp     x3, x4
     b.gt    9f
     GP      x4, vid_samples
@@ -8956,7 +9031,8 @@ md_annexb_index:
     mov     w0, #30
     SV      mp4_timescale, w0
     GP      x0, mp4_codec
-    ldr     w1, =0x34363268         // "h264"
+    movz    w1, #12904         // "h264"
+    movk    w1, #13366, lsl #16
     str     w1, [x0]
     strb    wzr, [x0, #4]
     mov     x0, #-1
@@ -9651,7 +9727,7 @@ md_vid_dur_ms:
     b.ge    3f
     mov     w0, #1
     ret
-3:  ldr     x1, =10000
+3:  movz    x1, #10000
     cmp     x0, x1
     b.le    4f
     mov     w0, #10000
@@ -10646,10 +10722,12 @@ aud_parse_stsd:
     mov     w24, #52                // v1: +16 de campos QT
 1:  cmp     w0, #2
     b.gt    91f                     // v2: fora do ambito
-    ldr     w1, =0x33706d2e         // .mp3
+    movz    w1, #27950         // .mp3
+    movk    w1, #13168, lsl #16
     cmp     w23, w1
     b.eq    80f                     // MP3 directo
-    ldr     w1, =0x6134706d         // mp4a: esds decide
+    movz    w1, #28781         // mp4a: esds decide
+    movk    w1, #24884, lsl #16
     cmp     w23, w1
     b.ne    91f                     // ac-3/alac/...: nao suportado
     // procurar esds nos filhos da entrada
@@ -10662,7 +10740,8 @@ aud_parse_stsd:
     mov     x21, x2                 // box_end (reusa)
     mov     w22, w3                 // hdr
     ldr     w0, [x23, #4]
-    ldr     w1, =0x73647365         // esds
+    movz    w1, #29541         // esds
+    movk    w1, #29540, lsl #16
     cmp     w0, w1
     b.eq    3f
     mov     x23, x21
@@ -10976,48 +11055,62 @@ aud_walk_trak:
     mov     x21, x2
     mov     w22, w3
     ldr     w23, [x19, #4]
-    ldr     w1, =0x6b617274         // trak
+    movz    w1, #29300         // trak
+    movk    w1, #27489, lsl #16
     cmp     w23, w1
     b.eq    2f
-    ldr     w1, =0x6169646d         // mdia
+    movz    w1, #25709         // mdia
+    movk    w1, #24937, lsl #16
     cmp     w23, w1
     b.eq    2f
-    ldr     w1, =0x666e696d         // minf
+    movz    w1, #26989         // minf
+    movk    w1, #26222, lsl #16
     cmp     w23, w1
     b.eq    2f
-    ldr     w1, =0x6c627473         // stbl
+    movz    w1, #29811         // stbl
+    movk    w1, #27746, lsl #16
     cmp     w23, w1
     b.eq    2f
-    ldr     w1, =0x73746465         // edts
+    movz    w1, #25701         // edts
+    movk    w1, #29556, lsl #16
     cmp     w23, w1
     b.eq    2f
-    ldr     w1, =0x666e6964         // dinf: saltar
+    movz    w1, #26980         // dinf: saltar
+    movk    w1, #26222, lsl #16
     cmp     w23, w1
     b.eq    8f
     add     x0, x19, w22, uxtw
     sub     x1, x21, x0
-    ldr     w2, =0x6468646d         // mdhd
+    movz    w2, #25709         // mdhd
+    movk    w2, #25704, lsl #16
     cmp     w23, w2
     b.eq    3f
-    ldr     w2, =0x64737473         // stsd
+    movz    w2, #29811         // stsd
+    movk    w2, #25715, lsl #16
     cmp     w23, w2
     b.eq    4f
-    ldr     w2, =0x73747473         // stts
+    movz    w2, #29811         // stts
+    movk    w2, #29556, lsl #16
     cmp     w23, w2
     b.eq    5f
-    ldr     w2, =0x74736c65         // elst
+    movz    w2, #27749         // elst
+    movk    w2, #29811, lsl #16
     cmp     w23, w2
     b.eq    6f
-    ldr     w2, =0x63737473         // stsc
+    movz    w2, #29811         // stsc
+    movk    w2, #25459, lsl #16
     cmp     w23, w2
     b.eq    7f
-    ldr     w2, =0x7a737473         // stsz
+    movz    w2, #29811         // stsz
+    movk    w2, #31347, lsl #16
     cmp     w23, w2
     b.eq    10f
-    ldr     w2, =0x6f637473         // stco
+    movz    w2, #29811         // stco
+    movk    w2, #28515, lsl #16
     cmp     w23, w2
     b.eq    11f
-    ldr     w2, =0x34366f63         // co64
+    movz    w2, #28515         // co64
+    movk    w2, #13366, lsl #16
     cmp     w23, w2
     b.eq    12f
     mov     w0, #0                  // hdlr/smhd/tkhd/...: ignorar
@@ -11435,7 +11528,8 @@ aud_mp3_prepare:
     add     x0, x0, w19, uxtw #4
     ldr     w21, [x0, #4]
     add     w0, w20, w21
-    ldr     w1, =8388608
+    movz    w1, #0
+    movk    w1, #128, lsl #16
     cmp     w0, w1
     b.gt    3f                      // nao cabe: truncado dito
     GP      x0, md_out_buf
@@ -13084,7 +13178,8 @@ md_info_line:
     GV      w0, md_main_x
     mov     w1, w19
     mov     x2, x20
-    ldr     w3, =MD_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      md_text
     mov     x0, x20
     bl      md_strlen
@@ -13094,7 +13189,8 @@ md_info_line:
     add     w0, w0, #8
     mov     w1, w19
     sxtw    x2, w21
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      md_dec
     ldp     x21, x30, [sp, #16]
     ldp     x19, x20, [sp], #48
@@ -13115,7 +13211,8 @@ md_waveform:
     mov     w1, w20
     mov     w2, w21
     mov     w3, w22
-    ldr     w4, =MD_DARK
+    movz    w4, #9775
+    movk    w4, #16, lsl #16
     bl      md_rect
     GV      w0, md_aud_frames
     cbz     w0, md_wave_ret
@@ -13193,7 +13290,8 @@ md_wave_draw:
 1:  add     w0, w19, w23
     sub     w3, w2, w1
     mov     w2, #1
-    ldr     w4, =MD_AMBER_L
+    movz    w4, #50780
+    movk    w4, #255, lsl #16
     bl      md_rect
     add     w23, w23, #1
     b       md_wave_col
@@ -13208,7 +13306,8 @@ md_wave_cursor:
     mov     w1, w20
     mov     w2, #2
     mov     w3, w22
-    ldr     w4, =MD_RED
+    movz    w4, #20285
+    movk    w4, #217, lsl #16
     bl      md_rect
 md_wave_ret:
     ldp     x25, x30, [sp, #48]
@@ -13232,7 +13331,8 @@ md_draw_midi:
     GV      w0, md_main_x
     mov     w1, #52
     GP      x2, md_file_name
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      md_text
     mov     w0, #76
     GP      x1, md_str_tracks
@@ -13299,7 +13399,8 @@ md_draw_piano:
     mov     w1, w20
     sub     w2, w21, #2
     mov     w3, #110
-    ldr     w4, =MD_PAPER
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     bl      md_rect
     add     w22, w22, #1
     b       1b
@@ -13325,7 +13426,8 @@ md_draw_piano:
     mov     w1, w20
     lsr     w2, w21, #1
     mov     w3, #66
-    ldr     w4, =MD_DARK
+    movz    w4, #9775
+    movk    w4, #16, lsl #16
     bl      md_rect
     ldr     w0, [sp, #40]
     add     w0, w0, #1
@@ -13425,7 +13527,8 @@ md_draw_img:
     GV      w0, md_main_x
     mov     w1, #52
     GP      x2, md_file_name
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      md_text
     GV      w0, md_img_ok
     cbz     w0, 1f
@@ -13442,14 +13545,16 @@ md_draw_img:
     GV      w1, md_wh
     sub     w1, w1, #86
     GP      x2, md_str_size
-    ldr     w3, =MD_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      md_text
     GV      w0, md_main_x
     add     w0, w0, #82
     GV      w1, md_wh
     sub     w1, w1, #86
     GV      w2, md_img_w
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      md_dec                  // w0=largura do numero
     mov     w19, w0
     GV      w0, md_main_x
@@ -13458,7 +13563,8 @@ md_draw_img:
     GV      w1, md_wh
     sub     w1, w1, #86
     GP      x2, md_an_x             // "x"
-    ldr     w3, =MD_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      md_text
     GV      w0, md_main_x
     add     w0, w0, #104
@@ -13466,13 +13572,15 @@ md_draw_img:
     GV      w1, md_wh
     sub     w1, w1, #86
     GV      w2, md_img_h
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      md_dec
     b       2f
 1:  GV      w0, md_main_x
     mov     w1, #100
     GP      x2, md_str_noimg
-    ldr     w3, =MD_RED
+    movz    w3, #20285
+    movk    w3, #217, lsl #16
     bl      md_text
 2:  ldp     x19, x30, [sp], #16
     ret
@@ -13494,7 +13602,8 @@ md_transport_btn:
     // hover?
     GV      w0, md_wx
     add     w0, w0, w19
-    ldr     x1, =mouse_x
+    adrp    x1, mouse_x
+    add     x1, x1, :lo12:mouse_x
     ldr     w1, [x1]
     sub     w0, w1, w0
     cmp     w0, #0
@@ -13503,7 +13612,8 @@ md_transport_btn:
     b.gt    1f
     GV      w0, md_wy
     add     w0, w0, w20
-    ldr     x1, =mouse_y
+    adrp    x1, mouse_y
+    add     x1, x1, :lo12:mouse_y
     ldr     w1, [x1]
     sub     w0, w1, w0
     cmp     w0, #0
@@ -13520,27 +13630,34 @@ md_transport_btn:
     add     w1, w1, w20
     add     w1, w1, #4
     add     w2, w21, #2
-    ldr     w3, =0x00041C26
+    movz    w3, #7206
+    movk    w3, #4, lsl #16
     bl      fill_circle
     // corpo: play/pause ambar, anterior/proxima petroleo
     cmp     w22, #1
     b.eq    3f
     cmp     w22, #2
     b.eq    3f
-    ldr     w3, =MD_TEAL
+    movz    w3, #19034
+    movk    w3, #14, lsl #16
     cbz     w24, 4f
-    ldr     w3, =MD_TEAL_L
+    movz    w3, #28810
+    movk    w3, #23, lsl #16
     b       4f
-3:  ldr     w3, =MD_AMBER
+3:  movz    w3, #35642
+    movk    w3, #232, lsl #16
     cbz     w24, 4f
-    ldr     w3, =0x00F09A4A
+    movz    w3, #39498
+    movk    w3, #240, lsl #16
 4:  cbz     w23, 5f
-    ldr     w3, =0x00B96A1E
+    movz    w3, #27166
+    movk    w3, #185, lsl #16
     cmp     w22, #1
     b.eq    5f
     cmp     w22, #2
     b.eq    5f
-    ldr     w3, =0x000A2E3A
+    movz    w3, #11834
+    movk    w3, #10, lsl #16
 5:  GV      w0, md_wx
     add     w0, w0, w19
     GV      w1, md_wy
@@ -13553,7 +13670,8 @@ md_transport_btn:
     GV      w1, md_wy
     add     w1, w1, w20
     sub     w2, w21, #2
-    ldr     w3, =0x00FFFFFF
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     mov     w4, #46
     // (anel via circulo menor translucido nao; brilho oval)
     sub     w0, w0, w21
@@ -13564,7 +13682,8 @@ md_transport_btn:
     sub     w2, w2, #12
     lsr     w3, w21, #1
     mov     w4, #8
-    ldr     w5, =0x00FFFFFF
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     mov     w6, #52
     bl      blend_rounded_rect
     // icone
@@ -13586,7 +13705,8 @@ md_transport_btn:
     ldr     w1, [sp, #60]
     mov     w2, #11
     mov     w3, #15
-    ldr     w4, =0x00FFFFFF
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     bl      fill_tri_right
     ldr     w0, [sp, #56]
     add     w0, w0, #7
@@ -13595,7 +13715,8 @@ md_transport_btn:
     mov     w2, #5
     mov     w3, #22
     mov     w4, #2
-    ldr     w5, =0x00FFFFFF
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     bl      fill_rounded_rect
     b       mt_done
 mt_prev:
@@ -13604,7 +13725,8 @@ mt_prev:
     ldr     w1, [sp, #60]
     mov     w2, #11
     mov     w3, #15
-    ldr     w4, =0x00FFFFFF
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     bl      fill_tri_left
     ldr     w0, [sp, #56]
     sub     w0, w0, #12
@@ -13613,7 +13735,8 @@ mt_prev:
     mov     w2, #5
     mov     w3, #22
     mov     w4, #2
-    ldr     w5, =0x00FFFFFF
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     bl      fill_rounded_rect
     b       mt_done
 mt_play:
@@ -13622,7 +13745,8 @@ mt_play:
     ldr     w1, [sp, #60]
     mov     w2, #14
     mov     w3, #20
-    ldr     w4, =0x00FFFFFF
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     bl      fill_tri_right
     b       mt_done
 mt_pause:
@@ -13633,7 +13757,8 @@ mt_pause:
     mov     w2, #8
     mov     w3, #26
     mov     w4, #3
-    ldr     w5, =0x00FFFFFF
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     bl      fill_rounded_rect
     ldr     w0, [sp, #56]
     add     w0, w0, #3
@@ -13642,7 +13767,8 @@ mt_pause:
     mov     w2, #8
     mov     w3, #26
     mov     w4, #3
-    ldr     w5, =0x00FFFFFF
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     bl      fill_rounded_rect
 mt_done:
     ldr     x30, [sp, #48]
@@ -13654,10 +13780,12 @@ mt_done:
 // md_press_set: w0=id do botao pressionado (1/2/3)
 md_press_set:
     stp     x19, x30, [sp, #-16]!
-    ldr     x1, =md_press_id
+    adrp    x1, md_press_id
+    add     x1, x1, :lo12:md_press_id
     str     w0, [x1]
     bl      md_now_ms
-    ldr     x1, =md_press_ms
+    adrp    x1, md_press_ms
+    add     x1, x1, :lo12:md_press_ms
     str     x0, [x1]
     ldp     x19, x30, [sp], #16
     ret
@@ -13715,10 +13843,13 @@ md_music_tile:
     add     w1, w1, #52
     mov     w2, #118
     mov     w3, #0                 // raio 0 = squircle 22,4%
-    ldr     w4, =0x00D95E8E
-    ldr     w5, =0x007A1E2E
+    movz    w4, #24206
+    movk    w4, #217, lsl #16
+    movz    w5, #7726
+    movk    w5, #122, lsl #16
     bl      icon_tile
-    ldr     x0, =icon_sc256
+    adrp    x0, icon_sc256
+    add     x0, x0, :lo12:icon_sc256
     mov     w1, #384
     str     w1, [x0]
     mov     w0, #9                  // APP_MUSIC (10 = e-mail)
@@ -13728,7 +13859,8 @@ md_music_tile:
     GV      w2, md_wy
     add     w2, w2, #69
     bl      draw_app_icon_glyph
-    ldr     x0, =icon_sc256
+    adrp    x0, icon_sc256
+    add     x0, x0, :lo12:icon_sc256
     mov     w1, #256
     str     w1, [x0]
 md_music_title:
@@ -13740,7 +13872,8 @@ md_music_title:
     cbnz    w9, 1f
     GP      x2, md_file_name
 1:
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     GV      w4, md_wx
     add     w0, w0, w4
     GV      w4, md_wy
@@ -13751,29 +13884,34 @@ md_music_title:
     GP      x2, md_artist_buf
     ldrb    w9, [x2]
     cbz     w9, 1f
-    ldr     w3, =MD_TEAL
+    movz    w3, #19034
+    movk    w3, #14, lsl #16
     bl      md_text
 1:  add     w0, w19, #134
     mov     w1, #104
     GP      x2, md_str_rate
-    ldr     w3, =MD_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      md_text
     add     w0, w19, #248
     mov     w1, #104
     GV      w2, md_aud_rate
     mov     x2, x2
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      md_dec
     add     w0, w19, #134
     mov     w1, #126
     GP      x2, md_str_ch
-    ldr     w3, =MD_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      md_text
     add     w0, w19, #248
     mov     w1, #126
     GV      w2, md_aud_ch
     mov     x2, x2
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      md_dec
     GV      w0, md_aud_fmt
     cmp     w0, #4
@@ -13787,12 +13925,14 @@ md_music_title:
     add     w0, w19, #134
     mov     w1, #148
     GP      x2, md_str_dur
-    ldr     w3, =MD_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      md_text
     add     w0, w19, #248
     mov     w1, #148
     ldr     x2, [sp, #40]
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      md_dec
     GV      w0, md_aud_fmt
     cmp     w0, #3
@@ -13800,7 +13940,8 @@ md_music_title:
     add     w0, w19, #134
     mov     w1, #170
     GP      x2, md_str_bitrate
-    ldr     w3, =MD_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      md_text
     add     w0, w19, #248
     mov     w1, #170
@@ -13812,7 +13953,8 @@ md_music_title:
 6:  GV      w2, md_aac_bitrate
 7:
     mov     x2, x2
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      md_dec
 1:  // forma de onda em cartao
     mov     w0, w19
@@ -13846,7 +13988,8 @@ md_music_title:
     mov     w0, w19
     add     w1, w21, #16
     GP      x2, md_time_buf
-    ldr     w3, =MD_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      md_text
     GV      w0, md_aud_rate
     GV      w1, md_aud_frames
@@ -13859,7 +14002,8 @@ md_music_title:
     sub     w0, w1, w0
     add     w1, w21, #16
     GP      x2, md_time_buf
-    ldr     w3, =MD_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      md_text
 4:  b       md_music_transport
 md_music_meta:
@@ -13868,23 +14012,27 @@ md_music_meta:
     add     w0, w19, #134
     mov     w1, #140
     GP      x2, md_str_bitrate
-    ldr     w3, =MD_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      md_text
     add     w0, w19, #248
     mov     w1, #140
     GV      w2, md_mp3_bitrate
     mov     x2, x2
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      md_dec
 1:  mov     w0, w19
     mov     w1, #196
     GP      x2, md_str_nodecoder
-    ldr     w3, =MD_RED
+    movz    w3, #20285
+    movk    w3, #217, lsl #16
     bl      md_text
     mov     w0, w19
     mov     w1, #220
     GP      x2, md_str_nodecoder2
-    ldr     w3, =MD_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      md_text
 md_music_transport:
     // anterior / play-pause / proxima, centrados
@@ -13894,14 +14042,17 @@ md_music_transport:
     add     w22, w22, w19           // cx
     // pressionado recente?
     bl      md_now_ms
-    ldr     x1, =md_press_ms
+    adrp    x1, md_press_ms
+    add     x1, x1, :lo12:md_press_ms
     ldr     x1, [x1]
     sub     x0, x0, x1
     cmp     x0, #220
     b.le    1f
-    ldr     x0, =md_press_id
+    adrp    x0, md_press_id
+    add     x0, x0, :lo12:md_press_id
     str     wzr, [x0]
-1:  ldr     x0, =md_press_id
+1:  adrp    x0, md_press_id
+    add     x0, x0, :lo12:md_press_id
     ldr     w0, [x0]
     str     w0, [sp, #40]
     sub     w0, w22, #96
@@ -13935,11 +14086,13 @@ md_music_transport:
     cset    w4, eq
     bl      md_transport_btn
     // legenda de hover dos circulares (canto inferior dir.)
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w0, [x0]
     GV      w1, md_wx
     sub     w0, w0, w1             // mx rel janela
-    ldr     x1, =mouse_y
+    adrp    x1, mouse_y
+    add     x1, x1, :lo12:mouse_y
     ldr     w1, [x1]
     GV      w2, md_wy
     sub     w1, w1, w2             // my rel janela
@@ -14001,7 +14154,8 @@ md_draw_video:
     GV      w0, md_main_x
     mov     w1, #52
     GP      x2, md_file_name
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      md_text
     GV      w0, md_img_ok
     cbz     w0, md_video_panel
@@ -14017,13 +14171,15 @@ md_video_panel:
     GV      w0, md_main_x
     mov     w1, #90
     GP      x2, md_str_codec
-    ldr     w3, =MD_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      md_text
     GV      w0, md_main_x
     add     w0, w0, #64
     mov     w1, #90
     GP      x2, mp4_codec
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      md_text
     mov     w0, #114
     GP      x1, md_str_dur
@@ -14062,17 +14218,20 @@ md_video_panel:
     GV      w0, md_main_x
     mov     w1, #282
     GP      x2, aud_line_buf
-    ldr     w3, =MD_TEAL
+    movz    w3, #19034
+    movk    w3, #14, lsl #16
     bl      md_text
     GV      w0, md_main_x
     mov     w1, #306
     GP      x2, md_status_buf
-    ldr     w3, =MD_RED
+    movz    w3, #20285
+    movk    w3, #217, lsl #16
     bl      md_text
     GV      w0, md_main_x
     mov     w1, #330
     GP      x2, md_str_h264_hint
-    ldr     w3, =MD_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      md_text
     b       md_video_timeline2
 md_video_timeline:
@@ -14081,7 +14240,8 @@ md_video_timeline:
     GV      w1, md_wh
     sub     w1, w1, #124
     GP      x2, aud_line_buf
-    ldr     w3, =MD_TEAL
+    movz    w3, #19034
+    movk    w3, #14, lsl #16
     bl      md_text
 md_video_timeline2:
     GV      w0, vid_nframes
@@ -14114,7 +14274,8 @@ md_draw_audioed:
     GV      w0, md_main_x
     mov     w1, #52
     GP      x2, md_file_name
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      md_text
     mov     w0, #80
     GP      x1, md_str_rate
@@ -14136,7 +14297,8 @@ md_draw_audioed:
     GV      w0, md_main_x
     mov     w1, #292
     GP      x2, md_str_audio_hint
-    ldr     w3, =MD_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      md_text
     ldp     x19, x30, [sp], #16
     ret
@@ -14156,7 +14318,8 @@ md_draw_sheet:
     GV      w2, md_ww
     sub     w2, w2, #24
     mov     w3, #26
-    ldr     w4, =MD_PANEL
+    movz    w4, #59866
+    movk    w4, #239, lsl #16
     bl      md_rect
     GV      w0, sh_sel_col
     add     w0, w0, #'A'
@@ -14186,7 +14349,8 @@ md_draw_sheet:
 2:  mov     w0, #18
     mov     w1, #53
     GP      x2, md_line_buf
-    ldr     w3, =MD_TEAL
+    movz    w3, #19034
+    movk    w3, #14, lsl #16
     bl      md_text
     GV      w0, sh_sel_col
     GV      w1, sh_sel_row
@@ -14194,7 +14358,8 @@ md_draw_sheet:
     mov     x2, x0
     mov     w0, #62
     mov     w1, #53
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      md_text
     // grelha
     GV      w19, md_ww
@@ -14214,7 +14379,8 @@ md_draw_sheet:
     strb    w2, [x3]
     strb    wzr, [x3, #1]
     mov     x2, x3
-    ldr     w3, =MD_TEAL
+    movz    w3, #19034
+    movk    w3, #14, lsl #16
     bl      md_text
     add     w21, w21, #1
     b       1b
@@ -14232,7 +14398,8 @@ sh_draw_row:
     mov     w0, #16
     add     w1, w22, #6
     add     x2, x21, #1
-    ldr     w3, =MD_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      md_dec
     mov     w23, #0                 // col
 sh_draw_col:
@@ -14251,14 +14418,16 @@ sh_draw_col:
     mov     w1, w22
     sub     w2, w19, #2
     sub     w3, w20, #2
-    ldr     w4, =MD_SEL
+    movz    w4, #57784
+    movk    w4, #255, lsl #16
     bl      md_rect
     b       2f
 1:  mov     w0, w24
     mov     w1, w22
     sub     w2, w19, #2
     sub     w3, w20, #2
-    ldr     w4, =MD_PAPER
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     bl      md_rect
 2:  // conteudo: formula -> valor; senao texto
     mov     w0, w23
@@ -14287,7 +14456,8 @@ sh_draw_col:
 3:  ldr     x2, [sp, #56]
 5:  add     w0, w24, #4
     add     w1, w22, #6
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      md_text
     add     w23, w23, #1
     b       sh_draw_col
@@ -14315,14 +14485,16 @@ md_draw_slides:
     sub     w2, w2, #80
     GV      w3, md_wh
     sub     w3, w3, #140
-    ldr     w4, =MD_PAPER
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     bl      md_rect
     mov     w0, #40
     mov     w1, #52
     GV      w2, md_ww
     sub     w2, w2, #80
     mov     w3, #10
-    ldr     w4, =MD_AMBER
+    movz    w4, #35642
+    movk    w4, #232, lsl #16
     bl      md_rect
     GV      w0, sl_cur
     bl      sl_ptr
@@ -14330,7 +14502,8 @@ md_draw_slides:
     mov     w0, #64
     mov     w1, #84
     mov     x2, x19
-    ldr     w3, =MD_TEAL
+    movz    w3, #19034
+    movk    w3, #14, lsl #16
     mov     w4, #2
     bl      md_text_s
     mov     w20, #0                 // linha
@@ -14346,7 +14519,8 @@ md_draw_slides:
     mul     w1, w20, w1
     add     w1, w1, #150
     str     x2, [sp, #32]
-    ldr     w3, =MD_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      md_text
 3:  add     w20, w20, #1
     b       1b
@@ -14890,11 +15064,12 @@ md_audioed_gain:                    // w0=percentagem
     mul     w2, w2, w19
     mov     w3, #100
     sdiv    w2, w2, w3
-    ldr     w3, =32767
+    movz    w3, #32767
     cmp     w2, w3
     b.le    2f
     mov     w2, #32767
-2:  ldr     w3, =-32768
+2:  movz    w3, #32768
+    movk    w3, #65535, lsl #16
     cmp     w2, w3
     b.ge    3f
     mov     w2, w3
@@ -15064,7 +15239,8 @@ md_video_join:
     add     x19, x19, x0
     mov     x0, x19
     GP      x1, md_file2_buf
-    ldr     w2, =8388608
+    movz    w2, #0
+    movk    w2, #128, lsl #16
     bl      fs_read_file
     cmp     w0, #0
     b.gt    2f
@@ -17066,13 +17242,16 @@ tags_id3_loop:
     b.lt    tags_id3_next
     // TIT2 / TPE1
     ldr     w0, [x24]
-    ldr     w1, =0x32544954         // "TIT2" LE
+    movz    w1, #18772         // "TIT2" LE
+    movk    w1, #12884, lsl #16
     cmp     w0, w1
     b.eq    tags_id3_title
-    ldr     w1, =0x31455054         // "TPE1"
+    movz    w1, #20564         // "TPE1"
+    movk    w1, #12613, lsl #16
     cmp     w0, w1
     b.eq    tags_id3_artist
-    ldr     w1, =0x43495041         // "APIC"
+    movz    w1, #20545         // "APIC"
+    movk    w1, #17225, lsl #16
     cmp     w0, w1
     b.eq    tags_id3_apic
     b       tags_id3_next
@@ -17123,7 +17302,8 @@ tags_id3_next:
     b       tags_id3_loop
 tags_flac:
     ldr     w0, [x19]
-    ldr     w1, =0x43614C66         // "fLaC" LE
+    movz    w1, #19558         // "fLaC" LE
+    movk    w1, #17249, lsl #16
     cmp     w0, w1
     b.ne    tags_m4a
     mov     w23, #4                 // pos dos blocos
@@ -17201,7 +17381,8 @@ tags_fc_loop:
     cmp     w21, #7
     b.lt    tags_fc_next
     ldr     w0, [x9]
-    ldr     w1, =0x4C544954         // "TITL"
+    movz    w1, #18772         // "TITL"
+    movk    w1, #19540, lsl #16
     cmp     w0, w1
     b.ne    1f
     ldrh    w0, [x9, #4]
@@ -17214,11 +17395,13 @@ tags_fc_loop:
     mov     w3, #3
     bl      md_copy_text
     b       tags_fc_next
-1:  ldr     w1, =0x49545241         // "ARTI"
+1:  movz    w1, #21057         // "ARTI"
+    movk    w1, #18772, lsl #16
     cmp     w0, w1
     b.ne    tags_fc_next
     ldr     w0, [x9, #3]
-    ldr     w1, =0x3D545349         // "IST="
+    movz    w1, #21321         // "IST="
+    movk    w1, #15700, lsl #16
     cmp     w0, w1
     b.ne    tags_fc_next
     GP      x0, md_artist_buf
@@ -17244,13 +17427,16 @@ tags_m4a_loop:
     b.gt    tags_cover
     add     x24, x19, w23, uxtw
     ldr     w0, [x24, #4]           // tipo do atomo
-    ldr     w1, =0x72766F63         // "covr"
+    movz    w1, #28515         // "covr"
+    movk    w1, #29302, lsl #16
     cmp     w0, w1
     b.eq    tags_m4a_covr
-    ldr     w1, =0x6D616EA9         // "(c)nam"
+    movz    w1, #28329         // "(c)nam"
+    movk    w1, #28001, lsl #16
     cmp     w0, w1
     b.eq    tags_m4a_title
-    ldr     w1, =0x545241A9         // "(c)ART"
+    movz    w1, #16809         // "(c)ART"
+    movk    w1, #21586, lsl #16
     cmp     w0, w1
     b.eq    tags_m4a_artist
     add     w23, w23, #4
