@@ -1,7 +1,9 @@
 .section .text,"ax",@progbits
 // ============================================================
-// net.S - Rede do Pi 3: Ethernet USB (LAN9514/SMSC95xx),
-// Wi-Fi CYW43438 (SDIO, so deteccao/esqueleto) e Bluetooth
+// net.S - Rede: Ethernet USB (LAN9514/SMSC95xx), Wi-Fi
+// FullMAC CYW43438/43455/43456 (SDIO, driver em wifi.S,
+// supplicant do anfitriao WPA2 sem idsup em wifi_wpa.S,
+// integracao na seccao 2) e Bluetooth
 // BCM43438 (HCI H4 sobre mini-UART). 100% assembly AArch64.
 //
 // NUNCA TESTADO EM HARDWARE (sem Pi fisico disponivel).
@@ -56,6 +58,12 @@
 //   bt_probe          w0=0 ok, 1 sem resposta HCI
 //   bt_status_print / cmd_bt
 //
+// Wi-Fi v0.12 (frente F): adaptador SDIO por placa, firmware
+// de /Sistema/Firmware, scan/join assincronos, um meio de
+// cada vez (net_iface_active 0/1 Ethernet/2 Wi-Fi), DHCP ou
+// estatico do Wi-Fi, auto-ligar apos login. NADA provado em
+// hardware real; constantes [HW] por confirmar na placa.
+//
 // CONFLITOS DE HARDWARE (importante):
 // - Ethernet: e um dispositivo USB atras do hub LAN9514
 //   (porta interna 1 do hub, high-speed). Partilha o canal 0
@@ -93,8 +101,17 @@
 // ============================================================
 
 .equ NET_GPIO_BASE, PERIPHERAL_BASE + 0x200000
-.equ NET_MBOX_BASE, PERIPHERAL_BASE + 0x00B880
-.equ NET_EMMC_BASE, PERIPHERAL_BASE + 0x300000
+.equ NET_MBOX_BASE, MBOX_BASE
+// Controlador SDIO do Wi-Fi por placa (docs/WIFI.md):
+// Pi 3 Arasan 0x3F300000, Pi 4 Arasan 0xFE300000 (o microSD
+// esta no EMMC2 0xFE340000), Pi 5 SDHCI BCM2712 0x1001100000
+// (cfg em +0x400; nao e RP1). Registos compativeis SDHCI.
+.if PIOS_BOARD_ASM == 5
+.equ NET_WIFI_HOST_BASE, 0x1001100000
+.else
+.equ NET_WIFI_HOST_BASE, PERIPHERAL_BASE + 0x300000
+.endif
+.equ NET_EMMC_BASE, NET_WIFI_HOST_BASE
 .equ NET_AUX_BASE,  PERIPHERAL_BASE + 0x215000
 
 // ------------------------------------------------------------
@@ -265,8 +282,12 @@ net_print_ip:
 //               ALT3=7 ALT4=3 ALT5=2
 // ------------------------------------------------------------
 
-// net_gpio_fsel: w0=pino w1=codigo de funcao
+// net_gpio_fsel: w0=pino w1=codigo de funcao (Pi 3/4;
+// Pi 5 nao tem GPFSEL no SoC: nao faz nada, ver wifi_probe)
 net_gpio_fsel:
+.if PIOS_BOARD_ASM == 5
+    ret
+.else
     ldr     x2, =NET_GPIO_BASE
     mov     w3, #10
     udiv    w4, w0, w3
@@ -283,10 +304,41 @@ net_gpio_fsel:
     orr     w7, w7, w1
     str     w7, [x2]
     ret
+.endif
 
 // net_gpio_pull: w0=pino w1=modo (0 nenhum, 1 pull-down,
-// 2 pull-up). Sequencia GPPUD/GPPUDCLK do datasheet.
+// 2 pull-up). Pi 3: sequencia GPPUD/GPPUDCLK. Pi 4
+// (BCM2711): registos GPPUPPDN0..3 (GPIO+0xE4, 2 bits/pino,
+// 0=nenhum 1=up 2=down -- up/down trocados face ao GPPUD).
+// Pi 5: GPIO do SoC e pinctrl brcmstb, nao GPFSEL/GPPUD:
+// nao escrever registos desconhecidos (estado honesto).
 net_gpio_pull:
+.if PIOS_BOARD_ASM == 5
+    ret
+.elseif PIOS_BOARD_ASM == 4
+    ldr     x2, =NET_GPIO_BASE
+    add     x2, x2, #0xE4           // GPPUPPDN0
+    lsr     w3, w0, #4              // registo = pino/16
+    add     x2, x2, w3, uxtw #2
+    and     w3, w0, #15
+    lsl     w3, w3, #1              // deslocamento 2 bits
+    // modo nosso -> GPPUPPDN: 0->0, 1(down)->2, 2(up)->1
+    cmp     w1, #1
+    b.ne    1f
+    mov     w1, #2
+    b       2f
+1:  cmp     w1, #2
+    b.ne    2f
+    mov     w1, #1
+2:  ldr     w4, [x2]
+    mov     w5, #3
+    lsl     w5, w5, w3
+    bic     w4, w4, w5
+    lsl     w1, w1, w3
+    orr     w4, w4, w1
+    str     w4, [x2]
+    ret
+.else
     ldr     x2, =NET_GPIO_BASE
     str     w1, [x2, #0x94]         // GPPUD
     mov     x3, #150
@@ -309,6 +361,7 @@ net_gpio_pull:
     str     wzr, [x2, #0x98]
     str     wzr, [x2, #0x9C]
     ret
+.endif
 
 // ------------------------------------------------------------
 // Mailbox VideoCore (property tags, canal 8), com timeouts.
@@ -1169,6 +1222,15 @@ net_init:
     mov     w0, #0                  // BMCR
     mov     w1, #0x1200             // ANENABLE | ANRESTART
     bl      smsc_mii_write
+    // Um meio de cada vez: Ethernet a ligar desliga o Wi-Fi
+    // (o ultimo a ligar ganha) e guarda o MAC Ethernet.
+    ldr     x0, =net_eth_mac
+    ldr     x1, =net_mac
+    ldr     w2, [x1]
+    str     w2, [x0]
+    ldrh    w2, [x1, #4]
+    strh    w2, [x0, #4]
+    bl      wifi_switch_to_ethernet
     // Estado IP/DHCP
     ldr     x0, =net_ready
     str     wzr, [x0]
@@ -1343,7 +1405,15 @@ net_link_ret:
 // bytes aqui (o MAC tambem faria). ZLP se o total for
 // multiplo do MPS. Devolve w0=0 ok.
 // ------------------------------------------------------------
+// net_send_frame: x0=frame Ethernet II sem FCS w1=len
+// (14..1514) -> w0=0 ok. Meio ativo decide o transporte:
+// Wi-Fi (net_iface_active=2) vai p/ wifi_send_frame, senao
+// SMSC95xx. Chamadores nao sabem o meio.
 net_send_frame:
+    ldr     x2, =net_iface_active
+    ldr     w2, [x2]
+    cmp     w2, #2
+    b.eq    wifi_send_frame
     stp     x19, x21, [sp, #-48]!
     str     x30, [sp, #32]
     mov     x19, x0
@@ -2096,9 +2166,17 @@ net_poll:
     stp     x19, x22, [sp, #-48]!
     str     x30, [sp, #32]
     mov     w19, #0                 // frames processados
+    // Wi-Fi primeiro (scan/join/EAPOL/RX/auto apos login),
+    // mesmo sem Ethernet: o DHCP do Wi-Fi nao pode ficar
+    // atras de net_dev_addr nem do interruptor da LAN.
+    bl      wifi_tick
+    ldr     x0, =net_iface_active
+    ldr     w0, [x0]
+    cmp     w0, #2
+    b.eq    net_poll_dhcp           // Wi-Fi: RX ja foi no tick
     ldr     x0, =net_dev_addr
     ldr     w0, [x0]
-    cbz     w0, net_poll_ret
+    cbz     w0, net_poll_dhcp
     bl      net_now_ms
     mov     x20, x0                 // agora (ms)
     ldr     x0, =net_next_link_check
@@ -2165,9 +2243,19 @@ net_poll_dhcp:
     ldr     x0, =net_config_dhcp
     ldr     w0, [x0]
     cbz     w0, net_poll_ret        // estatico: sem DHCP
-    ldr     x0, =net_link
+    // link do meio ativo: Ethernet net_link ou Wi-Fi ligado
+    ldr     x0, =net_iface_active
+    ldr     w0, [x0]
+    cmp     w0, #2
+    b.ne    1f
+    ldr     x0, =wifi_connected
     ldr     w0, [x0]
     cbz     w0, net_poll_ret
+    b       2f
+1:  ldr     x0, =net_link
+    ldr     w0, [x0]
+    cbz     w0, net_poll_ret
+2:
     ldr     x0, =net_dhcp_state
     ldr     w21, [x0]
     cmp     w21, #1
@@ -2488,8 +2576,8 @@ cmd_net_ret:
 // valores manuais; DHCP tardio e ignorado; gratuitous ARP
 // anuncia o IP. DNS: primario, secundario na 2a tentativa,
 // 8.8.8.8 so se ambos vazios. Voltar a DHCP limpa o IP e
-// recomeca DISCOVER no proximo net_poll. Wi-Fi sem driver
-// nao entra aqui: isto e so Ethernet LAN9514.
+// recomeca DISCOVER no proximo net_poll. O Wi-Fi entra
+// pelo mesmo caminho quando e o meio ativo (seccao 2).
 .weak net_dev_addr
 .weak net_dhcp_state
 .weak net_dhcp_retries
@@ -2579,15 +2667,36 @@ net_config_validate:
     ldp     x19, x20, [sp], #96
     ret
 
-// net_cfg_device_present -> w0=1 se Ethernet inicializado
+// Estado do meio ativo (v0.12): definido aqui, junto do
+// primeiro uso na seccao TCP, para os harnesses que extraem
+// esta seccao (test_dns/test_net_config/test_tcp_host/
+// test_ntp_tcp_multi) ligarem sem settings.S nem a cauda de
+// dados de net.S. net_iface_active: 0 nenhum, 1 Ethernet,
+// 2 Wi-Fi. wifi_connected: 1 se associado (settings.S e a
+// barra superior so leem/escrevem; a definicao vive aqui).
+.section .data,"aw",@progbits
+.align 2
+net_iface_active: .word 0
+wifi_connected:   .word 0
+.section .text,"ax",@progbits
+
+// net_cfg_device_present -> w0=1 se ha meio ativo com link
+// (Ethernet inicializado ou Wi-Fi associado); sem meio, a
+// config fica so guardada (net_config_apply devolve 2).
 net_cfg_device_present:
-    ldr     x0, =net_dev_addr
-    cbz     x0, 9f
+    ldr     x0, =net_iface_active
+    ldr     w0, [x0]
+    cmp     w0, #2
+    b.ne    1f
+    ldr     x0, =wifi_connected
     ldr     w0, [x0]
     cmp     w0, #0
     cset    w0, ne
     ret
-9:  mov     w0, #0
+1:  ldr     x0, =net_dev_addr
+    ldr     w0, [x0]
+    cmp     w0, #0
+    cset    w0, ne
     ret
 
 // net_cfg_clear_caches: ARP + DNS (rede mudou)
@@ -7586,15 +7695,24 @@ dns_cache:      .space 320          // 4 entradas x 80 bytes
 .section .text,"ax",@progbits
 
 // ============================================================
-// 2. WI-FI CYW43438 por SDIO (EMMC 0x3F300000, GPIO34-39 ALT3)
-// O que esta implementado: alimentacao WL_ON via mailbox,
-// reencaminhamento de pinos, CMD0/CMD5/CMD3/CMD7, CMD52
-// (CCCR: enable funcoes, largura 4-bit, block size), leitura
-// do CIS (vendor/device), CMD53 byte-mode e acesso ao
-// backplane (janela funcao 1) com leitura do chip ID.
-// O que NAO esta: carregamento de firmware, SDPCM/BCDC,
-// scan/associacao. Sem firmware o chip nao faz Wi-Fi; ver
-// wifi_fw_load_stub e os comentarios no fim desta seccao.
+// 2. WI-FI FullMAC por SDIO (CYW43438/43455/43456)
+// Adaptador SDIO por placa + integracao (frente F v0.12):
+//  Pi 3: Arasan 0x3F300000 GPIO34-39 ALT3, WL_ON expansor
+//        mailbox 129, microSD sai do Arasan p/ GPIO48-53
+//        ALT0 (SDHOST) e sd_ready=0 ate sd_init seguinte.
+//  Pi 4: Arasan 0xFE300000 GPIO34-39 ALT3, WL_ON mailbox
+//        129, pulls GPPUPPDN; microSD no EMMC2 nao e tocado.
+//  Pi 5: SDHCI BCM2712 0x1001100000 (cfg +0x400, forcar
+//        card-detect), WL_ON=GPIO28 do SoC via mailbox
+//        (tentativa; pinctrl brcmstb dos GPIO28/30-35 NAO
+//        esta implementado -- mapa de registos por confirmar
+//        em hardware, nao escrevemos registos desconhecidos;
+//        se o firmware nao deixar mux/WL_ON prontos, a
+//        enumeracao falha e o estado diz isso, sem fingir).
+// Driver SDPCM/BCDC/scan/join: wifi.S (ops abaixo).
+// Criptografia do anfitriao: wifi_wpa.S. Firmware oficial
+// de /Sistema/Firmware (trio .bin/.txt/.clm_blob por chip).
+// NADA provado em hardware real.
 // ============================================================
 
 // wifi_sdio_cmd: w0=indice w1=arg w2=tipo resposta (0 nenhuma,
@@ -7604,7 +7722,9 @@ dns_cache:      .space 320          // 4 entradas x 80 bytes
 // verificacao de indice do SDHCI rejeitaria-a)
 // Devolve w0=0 ok; resposta em wifi_resp.
 wifi_sdio_cmd:
-    stp     x19, x23, [sp, #-48]!
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x23, [sp, #40]
     str     x30, [sp, #32]
     mov     w19, w0
     mov     w20, w1
@@ -7656,7 +7776,9 @@ wifi_cmd_error:
     mov     w0, #0
 wifi_cmd_done:
     ldr     x30, [sp, #32]
-    ldp     x19, x23, [sp], #48
+    ldp     x21, x22, [sp, #16]
+    ldr     x23, [sp, #40]
+    ldp     x19, x20, [sp], #48
     ret
 
 // wifi_cmd52: w0=rw(1 escreve) w1=funcao w2=endereco w3=dado
@@ -7703,7 +7825,9 @@ wifi_cmd52_ret:
 // (1..512, byte mode) w5=incrementar endereco (OP code)
 // Devolve w0=0 ok. Buffer precisa de folga ate multiplo de 4.
 wifi_cmd53:
-    stp     x19, x23, [sp, #-48]!
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x23, [sp, #40]
     str     x30, [sp, #32]
     mov     w19, w0                 // rw
     mov     w20, w1                 // funcao
@@ -7803,7 +7927,9 @@ wifi_cmd53_err:
     mov     w0, #1
 wifi_cmd53_ret:
     ldr     x30, [sp, #32]
-    ldp     x19, x23, [sp], #48
+    ldp     x21, x22, [sp, #16]
+    ldr     x23, [sp, #40]
+    ldp     x19, x20, [sp], #48
     ret
 
 // wifi_bp_set_window: x0=endereco backplane; programa a janela
@@ -7885,26 +8011,34 @@ wifi_bp_write_ret:
     ret
 
 // ------------------------------------------------------------
-// wifi_route_pins: EMMC -> GPIO34-39 ALT3 (Wi-Fi); microSD
-// GPIO48-53 de volta a ALT0 (SDHOST, parado); pulls CMD/DAT
-// para cima; relogio 32.768kHz GPCLK2 no GPIO43 ALT0 (o chip
-// precisa dele p/ acordar; o firmware normalmente ja o poe,
-// repetimos a programacao conhecida: fonte OSC 19.2MHz,
-// divisor 585 + 3840/4096).
-// Marca sd_ready=0: o microSD so volta com sd_init.
+// wifi_route_pins: pinos SDIO do Wi-Fi por placa.
+// Pi 3/4: GPIO34-39 ALT3 (CLK sem pull, CMD/DAT pull-up,
+// DT sdio_pins pulls 0,2,2,2,2,2), GPCLK2 32,768 kHz no
+// GPIO43 ALT0 (LPO do chip; fonte OSC 19,2 MHz, divisor
+// 585 + 3840/4096). Pi 3: GPIO48-53 ALT0 (SDHOST/microSD)
+// + sd_ready=0. Pi 4: GPIO48-53 nao tocados (microSD no
+// EMMC2, pinos dedicados). Pi 5: mux sd2 GPIO30-35 e
+// WL_ON GPIO28 sao pinctrl brcmstb (nao implementado, ver
+// cabecalho): nao tocar em GPFSEL/RP1.
 // ------------------------------------------------------------
 wifi_route_pins:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
+.if PIOS_BOARD_ASM == 5
+    b       wifi_route_ret
+.else
+.if PIOS_BOARD_ASM == 3
     ldr     x0, =sd_ready
     str     wzr, [x0]
+.endif
     mov     w19, #34
 1:  mov     w0, w19
-    mov     w1, #7                  // ALT3 = SD1/EMMC
+    mov     w1, #7                  // ALT3 = SD1/Arasan
     bl      net_gpio_fsel
     add     w19, w19, #1
     cmp     w19, #40
     b.lt    1b
+.if PIOS_BOARD_ASM == 3
     mov     w19, #48
 1:  mov     w0, w19
     mov     w1, #4                  // ALT0 = SDHOST (microSD)
@@ -7912,6 +8046,7 @@ wifi_route_pins:
     add     w19, w19, #1
     cmp     w19, #54
     b.lt    1b
+.endif
     mov     w19, #35                // CMD+DAT pull-up
 1:  mov     w0, w19
     mov     w1, #2
@@ -7945,41 +8080,93 @@ wifi_route_pins:
     orr     w1, w1, #(1 << 4)       // ENAB
     orr     w1, w1, #1              // fonte = oscilador 19.2MHz
     str     w1, [x0]
+.endif
+wifi_route_ret:
     ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
     ret
 
-// ------------------------------------------------------------
-// wifi_probe: deteccao SDIO completa ate CIS + chip ID.
-// Devolve w0=0 detetado, 1 nao responde, 2 erro parcial
-// (respondeu ao CMD5 mas algo falhou depois).
-// ATENCAO: desliga o microSD (ver cabecalho).
-// ------------------------------------------------------------
-wifi_probe:
-    stp     x19, x21, [sp, #-48]!
-    str     x30, [sp, #32]
-    ldr     x0, =wifi_present
-    str     wzr, [x0]
-    // WL_ON: ciclo de alimentacao via expansor do firmware
-    mov     w0, #129
+// wifi_set_clock_div: w0=campo divisor (relogio =
+// base/(2*campo), campo 0 = base). No controlador do
+// Wi-Fi (nao sd_set_clock_div, que e o do cartao: no Pi 4
+// seria o EMMC2). Base: Pi 3 ~41,67 MHz; Pi 4 [HW por
+// confirmar]; Pi 5 200 MHz fixo (DT clk-emmc2).
+wifi_set_clock_div:
+    ldr     x1, =NET_WIFI_HOST_BASE
+    ldr     w2, [x1, #0x2C]         // CONTROL1/CLOCK
+    bic     w2, w2, #4              // CLK_EN off
+    str     w2, [x1, #0x2C]
+    bic     w2, w2, #0xFF00
+    bic     w2, w2, #0xC0
+    orr     w2, w2, w0, lsl #8
+    orr     w2, w2, #1              // CLK_INTLEN
+    ldr     w3, =0xE0000
+    orr     w2, w2, w3              // timeout maximo
+    str     w2, [x1, #0x2C]
+    ldr     x3, =2000000
+1:  ldr     w2, [x1, #0x2C]
+    tst     w2, #2                  // CLK_STABLE
+    b.ne    2f
+    subs    x3, x3, #1
+    b.ne    1b
+    mov     w0, #1
+    ret
+2:  orr     w2, w2, #4              // CLK_EN
+    str     w2, [x1, #0x2C]
+    mov     w0, #0
+    ret
+
+// wifi_power_cycle: WL_ON 0 -> espera -> 1 -> 150 ms.
+// Pi 3/4: expansor mailbox 129. Pi 5: GPIO28 do SoC via
+// mailbox SET_GPIO_STATE (tentativa [HW]; sem pinctrl
+// brcmstb pode nao chegar). -> w0=0 se mailbox aceitou.
+wifi_power_cycle:
+    stp     x19, x30, [sp, #-16]!
+.if PIOS_BOARD_ASM == 5
+    mov     w19, #28                // WL_ON GPIO28
+.else
+    mov     w19, #129               // WL_ON expansor
+.endif
+    mov     w0, w19
     mov     w1, #0
     bl      net_mbox_set_expander_gpio
-    str     w0, [sp, #40]           // guardar resultado mailbox
+    str     w0, [sp, #8]
     mov     x0, #20
     bl      delay_ms
-    mov     w0, #129
+    mov     w0, w19
     mov     w1, #1
     bl      net_mbox_set_expander_gpio
-    ldr     w1, [sp, #40]
-    orr     w0, w0, w1
+    ldr     w1, [sp, #8]
+    orr     w19, w0, w1
+    mov     x0, #150                // startup-delay do DT
+    bl      delay_ms
+    mov     w0, w19
+    ldp     x19, x30, [sp], #16
+    ret
+
+// ------------------------------------------------------------
+// wifi_probe: enumeracao SDIO ate CIS + chip ID (pre-
+// requisito do driver wifi.S: F1+F2 enable, 4-bit, bloco
+// 512). Devolve w0=0 detetado, 1 nao responde, 2 parcial.
+// Recusa placa detetada diferente da imagem compilada
+// (hal_board_mismatch): enderecos/pinos seriam errados.
+// ------------------------------------------------------------
+wifi_probe:
+    stp     x19, x20, [sp, #-48]!
+    str     x21, [sp, #16]
+    str     x30, [sp, #32]
+    ldr     x0, =hal_board_mismatch
+    ldr     w0, [x0]
+    cbnz    w0, wifi_probe_none
+    ldr     x0, =wifi_present
+    str     wzr, [x0]
+    bl      wifi_power_cycle
     ldr     x1, =wifi_power_ok
     cmp     w0, #0
     mov     w0, #0
     b.ne    1f
     mov     w0, #1
 1:  str     w0, [x1]
-    mov     x0, #150                // tempo de arranque do chip
-    bl      delay_ms
     bl      wifi_route_pins
     // Reset do host EMMC (como sd_init, mas p/ SDIO)
     ldr     x19, =NET_EMMC_BASE
@@ -7998,10 +8185,35 @@ wifi_probe:
     ldr     w1, =0xFFFFFFFF
     str     w1, [x19, #0x34]        // IRPT_MASK
     str     wzr, [x19, #0x38]       // IRPT_EN: polling
+.if PIOS_BOARD_ASM == 5
+    // BCM2712: forcar card-detect no bloco cfg (+0x400,
+    // SDIO_CFG_CTRL bits 31/30 TEST_EN/TEST_LEV) e esperar
+    // PRESENT_STATE CARD_PRESENT+CD_STABLE antes de ligar
+    // a alimentacao do barramento (sdhci-brcmstb cfginit).
+    ldr     x0, =(NET_WIFI_HOST_BASE + 0x400)
+    ldr     w1, [x0]
+    ldr     w2, =0xC0000000
+    orr     w1, w1, w2
+    str     w1, [x0]
+    ldr     x2, =2000000
+1:  ldr     w1, [x19, #0x24]        // PRESENT_STATE
+    ldr     w3, =0x30000            // CARD_PRESENT|CD_STABLE
+    and     w1, w1, w3
+    cmp     w1, w3
+    b.eq    2f
+    subs    x2, x2, #1
+    b.ne    1b
+    b       wifi_probe_none         // sem CD: WL_ON/mux?
+2:
+.endif
     mov     w1, #0xF00              // CONTROL0: power 3.3V, 1-bit
     str     w1, [x19, #0x28]
-    mov     w0, #64                 // ~325 kHz
-    bl      sd_set_clock_div
+.if PIOS_BOARD_ASM == 3
+    mov     w0, #64                 // ~325 kHz (base 41,67M)
+.else
+    mov     w0, #250                // <=400 kHz (base ~200M)
+.endif
+    bl      wifi_set_clock_div
     cbnz    w0, wifi_probe_partial
     mov     x0, #10
     bl      delay_ms
@@ -8058,9 +8270,15 @@ wifi_cmd5_ready:
     mov     w4, #1
     bl      wifi_sdio_cmd
     cbnz    w0, wifi_probe_partial
-    // relogio mais rapido (~20.8 MHz, conservador p/ SDIO)
-    mov     w0, #1
-    bl      sd_set_clock_div
+    // relogio de dados conservador (~20-25 MHz; PIO sem DMA)
+.if PIOS_BOARD_ASM == 3
+    mov     w0, #1                  // 41,67M/2 = ~20,8 MHz
+.elseif PIOS_BOARD_ASM == 4
+    mov     w0, #5                  // base Pi4 [HW]: ~20 MHz
+.else
+    mov     w0, #4                  // 200M/8 = 25 MHz
+.endif
+    bl      wifi_set_clock_div
     // CCCR: enable funcao 1 e 2 (registo 0x02), esperar ready
     mov     w0, #0
     mov     w1, #0
@@ -8178,14 +8396,16 @@ wifi_probe_partial:
     mov     w0, #2
 wifi_probe_ret:
     ldr     x30, [sp, #32]
-    ldp     x19, x21, [sp], #48
+    ldr     x21, [sp, #16]
+    ldp     x19, x20, [sp], #48
     ret
 
 // wifi_read_cis: w20=endereco CIS; percorre tuplos via CMD52
 // (funcao 0), guarda MANFID (0x20) em wifi_vendor/wifi_device.
 // Limite de 512 bytes lidos. Erros sao ignorados (best effort).
 wifi_read_cis:
-    stp     x19, x21, [sp, #-48]!
+    stp     x19, x20, [sp, #-48]!
+    str     x21, [sp, #16]
     str     x30, [sp, #32]
     mov     w19, #0                 // bytes percorridos
 wifi_cis_loop:
@@ -8246,105 +8466,2539 @@ wifi_cis_skip:
     b       wifi_cis_loop
 wifi_cis_done:
     ldr     x30, [sp, #32]
-    ldp     x19, x21, [sp], #48
+    ldr     x21, [sp, #16]
+    ldp     x19, x20, [sp], #48
     ret
 
 // ------------------------------------------------------------
-// wifi_fw_load_stub: o que falta p/ Wi-Fi a serio.
-// O CYW43438 nao tem firmware em ROM utilizavel: precisa de
-//   brcmfmac43430-sdio.bin  (firmware, ~400KB, proprietario)
-//   brcmfmac43430-sdio.txt  (NVRAM: calibracao da placa)
-// fornecidos pelo utilizador (ex.: de uma instalacao Linux,
-// /lib/firmware/brcm/). Nao distribuimos esses blobs.
-// Passos que faltam implementar, por ordem:
-//  1. Leitor FAT32 da particao 1 (hoje so ha PiOSFS na
-//     particao 2; alternativa: gravar os ficheiros no PiOSFS
-//     com tools/mkfs.py e le-los com fs.S).
-//  2. Parar o core ARM do chip via backplane (enumerar cores
-//     em 0x18000000+, core control/reset), escrever o .bin na
-//     RAM do chip (base 0) com CMD53 funcao 1 em blocos, e o
-//     .txt no fim da RAM com o comprimento no ultimo word.
-//  3. Libertar o reset, esperar funcao 2 pronta e o evento
-//     de firmware, negociar SDPCM (canais, sequencias) e
-//     BCDC (comandos IOCTL/IOVAR: scan, join, chaves WPA...).
-//  4. So depois: scan/associacao/DHCP sobre 802.11, reusando
-//     a pilha ARP/IP/DHCP da seccao Ethernet com outro
-//     transporte de frames.
-// Devolve w0=1 (nao implementado) e explica na consola.
+// Integracao Wi-Fi v0.12 (frente F): adaptador SDIO p/ as ops
+// do driver (wifi.S), firmware de /Sistema/Firmware, scan e
+// join assincronos (wifi_tick via net_poll/barra superior),
+// supplicant do anfitriao WPA2 sem idsup (wifi_wpa.S:
+// PMK/PTK/MIC/GTK), TX/RX na pilha IP, um meio de cada vez,
+// DHCP/estatico do Wi-Fi e auto-ligar apos login.
+//
+// Politica de seguranca por firmware (firmware/WIFI.md):
+//  43430 (Pi 3B, idsup): WPA2/misto pelo supplicant do
+//    firmware; WPA3 so com o .bin especifico da placa
+//    (extsae+mfp) -- tentativa SAE offload do firmware.
+//  43455/43456 (sem idsup, extsae+mfp): WPA2/misto com
+//    handshake de 4 vias no anfitriao (sup_wpa=0, EAPOL
+//    0x888e interceptado, chaves TK/GTK via iovar wsec_key
+//    [HW layout por confirmar]); WPA3-only: tentativa SAE
+//    offload do firmware (sup_wpa=1+sae_password) -- se o
+//    firmware exigir SAE externo (extsae) com transporte de
+//    quadros de autenticacao do anfitriao, isso ainda NAO
+//    esta implementado/provado e a ligacao falha com erro
+//    dito, nunca fingida. Misto liga como WPA2 (AKM PSK).
+// Senha: copia propria apagada apos derivar PMK/entregar ao
+// firmware; PMK/PTK apagados ao desligar/falhar. A senha
+// guardada continua cifrada (settings.S) e so decifra apos
+// login (chave da conta), logo auto-ligar e apos login.
 // ------------------------------------------------------------
-wifi_fw_load_stub:
-    stp     x29, x30, [sp, #-16]!
-    ldr     x0, =msg_wifi_fw_stub
-    bl      print_string
+
+// ---- ops do driver: cmd52/cmd53/delay/now/rx_cb ----
+wifi_op_cmd52:                      // x0=rw x1=func x2=addr
+    stp     x19, x20, [sp, #-32]!   // x3=dado x4=ptr byte
+    str     x30, [sp, #16]
+    mov     x19, x4
+    mov     w0, w0
+    mov     w1, w1
+    mov     w2, w2
+    mov     w3, w3
+    bl      wifi_cmd52
+    cbnz    w0, 1f
+    cbz     x19, 1f
+    ldr     x0, =wifi_cmd52_data
+    ldr     w0, [x0]
+    strb    w0, [x19]
+    mov     w0, #0
+1:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+wifi_op_cmd53:                      // x0=rw x1=func x2=addr
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]  // x3=buf x4=len x5=inc
+    str     x30, [sp, #48]
+    mov     w19, w0
+    mov     w20, w1
+    mov     w21, w2
+    mov     x22, x3
+    mov     x23, x4
+    mov     w24, w5
+    cbz     x23, wifi_op53_ok
+1:  mov     x4, x23
+    cmp     x4, #512
+    b.le    2f
+    mov     x4, #512                // partir em CMD53 <=512
+2:  mov     w0, w19
+    mov     w1, w20
+    mov     w2, w21
+    mov     x3, x22
+    mov     w5, w24
+    str     x4, [sp, #56]
+    bl      wifi_cmd53
+    cbnz    w0, wifi_op53_ret
+    ldr     x4, [sp, #56]
+    add     x22, x22, x4
+    sub     x23, x23, x4
+    cbz     w24, 3f
+    add     w21, w21, w4            // endereco incrementa
+3:  cbnz    x23, 1b
+wifi_op53_ok:
+    mov     w0, #0
+wifi_op53_ret:
+    ldr     x30, [sp, #48]
+    ldp     x21, x22, [sp, #16]
+    ldp     x23, x24, [sp, #32]
+    ldp     x19, x20, [sp], #64
+    ret
+
+wifi_ops_table:
+    .quad wifi_op_cmd52, wifi_op_cmd53, delay_ms, net_now_ms
+    .quad wifi_rx_cb
+
+// wifi_set_status: x0=str -> wifi_status_str (UI) copia
+wifi_set_status:
+    ldr     x1, =wifi_status_str
+    mov     x2, #0
+1:  cmp     x2, #95
+    b.ge    2f
+    ldrb    w3, [x0, x2]
+    strb    w3, [x1, x2]
+    cbz     w3, 3f
+    add     x2, x2, #1
+    b       1b
+2:  strb    wzr, [x1, x2]
+3:  ret
+
+// wifi_wipe: x0=ptr x1=len (segredos na RAM)
+wifi_wipe:
+    cbz     x1, 2f
+    mov     x2, #0
+1:  strb    wzr, [x0, x2]
+    add     x2, x2, #1
+    cmp     x2, x1
+    b.lt    1b
+2:  ret
+
+wifi_wipe_secrets:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x0, =wifi_pass_copy
+    mov     x1, #64
+    bl      wifi_wipe
+    ldr     x0, =wifi_pmk
+    mov     x1, #32
+    bl      wifi_wipe
+    ldr     x0, =wifi_ptk
+    mov     x1, #64
+    bl      wifi_wipe
+    ldr     x0, =wifi_pass_len
+    str     wzr, [x0]
+    ldr     x0, =wifi_eapol_state
+    str     wzr, [x0]
+    ldp     x19, x30, [sp], #16
+    ret
+
+// ---- firmware de /Sistema/Firmware ----
+// Conjunto (set) de 64B: +0 familia u32, +4 especifico u32,
+// +8 bin ptr, +16 bin len, +24 txt ptr, +32 txt len,
+// +40 clm ptr, +48 clm len, +56 prefixo ptr.
+wifi_fw_prefixes:
+.if PIOS_BOARD_ASM == 3
+    .word 43430, 1
+    .quad str_fw_43430_pi3
+    .word 43455, 1
+    .quad str_fw_43455_pi3p
+    .word 43430, 0
+    .quad str_fw_43430_gen
+    .word 43455, 0
+    .quad str_fw_43455_gen
+    .word 0, 0
+    .quad 0
+.elseif PIOS_BOARD_ASM == 4
+    .word 43455, 1
+    .quad str_fw_43455_pi4
+    .word 43456, 1
+    .quad str_fw_43456_pi400
+    .word 43456, 1
+    .quad str_fw_43456_cm4
+    .word 43455, 0
+    .quad str_fw_43455_gen
+    .word 43456, 0
+    .quad str_fw_43456_gen
+    .word 0, 0
+    .quad 0
+.else
+    .word 43455, 1
+    .quad str_fw_43455_pi5
+    .word 43455, 0
+    .quad str_fw_43455_gen
+    .word 0, 0
+    .quad 0
+.endif
+
+// wifi_fw_path: x0=prefixo x1=extensao -> wifi_path_buf
+wifi_fw_path:
+    ldr     x2, =wifi_path_buf
+    ldr     x3, =str_fw_dir
+    mov     x4, #0
+1:  ldrb    w5, [x3, x4]
+    cbz     w5, 2f
+    strb    w5, [x2, x4]
+    add     x4, x4, #1
+    b       1b
+2:  mov     x5, #0
+1:  ldrb    w6, [x0, x5]
+    cbz     w6, 2f
+    strb    w6, [x2, x4]
+    add     x4, x4, #1
+    add     x5, x5, #1
+    cmp     x4, #200
+    b.lt    1b
+2:  mov     x5, #0
+1:  ldrb    w6, [x1, x5]
+    strb    w6, [x2, x4]
+    cbz     w6, 2f
+    add     x4, x4, #1
+    add     x5, x5, #1
+    cmp     x4, #220
+    b.lt    1b
+    strb    wzr, [x2, x4]
+2:  ldr     x0, =wifi_path_buf
+    ret
+
+// wifi_fw_read: x0=prefixo x1=ext x2=min x3=max
+// -> x0=ptr kmalloc (ou 0) x1=len. Le via fs_stat_path
+// (tamanho dirent+256) + fs_read_at; nao trunca em silencio.
+wifi_fw_read:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    mov     x21, x2
+    mov     x22, x3
+    bl      wifi_fw_path
+    mov     x19, x0
+    ldr     x1, =wifi_dirent
+    bl      fs_stat_path
+    cbnz    w0, wifi_fw_read_fail
+    ldr     x0, =wifi_dirent
+    ldr     w1, [x0, #268]          // tipo: 0 arquivo
+    cbnz    w1, wifi_fw_read_fail
+    ldr     x20, [x0, #256]         // tamanho u64
+    cmp     x20, x21
+    b.lt    wifi_fw_read_fail
+    cmp     x20, x22
+    b.gt    wifi_fw_read_fail
+    add     x0, x20, #64            // folga CMD53 palavra
+    bl      kmalloc
+    cbz     x0, wifi_fw_read_fail
+    mov     x23, x0
+    mov     x0, x19
+    mov     x1, x23
+    mov     w2, w20
+    mov     w3, #0
+    bl      fs_read_at
+    cmp     x0, x20
+    b.ne    wifi_fw_read_free
+    mov     x0, x23
+    mov     x1, x20
+    b       wifi_fw_read_ret
+wifi_fw_read_free:
+    mov     x0, x23
+    bl      kfree
+wifi_fw_read_fail:
+    mov     x0, #0
+    mov     x1, #0
+wifi_fw_read_ret:
+    ldr     x30, [sp, #48]
+    ldp     x21, x22, [sp, #16]
+    ldp     x23, x24, [sp, #32]
+    ldp     x19, x20, [sp], #64
+    ret
+
+wifi_fw_free_sets:
+    stp     x19, x20, [sp, #-48]!
+    str     x21, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, #0                 // set i
+1:  cmp     w19, #5
+    b.ge    9f
+    mov     x0, #64
+    mul     x0, x0, x19
+    ldr     x20, =wifi_fw_sets
+    add     x20, x20, x0
+    mov     w21, #8                 // campos ptr 8,24,40
+2:  cmp     w21, #48
+    b.gt    3f
+    ldr     x0, [x20, x21]
+    cbz     x0, 4f
+    // apagar conteudo (NVRAM tem MAC; bin/clm publicos)
+    ldr     x1, [x20, x21]
+    add     x1, x1, #8
+    ldr     x1, [x20, x1]
+    str     x0, [sp, #40]
+    bl      wifi_wipe
+    ldr     x0, [sp, #40]
+    bl      kfree
+    str     xzr, [x20, x21]
+4:  add     w21, w21, #16
+    b       2b
+3:  add     w19, w19, #1
+    b       1b
+9:  ldr     x30, [sp, #32]
+    ldr     x21, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// wifi_fw_preload: carregar trios candidatos p/ RAM ANTES
+// da enumeracao SDIO (no Pi 3 ela tira o microSD do
+// Arasan; com SDHOST o cartao continua, mas pre-carregar
+// e inofensivo e necessario sem SDHOST).
+wifi_fw_preload:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    bl      wifi_fw_free_sets
+    ldr     x19, =wifi_fw_prefixes
+    mov     w20, #0                 // set i
+wifi_pre_loop:
+    ldr     w0, [x19]
+    cbz     w0, wifi_pre_done
+    cmp     w20, #5
+    b.ge    wifi_pre_done
+    mov     x0, #64
+    mul     x0, x0, x20
+    ldr     x21, =wifi_fw_sets
+    add     x21, x21, x0            // set
+    mov     x0, x21
+    mov     w1, #0
+    mov     x2, #64
+    bl      net_memset
+    ldr     w0, [x19]
+    str     w0, [x21]
+    ldr     w0, [x19, #4]
+    str     w0, [x21, #4]
+    ldr     x22, [x19, #8]          // prefixo
+    str     x22, [x21, #56]
+    // .bin 100KB..1MB
+    mov     x0, x22
+    ldr     x1, =str_fw_ext_bin
+    ldr     x2, =100000
+    ldr     x3, =1048576
+    bl      wifi_fw_read
+    str     x0, [x21, #8]
+    str     x1, [x21, #16]
+    cbz     x0, wifi_pre_next       // sem bin: set invalido
+    // .txt (NVRAM) 100..8192
+    mov     x0, x22
+    ldr     x1, =str_fw_ext_txt
+    mov     x2, #100
+    mov     x3, #8192
+    bl      wifi_fw_read
+    str     x0, [x21, #24]
+    str     x1, [x21, #32]
+    cbz     x0, wifi_pre_next
+    // .clm_blob 100..65536 (opcional mas esperado)
+    mov     x0, x22
+    ldr     x1, =str_fw_ext_clm
+    mov     x2, #100
+    mov     x3, #65536
+    bl      wifi_fw_read
+    str     x0, [x21, #40]
+    str     x1, [x21, #48]
+wifi_pre_next:
+    add     x19, x19, #16
+    add     w20, w20, #1
+    b       wifi_pre_loop
+wifi_pre_done:
+    ldr     x30, [sp, #48]
+    ldp     x21, x22, [sp, #16]
+    ldp     x23, x24, [sp, #32]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// wifi_mac_is_placeholder: x0=mac -> w0=1 se placeholder
+// conhecido da NVRAM (nunca apresentar como MAC da placa)
+wifi_mac_is_placeholder:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     x19, x0
+    ldr     x1, =wifi_mac_ph1
+    mov     x2, #6
+    mov     x0, x19
+    bl      net_mem_eq
+    cbnz    w0, 1f
+    mov     x0, x19
+    ldr     x1, =wifi_mac_ph2
+    mov     x2, #6
+    bl      net_mem_eq
+1:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// wifi_derive_mac: MAC unico da placa p/ wifi_mac.
+// 1) mailbox GET_MAC (MAC do Pi) +1 no ultimo octeto
+//    (enderecos consecutivos eth/wifi da placa);
+// 2) mailbox serial -> 02:50:69:xx:xx:xx;
+// 3) entropia local administrado (nao estavel, dito).
+wifi_derive_mac:
+    stp     x19, x20, [sp, #-48]!
+    str     x30, [sp, #32]
+    // guardar net_mac (net_mbox_get_mac escreve la)
+    ldr     x0, =wifi_tmp_mac
+    ldr     x1, =net_mac
+    ldr     w2, [x1]
+    str     w2, [x0]
+    ldrh    w2, [x1, #4]
+    strh    w2, [x0, #4]
+    bl      net_mbox_get_mac
+    cbnz    w0, wifi_mac_serial
+    ldr     x0, =net_mac
+    bl      net_mac_valid
+    cbz     w0, wifi_mac_serial
+    ldr     x0, =wifi_mac
+    ldr     x1, =net_mac
+    mov     x2, #6
+    bl      net_memcpy
+    ldr     x0, =wifi_mac
+    ldrb    w1, [x0, #5]
+    add     w1, w1, #1
+    strb    w1, [x0, #5]
+    b       wifi_mac_done
+wifi_mac_serial:
+    bl      net_mbox_get_serial     // -> w0 ok, serial em x1?
+    cbnz    w0, wifi_mac_entropy
+    ldr     x0, =wifi_serial_val
+    ldr     x19, [x0]
+    ldr     x0, =wifi_mac
+    mov     w1, #0x02
+    strb    w1, [x0]
+    mov     w1, #'P'
+    strb    w1, [x0, #1]
+    mov     w1, #'i'
+    strb    w1, [x0, #2]
+    lsr     x1, x19, #16
+    strb    w1, [x0, #3]
+    lsr     x1, x19, #8
+    strb    w1, [x0, #4]
+    strb    w19, [x0, #5]
+    b       wifi_mac_done
+wifi_mac_entropy:
+    ldr     x0, =wifi_mac
+    mov     w1, #0x02
+    strb    w1, [x0]
+    mov     w1, #'P'
+    strb    w1, [x0, #1]
+    mov     w1, #'i'
+    strb    w1, [x0, #2]
+    add     x0, x0, #3
+    mov     w1, #3
+    bl      entropy_fill
+wifi_mac_done:
+    // repor net_mac
+    ldr     x0, =net_mac
+    ldr     x1, =wifi_tmp_mac
+    ldr     w2, [x1]
+    str     w2, [x0]
+    ldrh    w2, [x1, #4]
+    strh    w2, [x0, #4]
+    ldr     x30, [sp, #32]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// net_mbox_get_serial: tag 0x00010004 -> wifi_serial_val
+net_mbox_get_serial:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x2, =net_mbox_mac_msg
+    mov     w3, #32
+    str     w3, [x2]
+    str     wzr, [x2, #4]
+    ldr     w3, =0x00010004
+    str     w3, [x2, #8]
+    mov     w3, #8
+    str     w3, [x2, #12]
+    str     wzr, [x2, #16]
+    str     wzr, [x2, #20]
+    str     wzr, [x2, #24]
+    str     wzr, [x2, #28]
+    mov     x0, x2
+    bl      net_mbox_call
+    cbnz    w0, 1f
+    ldr     x2, =net_mbox_mac_msg
+    ldr     x0, [x2, #20]
+    ldr     x1, =wifi_serial_val
+    str     x0, [x1]
+    cbz     x0, 1f
+    mov     w0, #0
+    b       2f
+1:  mov     w0, #1
+2:  ldp     x19, x30, [sp], #16
+    ret
+
+// wifi_nvram_patch_mac: x0=txt x1=len. Substituir valor de
+// macaddr=/il0macaddr= pelo wifi_mac (hex minusculo).
+wifi_nvram_patch_mac:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    mov     x19, x0
+    mov     x20, x1
+    mov     w21, #0                 // 0 macaddr, 1 il0macaddr
+wifi_nv_key:
+    cmp     w21, #2
+    b.ge    wifi_nv_done
+    ldr     x22, =str_nv_macaddr
+    cbz     w21, 1f
+    ldr     x22, =str_nv_il0macaddr
+1:  // procurar chave no inicio de linha
+    mov     x23, #0                 // pos
+wifi_nv_scan:
+    cmp     x23, x20
+    b.ge    wifi_nv_next
+    cbz     x23, 2f
+    sub     x0, x23, #1
+    ldrb    w0, [x19, x0]
+    cmp     w0, #10
+    b.ne    wifi_nv_adv
+2:  mov     x24, #0                 // k
+1:  ldrb    w0, [x22, x24]
+    cbz     w0, wifi_nv_found
+    add     x1, x23, x24
+    cmp     x1, x20
+    b.ge    wifi_nv_next
+    ldrb    w1, [x19, x1]
+    cmp     w0, w1
+    b.ne    wifi_nv_adv
+    add     x24, x24, #1
+    b       1b
+wifi_nv_adv:
+    add     x23, x23, #1
+    b       wifi_nv_scan
+wifi_nv_found:
+    add     x23, x23, x24           // pos apos '='
+    mov     w24, #0                 // octeto
+1:  cmp     w24, #6
+    b.ge    wifi_nv_next
+    add     x0, x23, #2
+    cmp     x0, x20
+    b.gt    wifi_nv_next
+    ldr     x0, =wifi_mac
+    ldrb    w0, [x0, x24]
+    lsr     w1, w0, #4
+    bl      wifi_hex_digit
+    strb    w1, [x19, x23]
+    and     w1, w0, #15
+    bl      wifi_hex_digit
+    add     x0, x23, #1
+    strb    w1, [x19, x0]
+    add     x23, x23, #2
+    cmp     w24, #5
+    b.ge    2f
+    cmp     x23, x20
+    b.ge    wifi_nv_next
+    mov     w0, #':'
+    strb    w0, [x19, x23]
+    add     x23, x23, #1
+2:  add     w24, w24, #1
+    b       1b
+wifi_nv_next:
+    add     w21, w21, #1
+    b       wifi_nv_key
+wifi_nv_done:
+    ldr     x30, [sp, #48]
+    ldp     x21, x22, [sp, #16]
+    ldp     x23, x24, [sp, #32]
+    ldp     x19, x20, [sp], #64
+    ret
+
+wifi_hex_digit:                     // w1=nibble -> w1=hex
+    cmp     w1, #10
+    b.lt    1f
+    add     w1, w1, #('a' - 10)
+    ret
+1:  add     w1, w1, #'0'
+    ret
+
+// wifi_ensure_driver -> w0=0 driver pronto (firmware
+// carregado, MAC unico, pais PT, up), 1 erro (status dito).
+// Bloqueante na primeira vez (upload firmware); depois
+// devolve logo. Chamado de scan/ligar/auto/shell.
+wifi_ensure_driver:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    ldr     x0, =wifi_driver_present
+    ldr     w0, [x0]
+    cbnz    w0, wifi_ensure_ok
+    ldr     x0, =hal_board_mismatch
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    ldr     x0, =str_wifi_err_board
+    bl      wifi_set_status
     mov     w0, #1
-    ldp     x29, x30, [sp], #16
+    b       wifi_ensure_ret
+1:  ldr     x0, =str_wifi_loading
+    bl      wifi_set_status
+    bl      wifi_fw_preload
+    // sem nenhum trio .bin+.txt: nao tocar no hardware
+    mov     w19, #0
+1:  cmp     w19, #5
+    b.ge    2f
+    mov     x0, #64
+    mul     x0, x0, x19
+    ldr     x1, =wifi_fw_sets
+    add     x1, x1, x0
+    ldr     x0, [x1, #8]
+    cbz     x0, 3f
+    ldr     x0, [x1, #24]
+    cbnz    x0, 4f
+3:  add     w19, w19, #1
+    b       1b
+2:  ldr     x0, =str_wifi_err_fw
+    bl      wifi_set_status
+    bl      wifi_fw_free_sets
+    mov     w0, #1
+    b       wifi_ensure_ret
+4:  bl      wifi_probe
+    cbz     w0, 1f
+    ldr     x0, =str_wifi_err_probe
+    bl      wifi_set_status
+    bl      wifi_fw_free_sets
+    mov     w0, #1
+    b       wifi_ensure_ret
+1:  bl      wifi_drv_clear
+    ldr     x0, =wifi_ops_table
+    bl      wifi_drv_set_ops
+    bl      wifi_drv_probe_chip
+    cbz     w0, 1f
+    ldr     x0, =str_wifi_err_chip
+    bl      wifi_set_status
+    bl      wifi_fw_free_sets
+    mov     w0, #1
+    b       wifi_ensure_ret
+1:  // escolher trio pela familia do chip (especifico 1o)
+    ldr     x0, =wifi_drv_chip_family
+    ldr     w19, [x0]               // familia
+    mov     x20, #0                 // set escolhido
+    mov     w21, #0
+1:  cmp     w21, #5
+    b.ge    2f
+    mov     x0, #64
+    mul     x0, x0, x21
+    ldr     x22, =wifi_fw_sets
+    add     x22, x22, x0
+    ldr     w0, [x22]
+    cmp     w0, w19
+    b.ne    3f
+    ldr     x0, [x22, #8]
+    cbz     x0, 3f
+    ldr     x0, [x22, #24]
+    cbz     x0, 3f
+    mov     x20, x22
+    b       2f
+3:  add     w21, w21, #1
+    b       1b
+2:  cbnz    x20, 1f
+    ldr     x0, =str_wifi_err_fw
+    bl      wifi_set_status
+    bl      wifi_fw_free_sets
+    mov     w0, #1
+    b       wifi_ensure_ret
+1:  ldr     w0, [x20, #4]
+    ldr     x1, =wifi_fw_specific
+    str     w0, [x1]
+    // idsup/extsae conforme firmware/WIFI.md
+    ldr     w0, =43430
+    cmp     w19, w0
+    b.ne    2f
+    mov     w0, #1                  // 43430 tem idsup
+    ldr     x1, =wifi_fw_idsup
+    str     w0, [x1]
+    ldr     x0, =wifi_fw_specific
+    ldr     w0, [x0]
+    ldr     x1, =wifi_fw_extsae     // extsae so no especifico
+    str     w0, [x1]
+    b       3f
+2:  ldr     x1, =wifi_fw_idsup      // 43455/43456 sem idsup
+    str     wzr, [x1]
+    mov     w0, #1                  // extsae+mfp
+    ldr     x1, =wifi_fw_extsae
+    str     w0, [x1]
+3:  bl      wifi_derive_mac
+    ldr     x0, [x20, #24]
+    ldr     x1, [x20, #32]
+    bl      wifi_nvram_patch_mac
+    ldr     x0, [x20, #8]
+    ldr     x1, [x20, #16]
+    ldr     x2, [x20, #24]
+    ldr     x3, [x20, #32]
+    ldr     x4, [x20, #40]
+    ldr     x5, [x20, #48]
+    bl      wifi_drv_load_firmware
+    mov     w21, w0
+    bl      wifi_fw_free_sets
+    cbz     w21, 1f
+    ldr     x0, =wifi_last_err_code
+    str     w21, [x0]
+    ldr     x0, =str_wifi_err_fwload
+    bl      wifi_set_status
+    mov     w0, #1
+    b       wifi_ensure_ret
+1:  // pais PT (regulatorio/CLM); erro dito mas nao fatal
+    ldr     x0, =str_wifi_country
+    bl      wifi_drv_set_country
+    // MAC unico (nunca placeholder da NVRAM)
+    ldr     x0, =wifi_mac
+    bl      wifi_drv_set_mac
+    cbz     w0, 1f
+    ldr     x0, =wifi_drv_mac
+    bl      wifi_mac_is_placeholder
+    cbz     w0, 1f
+    ldr     x0, =str_wifi_err_mac
+    bl      wifi_set_status
+    mov     w0, #1
+    b       wifi_ensure_ret
+1:  bl      wifi_drv_up
+    cbz     w0, 1f
+    ldr     x0, =str_wifi_err_up
+    bl      wifi_set_status
+    mov     w0, #1
+    b       wifi_ensure_ret
+1:  mov     w0, #1
+    ldr     x1, =wifi_driver_present
+    str     w0, [x1]
+    ldr     x1, =wifi_state_int
+    str     w0, [x1]                // pronto
+    ldr     x0, =str_wifi_ready
+    bl      wifi_set_status
+wifi_ensure_ok:
+    mov     w0, #0
+wifi_ensure_ret:
+    ldr     x30, [sp, #48]
+    ldp     x21, x22, [sp, #16]
+    ldp     x23, x24, [sp, #32]
+    ldp     x19, x20, [sp], #64
     ret
 
+// ---- scan assincrono ----
+// wifi_scan_request -> w0=0 arrancou (resultados chegam
+// via wifi_tick p/ as tabelas wifi_scan_*), 1 erro.
+wifi_scan_request:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    bl      wifi_ensure_driver
+    cbnz    w0, wifi_scan_req_ret
+    ldr     x0, =wifi_state_int
+    ldr     w0, [x0]
+    cmp     w0, #2
+    b.eq    wifi_scan_req_ok        // ja a procurar
+    cmp     w0, #3
+    b.eq    wifi_scan_req_busy
+    cmp     w0, #4
+    b.eq    wifi_scan_req_busy
+    bl      wifi_drv_up
+    cbnz    w0, wifi_scan_req_err
+    ldr     x0, =wifi_drv_scan_count
+    str     wzr, [x0]
+    ldr     x0, =wifi_scan_done
+    str     wzr, [x0]
+    // escan params (mesmo layout do wifi_drv_scan [HW])
+    ldr     x19, =wifi_escan_req
+    mov     x0, x19
+    mov     w1, #0
+    mov     x2, #80
+    bl      net_memset
+    mov     w1, #1
+    str     w1, [x19]               // version
+    strh    w1, [x19, #4]           // action START
+    ldr     x0, =wifi_scan_sync
+    ldr     w1, [x0]
+    add     w1, w1, #1
+    str     w1, [x0]
+    strh    w1, [x19, #6]           // sync_id
+    mov     w1, #0xFF
+    mov     x2, #44
+1:  strb    w1, [x19, x2]
+    add     x2, x2, #1
+    cmp     x2, #50
+    b.lt    1b
+    mov     w1, #2
+    strb    w1, [x19, #50]          // bss_type any
+    mov     w1, #-1
+    str     w1, [x19, #52]
+    str     w1, [x19, #56]
+    str     w1, [x19, #60]
+    str     w1, [x19, #64]
+    mov     w0, #4                  // estado driver scanning
+    ldr     x1, =wifi_drv_state
+    str     w0, [x1]
+    ldr     x0, =str_iovar_escan
+    mov     x1, x19
+    mov     x2, #80
+    mov     x3, #2000
+    bl      wifi_drv_iovar_set
+    cbz     w0, 1f
+    mov     w0, #3
+    ldr     x1, =wifi_drv_state
+    str     w0, [x1]
+    b       wifi_scan_req_err
+1:  bl      net_now_ms
+    ldr     x1, =12000
+    add     x0, x0, x1
+    ldr     x1, =wifi_scan_deadline
+    str     x0, [x1]
+    mov     w0, #2
+    ldr     x1, =wifi_state_int
+    str     w0, [x1]
+    ldr     x0, =str_wifi_scanning
+    bl      wifi_set_status
+wifi_scan_req_ok:
+    mov     w0, #0
+    b       wifi_scan_req_ret
+wifi_scan_req_busy:
+    ldr     x0, =str_wifi_busy
+    bl      wifi_set_status
+    mov     w0, #1
+    b       wifi_scan_req_ret
+wifi_scan_req_err:
+    ldr     x0, =str_wifi_err_scan
+    bl      wifi_set_status
+    mov     w0, #1
+wifi_scan_req_ret:
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// wifi_scan_fill_tables: driver results -> tabelas UI
+// (nome/sinal%/segura + BSSID/canal/auth), ordenado por
+// sinal, sem SSID oculto. Publica wifi_scan_n no fim.
+wifi_scan_fill_tables:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    str     x30, [sp, #64]
+    ldr     x0, =wifi_drv_scan_count
+    ldr     w19, [x0]               // n driver
+    cmp     w19, #32
+    b.le    1f
+    mov     w19, #32
+1:  // bubble sort por RSSI desc (entradas 64B)
+    mov     w20, #0                 // i
+wifi_sort_i:
+    cmp     w20, w19
+    b.ge    wifi_sort_done
+    mov     w21, #0                 // j
+wifi_sort_j:
+    add     w0, w21, #1
+    cmp     w0, w19
+    b.ge    wifi_sort_next
+    mov     x0, #64
+    mul     x0, x0, x21
+    ldr     x22, =wifi_drv_scan_results
+    add     x22, x22, x0            // a
+    add     x23, x22, #64           // b
+    ldrsh   w0, [x22, #40]
+    ldrsh   w1, [x23, #40]
+    cmp     w0, w1
+    b.ge    wifi_sort_no_swap
+    mov     x0, x22
+    ldr     x1, =wifi_scan_tmp
+    mov     x2, #64
+    bl      net_memcpy2             // tmp=a (dst,src) ver abaixo
+    mov     x0, x23
+    mov     x1, x22
+    mov     x2, #64
+    bl      net_memcpy2
+    ldr     x0, =wifi_scan_tmp
+    mov     x1, x23
+    mov     x2, #64
+    bl      net_memcpy2
+wifi_sort_no_swap:
+    add     w21, w21, #1
+    b       wifi_sort_j
+wifi_sort_next:
+    add     w20, w20, #1
+    b       wifi_sort_i
+wifi_sort_done:
+    mov     w20, #0                 // lidos
+    mov     w21, #0                 // escritos UI
+wifi_fill_loop:
+    cmp     w20, w19
+    b.ge    wifi_fill_done
+    mov     x0, #64
+    mul     x0, x0, x20
+    ldr     x22, =wifi_drv_scan_results
+    add     x22, x22, x0
+    ldrb    w0, [x22]
+    cbz     w0, wifi_fill_next      // SSID oculto: saltar
+    // nome 33B
+    mov     w0, #33
+    mul     w0, w0, w21
+    ldr     x1, =wifi_scan_names
+    add     x0, x1, w0, uxtw
+    mov     x1, x22
+    mov     x2, #33
+    bl      net_memcpy
+    // sinal %: clamp(2*(rssi+100),0,100)
+    ldrsh   w0, [x22, #40]
+    add     w0, w0, #100
+    lsl     w0, w0, #1
+    cmp     w0, #0
+    b.ge    1f
+    mov     w0, #0
+1:  cmp     w0, #100
+    b.le    1f
+    mov     w0, #100
+1:  ldr     x1, =wifi_scan_signal
+    strb    w0, [x1, x21]
+    // auth/secure
+    ldrb    w0, [x22, #39]
+    ldr     x1, =wifi_scan_auth
+    strb    w0, [x1, x21]
+    cmp     w0, #0
+    cset    w0, ne
+    ldr     x1, =wifi_scan_secure
+    strb    w0, [x1, x21]
+    // BSSID 6B
+    mov     w0, #6
+    mul     w0, w0, w21
+    ldr     x1, =wifi_scan_bssid
+    add     x0, x1, w0, uxtw
+    add     x1, x22, #33
+    mov     x2, #6
+    bl      net_memcpy
+    // canal: chanspec bits baixos [HW encoding]
+    ldrh    w0, [x22, #42]
+    and     w0, w0, #0xFF
+    ldr     x1, =wifi_scan_chan
+    strb    w0, [x1, x21]
+    // akm/cipher masks p/ join
+    ldr     w0, [x22, #48]
+    ldr     x1, =wifi_scan_akm
+    str     w0, [x1, x21, lsl #2]
+    ldr     w0, [x22, #52]
+    ldr     x1, =wifi_scan_cipher
+    str     w0, [x1, x21, lsl #2]
+    add     w21, w21, #1
+wifi_fill_next:
+    add     w20, w20, #1
+    b       wifi_fill_loop
+wifi_fill_done:
+    ldr     x0, =wifi_scan_n
+    str     w21, [x0]
+    ldr     x0, =wifi_list_first
+    str     wzr, [x0]
+    mov     w0, w21
+    ldr     x30, [sp, #64]
+    ldp     x21, x22, [sp, #16]
+    ldp     x23, x24, [sp, #32]
+    ldp     x25, x26, [sp, #48]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// net_memcpy2: x0=src x1=dst x2=len (ordem p/ sort acima)
+net_memcpy2:
+    mov     x3, x0
+    mov     x0, x1
+    mov     x1, x3
+    b       net_memcpy
+
+// ---- join assincrono ----
+// wifi_iovar_int: x0=nome w1=valor -> w0 erro driver
+wifi_iovar_int:
+    stp     x19, x30, [sp, #-32]!
+    str     w1, [sp, #16]
+    add     x1, sp, #16
+    mov     x2, #4
+    mov     x3, #2000
+    bl      wifi_drv_iovar_set
+    ldp     x19, x30, [sp], #32
+    ret
+
+// wifi_connect_request: x0=ssid x1=senha(ou 0) w2=auth
+// (WIFI_SEC_*) x3=bssid(ou 0) w4=canal x5=akm_mask
+// w6=cipher_mask -> w0=0 a ligar (wifi_tick conclui),
+// 1 erro imediato (status dito). Copia ssid/senha; a
+// copia da senha e apagada apos PMK/entrega ao firmware.
+wifi_connect_request:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    str     x30, [sp, #64]
+    mov     x19, x0
+    mov     x20, x1
+    mov     w21, w2
+    mov     x22, x3
+    mov     w23, w4
+    mov     w24, w5
+    mov     w25, w6
+    cbz     x19, wifi_conn_einval
+    cmp     w21, #1
+    b.eq    wifi_conn_esec          // WEP nao suportado
+    cmp     w21, #5
+    b.ge    wifi_conn_esec          // enterprise/outro
+    bl      wifi_ensure_driver
+    cbnz    w0, wifi_conn_ret1
+    // ssid 1..32
+    mov     x0, x19
+    bl      net_strlen
+    cbz     w0, wifi_conn_einval
+    cmp     w0, #32
+    b.gt    wifi_conn_einval
+    str     w0, [sp, #72]           // ssid len
+    ldr     x0, =wifi_target_ssid
+    mov     w1, #0
+    mov     x2, #40
+    bl      net_memset
+    ldr     x0, =wifi_target_ssid
+    mov     x1, x19
+    ldr     w2, [sp, #72]
+    bl      net_memcpy
+    ldr     x0, =wifi_target_auth
+    str     w21, [x0]
+    ldr     x0, =wifi_target_chan
+    str     w23, [x0]
+    ldr     x0, =wifi_target_akm_mask
+    str     w24, [x0]
+    ldr     x0, =wifi_target_cipher_mask
+    str     w25, [x0]
+    ldr     x0, =wifi_target_bssid
+    mov     w1, #0
+    mov     x2, #8
+    bl      net_memset
+    cbz     x22, 1f
+    ldr     x0, =wifi_target_bssid
+    mov     x1, x22
+    mov     x2, #6
+    bl      net_memcpy
+1:  // senha
+    bl      wifi_wipe_secrets
+    cmp     w21, #0
+    b.eq    wifi_conn_start         // aberta: sem senha
+    cbz     x20, wifi_conn_esec
+    mov     x0, x20
+    bl      net_strlen
+    cmp     w0, #8
+    b.lt    wifi_conn_esec
+    cmp     w0, #63
+    b.gt    wifi_conn_esec
+    ldr     x1, =wifi_pass_len
+    str     w0, [x1]
+    ldr     x1, =wifi_pass_copy
+    mov     x2, x0
+    mov     x0, x1
+    mov     x1, x20
+    bl      net_memcpy
+wifi_conn_start:
+    ldr     x0, =wifi_user_off
+    str     wzr, [x0]
+    // desligar ligacao anterior (se houver)
+    ldr     x0, =wifi_connected
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    bl      wifi_link_down_local
+1:  ldr     x0, =wifi_drv_link
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    bl      wifi_drv_disconnect
+1:  bl      wifi_drv_up
+    cbnz    w0, wifi_conn_err
+    // modo: 0 aberta, 1 supplicant firmware, 2 anfitriao
+    mov     w26, #0
+    cmp     w21, #0
+    b.eq    wifi_conn_iovars
+    cmp     w21, #3
+    b.eq    wifi_conn_wpa3
+    // WPA2/misto
+    ldr     x0, =wifi_fw_idsup
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    mov     w26, #1                 // idsup: firmware
+    b       wifi_conn_iovars
+1:  mov     w26, #2                 // sem idsup: anfitriao
+    b       wifi_conn_iovars
+wifi_conn_wpa3:
+    ldr     x0, =wifi_fw_extsae
+    ldr     w0, [x0]
+    cbz     w0, wifi_conn_noextsae
+    mov     w26, #1                 // SAE offload (tentativa)
+wifi_conn_iovars:
+    ldr     x0, =wifi_join_mode
+    str     w26, [x0]
+    ldr     x0, =str_iovar_infra
+    mov     w1, #1
+    bl      wifi_iovar_int
+    cbnz    w0, wifi_conn_err
+    ldr     x0, =str_iovar_auth
+    mov     w1, #0
+    bl      wifi_iovar_int
+    cbnz    w0, wifi_conn_err
+    // wsec / wpa_auth / sup_wpa / mfp
+    mov     w19, #0                 // wsec
+    mov     w20, #0                 // wpa_auth
+    cmp     w21, #0
+    b.eq    1f
+    mov     w19, #4                 // AES/CCMP
+    cmp     w21, #3
+    b.ne    2f
+    ldr     w20, =0x40000           // SAE
+    b       1f
+2:  mov     w20, #0x80              // WPA2-PSK (misto idem)
+1:  ldr     x0, =str_iovar_wsec
+    mov     w1, w19
+    bl      wifi_iovar_int
+    cbnz    w0, wifi_conn_err
+    ldr     x0, =str_iovar_wpa_auth
+    mov     w1, w20
+    bl      wifi_iovar_int
+    cbnz    w0, wifi_conn_err
+    ldr     x0, =str_iovar_sup_wpa
+    cmp     w26, #1
+    mov     w1, #0
+    b.ne    1f
+    mov     w1, #1
+1:  bl      wifi_iovar_int
+    cbnz    w0, wifi_conn_err
+    ldr     x0, =str_iovar_mfp
+    mov     w1, #0
+    cmp     w21, #3
+    b.ne    1f
+    mov     w1, #2                  // PMF obrigatorio WPA3
+    b       2f
+1:  cmp     w21, #4
+    b.ne    2f
+    mov     w1, #1                  // misto: PMF opcional
+2:  bl      wifi_iovar_int
+    cbnz    w0, wifi_conn_err
+    // credencial conforme modo
+    cmp     w26, #2
+    b.eq    wifi_conn_host_pmk
+    cmp     w26, #1
+    b.ne    wifi_conn_ssid
+    cmp     w21, #3
+    b.eq    wifi_conn_sae_pass
+    // wsec_pmk passphrase (idsup WPA2/misto)
+    ldr     x19, =wifi_cred_buf
+    mov     x0, x19
+    mov     w1, #0
+    mov     x2, #68
+    bl      net_memset
+    ldr     x0, =wifi_pass_len
+    ldr     w0, [x0]
+    strh    w0, [x19]
+    mov     w0, #1
+    strh    w0, [x19, #2]           // flags passphrase [HW]
+    add     x0, x19, #4
+    ldr     x1, =wifi_pass_copy
+    ldr     x2, =wifi_pass_len
+    ldr     w2, [x2]
+    bl      net_memcpy
+    ldr     x0, =str_iovar_wsec_pmk
+    mov     x1, x19
+    mov     x2, #68
+    mov     x3, #2000
+    bl      wifi_drv_iovar_set
+    mov     w19, w0
+    ldr     x0, =wifi_cred_buf
+    mov     x1, #68
+    bl      wifi_wipe
+    cbnz    w19, wifi_conn_err
+    cmp     w21, #4
+    b.ne    wifi_conn_ssid
+wifi_conn_sae_pass:
+    // sae_password (WPA3 offload / misto idsup)
+    ldr     x0, =str_iovar_sae_password
+    ldr     x1, =wifi_pass_copy
+    ldr     x2, =wifi_pass_len
+    ldr     w2, [x2]
+    mov     x3, #2000
+    bl      wifi_drv_iovar_set
+    cbnz    w0, wifi_conn_err
+    b       wifi_conn_ssid
+wifi_conn_host_pmk:
+    // PMK no anfitriao (wifi_wpa.S), senha apagada ja a seguir
+    ldr     x0, =wifi_pass_copy
+    ldr     x1, =wifi_pass_len
+    ldr     w1, [x1]
+    ldr     x2, =wifi_target_ssid
+    ldr     w3, [sp, #72]
+    ldr     x4, =wifi_pmk
+    bl      wifi_wpa2_pmk
+    cbnz    w0, wifi_conn_err
+    // AKM/cifra p/ EAPOL a partir do scan
+    mov     w0, #2                  // PSK
+    tst     w24, #(1 << 2)
+    b.ne    1f
+    tst     w24, #(1 << 6)
+    b.eq    1f
+    mov     w0, #6                  // PSK-SHA256
+1:  ldr     x1, =wifi_akm
+    str     w0, [x1]
+    mov     w0, #4                  // CCMP
+    tst     w25, #(1 << 4)
+    b.ne    1f
+    tst     w25, #(1 << 8)
+    b.eq    2f
+    mov     w0, #8                  // GCMP-128
+    b       1f
+2:  cbz     w25, 1f                 // sem info: assumir CCMP
+    b       wifi_conn_cipher
+1:  ldr     x1, =wifi_cipher_type
+    str     w0, [x1]
+    mov     w0, #1
+    ldr     x1, =wifi_eapol_state
+    str     w0, [x1]                // a espera da msg 1
+wifi_conn_ssid:
+    // apagar copia da senha (PMK/credencial ja entregues)
+    ldr     x0, =wifi_pass_copy
+    mov     x1, #64
+    bl      wifi_wipe
+    ldr     x0, =wifi_pass_len
+    str     wzr, [x0]
+    // WLC_SET_SSID {len u32, ssid[32]}
+    ldr     x19, =wifi_cred_buf
+    mov     x0, x19
+    mov     w1, #0
+    mov     x2, #36
+    bl      net_memset
+    ldr     w0, [sp, #72]
+    str     w0, [x19]
+    add     x0, x19, #4
+    ldr     x1, =wifi_target_ssid
+    ldr     w2, [sp, #72]
+    bl      net_memcpy
+    ldr     x0, =wifi_join_result
+    str     wzr, [x0]
+    mov     w0, #5                  // driver JOIN (eventos)
+    ldr     x1, =wifi_drv_state
+    str     w0, [x1]
+    mov     w0, #26                 // WLC_SET_SSID
+    mov     x1, #1
+    mov     x2, x19
+    mov     x3, #36
+    mov     x4, #2000
+    mov     x5, #0
+    bl      wifi_drv_ioctl
+    cbz     w0, 1f
+    mov     w0, #3
+    ldr     x1, =wifi_drv_state
+    str     w0, [x1]
+    b       wifi_conn_err
+1:  bl      net_now_ms
+    ldr     x1, =20000
+    add     x0, x0, x1
+    ldr     x1, =wifi_join_deadline
+    str     x0, [x1]
+    mov     w0, #3
+    ldr     x1, =wifi_state_int
+    str     w0, [x1]                // a ligar
+    ldr     x0, =str_wifi_joining
+    bl      wifi_set_status
+    mov     w0, #0
+    b       wifi_conn_ret
+wifi_conn_noextsae:
+    ldr     x0, =str_wifi_err_wpa3fw
+    bl      wifi_set_status
+    b       wifi_conn_fail_wipe
+wifi_conn_cipher:
+    ldr     x0, =str_wifi_err_cipher
+    bl      wifi_set_status
+    b       wifi_conn_fail_wipe
+wifi_conn_esec:
+    ldr     x0, =str_wifi_err_sec
+    bl      wifi_set_status
+    b       wifi_conn_fail_wipe
+wifi_conn_einval:
+    ldr     x0, =str_wifi_err_ssid
+    bl      wifi_set_status
+    b       wifi_conn_fail_wipe
+wifi_conn_err:
+    ldr     x0, =str_wifi_err_join
+    bl      wifi_set_status
+wifi_conn_fail_wipe:
+    bl      wifi_wipe_secrets
+wifi_conn_ret1:
+    mov     w0, #1
+wifi_conn_ret:
+    ldr     x30, [sp, #64]
+    ldp     x21, x22, [sp, #16]
+    ldp     x23, x24, [sp, #32]
+    ldp     x25, x26, [sp, #48]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// net_strlen: x0=str -> w0 (teto 256)
+net_strlen:
+    mov     w1, #0
+1:  cmp     w1, #256
+    b.ge    2f
+    ldrb    w2, [x0, x1]
+    cbz     w2, 2f
+    add     w1, w1, #1
+    b       1b
+2:  mov     w0, w1
+    ret
+
+// ---- EAPOL do anfitriao (WPA2 sem idsup) ----
+// wifi_install_key: w0=index x1=chave w2=len w3=algo
+// iovar wsec_key, struct wl_wsec_key 72B [HW layout].
+wifi_install_key:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, w0
+    mov     x20, x1
+    mov     w21, w2
+    mov     w22, w3
+    ldr     x0, =wifi_key_buf
+    mov     w1, #0
+    mov     x2, #72
+    bl      net_memset
+    ldr     x0, =wifi_key_buf
+    str     w19, [x0]
+    str     w21, [x0, #4]
+    add     x0, x0, #8
+    mov     x1, x20
+    mov     x2, x21
+    bl      net_memcpy
+    ldr     x0, =wifi_key_buf
+    str     w22, [x0, #48]          // algo
+    cmp     w19, #0
+    b.eq    1f
+    mov     w1, #2                  // primaria (grupo) [HW]
+    str     w1, [x0, #52]
+1:  add     x0, x0, #64             // ea = BSSID
+    ldr     x1, =wifi_target_bssid
+    mov     x2, #6
+    bl      net_memcpy
+    ldr     x0, =str_iovar_wsec_key
+    ldr     x1, =wifi_key_buf
+    mov     x2, #72
+    mov     x3, #2000
+    bl      wifi_drv_iovar_set
+    mov     w19, w0
+    ldr     x0, =wifi_key_buf
+    mov     x1, #72
+    bl      wifi_wipe
+    mov     w0, w19
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// wifi_eapol_send: frame em wifi_eapol_buf, w0=len total
+wifi_eapol_send:
+    mov     x1, x0
+    ldr     x0, =wifi_eapol_buf
+    b       wifi_drv_tx
+
+// wifi_eapol_handle: x0=frame x1=len (ethertype 0x888e)
+wifi_eapol_handle:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    stp     x25, x26, [sp, #48]
+    str     x30, [sp, #64]
+    mov     x19, x0
+    mov     w20, w1
+    cmp     w20, #(14 + 99)
+    b.lt    wifi_eapol_ret
+    ldrb    w0, [x19, #15]          // tipo EAPOL
+    cmp     w0, #3                  // Key
+    b.ne    wifi_eapol_ret
+    add     x21, x19, #14           // EAPOL
+    ldrb    w0, [x21, #5]
+    lsl     w22, w0, #8
+    ldrb    w0, [x21, #6]
+    orr     w22, w22, w0            // key info BE
+    ldr     x0, =wifi_eapol_state
+    ldr     w0, [x0]
+    cmp     w0, #9
+    b.eq    wifi_eapol_unexpected
+    tst     w22, #(1 << 7)          // ACK?
+    b.ne    wifi_eapol_ack
+    b       wifi_eapol_ret          // msg2/4 nao sao p/ nos
+wifi_eapol_unexpected:
+    // EAPOL sem PMK (WPA3 offload nao fez handshake):
+    // falhar dito em vez de fingir ligado.
+    ldr     x0, =str_wifi_err_extsae
+    bl      wifi_set_status
+    bl      wifi_join_fail
+    b       wifi_eapol_ret
+wifi_eapol_ack:
+    tst     w22, #(1 << 8)          // MIC?
+    b.eq    wifi_eapol_msg1
+    b       wifi_eapol_msg3
+wifi_eapol_msg1:
+    ldr     x0, =wifi_eapol_state
+    ldr     w0, [x0]
+    cmp     w0, #1
+    b.ne    wifi_eapol_ret
+    // AA = src; guardar BSSID se ainda nao tinhamos
+    ldr     x0, =wifi_target_bssid
+    add     x1, x19, #6
+    mov     x2, #6
+    bl      net_memcpy
+    add     x0, x21, #17
+    ldr     x1, =wifi_anonce
+    mov     x2, #32
+    bl      net_memcpy2
+    add     x0, x21, #9
+    ldr     x1, =wifi_replay
+    mov     x2, #8
+    bl      net_memcpy2
+    ldr     x0, =wifi_snonce
+    mov     w1, #32
+    bl      entropy_fill
+    // PTK
+    ldr     x0, =wifi_akm
+    ldr     w0, [x0]
+    bl      wifi_wpa_akm_info       // w0 descver w1 kdf w2 mic
+    cmp     w0, #0
+    b.lt    wifi_eapol_fail
+    ldr     x1, =wifi_desc_ver
+    str     w0, [x1]
+    ldr     x0, =wifi_pmk
+    ldr     x1, =wifi_target_bssid
+    ldr     x2, =wifi_mac
+    ldr     x3, =wifi_anonce
+    ldr     x4, =wifi_snonce
+    ldr     x5, =wifi_ptk
+    mov     x6, #48                 // KCK|KEK|TK 16+16+16
+    ldr     x7, =wifi_akm
+    ldr     w7, [x7]
+    bl      wifi_wpa_ptk_akm
+    cbnz    w0, wifi_eapol_fail
+    // construir msg2 em wifi_eapol_buf
+    ldr     x23, =wifi_eapol_buf
+    mov     x0, x23
+    mov     w1, #0
+    mov     x2, #256
+    bl      net_memset
+    mov     x0, x23
+    ldr     x1, =wifi_target_bssid
+    mov     x2, #6
+    bl      net_memcpy              // dst = AP
+    add     x0, x23, #6
+    ldr     x1, =wifi_mac
+    mov     x2, #6
+    bl      net_memcpy              // src = nos
+    mov     w0, #0x88
+    strb    w0, [x23, #12]
+    mov     w0, #0x8E
+    strb    w0, [x23, #13]
+    add     x24, x23, #14           // EAPOL
+    mov     w0, #2
+    strb    w0, [x24]               // versao
+    mov     w0, #3
+    strb    w0, [x24, #1]           // Key
+    // comprimento EAPOL: 95 + keydata(RSN IE 22) = 117
+    mov     w0, #0
+    strb    w0, [x24, #2]
+    mov     w0, #117
+    strb    w0, [x24, #3]
+    mov     w0, #2
+    strb    w0, [x24, #4]           // descritor RSN
+    // key info: descver | pairwise(1<<3) | MIC(1<<8)
+    ldr     x0, =wifi_desc_ver
+    ldr     w0, [x0]
+    orr     w0, w0, #(1 << 3)
+    orr     w0, w0, #(1 << 8)
+    lsr     w1, w0, #8
+    strb    w1, [x24, #5]
+    strb    w0, [x24, #6]
+    // key len 16 (CCMP/GCMP-128)
+    strb    wzr, [x24, #7]
+    mov     w0, #16
+    strb    w0, [x24, #8]
+    add     x0, x24, #9             // replay igual ao msg1
+    ldr     x1, =wifi_replay
+    mov     x2, #8
+    bl      net_memcpy
+    add     x0, x24, #17            // SNonce
+    ldr     x1, =wifi_snonce
+    mov     x2, #32
+    bl      net_memcpy
+    // key data len 22, RSN IE
+    strb    wzr, [x24, #97]
+    mov     w0, #22
+    strb    w0, [x24, #98]
+    add     x25, x24, #99
+    mov     w0, #48
+    strb    w0, [x25]
+    mov     w0, #20
+    strb    w0, [x25, #1]
+    mov     w0, #1
+    strb    w0, [x25, #2]           // versao RSN LE
+    strb    wzr, [x25, #3]
+    // grupo: 00-0F-AC:4 (CCMP) [assumido, ver cabecalho]
+    bl      wifi_rsn_suite_ccmp     // x25+4
+    add     x25, x25, #8
+    mov     w0, #1
+    strb    w0, [x25]
+    strb    wzr, [x25, #1]         // pairwise count
+    add     x25, x25, #2
+    ldr     x0, =wifi_cipher_type
+    ldr     w0, [x0]
+    bl      wifi_rsn_suite          // x25, tipo w0
+    add     x25, x25, #4
+    mov     w0, #1
+    strb    w0, [x25]
+    strb    wzr, [x25, #1]         // AKM count
+    add     x25, x25, #2
+    ldr     x0, =wifi_akm
+    ldr     w0, [x0]
+    bl      wifi_rsn_suite
+    add     x25, x25, #4
+    strb    wzr, [x25]              // RSN caps
+    strb    wzr, [x25, #1]
+    // MIC sobre EAPOL (117+4 bytes) com campo MIC a zero
+    ldr     x0, =wifi_ptk            // KCK
+    ldr     x1, =wifi_desc_ver
+    ldr     w1, [x1]
+    mov     x2, x24
+    mov     x3, #121
+    add     x4, x24, #81
+    bl      wifi_wpa_mic
+    cbnz    w0, wifi_eapol_fail
+    mov     w0, #(14 + 121)
+    bl      wifi_eapol_send
+    cbnz    w0, wifi_eapol_fail
+    mov     w0, #3
+    ldr     x1, =wifi_eapol_state
+    str     w0, [x1]                // a espera da msg3
+    b       wifi_eapol_ret
+wifi_rsn_suite_ccmp:
+    mov     w0, #4
+wifi_rsn_suite:                     // x25=dst w0=tipo
+    strb    wzr, [x25]
+    mov     w1, #0x0F
+    strb    w1, [x25, #1]
+    mov     w1, #0xAC
+    strb    w1, [x25, #2]
+    strb    w0, [x25, #3]
+    ret
+wifi_eapol_msg3:
+    // pairwise msg3 ou rekey de grupo (pairwise bit 3)
+    ldr     x0, =wifi_eapol_state
+    ldr     w0, [x0]
+    cmp     w0, #3
+    b.eq    1f
+    cmp     w0, #5
+    b.ne    wifi_eapol_ret
+1:  // verificar MIC (copia com MIC a zero)
+    ldr     x23, =wifi_eapol_buf
+    mov     x0, x23
+    mov     x1, x19
+    mov     x2, x20
+    cmp     x2, #1600
+    b.le    1f
+    mov     x2, #1600
+1:  bl      net_memcpy
+    add     x24, x23, #14
+    add     x0, x24, #81
+    mov     x1, #16
+    bl      wifi_wipe               // MIC a zero na copia
+    // comprimento EAPOL
+    ldrb    w0, [x24, #2]
+    lsl     w25, w0, #8
+    ldrb    w0, [x24, #3]
+    orr     w25, w25, w0
+    add     w25, w25, #4            // total EAPOL
+    cmp     w25, #99
+    b.lt    wifi_eapol_fail
+    add     w0, w25, #14
+    cmp     w0, w20
+    b.gt    wifi_eapol_fail
+    ldr     x0, =wifi_ptk
+    ldr     x1, =wifi_desc_ver
+    ldr     w1, [x1]
+    mov     x2, x24
+    mov     x3, x25
+    add     x4, x21, #81            // MIC esperado (original)
+    bl      wifi_wpa_mic_verify
+    cbnz    w0, wifi_eapol_fail
+    // key data cifrada? desembrulhar GTK KDEs
+    tst     w22, #(1 << 12)
+    b.eq    wifi_eapol_install_tk
+    ldrb    w0, [x21, #97]
+    lsl     w26, w0, #8
+    ldrb    w0, [x21, #98]
+    orr     w26, w26, w0            // kdlen
+    cmp     w26, #24
+    b.lt    wifi_eapol_install_tk
+    add     w0, w26, #99
+    cmp     w0, w25
+    b.gt    wifi_eapol_fail
+    ldr     x0, =wifi_ptk
+    add     x0, x0, #16             // KEK
+    mov     x1, #16
+    add     x2, x21, #99
+    mov     x3, x26
+    ldr     x4, =wifi_kde_buf
+    bl      wifi_wpa_gtk_unwrap
+    cmp     w0, #0
+    b.lt    wifi_eapol_fail
+    mov     w26, w0                 // claro len
+    bl      wifi_kde_install        // GTK/IGTK dos KDEs
+wifi_eapol_install_tk:
+    tst     w22, #(1 << 3)
+    b.eq    wifi_eapol_msg4         // so grupo: sem TK novo
+    ldr     x0, =wifi_cipher_type
+    ldr     w0, [x0]
+    mov     w3, #4                  // algo AES_CCM [HW]
+    cmp     w0, #8
+    b.ne    1f
+    mov     w3, #11                 // AES_GCM [HW]
+1:  mov     w0, #0                  // index pairwise
+    ldr     x1, =wifi_ptk
+    add     x1, x1, #32             // TK
+    mov     w2, #16
+    bl      wifi_install_key
+    cbnz    w0, wifi_eapol_fail
+wifi_eapol_msg4:
+    // msg4: MIC|secure|pairwise(se aplicavel), replay da msg3
+    ldr     x23, =wifi_eapol_buf
+    mov     x0, x23
+    mov     w1, #0
+    mov     x2, #256
+    bl      net_memset
+    mov     x0, x23
+    ldr     x1, =wifi_target_bssid
+    mov     x2, #6
+    bl      net_memcpy
+    add     x0, x23, #6
+    ldr     x1, =wifi_mac
+    mov     x2, #6
+    bl      net_memcpy
+    mov     w0, #0x88
+    strb    w0, [x23, #12]
+    mov     w0, #0x8E
+    strb    w0, [x23, #13]
+    add     x24, x23, #14
+    mov     w0, #2
+    strb    w0, [x24]
+    mov     w0, #3
+    strb    w0, [x24, #1]
+    strb    wzr, [x24, #2]
+    mov     w0, #95
+    strb    w0, [x24, #3]
+    mov     w0, #2
+    strb    w0, [x24, #4]
+    ldr     x0, =wifi_desc_ver
+    ldr     w0, [x0]
+    orr     w0, w0, #(1 << 8)       // MIC
+    orr     w0, w0, #(1 << 9)       // secure
+    tst     w22, #(1 << 3)
+    b.eq    1f
+    orr     w0, w0, #(1 << 3)
+1:  lsr     w1, w0, #8
+    strb    w1, [x24, #5]
+    strb    w0, [x24, #6]
+    strb    wzr, [x24, #7]
+    mov     w0, #16
+    strb    w0, [x24, #8]
+    add     x0, x24, #9             // replay da msg3
+    add     x1, x21, #9
+    mov     x2, #8
+    bl      net_memcpy
+    ldr     x0, =wifi_ptk
+    ldr     x1, =wifi_desc_ver
+    ldr     w1, [x1]
+    mov     x2, x24
+    mov     x3, #99
+    add     x4, x24, #81
+    bl      wifi_wpa_mic
+    cbnz    w0, wifi_eapol_fail
+    mov     w0, #(14 + 99)
+    bl      wifi_eapol_send
+    cbnz    w0, wifi_eapol_fail
+    ldr     x0, =wifi_eapol_state
+    ldr     w0, [x0]
+    cmp     w0, #5
+    b.eq    wifi_eapol_ret          // rekey de grupo feito
+    mov     w0, #5
+    ldr     x1, =wifi_eapol_state
+    str     w0, [x1]
+    bl      wifi_connected_up
+    b       wifi_eapol_ret
+wifi_eapol_fail:
+    ldr     x0, =str_wifi_err_eapol
+    bl      wifi_set_status
+    bl      wifi_join_fail
+wifi_eapol_ret:
+    ldr     x30, [sp, #64]
+    ldp     x21, x22, [sp, #16]
+    ldp     x23, x24, [sp, #32]
+    ldp     x25, x26, [sp, #48]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// wifi_kde_install: KDEs em wifi_kde_buf, len w26.
+// GTK KDE: DD len 00-0F-AC 01 keyid tx gtk... IGTK: tipo 6.
+wifi_kde_install:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    ldr     x19, =wifi_kde_buf
+    mov     w20, w26
+    mov     w21, #0                 // pos
+wifi_kde_loop:
+    add     w0, w21, #2
+    cmp     w0, w20
+    b.gt    wifi_kde_done
+    ldrb    w0, [x19, x21]
+    cmp     w0, #0xDD
+    b.ne    wifi_kde_done
+    add     x0, x21, #1
+    ldrb    w22, [x19, x0]          // len KDE
+    add     w0, w21, #2
+    add     w0, w0, w22
+    cmp     w0, w20
+    b.gt    wifi_kde_done
+    cmp     w22, #6
+    b.lt    wifi_kde_next
+    add     x23, x19, x21
+    ldrb    w0, [x23, #2]
+    cbnz    w0, wifi_kde_next
+    ldrb    w0, [x23, #3]
+    cmp     w0, #0x0F
+    b.ne    wifi_kde_next
+    ldrb    w0, [x23, #4]
+    cmp     w0, #0xAC
+    b.ne    wifi_kde_next
+    ldrb    w0, [x23, #5]           // tipo KDE
+    cmp     w0, #1
+    b.eq    wifi_kde_gtk
+    cmp     w0, #6
+    b.eq    wifi_kde_igtk
+    b       wifi_kde_next
+wifi_kde_gtk:
+    cmp     w22, #8
+    b.lt    wifi_kde_next
+    ldrb    w24, [x23, #6]
+    and     w24, w24, #3            // key id
+    sub     w2, w22, #6             // gtk len
+    cmp     w2, #32
+    b.gt    wifi_kde_next
+    mov     w0, w24
+    add     x1, x23, #8
+    mov     w3, #4                  // AES_CCM [HW]
+    ldr     x4, =wifi_cipher_type
+    ldr     w4, [x4]
+    cmp     w4, #8
+    b.ne    1f
+    mov     w3, #11
+1:  str     w21, [sp, #56]
+    str     w20, [sp, #60]
+    bl      wifi_install_key
+    ldr     w21, [sp, #56]
+    ldr     w20, [sp, #60]
+    b       wifi_kde_next
+wifi_kde_igtk:
+    // IGTK (PMF/BIP): keyid 2B LE, IPN 6B, chave 16B.
+    // Algo BIP no wsec_key por confirmar [HW]: tentar 9.
+    cmp     w22, #24
+    b.lt    wifi_kde_next
+    ldrb    w24, [x23, #6]
+    and     w24, w24, #3
+    mov     w0, w24
+    add     x1, x23, #14
+    mov     w2, #16
+    mov     w3, #9
+    str     w21, [sp, #56]
+    str     w20, [sp, #60]
+    bl      wifi_install_key
+    ldr     w21, [sp, #56]
+    ldr     w20, [sp, #60]
+wifi_kde_next:
+    add     w21, w21, #2
+    add     w21, w21, w22
+    b       wifi_kde_loop
+wifi_kde_done:
+    ldr     x0, =wifi_kde_buf
+    mov     x1, #256
+    bl      wifi_wipe
+    ldr     x30, [sp, #48]
+    ldp     x21, x22, [sp, #16]
+    ldp     x23, x24, [sp, #32]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// ---- ligado / caiu / falhou ----
+// wifi_update_conn_str: wifi_conn_str = "SSID - IP" ou
+// "SSID - a obter IP..." (ASCII p/ nao partir fontes)
+wifi_update_conn_str:
+    stp     x19, x20, [sp, #-48]!
+    str     x21, [sp, #16]
+    str     x30, [sp, #32]
+    ldr     x19, =wifi_conn_str
+    ldr     x0, =wifi_target_ssid
+    mov     x1, x19
+    mov     x2, #33
+    bl      net_memcpy2
+    mov     x0, x19
+    bl      net_strlen
+    add     x20, x19, x0
+    ldr     x0, =str_wifi_conn_sep
+    mov     x1, x20
+1:  ldrb    w2, [x0], #1
+    strb    w2, [x1], #1
+    cbnz    w2, 1b
+    sub     x20, x1, #1
+    ldr     x0, =net_ready
+    ldr     w0, [x0]
+    cbz     w0, wifi_conn_str_noip
+    // IP decimal
+    mov     w21, #0
+1:  cmp     w21, #4
+    b.ge    wifi_conn_str_done
+    ldr     x0, =net_ip
+    ldrb    w0, [x0, x21]
+    mov     x1, x20
+    bl      wifi_fmt_dec             // -> x0 fim
+    mov     x20, x0
+    cmp     w21, #3
+    b.ge    2f
+    mov     w0, #'.'
+    strb    w0, [x20], #1
+2:  add     w21, w21, #1
+    b       1b
+wifi_conn_str_noip:
+    ldr     x0, =str_wifi_conn_noip
+    mov     x1, x20
+1:  ldrb    w2, [x0], #1
+    strb    w2, [x1], #1
+    cbnz    w2, 1b
+    b       wifi_conn_str_ret
+wifi_conn_str_done:
+    strb    wzr, [x20]
+wifi_conn_str_ret:
+    ldr     x30, [sp, #32]
+    ldr     x21, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+wifi_fmt_dec:                       // w0=valor x1=dst -> x0=fim
+    mov     w2, #100
+    udiv    w3, w0, w2
+    msub    w0, w3, w2, w0
+    cbz     w3, 1f
+    add     w3, w3, #'0'
+    strb    w3, [x1], #1
+    mov     w2, #10
+    udiv    w3, w0, w2
+    msub    w0, w3, w2, w0
+    add     w3, w3, #'0'
+    strb    w3, [x1], #1
+    b       2f
+1:  mov     w2, #10
+    udiv    w3, w0, w2
+    msub    w0, w3, w2, w0
+    cbz     w3, 2f
+    add     w3, w3, #'0'
+    strb    w3, [x1], #1
+2:  add     w0, w0, #'0'
+    strb    w0, [x1], #1
+    mov     x0, x1
+    ret
+
+// wifi_connected_up: associacao+handshake feitos. Um meio
+// de cada vez: Wi-Fi passa a ativo, MAC/IP do Wi-Fi.
+wifi_connected_up:
+    stp     x19, x30, [sp, #-16]!
+    mov     w0, #1
+    ldr     x1, =wifi_connected
+    str     w0, [x1]
+    mov     w0, #2
+    ldr     x1, =net_iface_active
+    str     w0, [x1]
+    mov     w0, #5
+    ldr     x1, =wifi_state_int
+    str     w0, [x1]
+    mov     w0, #6                  // driver LINKED
+    ldr     x1, =wifi_drv_state
+    str     w0, [x1]
+    ldr     x1, =wifi_reconnect_tries
+    str     wzr, [x1]
+    ldr     x0, =net_mac
+    ldr     x1, =wifi_mac
+    mov     x2, #6
+    bl      net_memcpy
+    bl      net_cfg_clear_caches
+    // IP do Wi-Fi: DHCP ou estatico guardado
+    mov     w0, #1                  // iface Wi-Fi
+    ldr     x1, =cfg_wifi_dhcp
+    ldr     w1, [x1]
+    ldr     x2, =cfg_wifi_ip
+    bl      net_apply_manual
+    bl      wifi_update_conn_str
+    ldr     x0, =wifi_conn_str
+    bl      wifi_set_status
+    ldp     x19, x30, [sp], #16
+    ret
+
+// wifi_link_down_local: limpar estado IP/ligacao (sem
+// falar com o chip). Se o Wi-Fi era o meio ativo, IP cai.
+wifi_link_down_local:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x0, =wifi_connected
+    str     wzr, [x0]
+    ldr     x0, =wifi_conn_str
+    strb    wzr, [x0]
+    ldr     x0, =net_iface_active
+    ldr     w0, [x0]
+    cmp     w0, #2
+    b.ne    1f
+    ldr     x0, =net_iface_active
+    str     wzr, [x0]
+    ldr     x0, =net_ready
+    str     wzr, [x0]
+    ldr     x0, =net_dhcp_state
+    str     wzr, [x0]
+    bl      net_cfg_clear_caches
+1:  ldp     x19, x30, [sp], #16
+    ret
+
+wifi_join_fail:
+    stp     x19, x30, [sp, #-16]!
+    bl      wifi_drv_disconnect
+    bl      wifi_link_down_local
+    bl      wifi_wipe_secrets
+    mov     w0, #3
+    ldr     x1, =wifi_drv_state
+    str     w0, [x1]                // UP
+    mov     w0, #6
+    ldr     x1, =wifi_state_int
+    str     w0, [x1]                // erro (status ja dito)
+    ldp     x19, x30, [sp], #16
+    ret
+
+// wifi_disconnect_user: desligar a pedido (esquecer/shell/
+// trocar p/ Ethernet). Nao apaga rede conhecida.
+wifi_disconnect_user:
+    stp     x19, x30, [sp, #-16]!
+    mov     w0, #1
+    ldr     x1, =wifi_user_off
+    str     w0, [x1]
+    ldr     x0, =wifi_auto_pending
+    str     wzr, [x0]
+    ldr     x0, =wifi_reconnect_at
+    str     xzr, [x0]
+    ldr     x0, =wifi_driver_present
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    bl      wifi_drv_disconnect
+1:  bl      wifi_link_down_local
+    bl      wifi_wipe_secrets
+    mov     w0, #1
+    ldr     x1, =wifi_state_int
+    ldr     w2, =wifi_driver_present
+    ldr     w2, [x2]
+    cbz     w2, 1f
+    str     w0, [x1]
+    b       2f
+1:  str     wzr, [x1]
+2:  ldr     x0, =str_wifi_off
+    bl      wifi_set_status
+    ldp     x19, x30, [sp], #16
+    ret
+
+// wifi_switch_to_ethernet: chamado de net_init com sucesso
+wifi_switch_to_ethernet:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x0, =wifi_connected
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    bl      wifi_disconnect_user
+    ldr     x0, =wifi_user_off
+    str     wzr, [x0]               // troca de meio, nao "off"
+1:  mov     w0, #1
+    ldr     x1, =net_iface_active
+    str     w0, [x1]
+    ldp     x19, x30, [sp], #16
+    ret
+
+// wifi_forget: esquecer rede ativa (settings): desligar e,
+// no Pi 3, repor o microSD (sd_init) p/ settings_save
+// conseguir gravar. Com SDHOST sd_init e do cartao e o
+// Wi-Fi ja esta desligado a pedido: sem conflito.
+wifi_forget:
+    stp     x19, x30, [sp, #-16]!
+    bl      wifi_disconnect_user
+.if PIOS_BOARD_ASM == 3
+    ldr     x0, =wifi_present
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    bl      sd_init
+    ldr     x0, =wifi_present
+    str     wzr, [x0]
+1:
+.endif
+    ldp     x19, x30, [sp], #16
+    ret
+
+// ---- TX/RX na pilha IP ----
+wifi_send_frame:                    // x0=frame w1=len -> w0
+    stp     x19, x20, [sp, #-48]!
+    str     x21, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0
+    mov     w20, w1
+    cmp     w20, #14
+    b.lt    wifi_send_err
+    cmp     w20, #1514
+    b.gt    wifi_send_err
+    ldr     x0, =wifi_connected
+    ldr     w0, [x0]
+    cbz     w0, wifi_send_err
+    cmp     w20, #60
+    b.ge    1f
+    ldr     x21, =wifi_tx_pad
+    mov     x0, x21
+    mov     w1, #0
+    mov     x2, #60
+    bl      net_memset
+    mov     x0, x21
+    mov     x1, x19
+    mov     x2, x20
+    bl      net_memcpy
+    mov     x19, x21
+    mov     w20, #60
+1:  mov     w21, #20                // tentativas flow-control
+wifi_send_try:
+    mov     x0, x19
+    mov     x1, x20
+    bl      wifi_drv_tx
+    cbz     w0, wifi_send_ok
+    cmp     w0, #6                  // WIFI_EFLOW
+    b.ne    wifi_send_err
+    mov     x0, #4
+    bl      wifi_drv_poll
+    mov     x0, #1
+    bl      delay_ms
+    subs    w21, w21, #1
+    b.ne    wifi_send_try
+    b       wifi_send_err
+wifi_send_ok:
+    ldr     x0, =net_tx_count
+    ldr     w1, [x0]
+    add     w1, w1, #1
+    str     w1, [x0]
+    mov     w0, #0
+    b       wifi_send_ret
+wifi_send_err:
+    mov     w0, #1
+wifi_send_ret:
+    ldr     x30, [sp, #32]
+    ldr     x21, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+wifi_rx_cb:                         // x0=frame x1=len
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     x19, x0
+    mov     w20, w1
+    cmp     w20, #14
+    b.lt    wifi_rx_ret
+    ldrb    w0, [x19, #12]
+    cmp     w0, #0x88
+    b.ne    1f
+    ldrb    w0, [x19, #13]
+    cmp     w0, #0x8E
+    b.ne    1f
+    mov     x0, x19                 // EAPOL: supplicant
+    mov     x1, x20
+    bl      wifi_eapol_handle
+    b       wifi_rx_ret
+1:  ldr     x0, =net_iface_active
+    ldr     w0, [x0]
+    cmp     w0, #2
+    b.ne    wifi_rx_ret             // outro meio ativo: largar
+    mov     x0, x19
+    mov     w1, w20
+    bl      net_dispatch_frame
+    ldr     x0, =net_rx_count
+    ldr     w1, [x0]
+    add     w1, w1, #1
+    str     w1, [x0]
+wifi_rx_ret:
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// ---- tick: maquina de estados assincrona ----
+// wifi_tick: chamado de net_poll e (com throttle) da barra
+// superior, p/ o Wi-Fi nao depender do interruptor da LAN.
+// Reentrada bloqueada (dispatch responde sincronamente).
+wifi_tick:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    ldr     x0, =wifi_tick_busy
+    ldr     w0, [x0]
+    cbnz    w0, wifi_tick_ret
+    mov     w0, #1
+    ldr     x1, =wifi_tick_busy
+    str     w0, [x1]
+    bl      net_now_ms
+    mov     x19, x0                 // agora
+    ldr     x0, =wifi_state_int
+    ldr     w20, [x0]
+    // throttle 2 ms salvo join/eapol (latencia handshake)
+    cmp     w20, #3
+    b.eq    wifi_tick_work
+    cmp     w20, #4
+    b.eq    wifi_tick_work
+    ldr     x0, =wifi_tick_last
+    ldr     x1, [x0]
+    sub     x1, x19, x1
+    cmp     x1, #2
+    b.lt    wifi_tick_done
+wifi_tick_work:
+    ldr     x0, =wifi_tick_last
+    str     x19, [x0]
+    ldr     x0, =wifi_driver_present
+    ldr     w0, [x0]
+    cbz     w0, wifi_tick_auto
+    mov     x0, #8
+    bl      wifi_drv_poll           // eventos/dados/EAPOL
+    ldr     x0, =wifi_state_int
+    ldr     w20, [x0]
+    cmp     w20, #2
+    b.eq    wifi_tick_scan
+    cmp     w20, #3
+    b.eq    wifi_tick_join
+    cmp     w20, #4
+    b.eq    wifi_tick_eapol
+    cmp     w20, #5
+    b.eq    wifi_tick_connected
+    b       wifi_tick_auto
+wifi_tick_scan:
+    ldr     x0, =wifi_scan_done
+    ldr     w0, [x0]
+    cbnz    w0, wifi_tick_scan_done
+    ldr     x0, =wifi_scan_deadline
+    ldr     x0, [x0]
+    cmp     x19, x0
+    b.lt    wifi_tick_done
+    // timeout: abortar escan, manter parciais
+    ldr     x0, =wifi_escan_req
+    mov     w1, #2
+    strh    w1, [x0, #4]
+    mov     x1, x0
+    ldr     x0, =str_iovar_escan
+    mov     x2, #80
+    mov     x3, #500
+    bl      wifi_drv_iovar_set
+wifi_tick_scan_done:
+    bl      wifi_scan_fill_tables
+    mov     w21, w0
+    mov     w0, #3
+    ldr     x1, =wifi_drv_state
+    ldr     x2, =wifi_connected
+    ldr     w2, [x2]
+    cbz     w2, 1f
+    mov     w0, #6
+1:  str     w0, [x1]
+    mov     w0, #1
+    ldr     x1, =wifi_state_int
+    ldr     x2, =wifi_connected
+    ldr     w2, [x2]
+    cbz     w2, 1f
+    mov     w0, #5
+1:  str     w0, [x1]
+    cbz     w21, 1f
+    ldr     x0, =str_wifi_scan_done
+    bl      wifi_set_status
+    b       2f
+1:  ldr     x0, =str_wifi_scan_none
+    bl      wifi_set_status
+2:  // auto apos login: ligar a rede conhecida encontrada
+    ldr     x0, =wifi_auto_pending
+    ldr     w0, [x0]
+    cbz     w0, wifi_tick_done
+    bl      wifi_auto_connect_found
+    b       wifi_tick_done
+wifi_tick_join:
+    ldr     x0, =wifi_drv_link
+    ldr     w0, [x0]
+    cbnz    w0, wifi_tick_linked
+    ldr     x0, =wifi_join_result
+    ldr     w0, [x0]
+    cmp     w0, #-1
+    b.eq    wifi_tick_join_refused
+    ldr     x0, =wifi_join_deadline
+    ldr     x0, [x0]
+    cmp     x19, x0
+    b.lt    wifi_tick_done
+    ldr     x0, =str_wifi_err_timeout
+    bl      wifi_set_status
+    bl      wifi_join_fail
+    b       wifi_tick_done
+wifi_tick_join_refused:
+    ldr     x0, =str_wifi_err_refused
+    bl      wifi_set_status
+    bl      wifi_join_fail
+    b       wifi_tick_done
+wifi_tick_linked:
+    ldr     x0, =wifi_join_mode
+    ldr     w0, [x0]
+    cmp     w0, #2
+    b.ne    1f
+    mov     w0, #4                  // handshake anfitriao
+    ldr     x1, =wifi_state_int
+    str     w0, [x1]
+    bl      net_now_ms
+    ldr     x1, =10000
+    add     x0, x0, x1
+    ldr     x1, =wifi_join_deadline
+    str     x0, [x1]
+    ldr     x0, =str_wifi_handshake
+    bl      wifi_set_status
+    b       wifi_tick_done
+1:  cmp     w0, #1
+    b.ne    2f
+    ldr     x0, =wifi_target_auth
+    ldr     w0, [x0]
+    cmp     w0, #3
+    b.ne    2f
+    mov     w0, #9                  // WPA3: EAPOL inesperado
+    ldr     x1, =wifi_eapol_state
+    str     w0, [x1]
+2:  bl      wifi_connected_up
+    b       wifi_tick_done
+wifi_tick_eapol:
+    ldr     x0, =wifi_connected
+    ldr     w0, [x0]
+    cbnz    w0, wifi_tick_done      // msg3 ja ligou
+    ldr     x0, =wifi_drv_link
+    ldr     w0, [x0]
+    cbz     w0, wifi_tick_join_refused
+    ldr     x0, =wifi_join_deadline
+    ldr     x0, [x0]
+    cmp     x19, x0
+    b.lt    wifi_tick_done
+    ldr     x0, =str_wifi_err_eapol_to
+    bl      wifi_set_status
+    bl      wifi_join_fail
+    b       wifi_tick_done
+wifi_tick_connected:
+    ldr     x0, =wifi_drv_link
+    ldr     w0, [x0]
+    cbz     w0, wifi_tick_link_lost
+    // IP pode ter chegado por DHCP: refrescar texto
+    ldr     x0, =net_ip
+    ldr     w0, [x0]
+    ldr     x1, =wifi_conn_ip_seen
+    ldr     w1, [x1]
+    cmp     w0, w1
+    b.eq    wifi_tick_done
+    ldr     x1, =wifi_conn_ip_seen
+    str     w0, [x1]
+    bl      wifi_update_conn_str
+    ldr     x0, =wifi_conn_str
+    bl      wifi_set_status
+    b       wifi_tick_done
+wifi_tick_link_lost:
+    bl      wifi_link_down_local
+    bl      wifi_wipe_secrets
+    mov     w0, #1
+    ldr     x1, =wifi_state_int
+    str     w0, [x1]
+    mov     w0, #3
+    ldr     x1, =wifi_drv_state
+    str     w0, [x1]
+    ldr     x0, =str_wifi_lost
+    bl      wifi_set_status
+    // reconectar (max 3, backoff) se rede conhecida/sessao
+    ldr     x0, =wifi_user_off
+    ldr     w0, [x0]
+    cbnz    w0, wifi_tick_done
+    ldr     x0, =wifi_reconnect_tries
+    ldr     w0, [x0]
+    cmp     w0, #3
+    b.ge    wifi_tick_done
+    add     w0, w0, #1
+    ldr     x1, =wifi_reconnect_tries
+    str     w0, [x1]
+    mov     x1, #5000
+    lsl     x1, x1, x0              // 10/20/40 s aprox
+    add     x0, x19, x1
+    ldr     x1, =wifi_reconnect_at
+    str     x0, [x1]
+    b       wifi_tick_done
+wifi_tick_auto:
+    // reconexao agendada?
+    ldr     x0, =wifi_reconnect_at
+    ldr     x0, [x0]
+    cbz     x0, wifi_tick_auto_login
+    cmp     x19, x0
+    b.lt    wifi_tick_done
+    ldr     x0, =wifi_reconnect_at
+    str     xzr, [x0]
+    bl      wifi_auto_start
+    b       wifi_tick_done
+wifi_tick_auto_login:
+    ldr     x0, =wifi_in_topbar
+    ldr     w0, [x0]
+    cbnz    w0, wifi_tick_done      // desenho nao bloqueia
+    // auto apos login: sessao nova + rede conhecida
+    ldr     x0, =session_name
+    ldrb    w0, [x0]
+    cbz     w0, wifi_tick_done
+    ldr     x0, =cfg_wifi_ssid
+    ldrb    w0, [x0]
+    cbz     w0, wifi_tick_done
+    ldr     x0, =wifi_user_off
+    ldr     w0, [x0]
+    cbnz    w0, wifi_tick_done
+    ldr     x0, =wifi_connected
+    ldr     w0, [x0]
+    cbnz    w0, wifi_tick_done
+    ldr     x0, =wifi_state_int
+    ldr     w0, [x0]
+    cmp     w0, #2
+    b.ge    wifi_tick_done          // ocupado/erro: nao insistir
+    cmp     w0, #6
+    b.eq    wifi_tick_done
+    // ja tentou nesta sessao?
+    ldr     x0, =session_name
+    ldr     x1, =wifi_auto_tried_name
+    mov     x2, #32
+    bl      net_mem_eq
+    cbnz    w0, wifi_tick_done
+    cmp     x19, #3000
+    b.lt    wifi_tick_done          // deixar o ambiente arrancar
+    // registar tentativa desta sessao
+    ldr     x0, =wifi_auto_tried_name
+    mov     w1, #0
+    mov     x2, #40
+    bl      net_memset
+    ldr     x0, =wifi_auto_tried_name
+    ldr     x1, =session_name
+    mov     x2, #32
+    bl      net_memcpy
+    bl      wifi_auto_start
+wifi_tick_done:
+    ldr     x0, =wifi_tick_busy
+    str     wzr, [x0]
+wifi_tick_ret:
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// wifi_auto_start: scan + ligar rede conhecida (senha
+// decifrada so apos login, settings.S wifi_load_known_pass)
+wifi_auto_start:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x0, =cfg_wifi_ssid
+    ldrb    w0, [x0]
+    cbz     w0, 1f
+    mov     w0, #1
+    ldr     x1, =wifi_auto_pending
+    str     w0, [x1]
+    bl      wifi_scan_request
+    cbz     w0, 1f
+    ldr     x0, =wifi_auto_pending
+    str     wzr, [x0]
+1:  ldp     x19, x30, [sp], #16
+    ret
+
+wifi_auto_connect_found:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    ldr     x0, =wifi_auto_pending
+    str     wzr, [x0]
+    mov     w19, #0                 // i
+1:  ldr     x0, =wifi_scan_n
+    ldr     w0, [x0]
+    cmp     w19, w0
+    b.ge    wifi_auto_notfound
+    mov     w0, #33
+    mul     w0, w0, w19
+    ldr     x1, =wifi_scan_names
+    add     x20, x1, w0, uxtw
+    mov     x0, x20
+    ldr     x1, =cfg_wifi_ssid
+    bl      wifi_streq
+    cbz     w0, 2f
+    // encontrada: auth/bssid/canal/masks da tabela
+    ldr     x0, =wifi_scan_auth
+    ldrb    w21, [x0, x19]
+    cmp     w21, #0
+    b.eq    3f                      // aberta: sem senha
+    bl      wifi_load_known_pass
+    cbnz    w0, wifi_auto_nopass
+3:  mov     w0, #6
+    mul     w0, w0, w19
+    ldr     x1, =wifi_scan_bssid
+    add     x22, x1, w0, uxtw
+    ldr     x0, =wifi_scan_chan
+    ldrb    w23, [x0, x19]
+    ldr     x0, =wifi_scan_akm
+    ldr     w24, [x0, x19, lsl #2]
+    ldr     x0, =wifi_scan_cipher
+    ldr     w6, [x0, x19, lsl #2]
+    mov     x0, x20
+    ldr     x1, =wifi_pass_buf
+    cmp     w21, #0
+    b.ne    4f
+    mov     x1, #0
+4:  mov     w2, w21
+    mov     x3, x22
+    mov     w4, w23
+    mov     w5, w24
+    bl      wifi_connect_request
+    // apagar senha decifrada da RAM das Configuracoes
+    ldr     x0, =wifi_pass_buf
+    mov     x1, #64
+    bl      wifi_wipe
+    b       wifi_auto_ret
+2:  add     w19, w19, #1
+    b       1b
+wifi_auto_notfound:
+    ldr     x0, =str_wifi_auto_none
+    bl      wifi_set_status
+    b       wifi_auto_ret
+wifi_auto_nopass:
+    ldr     x0, =str_wifi_auto_nopass
+    bl      wifi_set_status
+wifi_auto_ret:
+    ldr     x30, [sp, #48]
+    ldp     x21, x22, [sp, #16]
+    ldp     x23, x24, [sp, #32]
+    ldp     x19, x20, [sp], #64
+    ret
+
+wifi_streq:                         // x0=a x1=b -> w0=1/0
+1:  ldrb    w2, [x0], #1
+    ldrb    w3, [x1], #1
+    cmp     w2, w3
+    b.ne    9f
+    cbnz    w2, 1b
+    mov     w0, #1
+    ret
+9:  mov     w0, #0
+    ret
+
+// ---- estado p/ shell ----
 wifi_status_print:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =wifi_present
-    ldr     w0, [x0]
-    cbz     w0, wifi_status_none
-    ldr     x0, =msg_wifi_ok
+    ldr     x0, =msg_wifi_state
     bl      print_string
-    ldr     x0, =wifi_vendor
-    ldr     w0, [x0]
-    bl      net_print_hex16
-    mov     w0, #':'
-    bl      putc
-    ldr     x0, =wifi_device
-    ldr     w0, [x0]
-    bl      net_print_hex16
-    ldr     x0, =msg_wifi_funcs
-    bl      print_string
-    ldr     x0, =wifi_funcs
-    ldr     w0, [x0]
-    bl      print_dec
-    ldr     x0, =msg_wifi_rca
-    bl      print_string
-    ldr     x0, =wifi_rca
-    ldr     w0, [x0]
-    bl      print_dec
-    ldr     x0, =msg_wifi_chip
-    bl      print_string
-    ldr     x0, =wifi_chip_id
-    ldr     w0, [x0]
-    bl      net_print_hex16
-    ldr     x0, =msg_wifi_bus
-    bl      print_string
-    ldr     x0, =wifi_bus4
-    ldr     w0, [x0]
+    ldr     x0, =wifi_status_str
+    ldrb    w0, [x0]
     cbz     w0, 1f
-    mov     w0, #'4'
-    bl      putc
+    ldr     x0, =wifi_status_str
+    bl      print_string
     b       2f
-1:  mov     w0, #'1'
+1:  ldr     x0, =msg_wifi_none2
+    bl      print_string
+2:  mov     w0, #10
     bl      putc
-2:  ldr     x0, =msg_wifi_nofw
+    ldr     x0, =wifi_driver_present
+    ldr     w0, [x0]
+    cbz     w0, wifi_status_ret
+    ldr     x0, =msg_wifi_chip2
     bl      print_string
-    b       wifi_status_ret
-wifi_status_none:
-    ldr     x0, =msg_wifi_none
+    ldr     x0, =wifi_drv_chip_id
+    ldr     w0, [x0]
+    bl      net_print_hex16
+    ldr     x0, =msg_wifi_family
     bl      print_string
+    ldr     x0, =wifi_drv_chip_family
+    ldr     w0, [x0]
+    bl      print_dec
+    ldr     x0, =msg_wifi_mac2
+    bl      print_string
+    ldr     x0, =wifi_mac
+    bl      net_print_mac
+    mov     w0, #10
+    bl      putc
+    ldr     x0, =msg_wifi_fwver
+    bl      print_string
+    ldr     x0, =wifi_drv_fw_ver
+    bl      print_string
+    mov     w0, #10
+    bl      putc
 wifi_status_ret:
     ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
     ret
 
+// cmd_wifi: ensure + scan (bloqueante na shell) + lista.
+// Senha nunca pela shell (fica no registo/log): ligar usa
+// rede conhecida das Configuracoes/auto apos login.
 cmd_wifi:
-    stp     x29, x30, [sp, #-16]!
-    ldr     x0, =msg_wifi_start
-    bl      print_string
-    bl      wifi_probe
-    str     w0, [sp, #-16]!
-    bl      wifi_status_print
-    ldr     w0, [sp], #16
+    stp     x19, x20, [sp, #-48]!
+    str     x21, [sp, #16]
+    str     x30, [sp, #32]
+    bl      wifi_ensure_driver
+    cbnz    w0, 1f
+    bl      wifi_scan_request
+    cbnz    w0, 1f
+    mov     w19, #0                 // espera ate ~15 s
+2:  bl      wifi_tick
+    ldr     x0, =wifi_state_int
+    ldr     w0, [x0]
     cmp     w0, #2
-    b.ne    1f
-    ldr     x0, =msg_wifi_partial
+    b.ne    3f
+    mov     x0, #100
+    bl      delay_ms
+    add     w19, w19, #1
+    cmp     w19, #150
+    b.lt    2b
+3:  mov     w19, #0
+4:  ldr     x0, =wifi_scan_n
+    ldr     w0, [x0]
+    cmp     w19, w0
+    b.ge    1f
+    mov     w0, #33
+    mul     w0, w0, w19
+    ldr     x1, =wifi_scan_names
+    add     x0, x1, w0, uxtw
     bl      print_string
-1:  ldp     x29, x30, [sp], #16
+    ldr     x0, =msg_wifi_scan_sep
+    bl      print_string
+    ldr     x0, =wifi_scan_signal
+    ldrb    w0, [x0, x19]
+    bl      print_dec
+    ldr     x0, =msg_wifi_scan_pct
+    bl      print_string
+    ldr     x0, =wifi_scan_auth
+    ldrb    w0, [x0, x19]
+    bl      print_dec
+    ldr     x0, =msg_wifi_scan_chan
+    bl      print_string
+    ldr     x0, =wifi_scan_chan
+    ldrb    w0, [x0, x19]
+    bl      print_dec
+    mov     w0, #10
+    bl      putc
+    add     w19, w19, #1
+    b       4b
+1:  bl      wifi_status_print
+    ldr     x30, [sp, #32]
+    ldr     x21, [sp, #16]
+    ldp     x19, x20, [sp], #48
     ret
 
 // ============================================================
@@ -11759,16 +14413,75 @@ msg_net_noip:   .asciz "sem IP (DHCP estado "
 msg_net_noip2:  .asciz ": 1=discover 2=request 3=ok)\n"
 msg_net_counters: .asciz "NET frames RX="
 msg_net_tx:     .asciz " TX="
-msg_wifi_start: .asciz "WIFI: a sondar CYW43438 por SDIO (desliga o microSD)...\n"
-msg_wifi_ok:    .asciz "WIFI: detetado SDIO "
-msg_wifi_funcs: .asciz " funcoes="
-msg_wifi_rca:   .asciz " RCA="
-msg_wifi_chip:  .asciz " chip=0x"
-msg_wifi_bus:   .asciz " bus="
-msg_wifi_nofw:  .asciz "-bit. Sem firmware: scan/associacao indisponiveis.\n"
-msg_wifi_none:  .asciz "WIFI: nao respondeu ao CMD5 (WL_ON/pinos/relogio?).\n"
-msg_wifi_partial: .asciz "WIFI: respondeu mas a inicializacao SDIO falhou a meio.\n"
-msg_wifi_fw_stub: .asciz "WIFI: falta firmware brcmfmac43430-sdio.bin/.txt do usuario + SDPCM/BCDC (ver net.S).\n"
+msg_wifi_state: .asciz "WIFI: "
+msg_wifi_none2: .asciz "sem estado (corre 'wifi' ou Configuracoes > Wi-Fi)"
+msg_wifi_chip2: .asciz "WIFI chip=0x"
+msg_wifi_family:.asciz " familia="
+msg_wifi_mac2:  .asciz " MAC="
+msg_wifi_fwver: .asciz "WIFI firmware: "
+msg_wifi_scan_sep:.asciz "  sinal="
+msg_wifi_scan_pct:.asciz "% auth="
+msg_wifi_scan_chan:.asciz " canal="
+str_fw_dir:     .asciz "/Sistema/Firmware/"
+str_fw_ext_bin: .asciz ".bin"
+str_fw_ext_txt: .asciz ".txt"
+str_fw_ext_clm: .asciz ".clm_blob"
+str_fw_43430_pi3:.asciz "brcmfmac43430-sdio.raspberrypi,3-model-b"
+str_fw_43455_pi3p:.asciz "brcmfmac43455-sdio.raspberrypi,3-model-b-plus"
+str_fw_43455_pi4:.asciz "brcmfmac43455-sdio.raspberrypi,4-model-b"
+str_fw_43456_pi400:.asciz "brcmfmac43456-sdio.raspberrypi,400"
+str_fw_43456_cm4:.asciz "brcmfmac43456-sdio.raspberrypi,4-compute-module"
+str_fw_43455_pi5:.asciz "brcmfmac43455-sdio.raspberrypi,5-model-b"
+str_fw_43430_gen:.asciz "brcmfmac43430-sdio"
+str_fw_43455_gen:.asciz "brcmfmac43455-sdio"
+str_fw_43456_gen:.asciz "brcmfmac43456-sdio"
+str_nv_macaddr: .asciz "macaddr="
+str_nv_il0macaddr:.asciz "il0macaddr="
+str_wifi_country:.asciz "PT"
+str_iovar_escan:.asciz "escan"
+str_iovar_infra:.asciz "infra"
+str_iovar_auth: .asciz "auth"
+str_iovar_wsec: .asciz "wsec"
+str_iovar_wpa_auth:.asciz "wpa_auth"
+str_iovar_sup_wpa:.asciz "sup_wpa"
+str_iovar_mfp:  .asciz "mfp"
+str_iovar_wsec_pmk:.asciz "wsec_pmk"
+str_iovar_sae_password:.asciz "sae_password"
+str_iovar_wsec_key:.asciz "wsec_key"
+wifi_mac_ph1:   .byte 0x00,0x90,0x4c,0xc5,0x12,0x38
+wifi_mac_ph2:   .byte 0xb8,0x27,0xeb,0x74,0xf2,0x6c
+str_wifi_loading:.asciz "A carregar firmware Wi-Fi..."
+str_wifi_ready: .asciz "Wi-Fi pronto (sem ligacao)"
+str_wifi_scanning:.asciz "A procurar redes..."
+str_wifi_scan_done:.asciz "Redes encontradas"
+str_wifi_scan_none:.asciz "Nenhuma rede encontrada"
+str_wifi_joining:.asciz "A ligar..."
+str_wifi_handshake:.asciz "Associado, handshake WPA..."
+str_wifi_off:   .asciz "Wi-Fi desligado"
+str_wifi_lost:  .asciz "Ligacao Wi-Fi perdida"
+str_wifi_busy:  .asciz "Wi-Fi ocupado"
+str_wifi_conn_sep:.asciz " - "
+str_wifi_conn_noip:.asciz "a obter IP..."
+str_wifi_auto_none:.asciz "Rede conhecida nao encontrada"
+str_wifi_auto_nopass:.asciz "Senha guardada nao decifra nesta conta"
+str_wifi_err_board:.asciz "Placa diferente da imagem: Wi-Fi recusado"
+str_wifi_err_probe:.asciz "Chip Wi-Fi nao respondeu (WL_ON/pinos?)"
+str_wifi_err_chip:.asciz "Chip Wi-Fi desconhecido"
+str_wifi_err_fw:.asciz "Firmware em falta em /Sistema/Firmware"
+str_wifi_err_fwload:.asciz "Falha a carregar firmware Wi-Fi"
+str_wifi_err_mac:.asciz "MAC do Wi-Fi invalido/placeholder"
+str_wifi_err_up:.asciz "Falha a ativar Wi-Fi"
+str_wifi_err_scan:.asciz "Falha no scan Wi-Fi"
+str_wifi_err_ssid:.asciz "Nome de rede invalido"
+str_wifi_err_sec:.asciz "Seguranca nao suportada (WEP/enterprise)"
+str_wifi_err_join:.asciz "Falha a ligar (driver/firmware)"
+str_wifi_err_refused:.asciz "Ligacao recusada (senha/rede?)"
+str_wifi_err_timeout:.asciz "Tempo esgotado a ligar"
+str_wifi_err_eapol:.asciz "Handshake WPA falhou"
+str_wifi_err_eapol_to:.asciz "Handshake WPA sem resposta"
+str_wifi_err_cipher:.asciz "Cifra WPA nao suportada"
+str_wifi_err_wpa3fw:.asciz "WPA3 precisa firmware especifico da placa"
+str_wifi_err_extsae:.asciz "WPA3: SAE externo do firmware nao suportado ainda"
 msg_bt_start:   .asciz "BT: a sondar BCM43438 por HCI/mini-UART...\n"
 msg_bt_ok:      .asciz "BT: HCI versao "
 msg_bt_rev:     .asciz " rev 0x"
@@ -11853,6 +14566,59 @@ wifi_resp:      .space 16
 wifi_cis_buf:   .space 16
 .align 4
 wifi_bp_buf:    .space 64
+// Integracao Wi-Fi v0.12 (net_iface_active e wifi_connected
+// definidos na seccao TCP, junto de net_cfg_device_present)
+net_eth_mac:    .space 8
+wifi_driver_present:.word 0
+wifi_state_int: .word 0
+wifi_last_err_code:.word 0
+wifi_fw_idsup:  .word 0
+wifi_fw_extsae: .word 0
+wifi_fw_specific:.word 0
+wifi_join_mode: .word 0
+wifi_target_auth:.word 0
+wifi_target_chan:.word 0
+wifi_target_akm_mask:.word 0
+wifi_target_cipher_mask:.word 0
+wifi_pass_len:  .word 0
+wifi_eapol_state:.word 0
+wifi_akm:       .word 0
+wifi_cipher_type:    .word 0
+wifi_desc_ver:  .word 0
+wifi_user_off:  .word 0
+wifi_auto_pending:.word 0
+wifi_reconnect_tries:.word 0
+wifi_tick_busy: .word 0
+wifi_in_topbar: .word 0
+wifi_conn_ip_seen:.word 0
+wifi_scan_deadline:.quad 0
+wifi_join_deadline:.quad 0
+wifi_reconnect_at:.quad 0
+wifi_tick_last: .quad 0
+wifi_serial_val:.quad 0
+wifi_mac:       .space 8
+wifi_tmp_mac:   .space 8
+wifi_target_bssid:.space 8
+wifi_target_ssid:.space 40
+wifi_auto_tried_name:.space 40
+wifi_status_str:.space 96
+wifi_pass_copy: .space 64
+wifi_pmk:       .space 32
+wifi_ptk:       .space 64
+wifi_snonce:    .space 32
+wifi_anonce:    .space 32
+wifi_replay:    .space 8
+wifi_cred_buf:  .space 80
+wifi_key_buf:   .space 80
+wifi_kde_buf:   .space 256
+wifi_scan_tmp:  .space 64
+wifi_escan_req: .space 80
+wifi_path_buf:  .space 256
+wifi_dirent:    .space 288
+wifi_fw_sets:   .space 5*64
+.align 4
+wifi_tx_pad:    .space 1520
+wifi_eapol_buf: .space 1600
 // Bluetooth
 bt_present:     .word 0
 bt_power_ok:    .word 0

@@ -5645,17 +5645,30 @@ gui_desk_brand:
     ldp     x19, x20, [sp], #48
     ret
 
-// Relogio = uptime mm:ss em capsula no dock (apps.S)
+// Relogio = hora normal HH:MM em capsula no dock (apps.S).
+// Nunca uptime/debug: a hora vem de clock_now (base + NTP/
+// acerto manual), respeitando o formato 12/24 das Configuracoes.
 gui_draw_clock:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x23, [sp, #32]
     str     x30, [sp, #48]
     sub     sp, sp, #32
-    bl      uptime_seconds          // x0
-    mov     x19, x0
-    ldr     x0, =gui_last_clock
-    str     w19, [x0]
+    bl      uptime_seconds          // x0 (so p/ o tick de 1 s)
+    ldr     x1, =gui_last_clock
+    str     w0, [x1]
+    bl      clock_now               // w0=hora w1=min w2=seg
+    mov     w19, w0                 // hora
+    mov     w22, w1                 // minuto
+    ldr     x0, =cfg_hora12
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    cmp     w19, #12
+    b.lt    2f
+    sub     w19, w19, #12
+2:  cbnz    w19, 1f
+    mov     w19, #12
+1:
     // capsula do relogio a direita dentro do dock
     // (x calculado por dock_rebuild: dock_clock_x)
     ldr     x0, =dock_clock_x
@@ -5684,34 +5697,25 @@ gui_draw_clock:
     ldr     w5, =GUI_WHITE
     mov     w6, #30
     bl      blend_rounded_rect
-    // construir "UP mm:ss" em sp
+    // construir "HH:MM" em sp
     mov     x20, sp
-    mov     w0, #'U'
-    strb    w0, [x20]
-    mov     w0, #'P'
-    strb    w0, [x20, #1]
-    mov     w0, #' '
-    strb    w0, [x20, #2]
-    mov     x0, #60
-    udiv    x21, x19, x0            // minutos
-    msub    x22, x21, x0, x19       // segundos
     mov     x0, #10
-    udiv    x1, x21, x0
-    msub    x2, x1, x0, x21
+    udiv    x1, x19, x0
+    msub    x2, x1, x0, x19
     add     w1, w1, #'0'
-    strb    w1, [x20, #3]
+    strb    w1, [x20]
     add     w2, w2, #'0'
-    strb    w2, [x20, #4]
+    strb    w2, [x20, #1]
     mov     w0, #':'
-    strb    w0, [x20, #5]
+    strb    w0, [x20, #2]
     mov     x0, #10
     udiv    x1, x22, x0
     msub    x2, x1, x0, x22
     add     w1, w1, #'0'
-    strb    w1, [x20, #6]
+    strb    w1, [x20, #3]
     add     w2, w2, #'0'
-    strb    w2, [x20, #7]
-    strb    wzr, [x20, #8]
+    strb    w2, [x20, #4]
+    strb    wzr, [x20, #5]
     mov     x0, x20
     bl      text_width
     mov     w1, #128
@@ -6069,7 +6073,7 @@ gui_exit:
 .section .rodata,"a",@progbits
 gui_str_x:      .asciz "X"
 gui_str_win1:   .asciz "Terminal"
-gui_str_win1a:  .asciz "PiOS-ASM v0.11 - GUI em assembly"
+gui_str_win1a:  .asciz "PiOS-ASM v0.12 - GUI em assembly"
 gui_str_win1b:  .asciz "m mover janela - r redimensionar - z min - x max"
 gui_str_win1c:  .asciz "Ctrl-T ou ` : alternar apps (alt+tab serie)"
 gui_str_win1d:  .asciz "Dock embaixo; l gaveta; espaco: clique; q sai."

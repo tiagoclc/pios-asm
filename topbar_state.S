@@ -17,11 +17,12 @@
 //   cfg_net_on     (settings.S) rede cabeada ativada
 //   net_link       (net.S)      link Ethernet de pe (BMSR)
 //   wifi_connected (settings.S) Wi-Fi conectado
+//   wifi_driver_present (net.S) firmware Wi-Fi carregado
 //   cfg_bt_on      (settings.S) Bluetooth ligado na config.
 //   bt_present     (net.S)      controlador BT respondeu HCI
 //
-// As tres funcoes de estado sao folhas: so usam x0-x2 e nao
-// tocam em nenhum registrador callee-saved (x19-x28, x29).
+// LAN/BT sao folhas; Wi-Fi chama wifi_tick (preserva
+// callee-saved dos chamadores via pilha nas funcoes dele).
 // ============================================================
 
 // topbar_state_lan: -> w0 = 1 se a rede cabeada esta ativada
@@ -40,28 +41,31 @@ topbar_state_lan:
     and     w0, w0, w2
     ret
 
-// topbar_state_wifi: -> w0 = 1 se wifi_connected != 0;
-// senao 2 (indisponivel/sem driver).
-//
-// Honestidade: ainda nao ha driver Wi-Fi funcional. O que
-// existe em net.S e a deteccao SDIO do chip (wifi_present =
-// CYW43438 respondeu ao CMD5/CIS) e o wifi_fw_load_stub:
-// sem o firmware brcmfmac43430-sdio.bin/.txt e sem
-// SDPCM/BCDC nao ha scan nem associacao. Por isso
-// wifi_present NAO e uma flag de "driver presente" e nao e
-// usada aqui: chip detectado sem driver continua sem dar
-// para conectar, logo o estado e 2, nunca 0 (que na barra
-// significaria "desligado, da para ligar") nem 1 fingido.
-// Quando o driver existir, ele deve expor uma flag real de
-// driver presente e esta funcao passa a devolver 0 com
-// driver presente e nao conectado.
+// topbar_state_wifi: -> w0 = 1 conectado; 0 driver presente
+// e nao conectado (da para ligar); 2 sem driver/firmware.
+// Tambem avanca a maquina Wi-Fi (wifi_tick, com throttle e
+// guarda de reentrada em net.S) p/ scan/join/DHCP nao
+// dependerem do interruptor da LAN no ciclo da GUI.
 topbar_state_wifi:
+    stp     x19, x30, [sp, #-16]!
+    mov     w0, #1
+    ldr     x1, =wifi_in_topbar
+    str     w0, [x1]
+    bl      wifi_tick
+    ldr     x1, =wifi_in_topbar
+    str     wzr, [x1]
     ldr     x0, =wifi_connected
     ldr     w0, [x0]
     cbz     w0, 1f
     mov     w0, #1                  // conectado
-    ret
-1:  mov     w0, #2                  // sem driver: indisponivel
+    b       2f
+1:  ldr     x0, =wifi_driver_present
+    ldr     w0, [x0]
+    cbz     w0, 3f
+    mov     w0, #0                  // pronto, desligado
+    b       2f
+3:  mov     w0, #2                  // sem driver: indisponivel
+2:  ldp     x19, x30, [sp], #16
     ret
 
 // topbar_state_bt: -> w0 =

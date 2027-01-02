@@ -1,18 +1,42 @@
 .section .text,"ax",@progbits
 // ============================================================
-// Driver SD/EMMC (Arasan SDHCI, 0x3F300000), polling, sem DMA.
-// NOTA Pi 3: o microSD arranca ligado ao SDHOST; para usar o
-// EMMC e preciso reencaminhar GPIO48-53 para ALT3 (feito aqui).
-// Isto desliga o WiFi SDIO enquanto o driver estiver ativo.
-// Todos os esperas tem timeout: nunca bloqueia para sempre.
+// Driver do microSD, polling, sem DMA (v0.12, frente E).
+// API consumida pelo fs.S (inalterada): sd_init,
+// sd_read_blocks, sd_write_blocks, sd_flush, sd_ready,
+// sd_card_sectors/sd_csd (estes dois vivem no fs.S).
+//
+// Pi 3: microSD no SDHOST (0x3F202000, GPIO48-53 ALT0), o
+// desenho oficial do DT. O Arasan (0x3F300000, GPIO34-39
+// ALT3) fica livre para o Wi-Fi SDIO: este driver nao toca
+// nesses pinos nem nesse controlador, e sd_init ja nao mata
+// o Wi-Fi. SDHOST so faz cartao SD (sem SDIO): chega.
+// Pi 4: microSD no EMMC2 (0xFE340000), corpo Arasan/SDHCI
+// de sempre, inalterado; o Arasan do Wi-Fi e outro bloco
+// (0xFE300000) e tambem nao e tocado aqui.
+// Pi 5: sem driver SD (SDHCI BCM2712 por fazer): sd_init/
+// read/write devolvem erro sem tocar em MMIO. Erro honesto,
+// nunca fingir cartao. Ver docs/WIFI.md e docs/PLACAS.md.
+//
+// Todas as esperas tem timeout: nunca bloqueia para sempre.
+// Nada disto foi provado em hardware real ainda; QEMU
+// raspi3b modela o SDHOST (o cartao -drive if=sd esta la,
+// nao no Arasan), o que prova a logica, nao os tempos
+// eletricos nem a FIFO real sob carga.
 // ============================================================
 
-// EMMC_BASE vem do boot.S conforme a placa (.include nao
-// passa pelo pre-processador): Pi3 0x3F300000, Pi4 EMMC2
-// 0xFE340000, Pi5 xdhci 0x107C0FF000 (sem driver ainda).
-// offsets: ARG2 00 BLKSIZECNT 04 ARG1 08 CMDTM 0C RESP0 10
-// DATA 20 STATUS 24 CONTROL0 28 CONTROL1 2C INTERRUPT 30
-// IRPT_MASK 34 IRPT_EN 38 CONTROL2 3C
+// EMMC_BASE/PIOS_BOARD_ASM vem do boot.S conforme a placa
+// (.include nao passa pelo pre-processador): Pi3 Arasan
+// 0x3F300000 (Wi-Fi; so sd_set_clock_div o usa, ver abaixo),
+// Pi4 EMMC2 0xFE340000 (cartao), Pi5 0x107C0FF000 (sem uso).
+// offsets SDHCI: ARG2 00 BLKSIZECNT 04 ARG1 08 CMDTM 0C
+// RESP0 10 DATA 20 STATUS 24 CONTROL0 28 CONTROL1 2C
+// INTERRUPT 30 IRPT_MASK 34 IRPT_EN 38 CONTROL2 3C
+// offsets SDHOST: SDCMD 00 SDARG 04 SDTOUT 08 SDCDIV 0C
+// SDRSP0-3 10-1C SDHSTS 20 SDVDD 30 SDEDM 34 SDHCFG 38
+// SDHBCT 3C SDDATA 40 SDHBLC 50
+.if PIOS_BOARD_ASM == 3
+.equ SDHOST_BASE, 0x3F202000
+.endif
 
 .equ SD_TIMEOUT, 2000000
 
@@ -35,10 +59,23 @@ uptime_seconds:
     udiv    x0, x0, x1
     ret
 
-// sd_set_clock_div: w0 = valor do campo divisor (divisor real = 2*campo,
+// sd_set_clock_div: relogio do controlador SDHCI em
+// EMMC_BASE. w0 = campo divisor (divisor real = 2*campo,
 // campo 0 = divisor 1). Base ~41.67MHz: campo 64 -> ~325kHz,
 // campo 1 -> ~20.8MHz.
+// ATENCAO ao nome historico: no Pi 3 isto ja NAO e o relogio
+// do cartao (cartao = SDHOST, sdhost_set_clock); e o relogio
+// do Arasan do Wi-Fi, que o wifi_probe (net.S) programa por
+// aqui. Nao "corrigir" para SDHOST ou o Wi-Fi fica sem
+// relogio. No Pi 4 EMMC_BASE e o EMMC2 do cartao (o relogio
+// do Arasan do Wi-Fi do Pi 4 e trabalho da frente do Wi-Fi,
+// docs/WIFI.md). No Pi 5 devolve erro sem
+// tocar em MMIO.
 sd_set_clock_div:
+.if PIOS_BOARD_ASM == 5
+    mov     w0, #1                  // Pi 5: sem driver SD
+    ret
+.else
     ldr     x1, =EMMC_BASE
     ldr     w2, [x1, #0x2C]         // CONTROL1
     bic     w2, w2, #4              // CLK_EN off
@@ -62,13 +99,33 @@ sd_set_clock_div:
     str     w2, [x1, #0x2C]
     mov     w0, #0
     ret
+.endif
 
 // sd_send_cmd: w0=indice w1=arg w2=tipo resposta (0 nenhuma,
-// 1=136bit, 2=48bit, 3=48bit+busy) w3=flags extra CMDTM
-// (bit21 dados, bit5 multi, bit4 leitura, bit2 auto-CMD12,
-//  bit1 block-count). Devolve w0=0 ok, !=0 erro.
-// Resposta em sd_resp[0..3].
+// 1=136bit, 2=48bit, 3=48bit+busy) w3=flags extra estilo
+// CMDTM (bit21 dados, bit5 multi, bit4 leitura, bit2
+// auto-CMD12, bit1 block-count). Devolve w0=0 ok, !=0 erro.
+// Resposta em sd_resp[0..3], sempre no formato historico do
+// Arasan (R2: resp0=CSD[39:8] resp1=CSD[71:40]
+// resp2=CSD[103:72] resp3=CSD[127:104]); o backend SDHOST
+// converte os SDRSP para este formato, para a leitura do
+// CSD/sd_card_sectors ser a mesma nas duas placas.
+// Despacho por placa de compilacao: Pi3 SDHOST, Pi4 EMMC2,
+// Pi5 erro sem MMIO.
 sd_send_cmd:
+.if PIOS_BOARD_ASM == 3
+    b       sdhost_send_cmd
+.elseif PIOS_BOARD_ASM == 5
+    mov     w0, #12                 // Pi 5: sem driver SD
+    ret
+.else
+    b       emmc_send_cmd
+.endif
+
+.if PIOS_BOARD_ASM == 4
+// emmc_send_cmd: corpo Arasan/SDHCI de sempre, so Pi 4
+// (EMMC2). No Pi 3 nem compila: o Arasan e do Wi-Fi.
+emmc_send_cmd:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
@@ -133,6 +190,430 @@ sd_cmd_done:
     ldp     x21, x22, [sp, #16]
     ldp     x19, x20, [sp], #48
     ret
+.endif
+
+.if PIOS_BOARD_ASM == 3
+// ------------------------------------------------------------
+// Backend SDHOST (Pi 3). Registos/bits conforme o driver
+// bcm2835.c do kernel Linux (SDCMD NEW 0x8000 FAIL 0x4000
+// BUSYWAIT 0x800 NO_RESPONSE 0x400 LONG_RESPONSE 0x200
+// WRITE 0x80 READ 0x40; SDHSTS erro 0xF8, limpar 0x7F8;
+// SDHCFG SLOW 8 WIDE_EXT 4 WIDE_INT 2; SDEDM limiares
+// leitura [18:14] escrita [13:9], nivel FIFO [8:4], FSM
+// [3:0], FORCE_DATA_MODE bit19).
+// Relogio: fonte = core clock. Com enable_uart=1 (config.txt)
+// o firmware fixa core_freq=250MHz no Pi 3 (o mesmo pressuposto
+// do baud Bluetooth em net.S); freq = 250MHz/(SDCDIV+2).
+// Identificacao SDCDIV=623 -> 400kHz; dados SDCDIV=8 ->
+// 25MHz (teto default-speed, conservador p/ PIO sem DMA).
+// SDHCFG_SLOW_CARD forca este divisor tambem em modo dados
+// (sem ele, em dados so contam 3 bits e o relogio disparava).
+// Sem enables de IRQ no SDHCFG: polling puro, nenhuma IRQ do
+// SDHOST entra no kernel.
+// ------------------------------------------------------------
+
+// sdhost_set_clock: w0=SDCDIV. SDTOUT = 500ms em ciclos do
+// cartao (como o bcm2835_set_clock do Linux).
+sdhost_set_clock:
+    ldr     x1, =SDHOST_BASE
+    str     w0, [x1, #0x0C]         // SDCDIV
+    add     w2, w0, #2
+    ldr     w3, =250000000
+    udiv    w3, w3, w2              // freq do cartao
+    lsr     w3, w3, #1              // 500 ms
+    str     w3, [x1, #0x08]         // SDTOUT
+    ret
+
+// sdhost_send_cmd: mesmo contrato de sd_send_cmd. Espera so
+// a fase de comando/resposta (SDCMD NEW limpa); os dados
+// PIO sao de quem chama (sdhost_read/write_blocks, que poe
+// SDHBCT/SDHBLC antes). Erro: SDCMD FAIL ou SDHSTS & 0xF8;
+// o SDHSTS fica em sd_last_int p/ diagnostico (sdinfo/log).
+sdhost_send_cmd:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x30, [sp, #32]
+    mov     w19, w0                 // indice
+    mov     w20, w1                 // arg
+    mov     w21, w2                 // tipo resposta
+    mov     w22, w3                 // flags estilo CMDTM
+    ldr     x23, =SDHOST_BASE
+    ldr     x1, =SD_TIMEOUT
+sdhost_cmd_wait_idle:
+    ldr     w2, [x23]               // SDCMD
+    tst     w2, #0x8000             // NEW: comando anterior
+    b.eq    sdhost_cmd_issue
+    subs    x1, x1, #1
+    b.ne    sdhost_cmd_wait_idle
+    mov     w0, #10
+    b       sdhost_cmd_done
+sdhost_cmd_issue:
+    mov     w2, #0x7F8
+    str     w2, [x23, #0x20]        // limpar SDHSTS
+    str     w20, [x23, #0x04]       // SDARG
+    and     w2, w19, #0x3F
+    orr     w2, w2, #0x8000         // NEW
+    cmp     w21, #0
+    b.ne    1f
+    orr     w2, w2, #0x400          // NO_RESPONSE
+    b       4f
+1:  cmp     w21, #1
+    b.ne    2f
+    orr     w2, w2, #0x200          // LONG_RESPONSE
+    b       4f
+2:  cmp     w21, #3
+    b.ne    4f
+    orr     w2, w2, #0x800          // BUSYWAIT (R1b)
+4:  tst     w22, #(1 << 21)         // dados?
+    b.eq    5f
+    tst     w22, #(1 << 4)          // leitura?
+    mov     w3, #0x80               // WRITE_CMD
+    b.eq    6f
+    mov     w3, #0x40               // READ_CMD
+6:  orr     w2, w2, w3
+5:  str     w2, [x23]               // SDCMD: arranca
+    ldr     x1, =SD_TIMEOUT
+sdhost_cmd_wait_done:
+    ldr     w2, [x23]               // SDCMD
+    tst     w2, #0x8000
+    b.eq    sdhost_cmd_check
+    subs    x1, x1, #1
+    b.ne    sdhost_cmd_wait_done
+    mov     w0, #11
+    b       sdhost_cmd_done
+sdhost_cmd_check:
+    ldr     w3, [x23, #0x20]        // SDHSTS
+    tst     w2, #0x4000             // FAIL
+    b.ne    sdhost_cmd_error
+    tst     w3, #0xF8               // timeouts/CRC/FIFO
+    b.ne    sdhost_cmd_error
+    ldr     x1, =sd_resp
+    ldr     w2, [x23, #0x10]        // SDRSP0
+    str     w2, [x1]
+    ldr     w2, [x23, #0x14]
+    str     w2, [x1, #4]
+    ldr     w2, [x23, #0x18]
+    str     w2, [x1, #8]
+    ldr     w2, [x23, #0x1C]
+    str     w2, [x1, #12]
+    cmp     w21, #1
+    b.ne    sdhost_cmd_ok
+    // R2: SDRSP0-3 = CSD[31:0]/[63:32]/[95:64]/[127:96];
+    // converter p/ o formato Arasan de sd_resp (ver acima),
+    // senao o CSD/tamanho do cartao sai deslocado 8 bits.
+    ldr     w2, [x1]
+    ldr     w3, [x1, #4]
+    ldr     w4, [x1, #8]
+    ldr     w5, [x1, #12]
+    lsr     w6, w2, #8
+    orr     w6, w6, w3, lsl #24
+    str     w6, [x1]
+    lsr     w6, w3, #8
+    orr     w6, w6, w4, lsl #24
+    str     w6, [x1, #4]
+    lsr     w6, w4, #8
+    orr     w6, w6, w5, lsl #24
+    str     w6, [x1, #8]
+    lsr     w6, w5, #8
+    str     w6, [x1, #12]
+sdhost_cmd_ok:
+    mov     w0, #0
+    b       sdhost_cmd_done
+sdhost_cmd_error:
+    ldr     x1, =sd_last_int
+    str     w3, [x1]                // SDHSTS do erro
+    mov     w2, #0x7F8
+    str     w2, [x23, #0x20]
+    mov     w0, #12
+sdhost_cmd_done:
+    ldp     x23, x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// sdhost_wait_fsm: w0=FSM "idle alternativo" (4=READWAIT na
+// leitura, 0xA=WRITESTART1 na escrita). Espera a FSM voltar
+// a IDENT(0)/DATA(1); no alternativo forca DATA mode, como
+// o bcm2835_wait_transfer_complete do Linux. -> w0=0 ok.
+sdhost_wait_fsm:
+    stp     x19, x30, [sp, #-16]!
+    mov     w19, w0
+    ldr     x2, =SDHOST_BASE
+    ldr     x1, =20000000           // escrita pode demorar
+sdhost_fsm_loop:                    // (programacao do cartao)
+    ldr     w3, [x2, #0x34]         // SDEDM
+    and     w4, w3, #0xF            // FSM
+    cmp     w4, #1
+    b.ls    sdhost_fsm_done         // 0 IDENT, 1 DATA
+    cmp     w4, w19
+    b.ne    sdhost_fsm_next
+    orr     w3, w3, #(1 << 19)      // FORCE_DATA_MODE
+    str     w3, [x2, #0x34]
+    b       sdhost_fsm_done
+sdhost_fsm_next:
+    subs    x1, x1, #1
+    b.ne    sdhost_fsm_loop
+    mov     w0, #1
+    b       sdhost_fsm_ret
+sdhost_fsm_done:
+    ldr     w3, [x2, #0x20]         // SDHSTS
+    mov     w4, #0x7F8
+    str     w4, [x2, #0x20]         // limpar p/ o proximo
+    tst     w3, #0xF8
+    b.eq    1f
+    ldr     x1, =sd_last_int
+    str     w3, [x1]
+    mov     w0, #1
+    b       sdhost_fsm_ret
+1:  mov     w0, #0
+sdhost_fsm_ret:
+    ldp     x19, x30, [sp], #16
+    ret
+
+// PIO de um bloco (512 B = 128 words), FIFO de 16 words,
+// nivel em SDEDM[8:4], rajadas de 8 words (como o Linux).
+// A 25MHz/4-bit uma word chega a cada 320ns e a FIFO enche
+// em ~5us: durante a rajada as IRQ ficam mascaradas (DAIF
+// guardado/restaurado), senao um tick/escalonador a meio do
+// bloco rebenta a FIFO. E por isto que o backend faz
+// CMD17/CMD24 bloco a bloco em vez de CMD18/CMD25: IRQ
+// mascarada so ~41us por bloco (+ latencia do cartao na
+// escrita), sem CMD12 nem estado multi-bloco por recuperar
+// em erro. DMA fica para depois, se fizer falta.
+// sdhost_pio_read: x0=buffer -> w0=0 ok. Espera a primeira
+// rajada com IRQ ligadas (latencia de acesso do cartao nao
+// mascara IRQ); so mascara quando os dados ja fluem.
+sdhost_pio_read:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x30, [sp, #32]
+    mov     x19, x0                 // buffer
+    ldr     x20, =SDHOST_BASE
+    mov     w21, #128               // words por ler
+    ldr     x22, =5000000
+sdhost_pio_r_first:
+    ldr     w2, [x20, #0x34]        // SDEDM
+    lsr     w3, w2, #4
+    and     w3, w3, #0x1F           // nivel FIFO
+    cmp     w3, #8
+    b.ge    sdhost_pio_r_mask
+    ldr     w4, [x20, #0x20]        // SDHSTS
+    tst     w4, #0xF8
+    b.ne    sdhost_pio_r_fail
+    subs    x22, x22, #1
+    b.ne    sdhost_pio_r_first
+    b       sdhost_pio_r_fail
+sdhost_pio_r_mask:
+    mrs     x23, daif
+    msr     daifset, #2             // mascarar IRQ
+sdhost_pio_r_loop:
+    cbz     w21, sdhost_pio_r_ok
+    mov     w9, #8
+    cmp     w21, w9
+    csel    w9, w21, w9, lt         // rajada=min(8, resto)
+    ldr     x10, =200000
+sdhost_pio_r_wait:
+    ldr     w2, [x20, #0x34]
+    lsr     w3, w2, #4
+    and     w3, w3, #0x1F
+    cmp     w3, w9
+    b.ge    sdhost_pio_r_copy
+    subs    x10, x10, #1
+    b.ne    sdhost_pio_r_wait
+    msr     daif, x23
+    b       sdhost_pio_r_fail
+sdhost_pio_r_copy:
+    mov     w11, w9
+1:  ldr     w12, [x20, #0x40]       // SDDATA
+    str     w12, [x19], #4
+    subs    w11, w11, #1
+    b.ne    1b
+    sub     w21, w21, w9
+    b       sdhost_pio_r_loop
+sdhost_pio_r_ok:
+    msr     daif, x23
+    mov     w0, #0
+    b       sdhost_pio_r_ret
+sdhost_pio_r_fail:
+    ldr     x1, =sd_last_int
+    ldr     w2, [x20, #0x20]
+    str     w2, [x1]
+    mov     w0, #1
+sdhost_pio_r_ret:
+    ldp     x23, x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// sdhost_pio_write: x0=buffer -> w0=0 ok. Mascara IRQ o
+// bloco todo: a FIFO comeca vazia e o cartao consome ao
+// ritmo do relogio; uma preempcao a meio esvazia a FIFO.
+sdhost_pio_write:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x30, [sp, #32]
+    mov     x19, x0
+    ldr     x20, =SDHOST_BASE
+    mov     w21, #128
+    mrs     x23, daif
+    msr     daifset, #2
+sdhost_pio_w_loop:
+    cbz     w21, sdhost_pio_w_ok
+    mov     w9, #8
+    cmp     w21, w9
+    csel    w9, w21, w9, lt
+    ldr     x10, =200000
+sdhost_pio_w_wait:
+    ldr     w2, [x20, #0x34]
+    lsr     w3, w2, #4
+    and     w3, w3, #0x1F           // nivel FIFO
+    mov     w4, #16
+    sub     w4, w4, w3              // espaco livre
+    cmp     w4, w9
+    b.ge    sdhost_pio_w_copy
+    subs    x10, x10, #1
+    b.ne    sdhost_pio_w_wait
+    msr     daif, x23
+    b       sdhost_pio_w_fail
+sdhost_pio_w_copy:
+    mov     w11, w9
+1:  ldr     w12, [x19], #4
+    str     w12, [x20, #0x40]       // SDDATA
+    subs    w11, w11, #1
+    b.ne    1b
+    sub     w21, w21, w9
+    b       sdhost_pio_w_loop
+sdhost_pio_w_ok:
+    msr     daif, x23
+    mov     w0, #0
+    b       sdhost_pio_w_ret
+sdhost_pio_w_fail:
+    ldr     x1, =sd_last_int
+    ldr     w2, [x20, #0x20]
+    str     w2, [x1]
+    mov     w0, #1
+sdhost_pio_w_ret:
+    ldp     x23, x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// sdhost_read_blocks: x0=LBA w1=contagem x2=buffer -> w0=0.
+// CMD17 bloco a bloco (ver PIO acima). Em erro sd_ready=0:
+// a proxima chamada reinicializa host+cartao do zero, que e
+// a recuperacao conhecida de FSM/FIFO encravadas.
+sdhost_read_blocks:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0                 // LBA
+    mov     w20, w1                 // contagem
+    mov     x21, x2                 // buffer
+    mov     w22, w1                 // blocos por ler
+    cbz     w22, sdhost_read_ok
+    bl      sd_init
+    cbnz    w0, sdhost_read_fail
+sdhost_read_loop:
+    cbz     w22, sdhost_read_ok
+    ldr     x0, =SDHOST_BASE
+    mov     w1, #512
+    str     w1, [x0, #0x3C]         // SDHBCT
+    mov     w1, #1
+    str     w1, [x0, #0x50]         // SDHBLC
+    ldr     x1, =sd_sdhc
+    ldr     w1, [x1]
+    cbnz    w1, 1f
+    lsl     x1, x19, #9             // SDSC: offset em bytes
+    b       2f
+1:  mov     x1, x19                 // SDHC: LBA
+2:  mov     w1, w1
+    mov     w0, #17
+    mov     w2, #2
+    ldr     w3, =((1 << 21) | (1 << 4))
+    bl      sd_send_cmd
+    cbnz    w0, sdhost_read_fail
+    mov     x0, x21
+    bl      sdhost_pio_read
+    cbnz    w0, sdhost_read_fail
+    mov     w0, #4                  // READWAIT alternativo
+    bl      sdhost_wait_fsm
+    cbnz    w0, sdhost_read_fail
+    add     x19, x19, #1
+    add     x21, x21, #512
+    sub     w22, w22, #1
+    b       sdhost_read_loop
+sdhost_read_ok:
+    mov     w0, #0
+    b       sdhost_read_done
+sdhost_read_fail:
+    ldr     x0, =sd_ready
+    str     wzr, [x0]               // forcar re-init a seguir
+    mov     w0, #3
+sdhost_read_done:
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// sdhost_write_blocks: x0=LBA w1=contagem x2=buffer -> w0=0.
+// CMD24 bloco a bloco + CMD13 ready/tran por bloco (o cartao
+// em programacao so aceita CMD13; sem isto o CMD24 seguinte
+// batia no busy). sd_flush continua a ser a barreira do fs.
+sdhost_write_blocks:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0
+    mov     w20, w1
+    mov     x21, x2
+    mov     w22, w1
+    cbz     w22, sdhost_write_ok
+    bl      sd_init
+    cbnz    w0, sdhost_write_fail
+sdhost_write_loop:
+    cbz     w22, sdhost_write_ok
+    ldr     x0, =SDHOST_BASE
+    mov     w1, #512
+    str     w1, [x0, #0x3C]
+    mov     w1, #1
+    str     w1, [x0, #0x50]
+    ldr     x1, =sd_sdhc
+    ldr     w1, [x1]
+    cbnz    w1, 1f
+    lsl     x1, x19, #9
+    b       2f
+1:  mov     x1, x19
+2:  mov     w1, w1
+    mov     w0, #24
+    mov     w2, #2
+    ldr     w3, =(1 << 21)
+    bl      sd_send_cmd
+    cbnz    w0, sdhost_write_fail
+    mov     x0, x21
+    bl      sdhost_pio_write
+    cbnz    w0, sdhost_write_fail
+    mov     w0, #0xA                // WRITESTART1 alternativo
+    bl      sdhost_wait_fsm
+    cbnz    w0, sdhost_write_fail
+    bl      sd_wait_card_ready      // CMD13: ready + tran
+    cbnz    w0, sdhost_write_fail
+    add     x19, x19, #1
+    add     x21, x21, #512
+    sub     w22, w22, #1
+    b       sdhost_write_loop
+sdhost_write_ok:
+    mov     w0, #0
+    b       sdhost_write_done
+sdhost_write_fail:
+    ldr     x0, =sd_ready
+    str     wzr, [x0]
+    mov     w0, #4
+sdhost_write_done:
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+.endif
 
 // sd_app_cmd: w0=indice w1=arg w2=resp -> CMD55 + ACMD
 sd_app_cmd:
@@ -158,13 +639,94 @@ sd_app_cmd:
     ldp     x19, x20, [sp], #48
     ret
 
+// sd_init: sequencia do cartao comum as placas
+// (CMD0/8/55+ACMD41/2/3/9/7/ACMD6); so o prologo do host
+// (pinos/reset/relogio de identificacao) e o epilogo
+// (largura 4-bit do host + relogio de dados) mudam.
 sd_init:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     ldr     x0, =sd_ready
     ldr     w0, [x0]
     cbnz    w0, sd_init_ok
-    // Reencaminhar GPIO48-53 para ALT3 (EMMC)
+.if PIOS_BOARD_ASM == 5
+    mov     w0, #2                  // Pi 5: sem driver SD,
+    b       sd_init_done             // erro honesto, sem MMIO
+.elseif PIOS_BOARD_ASM == 3
+    // Pi 3: GPIO48-53 ALT0 (SDHOST). GPIO34-39 (Arasan do
+    // Wi-Fi) nao sao tocados: cartao e Wi-Fi coexistem.
+    ldr     x0, =GPIO_BASE
+    ldr     w1, [x0, #0x10]         // GPFSEL4 (40-49)
+    bic     w1, w1, #(7 << 24)      // GPIO48 CLK
+    bic     w1, w1, #(7 << 27)      // GPIO49 CMD
+    orr     w1, w1, #(4 << 24)      // ALT0 = SDHOST
+    orr     w1, w1, #(4 << 27)
+    str     w1, [x0, #0x10]
+    ldr     w1, [x0, #0x14]         // GPFSEL5 (50-53 DAT)
+    bic     w1, w1, #0xFFF
+    mov     w2, #0x924              // ALT0 nos quatro
+    orr     w1, w1, w2
+    str     w1, [x0, #0x14]
+    // Pulls: CMD/DAT (49-53) para cima, CLK (48) nenhum.
+    // Sequencia GPPUD/GPPUDCLK1 do BCM2837.
+    mov     w1, #2                  // pull-up
+    str     w1, [x0, #0x94]         // GPPUD
+    mov     x2, #150
+1:  subs    x2, x2, #1
+    b.ne    1b
+    mov     w1, #(0x1F << 17)       // GPIO49-53
+    str     w1, [x0, #0x9C]         // GPPUDCLK1
+    mov     x2, #150
+1:  subs    x2, x2, #1
+    b.ne    1b
+    str     wzr, [x0, #0x9C]
+    str     wzr, [x0, #0x94]        // sem pull
+    mov     x2, #150
+1:  subs    x2, x2, #1
+    b.ne    1b
+    mov     w1, #(1 << 16)          // GPIO48 CLK
+    str     w1, [x0, #0x9C]
+    mov     x2, #150
+1:  subs    x2, x2, #1
+    b.ne    1b
+    str     wzr, [x0, #0x9C]
+    // Reset do host SDHOST (bcm2835_reset_internal do Linux;
+    // SDVDD no Pi e a FSM de power-on, a alimentacao do slot
+    // esta sempre ligada).
+    ldr     x19, =SDHOST_BASE
+    str     wzr, [x19, #0x30]       // SDVDD off
+    str     wzr, [x19]              // SDCMD
+    str     wzr, [x19, #0x04]       // SDARG
+    ldr     w1, =0xF00000
+    str     w1, [x19, #0x08]        // SDTOUT
+    str     wzr, [x19, #0x0C]       // SDCDIV
+    mov     w1, #0x7F8
+    str     w1, [x19, #0x20]        // limpar SDHSTS
+    str     wzr, [x19, #0x38]       // SDHCFG
+    str     wzr, [x19, #0x3C]       // SDHBCT
+    str     wzr, [x19, #0x50]       // SDHBLC
+    ldr     w1, [x19, #0x34]        // SDEDM: limiares FIFO 4/4
+    ldr     w2, =0x000FFE00         // (bug de silicio se maior;
+    bic     w1, w1, w2              //  limpa tambem FORCE_DATA)
+    orr     w1, w1, #(4 << 14)      // limiar leitura
+    orr     w1, w1, #(4 << 9)       // limiar escrita
+    str     w1, [x19, #0x34]
+    mov     x0, #20
+    bl      delay_ms
+    mov     w1, #1
+    str     w1, [x19, #0x30]        // SDVDD on
+    mov     x0, #20
+    bl      delay_ms
+    mov     w1, #0xA                // SLOW_CARD|WIDE_INT,
+    str     w1, [x19, #0x38]        // 1-bit, sem IRQ
+    ldr     w0, =623                // 400 kHz @ core 250 MHz
+    bl      sdhost_set_clock
+    mov     x0, #10
+    bl      delay_ms
+    b       sd_init_cmd0
+.else
+    // Pi 4: EMMC2 tem pinos dedicados do slot; o mux
+    // GPIO48-53 de sempre mantem-se (inalterado).
     ldr     x0, =GPIO_BASE
     ldr     w1, [x0, #0x10]         // GPFSEL4 (40-49)
     bic     w1, w1, #(7 << 24)
@@ -202,6 +764,8 @@ sd_init:
     cbnz    w0, sd_init_fail
     mov     x0, #10
     bl      delay_ms
+.endif
+sd_init_cmd0:
     // CMD0
     mov     w0, #0
     mov     w1, #0
@@ -270,9 +834,10 @@ sd_ocr_ready:
     // real do cartao p/ a expansao do PiOSFS no 1o arranque
     // (fs_expand_if_needed). Falha aqui nao impede o arranque:
     // sd_card_sectors fica 0 = desconhecido, sem expansao.
-    // Resposta R2 de 136 bits nos registos RESP0..3 do EMMC:
-    // RESP0=CSD[39:8] RESP1=CSD[71:40] RESP2=CSD[103:72]
-    // RESP3=(lixo<<24)|CSD[127:104] (ver BCM2835 EMMC RESP).
+    // Resposta R2 de 136 bits em sd_resp, sempre no formato
+    // Arasan (o SDHOST converte em sdhost_send_cmd):
+    // resp0=CSD[39:8] resp1=CSD[71:40] resp2=CSD[103:72]
+    // resp3=CSD[127:104] nos 24 bits baixos.
     // sd_card_sectors/sd_csd vivem no fs.S (harness do fs sem
     // sd.S tem de ligar; 0 = desconhecido).
     ldr     x0, =sd_rca
@@ -349,13 +914,25 @@ sd_csd_done:
     mov     w2, #2
     bl      sd_app_cmd
     cbnz    w0, 2f
+.if PIOS_BOARD_ASM == 3
+    ldr     x0, =SDHOST_BASE
+    ldr     w1, [x0, #0x38]         // SDHCFG
+    orr     w1, w1, #4              // WIDE_EXT: 4-bit
+    str     w1, [x0, #0x38]
+.elseif PIOS_BOARD_ASM == 4
     ldr     x0, =EMMC_BASE
     ldr     w1, [x0, #0x28]
     orr     w1, w1, #2              // DWIDTH 4-bit
     str     w1, [x0, #0x28]
-2:  // relogio rapido ~20.8 MHz
-    mov     w0, #1
+.endif
+2:
+.if PIOS_BOARD_ASM == 3
+    mov     w0, #8                  // 25 MHz @ core 250 MHz
+    bl      sdhost_set_clock        // (conservador p/ PIO)
+.elseif PIOS_BOARD_ASM == 4
+    mov     w0, #1                  // relogio rapido ~20.8 MHz
     bl      sd_set_clock_div
+.endif
     mov     w0, #1
     ldr     x1, =sd_ready
     str     w0, [x1]
@@ -370,7 +947,15 @@ sd_init_done:
     ret
 
 // sd_read_blocks: x0=LBA w1=contagem x2=buffer -> w0=0 ok
+// Pi3 SDHOST bloco a bloco; Pi4 EMMC2 multi-bloco de sempre;
+// Pi5 erro honesto sem MMIO.
 sd_read_blocks:
+.if PIOS_BOARD_ASM == 3
+    b       sdhost_read_blocks
+.elseif PIOS_BOARD_ASM == 5
+    mov     w0, #3
+    ret
+.else
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
@@ -451,12 +1036,15 @@ sd_read_done:
     ldp     x21, x22, [sp, #16]
     ldp     x19, x20, [sp], #64
     ret
+.endif
 
 cmd_sdinfo:
     stp     x29, x30, [sp, #-16]!
     bl      sd_init
     cbnz    w0, 1f
     ldr     x0, =msg_sd_ok
+    bl      print_string
+    ldr     x0, =msg_sd_backend
     bl      print_string
     ldr     x0, =sd_rca
     ldr     w0, [x0]
@@ -571,7 +1159,14 @@ cmd_mbr:
     ret
 
 .section .rodata,"a",@progbits
-msg_sd_ok:      .asciz "SD OK. RCA="
+msg_sd_ok:      .asciz "SD OK. controlador="
+.if PIOS_BOARD_ASM == 3
+msg_sd_backend: .asciz "SDHOST RCA="
+.elseif PIOS_BOARD_ASM == 4
+msg_sd_backend: .asciz "EMMC2 RCA="
+.else
+msg_sd_backend: .asciz "sem-driver RCA="
+.endif
 msg_sd_sdhc:    .asciz " SDHC="
 msg_sd_ocr:     .asciz " OCR=0x"
 msg_sd_card:    .asciz " cartao_setores="
@@ -599,12 +1194,20 @@ sector_buf: .space 512
 .section .text,"ax",@progbits
 // ------------------------------------------------------------
 // Escrita: sd_write_blocks x0=LBA w1=contagem x2=buffer -> w0=0 ok
-// CMD24 (1 bloco) / CMD25 (multi + auto CMD12). O controlador
-// SDHCI trata do token de resposta de dados (0xE5 aceite);
-// rejeicao/CRC aparece como erro de dados no INTERRUPT.
-// No fim espera o cartao sair de busy (CMD13: ready + tran).
+// Pi4/EMMC2: CMD24 (1 bloco) / CMD25 (multi + auto CMD12);
+// o SDHCI trata do token de resposta de dados (0xE5 aceite),
+// rejeicao/CRC aparece como erro de dados no INTERRUPT, e no
+// fim espera o cartao sair de busy (CMD13: ready + tran).
+// Pi3/SDHOST: sdhost_write_blocks (CMD24 bloco a bloco).
+// Pi5: erro honesto sem MMIO.
 // ------------------------------------------------------------
 sd_write_blocks:
+.if PIOS_BOARD_ASM == 3
+    b       sdhost_write_blocks
+.elseif PIOS_BOARD_ASM == 5
+    mov     w0, #4
+    ret
+.else
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
@@ -684,10 +1287,12 @@ sd_write_done:
     ldp     x21, x22, [sp, #16]
     ldp     x19, x20, [sp], #64
     ret
+.endif
 
 // sd_flush: barreira entre fases do diario PiOSFS v4.
 // sd_write_blocks ja espera o fim do busy (CMD13 ready+tran)
-// em cada escrita; sd_flush repete essa espera como barreira
+// em cada escrita nos dois backends; sd_flush repete essa
+// espera como barreira
 // explicita. Limite honesto: nao ha comando de flush de cache
 // interno do cartao ligado (SD nao expoe um flush generico
 // como o eMMC CACHE_CTRL); se o cartao reordenar escritas na
