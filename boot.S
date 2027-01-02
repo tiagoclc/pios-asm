@@ -1,5 +1,5 @@
 // ============================================================
-// PiOS-ASM v0.8 - sistema operacional bare-metal para Raspberry Pi 3
+// PiOS-ASM v0.9 - sistema operacional bare-metal para Raspberry Pi 3
 // 100% assembly AArch64. Sem C, sem bibliotecas, sem Linux.
 //
 // Arranque: o firmware do Pi carrega kernel8.img em 0x80000 e
@@ -2567,6 +2567,11 @@ exec_done:
 .include "mail.S"
 .include "sound.S"
 .include "media.S"
+.equ PIOS_H264_TU_ASM, 1 // TU unica: ver binding em h264.S
+.include "h264.S"        // H.264 Constrained Baseline: nucleo intra
+.include "h264_deblock.S" // filtro de deblocking (frente B)
+.include "h264_inter.S"  // predicao inter P (frente B)
+.include "h264_pslice.S" // sintaxe de fatia P (frente B2)
 .include "settings.S"
 .include "crypto.S" // ChaCha/Poly1305/X25519/SHA-512 p/ TLS e SSH
 .include "ssh.S"    // config SSH (servidor apos TLS; desligado)
@@ -2578,7 +2583,7 @@ exec_done:
 // ------------------------------------------------------------
 .section .rodata,"a",@progbits
 msg_banner:
-    .asciz "PiOS-ASM v0.8 - Raspberry Pi 3/4/5, 100% assembly AArch64\n"
+    .asciz "PiOS-ASM v0.9 - Raspberry Pi 3/4/5, 100% assembly AArch64\n"
 msg_pi5_partial:
     .asciz "Pi 5: SD/USB/Ethernet/GPIO (RP1) e video KMS ainda sem driver; shell serie ativa. Ver docs/PLACAS.md\n"
 msg_help_hint:

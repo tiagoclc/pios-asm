@@ -1994,19 +1994,7 @@ md_open_loaded:
     b       9f
 1:  cmp     w19, #APP_VIDEO
     b.ne    1f
-    ldr     x0, =md_file_name
-    ldr     x1, =ext_mp4
-    bl      fm_ext_is
-    cbz     w0, 2f
-    bl      md_mp4_parse
-    b       9f
-2:  bl      md_avi_load
-    cmp     w0, #0
-    b.lt    8f
-    bl      md_video_show
-    mov     w0, #0
-    b       9f
-8:  mov     w0, #-1
+    bl      md_video_open_loaded   // AVI/MP4/MOV/H.264 (media.S)
     b       9f
 1:  mov     w0, #-1
 9:  ldp     x19, x30, [sp], #16
@@ -2912,6 +2900,8 @@ fm_ext_table:
     .quad ext_mjpeg, str_type_video, APP_VIDEO
     .quad ext_mov, str_type_video, APP_VIDEO
     .quad ext_mp4, str_type_video, APP_VIDEO
+    .quad ext_h264, str_type_video, APP_VIDEO
+    .quad ext_264, str_type_video, APP_VIDEO
     .quad ext_odp, str_type_slides, APP_SLIDES
     .quad ext_ppt, str_type_slides, APP_SLIDES
     .quad ext_eml, str_type_email, APP_EMAIL
@@ -2943,6 +2933,8 @@ ext_midi: .asciz "midi"
 ext_avi: .asciz "avi"
 ext_mov: .asciz "mov"
 ext_mp4: .asciz "mp4"
+ext_h264: .asciz "h264"
+ext_264: .asciz "264"
 ext_mjpeg: .asciz "mjpeg"
 ext_odp: .asciz "odp"
 ext_ppt: .asciz "ppt"

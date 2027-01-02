@@ -20,6 +20,7 @@ SRC = boot.S hal.S gui.S topbar_draw.S apps.S topbar_state.S topbar_menu.S files
       media.S mp3.S mp3_tables.inc aac.S aac_tables.inc \
       settings.S crypto.S ssh.S session.S pia.S \
       font.inc font_prop.inc \
+      $(wildcard h264*.S h264_tables.inc) \
       $(wildcard tools/examples/embed/*) linker.ld
 
 all: kernel8.img

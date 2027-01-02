@@ -492,6 +492,7 @@ mn_desenhar:
     CALLAPI API_LARGURA_TEXTO
     ldr     w1, [sp, #28]           // x capsula
     sub     w1, w1, #182            // espaco livre (170+12)
+    add     w0, w0, #16             // margem: medida subestima
     cmp     w0, w1
     b.le    4f
     ldr     x0, [sp, #8]

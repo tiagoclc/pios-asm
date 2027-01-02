@@ -6665,7 +6665,7 @@ str_page_next: .asciz ">"
 
 term_lines:
     .quad tl1, tl2, tl3, tl4, tl5, 0
-tl1: .asciz "PiOS-ASM v0.8 - GUI em assembly"
+tl1: .asciz "PiOS-ASM v0.9 - GUI em assembly"
 tl2: .asciz "Dock: dir./f fixa apps. l: gaveta de apps."
 tl3: .asciz "m mover - r tamanho - z min - x max"
 tl4: .asciz "Ctrl-T alt+tab - espaco: clique - Esc foco"
@@ -8395,9 +8395,7 @@ clock_tab_alarme:
     ldr     x4, [x4, w22, uxtw #3]
     mov     w5, #BTN_SECONDARY
     mov     w6, #BTN_AUTO
-    mov     w7, #80
-    add     w7, w7, w19, lsl #2
-    add     w7, w7, w22
+    mov     w7, #-1               // sem icone: rotulo
     mov     w0, #52
     mul     w0, w22, w0
     add     w0, w0, #(CLK_X+210)
@@ -8432,9 +8430,7 @@ clock_tab_alarme:
     mov     w2, #36
     mov     w3, #30
     mov     w6, #BTN_AUTO
-    mov     w7, #100
-    add     w7, w7, w19, lsl #3
-    add     w7, w7, w22
+    mov     w7, #-1               // sem icone: rotulo
     bl      draw_button2
     add     w22, w22, #1
     b       2b
@@ -8452,7 +8448,7 @@ clock_tab_alarme:
     add     w1, w21, #92
     mov     w5, #BTN_ACCENT
     mov     w6, #BTN_AUTO
-    add     w7, w19, #130
+    mov     w7, #-1               // sem icone: rotulo
     bl      draw_button2
     mov     w0, #(CLK_X+150)
     add     w1, w21, #92
@@ -8494,7 +8490,7 @@ clock_tab_crono:
     ldr     x4, [x4, w19, uxtw #3]
     mov     w5, #BTN_PRIMARY
     mov     w6, #BTN_AUTO
-    add     w7, w19, #140
+    mov     w7, #-1               // sem icone: rotulo
     mov     w0, #140
     mul     w0, w19, w0
     add     w0, w0, #(CLK_X+8)
@@ -8562,7 +8558,7 @@ clock_tab_timer:
     ldr     x4, [x4, w19, uxtw #3]
     mov     w5, #BTN_PRIMARY
     mov     w6, #BTN_AUTO
-    add     w7, w19, #150
+    mov     w7, #-1               // sem icone: rotulo
     mov     w0, #116
     mul     w0, w19, w0
     add     w0, w0, #CLK_X
@@ -8959,8 +8955,8 @@ clock_pm_names:
     .quad str_pm_hm, str_pm_hp, str_pm_mm, str_pm_mp
 str_pm_hm: .asciz "- h"
 str_pm_hp: .asciz "+ h"
-str_pm_mm: .asciz "- min"
-str_pm_mp: .asciz "+ min"
+str_pm_mm: .asciz "- m"
+str_pm_mp: .asciz "+ m"
 clock_day_names:
     .quad str_d0, str_d1, str_d2, str_d3, str_d4, str_d5, str_d6
 str_d0: .asciz "D"
