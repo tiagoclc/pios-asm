@@ -693,10 +693,20 @@ perm_skip_slash:
     bl      us_comp_eq
     cbz     w0, 3f
     cbnz    w20, perm_no            // comum nao escreve sistema
-    mov     x0, x2                  // resto "/Configuracoes/..."
+    mov     x21, x2                 // resto; us_streq destroi x2
+    mov     x0, x21                 // resto "/Configuracoes/..."
     ldr     x1, =str_us_usersdb_rest
     bl      us_streq
     cbnz    w0, perm_no             // usuarios.db nem le
+    mov     x0, x21
+    ldr     x1, =str_us_ssh_rest
+    bl      us_streq
+    cbnz    w0, perm_no             // chave SSH nem ve
+    mov     x0, x21
+    ldr     x1, =str_us_ssh_prefix
+    mov     w2, #5
+    bl      fimm_prefix
+    cbnz    w0, perm_no
     b       perm_yes
 3:  mov     x0, x19
     ldr     x1, =str_us_usuario
@@ -846,6 +856,8 @@ str_us_dotdot:      .asciz ".."
 str_us_guard:       .asciz "guard"
 str_us_1234:        .asciz "1234"
 str_us_usersdb_rest: .asciz "/Configura\303\247\303\265es/usuarios.db"
+str_us_ssh_rest: .asciz "/SSH"
+str_us_ssh_prefix: .asciz "/SSH/"
 str_us_home_prefix: .asciz "Usu\303\241rio/"
 str_us_prefs_guard: .asciz "Sistema/Configura\303\247\303\265es/settings.cfg"
 str_us_prefs_suffix: .asciz "/Configura\303\247\303\265es/preferencias.cfg"
@@ -884,13 +896,15 @@ str_imm_cfg_rec_slug: .asciz "Sistema/Recupera\303\247\303\243o/configuracoes.pi
 str_imm_settings: .asciz "Sistema/Configura\303\247\303\265es/settings.cfg"
 str_imm_usuarios: .asciz "Sistema/Configura\303\247\303\265es/usuarios.db"
 str_imm_dock:    .asciz "Sistema/Configura\303\247\303\265es/dock.cfg"
+str_imm_sshkey:  .asciz "Sistema/SSH/ssh_host_ed25519_key"
 str_imm_prefs_suf: .asciz "/Configura\303\247\303\265es/preferencias.cfg"
 .align 3
 fs_imm_paths:
     .quad str_imm_cfg_pia, str_imm_cfg_reg, str_imm_cfg_rec
     .quad str_imm_cfg_pia_slug, str_imm_cfg_reg_slug
     .quad str_imm_cfg_rec_slug
-    .quad str_imm_settings, str_imm_usuarios, str_imm_dock, 0
+    .quad str_imm_settings, str_imm_usuarios, str_imm_dock
+    .quad str_imm_sshkey, 0
 .section .text,"ax",@progbits
 // fs_immutable_path: x0=caminho -> w0=1 se imutavel p/ o
 // chamador (users_internal=1 do sistema passa: guardar

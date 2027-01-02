@@ -1380,7 +1380,12 @@ sdu_status:
     ldp     x23, x24, [sp, #32]
     ldp     x21, x22, [sp, #16]
     ldp     x19, x20, [sp], #80
-    ret
+    // settings_draw despacha com b (sem bl): sair pelo
+    // epilogo dele, como as outras seccoes. Um ret aqui
+    // vazava a frame de 96 B do settings_draw e o
+    // content_done saltava para um x30 lixo (sem dock/
+    // barra, redesenhos parciais sobre a janela).
+    b       set_draw_done
 
 .section .rodata,"a",@progbits
 ses_str_sistema:    .asciz "Sistema"

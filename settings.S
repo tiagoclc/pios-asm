@@ -1301,7 +1301,7 @@ set_draw_net_fields:
 
 
 
-// ---- SSH (so preferencia; servidor ainda nao ativo) ----
+// ---- SSH (servidor real; estado de ssh_status) ----
 // w24=dx w20=cy w25=dw (como set_draw_net)
 set_draw_ssh:
     mov     w19, w24
@@ -1327,11 +1327,23 @@ set_draw_ssh:
     ldr     x3, =str_ssh_on
     mov     w5, #490
     bl      set_row_switch
-    mov     w0, w19
+    bl      ssh_status
+    mov     w9, w0
+    ldr     x4, =str_ssh_state_off
+    ldr     x0, =cfg_ssh_on
+    ldr     w0, [x0]
+    cbz     w0, 3f
+    ldr     x4, =str_ssh_state_wait
+    tst     w9, #1
+    b.eq    3f
+    ldr     x4, =str_ssh_state_on
+    tst     w9, #2
+    b.eq    3f
+    ldr     x4, =str_ssh_state_client
+3:  mov     w0, w19
     add     w1, w20, #120
     mov     w2, w21
     ldr     x3, =str_set_state
-    ldr     x4, =str_ssh_state
     bl      set_row_val
     add     w0, w19, #18
     add     w1, w20, #162
@@ -4195,8 +4207,8 @@ san_wifi_forget:
     ldr     x0, =str_wifi_forgotten
     bl      set_set_status
     b       san_done
-// SSH: so preferencia guardada; o servidor entra apos a
-// fase TLS (ssh.S). Nada escuta em porta nenhuma ainda.
+// SSH: servidor em ssh.S, chamado de net_poll; ligar ou
+// trocar a porta reconcilia a escuta no ciclo seguinte.
 san_ssh_toggle:
     ldr     x0, =cfg_ssh_on
     bl      set_toggle_var
@@ -6071,14 +6083,17 @@ str_sec_ssh:      .asciz "SSH"
 str_sub_ssh:      .asciz "Acesso remoto a este sistema"
 str_sub_ssh_en:   .asciz "Remote access to this system"
 str_ssh_on:       .asciz "Ativar servidor SSH"
-str_ssh_state:    .asciz "Ainda n\343o ativo"
+str_ssh_state_off: .asciz "Desligado"
+str_ssh_state_wait: .asciz "A aguardar rede"
+str_ssh_state_on: .asciz "A escutar"
+str_ssh_state_client: .asciz "Cliente ligado"
 str_ssh_port:     .asciz "Porta"
-str_ssh_note1:    .asciz "O servidor SSH ainda n\343o est\341 ativo nesta vers\343o."
+str_ssh_note1:    .asciz "Shell, SFTP e SCP com usu\341rio e senha (sem chave de cliente)."
 str_ssh_note2:    .asciz "Acesso com usu\341rio e senha: guard e administradores."
-str_ssh_note3:    .asciz "Usu\341rios comuns n\343o entram. Desligado por padr\343o."
-str_ssh_saved_on: .asciz "SSH marcado para ativar. O servidor ainda n\343o est\341 ativo."
+str_ssh_note3:    .asciz "Um cliente de cada vez. Desligado por padr\343o."
+str_ssh_saved_on: .asciz "SSH ativado e guardado."
 str_ssh_saved_off: .asciz "SSH desligado e guardado."
-str_ssh_port_saved: .asciz "Porta SSH guardada. O servidor ainda n\343o est\341 ativo."
+str_ssh_port_saved: .asciz "Porta SSH guardada e aplicada."
 str_ssh_port_bad: .asciz "Porta inv\341lida: use um n\372mero de 1 a 65535."
 str_k_ssh:        .asciz "ssh="
 str_k_ssh_port:   .asciz "ssh_porta="
@@ -6226,7 +6241,7 @@ str_set_trash_n: .asciz "Na lixeira"
 str_set_open_files: .asciz "Abrir Arquivos"
 str_set_open_trash: .asciz "Abrir Lixeira"
 str_set_about_name: .asciz "PiOS-ASM"
-str_set_about_ver: .asciz "Vers\343o 0.10 - 18 aplicativos"
+str_set_about_ver: .asciz "Vers\343o 0.11 - 18 aplicativos"
 str_set_cpu: .asciz "Processador"
 str_set_cpu_v: .asciz "BCM2837 Cortex-A53 (Pi 3)"
 str_set_arch: .asciz "Arquitetura"
