@@ -35,7 +35,7 @@ janelas do sistema, e o motor HTML que nasce no aplicativo de e-mail.
 ## 2. Fase TLS (antes do navegador)
 
 **Estado: entregue na v0.10** — cliente TLS 1.3 em assembly
-(`tls.S`/`tls_crypto.S`/`tls_x509.S`, 121 raízes Mozilla em
+(`tls.S`/`tls_crypto.S`/`tls_x509.S`, 120 raízes Mozilla em
 `tls_roots.inc`), e-mail seguro (465/587 STARTTLS, 993/143
 STARTTLS, 995) e HTTPS na API `.pia` com erros -29 a -33.
 Não entraram: PSK/retoma/0-RTT, TLS 1.2 de reserva nem

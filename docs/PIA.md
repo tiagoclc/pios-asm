@@ -1,4 +1,4 @@
-# Aplicativos .pia — formato, API e SDK (v0.10)
+# Aplicativos .pia — formato, API e SDK (v0.11)
 
 Um aplicativo `.pia` instala-se a partir do gerenciador de arquivos
 (diálogo "Instalar aplicativo? Sim/Não"), aparece na gaveta e em
@@ -383,7 +383,7 @@ por um dublê que regista as chamadas: prova a integração,
 não o handshake nem a verificação de certificados.
 
 
-## 12. Aplicativos de fábrica v0.10
+## 12. Aplicativos de fábrica v0.11
 
 18 apps de fábrica, todos com pacote `.pia` real em
 `factory-apps/pacotes/`, pré-instalados em

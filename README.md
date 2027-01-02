@@ -1,4 +1,4 @@
-# PiOS-ASM v0.10 — Raspberry Pi 3, 4 e 5, 100% assembly
+# PiOS-ASM v0.11 — Raspberry Pi 3, 4 e 5, 100% assembly
 
 Sistema operacional bare-metal em assembly AArch64 para o
 Raspberry Pi 3 (BCM2837), o Raspberry Pi 4 (BCM2711) e o
@@ -48,10 +48,9 @@ ou Unicorn rotulado); nenhuma é foto de hardware.
   rotulado)
 - ![início de sessão](screenshots/44-qemu-inicio-sessao.png)
   início de sessão, `guard` com senha inicial alterável
-- ![E-mail, configuração segura](screenshots/62-unicorn-email-configuracao-segura.png)
-  E-mail com as portas seguras da v0.10 (465 SMTPS, 993
-  IMAPS, TLS 1.3 com verificação de certificado; Unicorn
-  rotulado)
+- ![Configurações, SSH](screenshots/47-unicorn-configuracoes-ssh.png)
+  Servidor SSH ativado nas Configurações, com estado e
+  porta (Unicorn rotulado)
 - ![Vídeo H.264 com áudio](screenshots/59-unicorn-video-h264-mp4-audio.png)
   Vídeo a tocar `video.mp4` H.264 com áudio AAC
   sincronizado, botões de ícone e barra superior visível
@@ -61,7 +60,35 @@ O restante das capturas — gaveta, Alt+Tab, cada aplicativo
 e cada seção das Configurações — está em
 [`screenshots/`](screenshots/).
 
-## O que a v0.10 traz
+## O que a v0.11 traz
+
+- **Servidor SSH-2 completo em assembly próprio**
+  (`ssh.S`): desligado por padrão, ativável e com porta
+  escolhível em Configurações > SSH (estado real na
+  interface: desligado, a aguardar rede, a escutar ou
+  cliente ligado). Autenticação **só com usuário e senha**,
+  apenas `guard` e administradores — sem login por chave
+  do cliente, usuários comuns recusados e senha inicial
+  por trocar recusada; máximo de 6 tentativas e um cliente
+  de cada vez. Shell interativo com terminal, execução de
+  comandos com código de saída, **SFTP v3** e **SCP**
+  (moderno sobre SFTP e legado com `-O`), sempre com as
+  permissões do PiOSFS da conta ligada. Criptografia:
+  troca de chaves `curve25519-sha256`, chave do anfitrião
+  `ssh-ed25519` gerada uma vez e guardada protegida em
+  `/Sistema/SSH/`, cifra `aes256-gcm@openssh.com` (ou
+  `aes128-gcm@openssh.com`), strict key exchange e rekey
+  pedido pelo cliente. Envios até 2 MiB por arquivo;
+  downloads em fluxo. Provado contra o cliente OpenSSH
+  real no PC (`tools/test_ssh_openssh.py`: `guard` e
+  administrador entram, comum e senha errada são
+  recusados, shell/exec/SFTP/SCP conferem byte a byte) e
+  assinatura Ed25519 contra vetores RFC 8032
+  (`tools/test_ssh_crypto.py`). Guia em
+  [`docs/SSH.md`](docs/SSH.md). É preciso rede cabeada com
+  IP; nada disto foi testado em hardware real.
+
+O restante continua das versões anteriores:
 
 - **Cliente TLS 1.3 completo em assembly próprio**
   (`tls.S`, `tls_crypto.S`, `tls_x509.S` e as raízes em
@@ -73,7 +100,7 @@ e cada seção das Configurações — está em
   HMAC/HKDF, AES-GCM, P-256/P-384 (ECDH e ECDSA), RSA
   PKCS#1 v1.5 e PSS (só verificação, 2048–4096 bits) e
   Ed25519. **Verificação X.509 a sério**: parser DER
-  defensivo, cadeia até uma das **121 raízes Mozilla**
+  defensivo, cadeia até uma das **120 raízes Mozilla**
   embutidas (geradas de `ca-certificates` por
   `tools/make_tls_roots.py`; seleção Mozilla sob MPL-2.0,
   certificados públicos das autoridades), validade com a
@@ -259,13 +286,9 @@ e cada seção das Configurações — está em
   `depuracao.log` no cartão, mais a série GPIO 14/15 a
   115200. Matriz completa abaixo e em
   [`docs/DEPURACAO-USB.md`](docs/DEPURACAO-USB.md).
-- **SSH só preferências, por enquanto**: a seção SSH das
-  Configurações guarda ativar/desativar (desligado por
-  padrão) e porta validada, e a política de autenticação já
-  está pronta — usuário e senha, só `guard` e
-  administradores, sem chave RSA do cliente. **Nada escuta
-  em porta nenhuma**: o servidor SSH é o próximo da fila
-  (depois do TLS da v0.10), e a interface diz isso.
+- **SSH**: servidor completo acima; a seção SSH das
+  Configurações mostra o estado real e aplica ativar,
+  desligar e trocar a porta de imediato.
 - **Wi-Fi: interface completa, driver na fila**:
   seção Wi-Fi com lista de redes com rolagem, pedido de
   senha, configuração manual e senha guardada
@@ -500,7 +523,7 @@ docs/              PIA, PLACAS, DEPURACAO-USB, PIOSFS-V4-E-USUARIOS,
 tools/             ferramentas de PC: mkfs, make_pia, make_sd_image,
                    piosfs4 (modelo v4), geradores e testes test_*.py
 README.md          este arquivo
-RELEASE-v0.10.md   notas da versão
+RELEASE-v0.11.md   notas da versão
 ```
 
 ## Compilar e testar no PC
@@ -555,15 +578,15 @@ ver a seção do PiOSFS v4 acima.
 > apaga o disco errado. Na primeira inicialização, entre com
 > `guard` / `1234` e troque a senha quando o sistema pedir.
 
-## Pacotes da versão v0.10
+## Pacotes da versão v0.11
 
 | Pacote | Tamanho | SHA-256 |
 |---|---|---|
-| `pios-asm-pi3-v0.10-sd.img.xz` | 2.783.456 bytes | `5532a10aca4fe06f4047749893bb968556478708725d7ed3e92dca1a4c101290` |
-| `pios-asm-pi4-v0.10-sd.img.xz` | 2.456.344 bytes | `4d9b3e39bd43f6199a0569ee5a70cecd7249a3bfe92122f8f434936b6235f4f0` |
-| `pios-asm-pi5-v0.10-sd.img.xz` | 1.312.472 bytes | `f4ea4a9588cab7c5f0a1db49612ec805563788d973878c4017dc560568acc5e4` |
-| `pios-asm-all-v0.10-sd.img.xz` | 3.031.260 bytes | `3af4502bf4c5861e61031fd097dcfb7c3d9d63be360e626dbb354c2042ce5888` |
-| `pios-asm-v0.10.zip` | 17.245.900 bytes | `823bdb73147016eb296e8d0f488ef24ec5d50deeeeb711136dcc7012e1f13e07` |
+| `pios-asm-pi3-v0.11-sd.img.xz` | 2.842.092 bytes | `fa0da984a2a52f316ce8935aa74e7b875a512f5b23cf4a4c7a5804a0c1c952cf` |
+| `pios-asm-pi4-v0.11-sd.img.xz` | 2.514.720 bytes | `1dad9ac506542e1379a2b492ccc67403e1528fbeaecb8812ca7544f298262ac1` |
+| `pios-asm-pi5-v0.11-sd.img.xz` | 1.368.444 bytes | `283f7171a38633147470223d309572c1ae37c912fa47ff5018522ebb20d4a839` |
+| `pios-asm-all-v0.11-sd.img.xz` | 3.087.836 bytes | `e2c27e5c39871d2645bc2916e7efcce209a302853e0ed03e16504627da8e805a` |
+| `pios-asm-v0.11.zip` | 17.370.921 bytes | `daef63c31f2266b1b412139257d413cb64350c9ec69ed41c923a86acb98c0bb2` |
 
 ## Ordem de teste no Pi real
 
@@ -594,15 +617,20 @@ reporte a saída do primeiro passo que parar:
    certa o TLS recusa, de propósito) e E-mail contra
    servidor real nas portas seguras 465/993 — certificado
    mau tem de dar erro claro, nunca cair para texto simples.
-6. Mídia com som: Música tocando MP3 e AAC, MIDI, Vídeo
+6. SSH (Pi 3 com LAN): ativar em Configurações > SSH,
+   ligar do PC com `ssh guard@<ip>` conferindo a
+   impressão digital da chave do anfitrião, confirmar que
+   usuário comum é recusado e que `sftp`/`scp` movem um
+   arquivo nos dois sentidos.
+7. Mídia com som: Música tocando MP3 e AAC, MIDI, Vídeo
    MJPEG e H.264 (MP4 e Annex B, 480p) — ouvir se o PWM
    aguenta sem falhas (Pi 3) e medir os fps reais do H.264,
    que só a placa prova.
-7. Registrar placa, versão do firmware, fonte de detecção
+8. Registrar placa, versão do firmware, fonte de detecção
    e a primeira linha que falhar. Sem esse registro, nada
    passa a «provado».
 
-## Limitações conhecidas (v0.10)
+## Limitações conhecidas (v0.11)
 
 - Nada testado em hardware real; Pi 5 por provar por
   inteiro (sem QEMU, sem driver de vídeo/SD/USB/Ethernet).
@@ -617,9 +645,11 @@ reporte a saída do primeiro passo que parar:
   mas dentro da validade passa; sem CT/SCT; AES por tabela
   S-box com fuga por cache possível; entropia do Pi 5
   fraca (jitter/estado, sem RNG de hardware confirmado);
-  validade depende da data/hora (NTP). SSH é só
-  preferências guardadas — nenhum servidor escuta. Wi-Fi é
-  só interface e senha criptografada — sem driver.
+  validade depende da data/hora (NTP). SSH: um cliente e
+  um canal de cada vez, envios até 2 MiB por arquivo, sem
+  reencaminhamento de portas/agente/X11 e datas SFTP a
+  zero (o PiOSFS não guarda datas). Wi-Fi é só interface e
+  senha criptografada — sem driver.
 - H.264 é Constrained Baseline (perfil 66) mais o
   subconjunto CAVLC I/P dos perfis Main (77) e High (100)
   — com predição ponderada explícita e listas de escala
@@ -651,27 +681,22 @@ reporte a saída do primeiro passo que parar:
 
 ## Roadmap, nesta fila
 
-Ordem prevista (o TLS entrou na v0.10):
+Ordem prevista (o SSH entrou na v0.11):
 
-1. **SSH com senha** — servidor SSH ativável nas
-   Configurações, com porta escolhível e autenticação por
-   usuário e senha do `guard` e dos administradores, sem
-   chave RSA do cliente (a seção e as preferências já
-   ficam guardadas).
-2. **Driver Wi-Fi** — driver SDIO com o firmware oficial
+1. **Driver Wi-Fi** — driver SDIO com o firmware oficial
    redistribuível e pilha WPA2/WPA3 em assembly (a
    interface completa, com lista/rolagem e a senha
    criptografada, já está pronta).
-3. **Navegador** — motor HTML/CSS/JavaScript em assembly
+2. **Navegador** — motor HTML/CSS/JavaScript em assembly
    sobre HTTPS, por fases provadas, com abas, favoritos,
    histórico e downloads para Downloads como meta — sem
    prometer a web moderna inteira numa versão só.
-4. **Limitações** — corrigir faseadamente as limitações
+3. **Limitações** — corrigir faseadamente as limitações
    conhecidas acima (revogação OCSP/CRL, proteção
    de memória, hotplug USB, Bluetooth completo, streaming
    de mídia, PNG Adam7, JPEG progressivo…), até sobrar só o
    teste em hardware real.
-5. **Office** — melhoria grande do Editor de texto, da
+4. **Office** — melhoria grande do Editor de texto, da
    Planilha e das Apresentações: grade maior, fórmulas e
    formatação antes de formatos binários `.xlsx`/`.pptx`.
 
@@ -681,7 +706,7 @@ Ordem prevista (o TLS entrou na v0.10):
   texto completo em `licences/LICENSE-MIT-PiOS-ASM.txt`.
 - **Fontes incluídas**: licenças livres próprias (OFL,
   DejaVu), incluídas em `licences/`.
-- **Raízes de confiança Mozilla** (`tls_roots.inc`, 121
+- **Raízes de confiança Mozilla** (`tls_roots.inc`, 120
   certificados gerados do pacote `ca-certificates` por
   `tools/make_tls_roots.py`): a lista/seleção da Mozilla é
   licenciada sob a Mozilla Public License 2.0 (MPL-2.0),

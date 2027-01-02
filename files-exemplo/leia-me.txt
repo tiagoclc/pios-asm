@@ -1,4 +1,4 @@
-PiOS-ASM v0.8 - Raspberry Pi 3/4/5, 100% assembly AArch64
+PiOS-ASM v0.11 - Raspberry Pi 3/4/5, 100% assembly AArch64
 Desenvolvido por tiagoclc.
 
 Primeiro início de sessão: usuário guard, senha inicial
@@ -29,11 +29,10 @@ própria por usuário. Exemplos em Documentos, Imagens,
 Músicas (teste.mp3, exemplo.aac, exemplo.m4a), Vídeos e
 Downloads (aplicativos .pia de teste em assembly/C/Rust,
 e-mails .eml para importar e Caladea-Regular.ttf para
-instalar a fonte). E-mail é POP3/SMTP sem TLS por enquanto
-(rede local); não há WhatsApp. SSH ainda não tem servidor:
-fica para depois da fase TLS, só guard/administradores com
-usuário e senha, desligado por padrão em Configurações >
-SSH.
+instalar a fonte). E-mail seguro com TLS (SMTPS/POP3S/IMAPS
+e STARTTLS); não há WhatsApp. SSH com shell, SFTP e SCP:
+só guard/administradores, com usuário e senha, desligado
+por padrão em Configurações > SSH.
 
 Nada foi testado num Raspberry Pi real ainda: só QEMU
-raspi3b (Pi 3) e Unicorn. Pi 4/Pi 5 estão por provar.
+raspi3b/raspi4b e Unicorn. Pi 5 está por provar.
