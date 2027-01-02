@@ -101,6 +101,37 @@
 // (boot.S) para o sound_status_print.
 // ============================================================
 
+// Bases por placa: no kernel vem do boot.S; em compilacao
+// isolada (testes) derivam da placa (omissao: Pi 3).
+.ifndef PIOS_BOARD_ASM
+#ifdef PIOS_BOARD
+.equ PIOS_BOARD_ASM, PIOS_BOARD
+#else
+.equ PIOS_BOARD_ASM, 3
+#endif
+// via .include o pre-processador nao corre: montam as
+// duas linhas .equ e ganha a ultima (Pi 3); quem inclui
+// p/ outra placa define PIOS_BOARD_ASM antes.
+.endif
+.ifndef PERIPHERAL_BASE
+.if PIOS_BOARD_ASM == 4
+.equ PERIPHERAL_BASE, 0xFE000000
+.elseif PIOS_BOARD_ASM == 5
+.equ PERIPHERAL_BASE, 0x107C000000
+.else
+.equ PERIPHERAL_BASE, 0x3F000000
+.endif
+.endif
+.ifndef GPIO_BASE
+.if PIOS_BOARD_ASM == 4
+.equ GPIO_BASE, 0xFE200000
+.elseif PIOS_BOARD_ASM == 5
+.equ GPIO_BASE, 0x1F000D0000
+.else
+.equ GPIO_BASE, 0x3F200000
+.endif
+.endif
+
 .equ SND_GPIO_BASE, PERIPHERAL_BASE + 0x200000
 .equ SND_PWM_BASE,  PERIPHERAL_BASE + 0x20C000
 .equ SND_CM_PWMCTL, PERIPHERAL_BASE + 0x1010A0
@@ -117,7 +148,8 @@
 snd_delay_us:
     mrs     x1, cntfrq_el0
     mul     x0, x0, x1
-    ldr     x2, =1000000
+    movz    x2, #16960
+    movk    x2, #15, lsl #16
     udiv    x0, x0, x2              // ticks a esperar
     mrs     x1, cntpct_el0
     add     x0, x0, x1
@@ -137,8 +169,11 @@ snd_delay_ms:
 // Devolve w0=0 ok, 1 timeout.
 // ------------------------------------------------------------
 snd_wait_clock_busy:
-    ldr     x1, =SND_CM_PWMCTL
-    ldr     x2, =SND_CLK_WAIT
+    movz    x1, #(SND_CM_PWMCTL & 0xFFFF)
+    movk    x1, #((SND_CM_PWMCTL >> 16) & 0xFFFF), lsl #16
+    movk    x1, #((SND_CM_PWMCTL >> 32) & 0xFFFF), lsl #32
+    movz    x2, #34464
+    movk    x2, #1, lsl #16
 1:  ldr     w3, [x1]
     tst     w3, #(1 << 7)           // BUSY
     b.ne    2f                      // BUSY=1
@@ -157,8 +192,11 @@ snd_wait_clock_busy:
 // Devolve w0=0 ok, 1 timeout (nada escrito nesse caso).
 // ------------------------------------------------------------
 snd_fifo_write:
-    ldr     x1, =SND_PWM_BASE
-    ldr     x2, =SND_FIFO_WAIT
+    movz    x1, #(SND_PWM_BASE & 0xFFFF)
+    movk    x1, #((SND_PWM_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x1, #((SND_PWM_BASE >> 32) & 0xFFFF), lsl #32
+    movz    x2, #3392
+    movk    x2, #3, lsl #16
 1:  ldr     w3, [x1, #0x04]         // STA
     tst     w3, #1                  // FULL1: FIFO cheia?
     b.eq    2f
@@ -179,7 +217,9 @@ snd_fifo_write:
 // ------------------------------------------------------------
 snd_pwm_center_restart:
     stp     x19, x30, [sp, #-16]!
-    ldr     x19, =SND_PWM_BASE
+    movz    x19, #(SND_PWM_BASE & 0xFFFF)
+    movk    x19, #((SND_PWM_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x19, #((SND_PWM_BASE >> 32) & 0xFFFF), lsl #32
     str     wzr, [x19, #0x00]       // CTL: canais desligados
     mov     w1, #0x1FC              // limpar erros STA (WERR/
     str     w1, [x19, #0x04]        //  RERR/GAPO/BERR, bits 2-8)
@@ -193,7 +233,7 @@ snd_pwm_center_restart:
     str     w1, [x19, #0x00]
     mov     x0, #10
     bl      snd_delay_us
-    ldr     w1, =0xA5A5
+    movz    w1, #42405
     str     w1, [x19, #0x00]        // CTL: ligar os dois canais
     // Encher a FIFO com centro (16 palavras = 8 amostras
     // stereo); depois o RPTL mantem o centro sozinho.
@@ -216,23 +256,30 @@ sound_init:
     // Audio PWM so provado no Pi 3; Pi4/Pi5 devolvem erro
     // honesto (hal_driver_status) em vez de tocar no gestor
     // de relogios nao modelado/provado nessas placas.
-    ldr     x0, =hal_board
+    adrp    x0, hal_board
+    add     x0, x0, :lo12:hal_board
     ldr     w0, [x0]
     cmp     w0, #3
     b.ne    sound_init_fail
-    ldr     x0, =snd_ready
+    adrp    x0, snd_ready
+    add     x0, x0, :lo12:snd_ready
     ldr     w0, [x0]
     cbnz    w0, sound_init_ok       // ja inicializado
 
     // 1) Canais PWM desligados antes de mexer no clock
-    ldr     x0, =SND_PWM_BASE
+    movz    x0, #(SND_PWM_BASE & 0xFFFF)
+    movk    x0, #((SND_PWM_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((SND_PWM_BASE >> 32) & 0xFFFF), lsl #32
     str     wzr, [x0, #0x00]        // CTL = 0
 
     // 2) Parar o clock do PWM (password 0x5A, SRC=oscilador,
     //    ENAB=0, MASH=0) e esperar BUSY cair. Nunca mudar o
     //    divisor com o clock a correr.
-    ldr     x0, =SND_CM_PWMCTL
-    ldr     w1, =0x5A000001
+    movz    x0, #(SND_CM_PWMCTL & 0xFFFF)
+    movk    x0, #((SND_CM_PWMCTL >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((SND_CM_PWMCTL >> 32) & 0xFFFF), lsl #32
+    movz    w1, #1
+    movk    w1, #23040, lsl #16
     str     w1, [x0]
     mov     w0, #0
     bl      snd_wait_clock_busy
@@ -241,13 +288,19 @@ sound_init:
     bl      snd_delay_us
 
     // 3) Divisor: DIVI=2 (bits 23:12), DIVF=0 -> 9,6 MHz
-    ldr     x0, =SND_CM_PWMDIV
-    ldr     w1, =0x5A002000
+    movz    x0, #(SND_CM_PWMDIV & 0xFFFF)
+    movk    x0, #((SND_CM_PWMDIV >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((SND_CM_PWMDIV >> 32) & 0xFFFF), lsl #32
+    movz    w1, #8192
+    movk    w1, #23040, lsl #16
     str     w1, [x0]
 
     // 4) Arrancar o clock: password | ENAB (bit4) | SRC=1
-    ldr     x0, =SND_CM_PWMCTL
-    ldr     w1, =0x5A000011
+    movz    x0, #(SND_CM_PWMCTL & 0xFFFF)
+    movk    x0, #((SND_CM_PWMCTL >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((SND_CM_PWMCTL >> 32) & 0xFFFF), lsl #32
+    movz    w1, #17
+    movk    w1, #23040, lsl #16
     str     w1, [x0]
     mov     w0, #1
     bl      snd_wait_clock_busy
@@ -259,7 +312,9 @@ sound_init:
 
     // 6) GPIO40/41: sem pull-up/down, depois ALT0 (=100b).
     //    GPPUDCLK1 cobre GPIO32-53: GPIO40=bit8, GPIO41=bit9.
-    ldr     x19, =SND_GPIO_BASE
+    movz    x19, #(GPIO_BASE & 0xFFFF)
+    movk    x19, #((GPIO_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x19, #((GPIO_BASE >> 32) & 0xFFFF), lsl #32
     str     wzr, [x19, #0x94]       // GPPUD = 0 (sem pull)
     mov     x2, #150
 1:  subs    x2, x2, #1
@@ -279,7 +334,8 @@ sound_init:
     orr     w1, w1, #(4 << 3)       // GPIO41 ALT0
     str     w1, [x19, #0x10]
 
-    ldr     x0, =snd_ready
+    adrp    x0, snd_ready
+    add     x0, x0, :lo12:snd_ready
     mov     w1, #1
     str     w1, [x0]
 sound_init_ok:
@@ -298,12 +354,18 @@ sound_init_fail:
 // ------------------------------------------------------------
 sound_off:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =SND_PWM_BASE
+    movz    x0, #(SND_PWM_BASE & 0xFFFF)
+    movk    x0, #((SND_PWM_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((SND_PWM_BASE >> 32) & 0xFFFF), lsl #32
     str     wzr, [x0, #0x00]        // CTL = 0
-    ldr     x0, =SND_CM_PWMCTL
-    ldr     w1, =0x5A000001         // password | SRC=1, ENAB=0
+    movz    x0, #(SND_CM_PWMCTL & 0xFFFF)
+    movk    x0, #((SND_CM_PWMCTL >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((SND_CM_PWMCTL >> 32) & 0xFFFF), lsl #32
+    movz    w1, #1         // password | SRC=1, ENAB=0
+    movk    w1, #23040, lsl #16
     str     w1, [x0]
-    ldr     x0, =snd_ready
+    adrp    x0, snd_ready
+    add     x0, x0, :lo12:snd_ready
     str     wzr, [x0]
     mov     w0, #0
     bl      snd_wait_clock_busy
@@ -312,7 +374,8 @@ sound_off:
 
 // snd_ensure_init: inicializa se preciso; w0=0 ok, 1 erro
 snd_ensure_init:
-    ldr     x0, =snd_ready
+    adrp    x0, snd_ready
+    add     x0, x0, :lo12:snd_ready
     ldr     w0, [x0]
     cbnz    w0, 1f
     b       sound_init
@@ -343,7 +406,8 @@ snd_tone:
     mov     w23, w0                 // incremento
     mov     w21, #0                 // i (amostra atual)
     mov     w22, #0                 // fase
-    ldr     x24, =snd_sine_table
+    adrp    x24, snd_sine_table
+    add     x24, x24, :lo12:snd_sine_table
 snd_tone_loop:
     cmp     w21, w20
     b.ge    snd_tone_tail
@@ -358,7 +422,8 @@ snd_tone_loop:
     b.ge    1f
     mul     w25, w25, w1
     asr     w25, w25, #8            // desvio * rampa / 256
-1:  ldr     x0, =snd_volume         // volume global 0..100
+1:  adrp    x0, snd_volume
+    add     x0, x0, :lo12:snd_volume         // volume global 0..100
     ldr     w0, [x0]
     mul     w25, w25, w0
     mov     w0, #100
@@ -451,7 +516,8 @@ sound_click:
 sound_startup:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x19, =snd_startup_notes
+    adrp    x19, snd_startup_notes
+    add     x19, x19, :lo12:snd_startup_notes
     mov     w20, #4                 // numero de notas
 1:  ldrh    w0, [x19], #2           // frequencia
     ldrh    w1, [x19], #2           // duracao ms
@@ -476,52 +542,70 @@ sound_status_print:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =snd_msg_title
+    adrp    x0, snd_msg_title
+    add     x0, x0, :lo12:snd_msg_title
     bl      print_string
-    ldr     x0, =snd_ready
+    adrp    x0, snd_ready
+    add     x0, x0, :lo12:snd_ready
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =snd_msg_on
+    adrp    x0, snd_msg_on
+    add     x0, x0, :lo12:snd_msg_on
     b       2f
-1:  ldr     x0, =snd_msg_off
+1:  adrp    x0, snd_msg_off
+    add     x0, x0, :lo12:snd_msg_off
 2:  bl      print_string
     // Guardar registos antes de imprimir (print_* mexe em
     // x0-x3 e registos caller-saved)
-    ldr     x0, =SND_CM_PWMCTL
+    movz    x0, #(SND_CM_PWMCTL & 0xFFFF)
+    movk    x0, #((SND_CM_PWMCTL >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((SND_CM_PWMCTL >> 32) & 0xFFFF), lsl #32
     ldr     w19, [x0]
-    ldr     x0, =SND_CM_PWMDIV
+    movz    x0, #(SND_CM_PWMDIV & 0xFFFF)
+    movk    x0, #((SND_CM_PWMDIV >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((SND_CM_PWMDIV >> 32) & 0xFFFF), lsl #32
     ldr     w20, [x0]
-    ldr     x0, =SND_PWM_BASE
+    movz    x0, #(SND_PWM_BASE & 0xFFFF)
+    movk    x0, #((SND_PWM_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((SND_PWM_BASE >> 32) & 0xFFFF), lsl #32
     ldr     w21, [x0, #0x00]        // CTL
     ldr     w22, [x0, #0x04]        // STA
-    ldr     x0, =snd_msg_cmctl
+    adrp    x0, snd_msg_cmctl
+    add     x0, x0, :lo12:snd_msg_cmctl
     bl      print_string
     mov     x0, x19
     bl      print_hex
-    ldr     x0, =snd_msg_cmdiv
+    adrp    x0, snd_msg_cmdiv
+    add     x0, x0, :lo12:snd_msg_cmdiv
     bl      print_string
     mov     x0, x20
     bl      print_hex
     mov     w0, #'\n'
     bl      putc
-    ldr     x0, =snd_msg_ctl
+    adrp    x0, snd_msg_ctl
+    add     x0, x0, :lo12:snd_msg_ctl
     bl      print_string
     mov     x0, x21
     bl      print_hex
-    ldr     x0, =snd_msg_sta
+    adrp    x0, snd_msg_sta
+    add     x0, x0, :lo12:snd_msg_sta
     bl      print_string
     mov     x0, x22
     bl      print_hex
     mov     w0, #'\n'
     bl      putc
-    ldr     x0, =SND_PWM_BASE
+    movz    x0, #(SND_PWM_BASE & 0xFFFF)
+    movk    x0, #((SND_PWM_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((SND_PWM_BASE >> 32) & 0xFFFF), lsl #32
     ldr     w19, [x0, #0x10]        // RNG1
     ldr     w20, [x0, #0x20]        // RNG2
-    ldr     x0, =snd_msg_rng1
+    adrp    x0, snd_msg_rng1
+    add     x0, x0, :lo12:snd_msg_rng1
     bl      print_string
     mov     x0, x19
     bl      print_dec
-    ldr     x0, =snd_msg_rng2
+    adrp    x0, snd_msg_rng2
+    add     x0, x0, :lo12:snd_msg_rng2
     bl      print_string
     mov     x0, x20
     bl      print_dec
@@ -634,19 +718,22 @@ sound_set_volume:
 1:  cmp     w0, #100
     b.le    2f
     mov     w0, #100
-2:  ldr     x1, =snd_volume
+2:  adrp    x1, snd_volume
+    add     x1, x1, :lo12:snd_volume
     str     w0, [x1]
     ret
 
 sound_get_volume:
-    ldr     x0, =snd_volume
+    adrp    x0, snd_volume
+    add     x0, x0, :lo12:snd_volume
     ldr     w0, [x0]
     ret
 
 // snd_note_inc: w0=nota -> w0=incremento de fase 32b a 48kHz
 snd_note_inc:
     and     w0, w0, #127
-    ldr     x1, =snd_note_freq256
+    adrp    x1, snd_note_freq256
+    add     x1, x1, :lo12:snd_note_freq256
     ldr     w0, [x1, w0, uxtw #2]   // Hz*256
     uxtw    x0, w0
     lsl     x0, x0, #24             // Hz*256 * 2^24 = Hz * 2^32
@@ -656,7 +743,8 @@ snd_note_inc:
 
 sound_note_freq:
     and     w0, w0, #127
-    ldr     x1, =snd_note_freq256
+    adrp    x1, snd_note_freq256
+    add     x1, x1, :lo12:snd_note_freq256
     ldr     w0, [x1, w0, uxtw #2]
     add     w0, w0, #128
     lsr     w0, w0, #8
@@ -664,7 +752,8 @@ sound_note_freq:
 
 // snd_any_voice: -> w0=1 se alguma voz ativa (on ou release)
 snd_any_voice:
-    ldr     x1, =snd_voices
+    adrp    x1, snd_voices
+    add     x1, x1, :lo12:snd_voices
     mov     w2, #SND_VOICES
 1:  ldr     w0, [x1, #16]
     cbnz    w0, 2f
@@ -679,10 +768,12 @@ snd_any_voice:
 // snd_engine_busy: -> w0=1 se PCM ou vozes a tocar
 snd_engine_busy:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =snd_pcm_active
+    adrp    x0, snd_pcm_active
+    add     x0, x0, :lo12:snd_pcm_active
     ldr     w0, [x0]
     cbz     w0, 2f
-    ldr     x0, =snd_pcm_paused
+    adrp    x0, snd_pcm_paused
+    add     x0, x0, :lo12:snd_pcm_paused
     ldr     w0, [x0]
     cbz     w0, 1f
 2:
@@ -709,7 +800,8 @@ sound_voice_on:
     b.le    2f
     mov     w20, #127
 2:  // procurar slot livre; senao voz em release; senao a mais velha
-    ldr     x22, =snd_voices
+    adrp    x22, snd_voices
+    add     x22, x22, :lo12:snd_voices
     mov     w0, #0                  // indice
     mov     w1, #-1                 // candidato release
     mov     w2, #-1                 // candidato roubo
@@ -744,7 +836,8 @@ voice_on_use:
     mov     w22, w0                 // slot
     mov     w4, #SND_VSIZE
     mul     w4, w0, w4
-    ldr     x5, =snd_voices
+    adrp    x5, snd_voices
+    add     x5, x5, :lo12:snd_voices
     add     x5, x5, x4              // voz
     str     wzr, [x5, #0]           // phase=0
     mov     w0, w19
@@ -762,7 +855,8 @@ voice_on_use:
     str     w0, [x5, #16]           // estado=on
     str     w19, [x5, #20]
     str     w21, [x5, #24]
-    ldr     x0, =snd_voice_age
+    adrp    x0, snd_voice_age
+    add     x0, x0, :lo12:snd_voice_age
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -778,7 +872,8 @@ voice_on_done:
     ret
 
 sound_voice_off:
-    ldr     x1, =snd_voices
+    adrp    x1, snd_voices
+    add     x1, x1, :lo12:snd_voices
     mov     w2, #SND_VOICES
 1:  ldr     w3, [x1, #16]
     cmp     w3, #1
@@ -794,7 +889,8 @@ sound_voice_off:
     ret
 
 sound_voices_off:
-    ldr     x1, =snd_voices
+    adrp    x1, snd_voices
+    add     x1, x1, :lo12:snd_voices
     mov     w2, #SND_VOICES
 1:  ldr     w3, [x1, #16]
     cbz     w3, 2f
@@ -813,7 +909,8 @@ sound_pcm_start:
     mov     w5, #4000
     cmp     w2, w5
     b.lt    pcm_start_bad
-    ldr     w5, =96000
+    movz    w5, #30464
+    movk    w5, #1, lsl #16
     cmp     w2, w5
     b.gt    pcm_start_bad
     cmp     w3, #8
@@ -825,28 +922,36 @@ sound_pcm_start:
     cmp     w4, #2
     b.gt    pcm_start_bad
     mov     x19, x0
-    ldr     x0, =snd_pcm_buf
+    adrp    x0, snd_pcm_buf
+    add     x0, x0, :lo12:snd_pcm_buf
     str     x19, [x0]
-    ldr     x0, =snd_pcm_frames
+    adrp    x0, snd_pcm_frames
+    add     x0, x0, :lo12:snd_pcm_frames
     str     w1, [x0]
-    ldr     x0, =snd_pcm_rate
+    adrp    x0, snd_pcm_rate
+    add     x0, x0, :lo12:snd_pcm_rate
     str     w2, [x0]
-    ldr     x0, =snd_pcm_bits
+    adrp    x0, snd_pcm_bits
+    add     x0, x0, :lo12:snd_pcm_bits
     str     w3, [x0]
-    ldr     x0, =snd_pcm_ch
+    adrp    x0, snd_pcm_ch
+    add     x0, x0, :lo12:snd_pcm_ch
     str     w4, [x0]
     // passo 16.16 = taxa*65536/48000
     uxtw    x0, w2
     lsl     x0, x0, #16
     mov     x1, #48000
     udiv    x0, x0, x1
-    ldr     x1, =snd_pcm_step
+    adrp    x1, snd_pcm_step
+    add     x1, x1, :lo12:snd_pcm_step
     str     x0, [x1]
-    ldr     x0, =snd_pcm_pos
+    adrp    x0, snd_pcm_pos
+    add     x0, x0, :lo12:snd_pcm_pos
     str     xzr, [x0]
     bl      snd_ensure_init
     cbnz    w0, pcm_start_bad
-    ldr     x0, =snd_pcm_active
+    adrp    x0, snd_pcm_active
+    add     x0, x0, :lo12:snd_pcm_active
     mov     w1, #1
     str     w1, [x0]
     mov     w0, #0
@@ -858,23 +963,27 @@ pcm_start_bad:
     ret
 
 sound_pcm_stop:
-    ldr     x0, =snd_pcm_active
+    adrp    x0, snd_pcm_active
+    add     x0, x0, :lo12:snd_pcm_active
     str     wzr, [x0]
     ret
 
 sound_pcm_active:
-    ldr     x0, =snd_pcm_active
+    adrp    x0, snd_pcm_active
+    add     x0, x0, :lo12:snd_pcm_active
     ldr     w0, [x0]
     ret
 
 sound_pcm_pos:
-    ldr     x0, =snd_pcm_pos
+    adrp    x0, snd_pcm_pos
+    add     x0, x0, :lo12:snd_pcm_pos
     ldr     x0, [x0]
     lsr     x0, x0, #16
     ret                             // w0 = frames consumidos
 
 sound_pcm_total:
-    ldr     x0, =snd_pcm_frames
+    adrp    x0, snd_pcm_frames
+    add     x0, x0, :lo12:snd_pcm_frames
     ldr     w0, [x0]
     ret
 
@@ -882,7 +991,8 @@ sound_audio_stop:
     stp     x29, x30, [sp, #-16]!
     bl      sound_pcm_stop
     bl      sound_voices_off
-    ldr     x0, =snd_tail
+    adrp    x0, snd_tail
+    add     x0, x0, :lo12:snd_tail
     mov     w1, #240                // 5 ms de centro no fim
     str     w1, [x0]
     ldp     x29, x30, [sp], #16
@@ -890,7 +1000,9 @@ sound_audio_stop:
 
 // snd_fifo_try_write: w0=amostra; w0=0 escreveu, 1 cheia
 snd_fifo_try_write:
-    ldr     x1, =SND_PWM_BASE
+    movz    x1, #(SND_PWM_BASE & 0xFFFF)
+    movk    x1, #((SND_PWM_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x1, #((SND_PWM_BASE >> 32) & 0xFFFF), lsl #32
     ldr     w2, [x1, #0x04]         // STA
     tst     w2, #1                  // FULL1
     b.ne    1f
@@ -909,21 +1021,27 @@ snd_mix_sample:
     str     x30, [sp, #48]
     mov     w19, #0                 // desvio acumulado
     // --- PCM ---
-    ldr     x0, =snd_pcm_active
+    adrp    x0, snd_pcm_active
+    add     x0, x0, :lo12:snd_pcm_active
     ldr     w0, [x0]
     cbz     w0, mix_voices
-    ldr     x0, =snd_pcm_pos
+    adrp    x0, snd_pcm_pos
+    add     x0, x0, :lo12:snd_pcm_pos
     ldr     x20, [x0]               // pos 16.16
     lsr     x21, x20, #16           // frame
-    ldr     x0, =snd_pcm_frames
+    adrp    x0, snd_pcm_frames
+    add     x0, x0, :lo12:snd_pcm_frames
     ldr     w0, [x0]
     cmp     x21, x0
     b.ge    mix_pcm_end
-    ldr     x0, =snd_pcm_buf
+    adrp    x0, snd_pcm_buf
+    add     x0, x0, :lo12:snd_pcm_buf
     ldr     x22, [x0]
-    ldr     x0, =snd_pcm_ch
+    adrp    x0, snd_pcm_ch
+    add     x0, x0, :lo12:snd_pcm_ch
     ldr     w23, [x0]
-    ldr     x0, =snd_pcm_bits
+    adrp    x0, snd_pcm_bits
+    add     x0, x0, :lo12:snd_pcm_bits
     ldr     w24, [x0]
     // offset do frame: frame * canais * bytes
     mul     x0, x21, x23
@@ -954,21 +1072,26 @@ mix_pcm_avg:
     mul     w0, w0, w1
     asr     w0, w0, #15
     add     w19, w19, w0
-    ldr     x0, =snd_pcm_step
+    adrp    x0, snd_pcm_step
+    add     x0, x0, :lo12:snd_pcm_step
     ldr     x0, [x0]
     add     x20, x20, x0
-    ldr     x0, =snd_pcm_pos
+    adrp    x0, snd_pcm_pos
+    add     x0, x0, :lo12:snd_pcm_pos
     str     x20, [x0]
     b       mix_voices
 mix_pcm_end:
-    ldr     x0, =snd_pcm_active
+    adrp    x0, snd_pcm_active
+    add     x0, x0, :lo12:snd_pcm_active
     str     wzr, [x0]
-    ldr     x0, =snd_tail
+    adrp    x0, snd_tail
+    add     x0, x0, :lo12:snd_tail
     mov     w1, #240
     str     w1, [x0]
     // --- vozes ---
 mix_voices:
-    ldr     x20, =snd_voices
+    adrp    x20, snd_voices
+    add     x20, x20, :lo12:snd_voices
     mov     w21, #SND_VOICES
 mix_voice_loop:
     ldr     w22, [x20, #16]         // estado
@@ -980,7 +1103,8 @@ mix_voice_loop:
     cmp     w24, #2
     b.eq    mix_wave_tri
     lsr     w0, w23, #26            // seno: indice 0..63
-    ldr     x1, =snd_sine_table
+    adrp    x1, snd_sine_table
+    add     x1, x1, :lo12:snd_sine_table
     ldrsb   w0, [x1, x0]            // -70..70
     b       mix_wave_done
 mix_wave_square:
@@ -1051,7 +1175,8 @@ mix_env_rel:
     ldr     x20, [sp, #56]
     ldr     w21, [sp, #52]
     cbnz    w0, mix_voice_next
-    ldr     x0, =snd_tail
+    adrp    x0, snd_tail
+    add     x0, x0, :lo12:snd_tail
     mov     w1, #240
     str     w1, [x0]
     b       mix_voice_next
@@ -1067,7 +1192,8 @@ mix_voice_next:
 1:  cmp     w19, #-95
     b.ge    2f
     mov     w19, #-95
-2:  ldr     x0, =snd_volume
+2:  adrp    x0, snd_volume
+    add     x0, x0, :lo12:snd_volume
     ldr     w0, [x0]
     mul     w19, w19, w0
     mov     w0, #100
@@ -1085,22 +1211,27 @@ sound_audio_tick:
     stp     x19, x30, [sp, #-16]!
     bl      snd_engine_busy
     mov     w19, w0
-    ldr     x0, =snd_tail
+    adrp    x0, snd_tail
+    add     x0, x0, :lo12:snd_tail
     ldr     w0, [x0]
     orr     w19, w19, w0            // ativo ou cauda pendente
     cbz     w19, audio_tick_idle
-    ldr     x0, =snd_ready
+    adrp    x0, snd_ready
+    add     x0, x0, :lo12:snd_ready
     ldr     w0, [x0]
     cbz     w0, audio_tick_idle     // sem init: nada a fazer
 audio_tick_loop:
     // ha espaco? (STA FULL) - verificar antes de misturar
-    ldr     x0, =SND_PWM_BASE
+    movz    x0, #(SND_PWM_BASE & 0xFFFF)
+    movk    x0, #((SND_PWM_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((SND_PWM_BASE >> 32) & 0xFFFF), lsl #32
     ldr     w0, [x0, #0x04]
     tst     w0, #1
     b.ne    audio_tick_done         // cheia: voltar ja
     bl      snd_engine_busy
     cbnz    w0, 1f
-    ldr     x0, =snd_tail
+    adrp    x0, snd_tail
+    add     x0, x0, :lo12:snd_tail
     ldr     w1, [x0]
     cbz     w1, audio_tick_done
     sub     w1, w1, #1
@@ -1119,7 +1250,8 @@ audio_tick_loop:
 audio_tick_done:
     bl      snd_engine_busy
     cbnz    w0, 1f
-    ldr     x0, =snd_tail
+    adrp    x0, snd_tail
+    add     x0, x0, :lo12:snd_tail
     ldr     w0, [x0]
     cbz     w0, audio_tick_idle
 1:  mov     w0, #1
@@ -1216,21 +1348,25 @@ snd_pcm_step:   .quad 0
 
 // ---------- pausa/seek PCM (v0.6, apps de musica) ----------
 sound_pcm_pause:                    // w0=1 pausa, 0 retoma
-    ldr     x1, =snd_pcm_paused
+    adrp    x1, snd_pcm_paused
+    add     x1, x1, :lo12:snd_pcm_paused
     str     w0, [x1]
     ret
 sound_pcm_paused:
-    ldr     x0, =snd_pcm_paused
+    adrp    x0, snd_pcm_paused
+    add     x0, x0, :lo12:snd_pcm_paused
     ldr     w0, [x0]
     ret
 sound_pcm_seek:                     // w0=frame destino
-    ldr     x1, =snd_pcm_frames
+    adrp    x1, snd_pcm_frames
+    add     x1, x1, :lo12:snd_pcm_frames
     ldr     w1, [x1]
     cmp     w0, w1
     b.le    1f
     mov     w0, w1
 1:  uxtw    x0, w0
     lsl     x0, x0, #16
-    ldr     x1, =snd_pcm_pos
+    adrp    x1, snd_pcm_pos
+    add     x1, x1, :lo12:snd_pcm_pos
     str     x0, [x1]
     ret

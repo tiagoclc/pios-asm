@@ -27,14 +27,18 @@ entropy_fill:
     mrs     x2, cntpct_el0
     mrs     x3, midr_el1
     eor     x2, x2, x3
-    ldr     x3, =entropy_ctr
+    adrp    x3, entropy_ctr
+    add     x3, x3, :lo12:entropy_ctr
     ldr     x4, [x3]
     add     x4, x4, #1
     str     x4, [x3]
     lsl     x4, x4, #32
     eor     x2, x2, x4
     cbnz    x2, 1f
-    ldr     x2, =0x9E3779B97F4A7C15
+    movz    x2, #31765
+    movk    x2, #32586, lsl #16
+    movk    x2, #31161, lsl #32
+    movk    x2, #40503, lsl #48
 1:  cbz     w1, 9f
     eor     x2, x2, x2, lsl #13
     eor     x2, x2, x2, lsr #7
@@ -53,12 +57,14 @@ ses_append:
 9:  ret
 
 ses_internal_on:
-    ldr     x0, =users_internal
+    adrp    x0, users_internal
+    add     x0, x0, :lo12:users_internal
     mov     w1, #1
     str     w1, [x0]
     ret
 ses_internal_off:
-    ldr     x0, =users_internal
+    adrp    x0, users_internal
+    add     x0, x0, :lo12:users_internal
     str     wzr, [x0]
     ret
 
@@ -66,19 +72,25 @@ ses_internal_off:
 // trocar a propria senha precisa de gravar o registo).
 users_save_db:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =users_fs_ok
+    adrp    x0, users_fs_ok
+    add     x0, x0, :lo12:users_fs_ok
     ldr     w0, [x0]
     cbz     w0, 9f                  // sem SD: so RAM, dito no ecra
     bl      ses_internal_on
-    ldr     x0, =ses_str_sistema
+    adrp    x0, ses_str_sistema
+    add     x0, x0, :lo12:ses_str_sistema
     bl      fs_mkdir
-    ldr     x0, =ses_str_syscfg
+    adrp    x0, ses_str_syscfg
+    add     x0, x0, :lo12:ses_str_syscfg
     bl      fs_mkdir
-    ldr     x0, =users_db_buf
+    adrp    x0, users_db_buf
+    add     x0, x0, :lo12:users_db_buf
     bl      users_serialize
     mov     w19, w0
-    ldr     x0, =ses_str_usersdb
-    ldr     x1, =users_db_buf
+    adrp    x0, ses_str_usersdb
+    add     x0, x0, :lo12:ses_str_usersdb
+    adrp    x1, users_db_buf
+    add     x1, x1, :lo12:users_db_buf
     mov     w2, w19
     bl      fs_write_path
     bl      ses_internal_off
@@ -91,30 +103,38 @@ ensure_home_of:
     stp     x21, x30, [sp, #16]
     mov     x19, x0
     bl      ses_internal_on
-    ldr     x0, =ses_str_usuario
+    adrp    x0, ses_str_usuario
+    add     x0, x0, :lo12:ses_str_usuario
     bl      fs_mkdir
     // base em ses_path_buf
-    ldr     x0, =ses_path_buf
-    ldr     x1, =ses_str_usuario_slash
+    adrp    x0, ses_path_buf
+    add     x0, x0, :lo12:ses_path_buf
+    adrp    x1, ses_str_usuario_slash
+    add     x1, x1, :lo12:ses_str_usuario_slash
     bl      ses_append
     mov     x1, x19
     bl      ses_append
     strb    wzr, [x0]
-    ldr     x0, =ses_path_buf
+    adrp    x0, ses_path_buf
+    add     x0, x0, :lo12:ses_path_buf
     bl      fs_mkdir
     mov     w20, #0                 // indice subpasta
 1:  cmp     w20, #7
     b.ge    9f
-    ldr     x0, =ses_path2_buf
-    ldr     x1, =ses_path_buf
+    adrp    x0, ses_path2_buf
+    add     x0, x0, :lo12:ses_path2_buf
+    adrp    x1, ses_path_buf
+    add     x1, x1, :lo12:ses_path_buf
     bl      ses_append
     mov     w1, #'/'
     strb    w1, [x0], #1
-    ldr     x1, =ses_subfolders
+    adrp    x1, ses_subfolders
+    add     x1, x1, :lo12:ses_subfolders
     ldr     x1, [x1, w20, uxtw #3]
     bl      ses_append
     strb    wzr, [x0]
-    ldr     x0, =ses_path2_buf
+    adrp    x0, ses_path2_buf
+    add     x0, x0, :lo12:ses_path2_buf
     bl      fs_mkdir
     add     w20, w20, #1
     b       1b
@@ -127,31 +147,38 @@ users_boot:
     stp     x19, x20, [sp, #-48]!
     str     x30, [sp, #16]
     bl      ses_internal_on
-    ldr     x0, =fs_version         // boot ja montou; montar
+    adrp    x0, fs_version
+    add     x0, x0, :lo12:fs_version         // boot ja montou; montar
     ldr     w0, [x0]                // 2x falha no controlador
     cbnz    w0, 1f
     bl      fs_mount
     cbnz    w0, ub_no_fs
 1:
     mov     w0, #1
-    ldr     x1, =users_fs_ok
+    adrp    x1, users_fs_ok
+    add     x1, x1, :lo12:users_fs_ok
     str     w0, [x1]
-    ldr     x0, =ses_str_usersdb
-    ldr     x1, =users_db_buf
+    adrp    x0, ses_str_usersdb
+    add     x0, x0, :lo12:ses_str_usersdb
+    adrp    x1, users_db_buf
+    add     x1, x1, :lo12:users_db_buf
     mov     w2, #8704
     bl      fs_read_path
     cmp     w0, #512
     b.lt    ub_create
     mov     w1, w0
-    ldr     x0, =users_db_buf
+    adrp    x0, users_db_buf
+    add     x0, x0, :lo12:users_db_buf
     bl      users_load
     cmp     w0, #1
     b.ge    ub_homes
 ub_create:
-    ldr     x0, =ses_salt_buf
+    adrp    x0, ses_salt_buf
+    add     x0, x0, :lo12:ses_salt_buf
     mov     w1, #16
     bl      entropy_fill
-    ldr     x0, =ses_salt_buf
+    adrp    x0, ses_salt_buf
+    add     x0, x0, :lo12:ses_salt_buf
     mov     w1, #US_ITERS
     bl      users_init_guard        // guard / 1234 / aviso
     bl      ses_internal_off
@@ -159,12 +186,15 @@ ub_create:
     bl      ses_internal_on
     b       ub_homes
 ub_no_fs:
-    ldr     x0, =users_fs_ok
+    adrp    x0, users_fs_ok
+    add     x0, x0, :lo12:users_fs_ok
     str     wzr, [x0]
-    ldr     x0, =ses_salt_buf
+    adrp    x0, ses_salt_buf
+    add     x0, x0, :lo12:ses_salt_buf
     mov     w1, #16
     bl      entropy_fill
-    ldr     x0, =ses_salt_buf
+    adrp    x0, ses_salt_buf
+    add     x0, x0, :lo12:ses_salt_buf
     mov     w1, #US_ITERS
     bl      users_init_guard
     b       ub_done
@@ -188,18 +218,24 @@ ub_done:
 
 // ---------- ecra de inicio de sessao ----------
 login_begin:
-    ldr     x0, =login_active
+    adrp    x0, login_active
+    add     x0, x0, :lo12:login_active
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =login_mode
+    adrp    x0, login_mode
+    add     x0, x0, :lo12:login_mode
     str     wzr, [x0]               // 0 entrar, 1 trocar senha
-    ldr     x0, =login_focus
+    adrp    x0, login_focus
+    add     x0, x0, :lo12:login_focus
     str     wzr, [x0]
-    ldr     x0, =login_user_buf
+    adrp    x0, login_user_buf
+    add     x0, x0, :lo12:login_user_buf
     strb    wzr, [x0]
-    ldr     x0, =login_pass_buf
+    adrp    x0, login_pass_buf
+    add     x0, x0, :lo12:login_pass_buf
     strb    wzr, [x0]
-    ldr     x0, =login_msg
+    adrp    x0, login_msg
+    add     x0, x0, :lo12:login_msg
     str     xzr, [x0]
     b       login_draw
 
@@ -215,7 +251,8 @@ login_center:                       // w0=y x1=str w2=cor w3=titulo?
     bl      text_width
     cbz     w22, 1f
     add     w0, w0, w0, lsr #1      // titulo ~1.5x (aprox.)
-1:  ldr     x1, =fb_width
+1:  adrp    x1, fb_width
+    add     x1, x1, :lo12:fb_width
     ldr     w1, [x1]
     sub     w1, w1, w0
     lsr     w0, w1, #1
@@ -247,7 +284,8 @@ login_field:
     mov     w0, w19
     sub     w1, w20, #22
     mov     x2, x22
-    ldr     w3, =GUI_MUTED
+    movz    w3, #47294
+    movk    w3, #159, lsl #16
     bl      draw_text_t
     // caixa
     mov     w0, w19
@@ -255,8 +293,10 @@ login_field:
     mov     w2, w21
     mov     w3, #44
     mov     w4, #12
-    ldr     w5, =0x00FFFFFF
-    ldr     w6, =0x00E9E2D2
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
+    movz    w6, #58066
+    movk    w6, #233, lsl #16
     bl      gradient_squircle_rect
     ldr     w0, [sp, #56]
     cbz     w0, 1f
@@ -264,10 +304,12 @@ login_field:
     add     w1, w20, #40
     mov     w2, w21
     mov     w3, #4
-    ldr     w4, =GUI_ACCENT2
+    movz    w4, #35642
+    movk    w4, #232, lsl #16
     bl      fill_rect
 1:  // texto (mascarado ou nao) + cursor
-    ldr     x0, =login_show_buf
+    adrp    x0, login_show_buf
+    add     x0, x0, :lo12:login_show_buf
     cbz     w24, 2f
     mov     x1, x23
     mov     w2, #0
@@ -287,19 +329,23 @@ login_field:
     strb    wzr, [x0]
 5:  add     w0, w19, #16
     add     w1, w20, #13
-    ldr     x2, =login_show_buf
-    ldr     w3, =COL_INK
+    adrp    x2, login_show_buf
+    add     x2, x2, :lo12:login_show_buf
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     ldr     w0, [sp, #56]
     cbz     w0, 9f
-    ldr     x0, =login_show_buf
+    adrp    x0, login_show_buf
+    add     x0, x0, :lo12:login_show_buf
     bl      text_width
     add     w0, w19, w0
     add     w0, w0, #18
     add     w1, w20, #11
     mov     w2, #2
     mov     w3, #22
-    ldr     w4, =GUI_ACCENT2
+    movz    w4, #35642
+    movk    w4, #232, lsl #16
     bl      fill_rect
 9:  ldr     x30, [sp, #48]
     ldp     x23, x24, [sp, #32]
@@ -308,104 +354,130 @@ login_field:
     ret
 
 login_draw:
-    ldr     x0, =login_full_draw
+    adrp    x0, login_full_draw
+    add     x0, x0, :lo12:login_full_draw
     mov     w1, #1
     str     w1, [x0]
     b       login_draw_impl
 login_draw_card:
-    ldr     x0, =login_full_draw
+    adrp    x0, login_full_draw
+    add     x0, x0, :lo12:login_full_draw
     str     wzr, [x0]
 login_draw_impl:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     bl      clip_set_full
-    ldr     x0, =login_full_draw
+    adrp    x0, login_full_draw
+    add     x0, x0, :lo12:login_full_draw
     ldr     w0, [x0]
     cbz     w0, ld_card_only
-    ldr     x0, =fb_width
+    adrp    x0, fb_width
+    add     x0, x0, :lo12:fb_width
     ldr     w19, [x0]               // W
-    ldr     x0, =fb_height
+    adrp    x0, fb_height
+    add     x0, x0, :lo12:fb_height
     ldr     w20, [x0]               // H
     mov     w0, #0
     mov     w1, #0
     mov     w2, w19
     mov     w3, w20
-    ldr     w4, =GUI_DESK_TOP
-    ldr     w5, =GUI_DESK_BOT
+    movz    w4, #19034
+    movk    w4, #14, lsl #16
+    movz    w5, #9779
+    movk    w5, #5, lsl #16
     bl      gradient_rect
     // aneis decorativos (mesma linguagem do ambiente)
     lsr     w0, w19, #1
     mov     w1, #150
     mov     w2, #190
-    ldr     w3, =GUI_DESK_RING
+    movz    w3, #24947
+    movk    w3, #20, lsl #16
     bl      fill_circle
     lsr     w0, w19, #1
     mov     w1, #150
     mov     w2, #150
-    ldr     w3, =GUI_DESK_DISC
+    movz    w3, #15692
+    movk    w3, #11, lsl #16
     bl      fill_circle
 ld_card_only:
-    ldr     x0, =fb_width
+    adrp    x0, fb_width
+    add     x0, x0, :lo12:fb_width
     ldr     w19, [x0]
-    ldr     x0, =fb_height
+    adrp    x0, fb_height
+    add     x0, x0, :lo12:fb_height
     ldr     w20, [x0]
     // cartao centrado 440x470
     sub     w21, w19, #440
     lsr     w21, w21, #1            // cx
     sub     w22, w20, #470
     lsr     w22, w22, #1            // cy
-    ldr     x0, =login_card_x
+    adrp    x0, login_card_x
+    add     x0, x0, :lo12:login_card_x
     str     w21, [x0]
-    ldr     x0, =login_card_y
+    adrp    x0, login_card_y
+    add     x0, x0, :lo12:login_card_y
     str     w22, [x0]
     add     w0, w21, #6
     add     w1, w22, #10
     mov     w2, #440
     mov     w3, #470
     mov     w4, #24
-    ldr     w5, =GUI_WIN_SHADOW
+    movz    w5, #8235
+    movk    w5, #4, lsl #16
     bl      fill_squircle_rect
     mov     w0, w21
     mov     w1, w22
     mov     w2, #440
     mov     w3, #470
     mov     w4, #24
-    ldr     w5, =0x00FFFFFF
-    ldr     w6, =0x00F2EEE2
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
+    movz    w6, #61154
+    movk    w6, #242, lsl #16
     bl      gradient_squircle_rect
     // avatar: circulo + inicial
     add     w0, w21, #220
     add     w1, w22, #74
     mov     w2, #42
-    ldr     w3, =GUI_WIN_TITLE
+    movz    w3, #19034
+    movk    w3, #14, lsl #16
     bl      fill_circle
     add     w0, w21, #220
     add     w1, w22, #74
     mov     w2, #36
-    ldr     w3, =GUI_ACCENT2
+    movz    w3, #35642
+    movk    w3, #232, lsl #16
     bl      fill_circle
-    ldr     x0, =login_mode
+    adrp    x0, login_mode
+    add     x0, x0, :lo12:login_mode
     ldr     w0, [x0]
     cbnz    w0, ld_change
     add     w0, w22, #132
-    ldr     x1, =str_login_title
-    ldr     w2, =COL_INK
+    adrp    x1, str_login_title
+    add     x1, x1, :lo12:str_login_title
+    movz    w2, #12859
+    movk    w2, #23, lsl #16
     mov     w3, #1
     bl      login_center
     add     w0, w22, #162
-    ldr     x1, =str_login_sub
-    ldr     w2, =COL_MUTED
+    adrp    x1, str_login_sub
+    add     x1, x1, :lo12:str_login_sub
+    movz    w2, #29818
+    movk    w2, #95, lsl #16
     mov     w3, #0
     bl      login_center
     // campos
     add     w0, w21, #50
     add     w1, w22, #216
     mov     w2, #340
-    ldr     x3, =str_login_user
-    ldr     x4, =login_user_buf
+    adrp    x3, str_login_user
+    add     x3, x3, :lo12:str_login_user
+    adrp    x4, login_user_buf
+    add     x4, x4, :lo12:login_user_buf
     mov     w5, #0
-    ldr     x0, =login_focus
+    adrp    x0, login_focus
+    add     x0, x0, :lo12:login_focus
     ldr     w6, [x0]
     cmp     w6, #0
     cset    w6, eq
@@ -414,10 +486,13 @@ ld_card_only:
     add     w0, w21, #50
     add     w1, w22, #296
     mov     w2, #340
-    ldr     x3, =str_login_pass
-    ldr     x4, =login_pass_buf
+    adrp    x3, str_login_pass
+    add     x3, x3, :lo12:str_login_pass
+    adrp    x4, login_pass_buf
+    add     x4, x4, :lo12:login_pass_buf
     mov     w5, #1
-    ldr     x0, =login_focus
+    adrp    x0, login_focus
+    add     x0, x0, :lo12:login_focus
     ldr     w6, [x0]
     cmp     w6, #1
     cset    w6, eq
@@ -429,33 +504,44 @@ ld_card_only:
     mov     w2, #340
     mov     w3, #48
     mov     w4, #14
-    ldr     w5, =GUI_ACCENT_L
-    ldr     w6, =GUI_ACCENT2
+    movz    w5, #45916
+    movk    w5, #255, lsl #16
+    movz    w6, #35642
+    movk    w6, #232, lsl #16
     bl      gradient_squircle_rect
     add     w0, w22, #379
-    ldr     x1, =str_login_enter
-    ldr     w2, =0x003A2408
+    adrp    x1, str_login_enter
+    add     x1, x1, :lo12:str_login_enter
+    movz    w2, #9224
+    movk    w2, #58, lsl #16
     mov     w3, #0
     bl      login_center
     b       ld_msg
 ld_change:
     add     w0, w22, #132
-    ldr     x1, =str_login_changetitle
-    ldr     w2, =COL_INK
+    adrp    x1, str_login_changetitle
+    add     x1, x1, :lo12:str_login_changetitle
+    movz    w2, #12859
+    movk    w2, #23, lsl #16
     mov     w3, #1
     bl      login_center
     add     w0, w22, #162
-    ldr     x1, =str_login_setpass
-    ldr     w2, =COL_RED
+    adrp    x1, str_login_setpass
+    add     x1, x1, :lo12:str_login_setpass
+    movz    w2, #20285
+    movk    w2, #217, lsl #16
     mov     w3, #0
     bl      login_center
     add     w0, w21, #50
     add     w1, w22, #216
     mov     w2, #340
-    ldr     x3, =str_login_newpass
-    ldr     x4, =login_pass_buf
+    adrp    x3, str_login_newpass
+    add     x3, x3, :lo12:str_login_newpass
+    adrp    x4, login_pass_buf
+    add     x4, x4, :lo12:login_pass_buf
     mov     w5, #1
-    ldr     x0, =login_focus
+    adrp    x0, login_focus
+    add     x0, x0, :lo12:login_focus
     ldr     w6, [x0]
     cmp     w6, #0
     cset    w6, eq
@@ -464,10 +550,13 @@ ld_change:
     add     w0, w21, #50
     add     w1, w22, #296
     mov     w2, #340
-    ldr     x3, =str_login_confirm
-    ldr     x4, =login_pass2_buf
+    adrp    x3, str_login_confirm
+    add     x3, x3, :lo12:str_login_confirm
+    adrp    x4, login_pass2_buf
+    add     x4, x4, :lo12:login_pass2_buf
     mov     w5, #1
-    ldr     x0, =login_focus
+    adrp    x0, login_focus
+    add     x0, x0, :lo12:login_focus
     ldr     w6, [x0]
     cmp     w6, #1
     cset    w6, eq
@@ -478,41 +567,55 @@ ld_change:
     mov     w2, #340
     mov     w3, #48
     mov     w4, #14
-    ldr     w5, =GUI_ACCENT_L
-    ldr     w6, =GUI_ACCENT2
+    movz    w5, #45916
+    movk    w5, #255, lsl #16
+    movz    w6, #35642
+    movk    w6, #232, lsl #16
     bl      gradient_squircle_rect
     add     w0, w22, #379
-    ldr     x1, =str_login_changebtn
-    ldr     w2, =0x003A2408
+    adrp    x1, str_login_changebtn
+    add     x1, x1, :lo12:str_login_changebtn
+    movz    w2, #9224
+    movk    w2, #58, lsl #16
     mov     w3, #0
     bl      login_center
 ld_msg:
-    ldr     x0, =login_msg
+    adrp    x0, login_msg
+    add     x0, x0, :lo12:login_msg
     ldr     x1, [x0]
     cbz     x1, 1f
     add     w0, w22, #424
-    ldr     w2, =COL_RED
+    movz    w2, #20285
+    movk    w2, #217, lsl #16
     mov     w3, #0
     bl      login_center
-1:  ldr     x0, =login_full_draw
+1:  adrp    x0, login_full_draw
+    add     x0, x0, :lo12:login_full_draw
     ldr     w0, [x0]
     cbz     w0, ld_done
-    ldr     x0, =users_fs_ok
+    adrp    x0, users_fs_ok
+    add     x0, x0, :lo12:users_fs_ok
     ldr     w0, [x0]
     cbnz    w0, 2f
     sub     w0, w20, #64
-    ldr     x1, =str_login_nosd
-    ldr     w2, =GUI_ACCENT_L
+    adrp    x1, str_login_nosd
+    add     x1, x1, :lo12:str_login_nosd
+    movz    w2, #45916
+    movk    w2, #255, lsl #16
     mov     w3, #0
     bl      login_center
 2:  sub     w0, w20, #40
-    ldr     x1, =str_login_hint
-    ldr     w2, =GUI_MUTED
+    adrp    x1, str_login_hint
+    add     x1, x1, :lo12:str_login_hint
+    movz    w2, #47294
+    movk    w2, #159, lsl #16
     mov     w3, #0
     bl      login_center
     sub     w0, w20, #98
-    ldr     x1, =str_login_brand
-    ldr     w2, =GUI_WHITE
+    adrp    x1, str_login_brand
+    add     x1, x1, :lo12:str_login_brand
+    movz    w2, #65535
+    movk    w2, #255, lsl #16
     mov     w3, #1
     bl      login_center
 ld_done:
@@ -523,19 +626,23 @@ ld_done:
 
 login_finish:                       // sessao aberta -> ambiente
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =login_active
+    adrp    x0, login_active
+    add     x0, x0, :lo12:login_active
     str     wzr, [x0]
     // fechar janelas da sessao anterior (privacidade)
     mov     w0, #0
 1:  cmp     w0, #WIN_COUNT
     b.ge    2f
-    ldr     x1, =app_open
+    adrp    x1, app_open
+    add     x1, x1, :lo12:app_open
     strb    wzr, [x1, x0]
     add     w0, w0, #1
     b       1b
-2:  ldr     x0, =fm_cur_id
+2:  adrp    x0, fm_cur_id
+    add     x0, x0, :lo12:fm_cur_id
     str     wzr, [x0]
-    ldr     x0, =fm_home_done
+    adrp    x0, fm_home_done
+    add     x0, x0, :lo12:fm_home_done
     str     wzr, [x0]
     bl      users_is_admin
     cbz     w0, 3f
@@ -549,17 +656,22 @@ login_finish:                       // sessao aberta -> ambiente
 login_submit:
     stp     x19, x30, [sp, #-32]!
     str     x21, [sp, #16]
-    ldr     x0, =login_mode
+    adrp    x0, login_mode
+    add     x0, x0, :lo12:login_mode
     ldr     w0, [x0]
     cbnz    w0, lsub_change
-    ldr     x0, =login_user_buf
+    adrp    x0, login_user_buf
+    add     x0, x0, :lo12:login_user_buf
     bl      us_strlen
     cbz     w0, lsub_needuser
-    ldr     x0, =login_pass_buf
+    adrp    x0, login_pass_buf
+    add     x0, x0, :lo12:login_pass_buf
     bl      us_strlen
     mov     w2, w0
-    ldr     x0, =login_user_buf
-    ldr     x1, =login_pass_buf
+    adrp    x0, login_user_buf
+    add     x0, x0, :lo12:login_user_buf
+    adrp    x1, login_pass_buf
+    add     x1, x1, :lo12:login_pass_buf
     bl      users_login
     cmp     w0, #0
     b.eq    lsub_ok
@@ -567,79 +679,105 @@ login_submit:
     b.eq    lsub_mustchange
     cmp     w0, #2
     b.eq    lsub_nouser
-    ldr     x0, =str_login_wrong
+    adrp    x0, str_login_wrong
+    add     x0, x0, :lo12:str_login_wrong
     b       lsub_err
 lsub_nouser:
-    ldr     x0, =str_login_none
+    adrp    x0, str_login_none
+    add     x0, x0, :lo12:str_login_none
     b       lsub_err
 lsub_needuser:
-    ldr     x0, =str_login_needuser
+    adrp    x0, str_login_needuser
+    add     x0, x0, :lo12:str_login_needuser
 lsub_err:
-    ldr     x1, =login_msg
+    adrp    x1, login_msg
+    add     x1, x1, :lo12:login_msg
     str     x0, [x1]
-    ldr     x0, =login_pass_buf
+    adrp    x0, login_pass_buf
+    add     x0, x0, :lo12:login_pass_buf
     strb    wzr, [x0]
-    ldr     x0, =login_focus
+    adrp    x0, login_focus
+    add     x0, x0, :lo12:login_focus
     mov     w1, #1
     str     w1, [x0]
     bl      login_draw_card
     b       lsub_ret
 lsub_mustchange:
-    ldr     x0, =login_mode
+    adrp    x0, login_mode
+    add     x0, x0, :lo12:login_mode
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =login_focus
+    adrp    x0, login_focus
+    add     x0, x0, :lo12:login_focus
     str     wzr, [x0]
-    ldr     x0, =login_pass_buf
+    adrp    x0, login_pass_buf
+    add     x0, x0, :lo12:login_pass_buf
     strb    wzr, [x0]
-    ldr     x0, =login_pass2_buf
+    adrp    x0, login_pass2_buf
+    add     x0, x0, :lo12:login_pass2_buf
     strb    wzr, [x0]
-    ldr     x0, =login_msg
+    adrp    x0, login_msg
+    add     x0, x0, :lo12:login_msg
     str     xzr, [x0]
     bl      login_draw_card
     b       lsub_ret
 lsub_change:
-    ldr     x0, =login_pass_buf
+    adrp    x0, login_pass_buf
+    add     x0, x0, :lo12:login_pass_buf
     bl      us_strlen
     cmp     w0, #4
     b.lt    lsub_short
     mov     w19, w0
-    ldr     x0, =login_pass_buf
-    ldr     x1, =login_pass2_buf
+    adrp    x0, login_pass_buf
+    add     x0, x0, :lo12:login_pass_buf
+    adrp    x1, login_pass2_buf
+    add     x1, x1, :lo12:login_pass2_buf
     bl      us_streq
     cbz     w0, lsub_mismatch
-    ldr     x0, =login_pass_buf
-    ldr     x1, =str_us_1234
+    adrp    x0, login_pass_buf
+    add     x0, x0, :lo12:login_pass_buf
+    adrp    x1, str_us_1234
+    add     x1, x1, :lo12:str_us_1234
     bl      us_streq
     cbnz    w0, lsub_same
-    ldr     x0, =ses_salt_buf
+    adrp    x0, ses_salt_buf
+    add     x0, x0, :lo12:ses_salt_buf
     mov     w1, #16
     bl      entropy_fill
-    ldr     x0, =session_name
-    ldr     x1, =login_pass_buf
+    adrp    x0, session_name
+    add     x0, x0, :lo12:session_name
+    adrp    x1, login_pass_buf
+    add     x1, x1, :lo12:login_pass_buf
     mov     w2, w19
-    ldr     x3, =ses_salt_buf
+    adrp    x3, ses_salt_buf
+    add     x3, x3, :lo12:ses_salt_buf
     mov     w4, #US_ITERS
     bl      users_set_password
     cbnz    w0, lsub_short
     bl      users_save_db
 lsub_ok:
-    ldr     x0, =login_pass_buf
+    adrp    x0, login_pass_buf
+    add     x0, x0, :lo12:login_pass_buf
     strb    wzr, [x0]
-    ldr     x0, =login_pass2_buf
+    adrp    x0, login_pass2_buf
+    add     x0, x0, :lo12:login_pass2_buf
     strb    wzr, [x0]
     bl      login_finish
     b       lsub_ret
 lsub_short:
-    ldr     x0, =str_login_short
+    adrp    x0, str_login_short
+    add     x0, x0, :lo12:str_login_short
     b       lsub_err2
 lsub_mismatch:
-    ldr     x0, =str_login_mismatch
+    adrp    x0, str_login_mismatch
+    add     x0, x0, :lo12:str_login_mismatch
     b       lsub_err2
 lsub_same:
-    ldr     x0, =str_login_same
+    adrp    x0, str_login_same
+    add     x0, x0, :lo12:str_login_same
 lsub_err2:
-    ldr     x1, =login_msg
+    adrp    x1, login_msg
+    add     x1, x1, :lo12:login_msg
     str     x0, [x1]
     bl      login_draw
 lsub_ret:
@@ -683,14 +821,16 @@ login_key:
     bl      login_draw_card
     b       lk_done
 lk_tab:
-    ldr     x0, =login_focus
+    adrp    x0, login_focus
+    add     x0, x0, :lo12:login_focus
     ldr     w1, [x0]
     eor     w1, w1, #1
     str     w1, [x0]
     bl      login_draw_card
     b       lk_done
 lk_enter:
-    ldr     x0, =login_focus
+    adrp    x0, login_focus
+    add     x0, x0, :lo12:login_focus
     ldr     w1, [x0]
     cbnz    w1, 1f
     mov     w1, #1
@@ -700,7 +840,8 @@ lk_enter:
 1:  bl      login_submit
     b       lk_done
 lk_esc:
-    ldr     x0, =login_mode
+    adrp    x0, login_mode
+    add     x0, x0, :lo12:login_mode
     ldr     w0, [x0]
     cbz     w0, lk_done
     bl      login_finish            // aviso visto; troca depois
@@ -720,23 +861,29 @@ lk_done:
     ret
 
 login_cur_buf:                      // -> x0=buf w1=max
-    ldr     x0, =login_mode
+    adrp    x0, login_mode
+    add     x0, x0, :lo12:login_mode
     ldr     w0, [x0]
-    ldr     x1, =login_focus
+    adrp    x1, login_focus
+    add     x1, x1, :lo12:login_focus
     ldr     w1, [x1]
     cbnz    w0, 1f
     cbnz    w1, 2f
-    ldr     x0, =login_user_buf
+    adrp    x0, login_user_buf
+    add     x0, x0, :lo12:login_user_buf
     mov     w1, #31
     ret
-2:  ldr     x0, =login_pass_buf
+2:  adrp    x0, login_pass_buf
+    add     x0, x0, :lo12:login_pass_buf
     mov     w1, #63
     ret
 1:  cbnz    w1, 3f
-    ldr     x0, =login_pass_buf
+    adrp    x0, login_pass_buf
+    add     x0, x0, :lo12:login_pass_buf
     mov     w1, #63
     ret
-3:  ldr     x0, =login_pass2_buf
+3:  adrp    x0, login_pass2_buf
+    add     x0, x0, :lo12:login_pass2_buf
     mov     w1, #63
     ret
 
@@ -746,7 +893,8 @@ login_click:
     str     x30, [sp, #16]
     mov     w19, w0
     mov     w20, w1
-    ldr     x0, =login_card_x
+    adrp    x0, login_card_x
+    add     x0, x0, :lo12:login_card_x
     ldr     w0, [x0]
     add     w0, w0, #50
     cmp     w19, w0
@@ -754,7 +902,8 @@ login_click:
     add     w0, w0, #340
     cmp     w19, w0
     b.ge    lc_done
-    ldr     x0, =login_card_y
+    adrp    x0, login_card_y
+    add     x0, x0, :lo12:login_card_y
     ldr     w0, [x0]
     add     w1, w0, #216
     cmp     w20, w1
@@ -777,12 +926,14 @@ login_click:
     bl      login_submit
     b       lc_done
 lc_f0:
-    ldr     x0, =login_focus
+    adrp    x0, login_focus
+    add     x0, x0, :lo12:login_focus
     str     wzr, [x0]
     bl      login_draw_card
     b       lc_done
 lc_f1:
-    ldr     x0, =login_focus
+    adrp    x0, login_focus
+    add     x0, x0, :lo12:login_focus
     mov     w1, #1
     str     w1, [x0]
     bl      login_draw
@@ -796,7 +947,8 @@ lc_done:
 // 603 papel, 604 campo nome, 605 campo senha, 606 terminar
 // sessao, 610+i selecionar linha visivel i.
 up_set_status:                      // x0=str
-    ldr     x1, =up_status
+    adrp    x1, up_status
+    add     x1, x1, :lo12:up_status
     str     x0, [x1]
     ret
 
@@ -804,9 +956,11 @@ up_selected_name:                   // -> x0=nome ou 0
     stp     x29, x30, [sp, #-16]!
     bl      users_is_admin
     cbnz    w0, 1f
-    ldr     x0, =session_name
+    adrp    x0, session_name
+    add     x0, x0, :lo12:session_name
     b       9f
-1:  ldr     x0, =up_sel
+1:  adrp    x0, up_sel
+    add     x0, x0, :lo12:up_sel
     ldr     w0, [x0]
     bl      users_name_at
 9:  ldp     x29, x30, [sp], #16
@@ -835,25 +989,31 @@ users_panel_action:                 // w0=acao
     b       upa_done
 upa_select:
     sub     w0, w19, #610
-    ldr     x1, =up_row_base
+    adrp    x1, up_row_base
+    add     x1, x1, :lo12:up_row_base
     ldr     w1, [x1]
     add     w0, w0, w1
-    ldr     x1, =up_sel
+    adrp    x1, up_sel
+    add     x1, x1, :lo12:up_sel
     str     w0, [x1]
-    ldr     x0, =up_del_pending
+    adrp    x0, up_del_pending
+    add     x0, x0, :lo12:up_del_pending
     str     wzr, [x0]
     b       upa_done
 upa_fnome:
-    ldr     x0, =up_focus
+    adrp    x0, up_focus
+    add     x0, x0, :lo12:up_focus
     str     wzr, [x0]
     b       upa_done
 upa_fsenha:
-    ldr     x0, =up_focus
+    adrp    x0, up_focus
+    add     x0, x0, :lo12:up_focus
     mov     w1, #1
     str     w1, [x0]
     b       upa_done
 upa_role:
-    ldr     x0, =up_new_role
+    adrp    x0, up_new_role
+    add     x0, x0, :lo12:up_new_role
     ldr     w1, [x0]
     eor     w1, w1, #1
     str     w1, [x0]
@@ -865,59 +1025,76 @@ upa_logout:
 upa_create:
     bl      users_is_admin
     cbz     w0, upa_denied
-    ldr     x0, =up_name_buf
+    adrp    x0, up_name_buf
+    add     x0, x0, :lo12:up_name_buf
     bl      us_strlen
     cbz     w0, upa_badname
-    ldr     x0, =up_pass_buf
+    adrp    x0, up_pass_buf
+    add     x0, x0, :lo12:up_pass_buf
     bl      us_strlen
     cmp     w0, #4
     b.lt    upa_short
     mov     w20, w0
-    ldr     x0, =ses_salt_buf
+    adrp    x0, ses_salt_buf
+    add     x0, x0, :lo12:ses_salt_buf
     mov     w1, #16
     bl      entropy_fill
-    ldr     x0, =up_name_buf
-    ldr     x1, =up_new_role
+    adrp    x0, up_name_buf
+    add     x0, x0, :lo12:up_name_buf
+    adrp    x1, up_new_role
+    add     x1, x1, :lo12:up_new_role
     ldr     w1, [x1]
-    ldr     x2, =up_pass_buf
+    adrp    x2, up_pass_buf
+    add     x2, x2, :lo12:up_pass_buf
     mov     w3, w20
-    ldr     x4, =ses_salt_buf
+    adrp    x4, ses_salt_buf
+    add     x4, x4, :lo12:ses_salt_buf
     mov     w5, #US_ITERS
     bl      users_create
     cmp     w0, #0
     b.lt    upa_create_err
-    ldr     x0, =up_name_buf
+    adrp    x0, up_name_buf
+    add     x0, x0, :lo12:up_name_buf
     bl      ensure_home_of
     bl      users_save_db
-    ldr     x0, =up_name_buf
+    adrp    x0, up_name_buf
+    add     x0, x0, :lo12:up_name_buf
     strb    wzr, [x0]
-    ldr     x0, =up_pass_buf
+    adrp    x0, up_pass_buf
+    add     x0, x0, :lo12:up_pass_buf
     strb    wzr, [x0]
-    ldr     x0, =str_up_created
+    adrp    x0, str_up_created
+    add     x0, x0, :lo12:str_up_created
     bl      up_set_status
     b       upa_done
 upa_create_err:
-    ldr     x0, =users_last_error
+    adrp    x0, users_last_error
+    add     x0, x0, :lo12:users_last_error
     ldr     w0, [x0]
     cmp     w0, #2
     b.eq    upa_exists
-    ldr     x0, =str_up_badname
+    adrp    x0, str_up_badname
+    add     x0, x0, :lo12:str_up_badname
     bl      up_set_status
     b       upa_done
 upa_exists:
-    ldr     x0, =str_up_exists
+    adrp    x0, str_up_exists
+    add     x0, x0, :lo12:str_up_exists
     bl      up_set_status
     b       upa_done
 upa_badname:
-    ldr     x0, =str_up_badname
+    adrp    x0, str_up_badname
+    add     x0, x0, :lo12:str_up_badname
     bl      up_set_status
     b       upa_done
 upa_short:
-    ldr     x0, =str_login_short
+    adrp    x0, str_login_short
+    add     x0, x0, :lo12:str_login_short
     bl      up_set_status
     b       upa_done
 upa_denied:
-    ldr     x0, =str_up_denied
+    adrp    x0, str_up_denied
+    add     x0, x0, :lo12:str_up_denied
     bl      up_set_status
     b       upa_done
 upa_delete:
@@ -927,47 +1104,61 @@ upa_delete:
     cbz     x0, upa_done
     mov     x19, x0
     // copiar nome (a tabela compacta ao excluir)
-    ldr     x0, =up_tmp_name
+    adrp    x0, up_tmp_name
+    add     x0, x0, :lo12:up_tmp_name
     mov     x1, x19
     bl      ses_append
     strb    wzr, [x0]
-    ldr     x0, =up_del_pending
+    adrp    x0, up_del_pending
+    add     x0, x0, :lo12:up_del_pending
     ldr     w0, [x0]
     cbnz    w0, 1f
     mov     w0, #1
-    ldr     x1, =up_del_pending
+    adrp    x1, up_del_pending
+    add     x1, x1, :lo12:up_del_pending
     str     w0, [x1]
-    ldr     x0, =str_up_del_confirm
+    adrp    x0, str_up_del_confirm
+    add     x0, x0, :lo12:str_up_del_confirm
     bl      up_set_status
     b       upa_done
-1:  ldr     x0, =up_del_pending
+1:  adrp    x0, up_del_pending
+    add     x0, x0, :lo12:up_del_pending
     str     wzr, [x0]
-    ldr     x0, =up_tmp_name
+    adrp    x0, up_tmp_name
+    add     x0, x0, :lo12:up_tmp_name
     bl      users_delete
     cbnz    w0, upa_del_err
     // apagar a pasta do utilizador excluido
-    ldr     x0, =ses_path_buf
-    ldr     x1, =ses_str_usuario_slash
+    adrp    x0, ses_path_buf
+    add     x0, x0, :lo12:ses_path_buf
+    adrp    x1, ses_str_usuario_slash
+    add     x1, x1, :lo12:ses_str_usuario_slash
     bl      ses_append
-    ldr     x1, =up_tmp_name
+    adrp    x1, up_tmp_name
+    add     x1, x1, :lo12:up_tmp_name
     bl      ses_append
     strb    wzr, [x0]
     bl      ses_internal_on
-    ldr     x0, =ses_path_buf
+    adrp    x0, ses_path_buf
+    add     x0, x0, :lo12:ses_path_buf
     bl      fs_delete_tree
     bl      ses_internal_off
     bl      users_save_db
-    ldr     x0, =up_sel
+    adrp    x0, up_sel
+    add     x0, x0, :lo12:up_sel
     str     wzr, [x0]
-    ldr     x0, =str_up_deleted
+    adrp    x0, str_up_deleted
+    add     x0, x0, :lo12:str_up_deleted
     bl      up_set_status
     b       upa_done
 upa_del_err:
-    ldr     x0, =str_users_guard_note
+    adrp    x0, str_users_guard_note
+    add     x0, x0, :lo12:str_users_guard_note
     bl      up_set_status
     b       upa_done
 upa_pass:
-    ldr     x0, =up_pass_buf
+    adrp    x0, up_pass_buf
+    add     x0, x0, :lo12:up_pass_buf
     bl      us_strlen
     cmp     w0, #4
     b.lt    upa_short
@@ -975,20 +1166,25 @@ upa_pass:
     bl      up_selected_name
     cbz     x0, upa_done
     mov     x19, x0
-    ldr     x0, =ses_salt_buf
+    adrp    x0, ses_salt_buf
+    add     x0, x0, :lo12:ses_salt_buf
     mov     w1, #16
     bl      entropy_fill
     mov     x0, x19
-    ldr     x1, =up_pass_buf
+    adrp    x1, up_pass_buf
+    add     x1, x1, :lo12:up_pass_buf
     mov     w2, w20
-    ldr     x3, =ses_salt_buf
+    adrp    x3, ses_salt_buf
+    add     x3, x3, :lo12:ses_salt_buf
     mov     w4, #US_ITERS
     bl      users_set_password
     cbnz    w0, upa_denied
     bl      users_save_db
-    ldr     x0, =up_pass_buf
+    adrp    x0, up_pass_buf
+    add     x0, x0, :lo12:up_pass_buf
     strb    wzr, [x0]
-    ldr     x0, =str_up_pass_changed
+    adrp    x0, str_up_pass_changed
+    add     x0, x0, :lo12:str_up_pass_changed
     bl      up_set_status
 upa_done:
     ldr     x30, [sp, #16]
@@ -1018,7 +1214,8 @@ users_panel_key:
     b.lt    upk_no
     cmp     w19, #126
     b.gt    upk_no
-    ldr     x0, =up_focus
+    adrp    x0, up_focus
+    add     x0, x0, :lo12:up_focus
     ldr     w0, [x0]
     cbnz    w0, 1f
     // nome: letras/digitos/._- (nome de pasta seguro)
@@ -1040,10 +1237,12 @@ users_panel_key:
     b.lt    upk_yes
     cmp     w19, #'z'
     b.gt    upk_yes
-2:  ldr     x20, =up_name_buf
+2:  adrp    x20, up_name_buf
+    add     x20, x20, :lo12:up_name_buf
     mov     w0, #31
     b       3f
-1:  ldr     x20, =up_pass_buf
+1:  adrp    x20, up_pass_buf
+    add     x20, x20, :lo12:up_pass_buf
     mov     w0, #63
 3:  str     w0, [sp, #24]
     mov     x0, x20
@@ -1056,13 +1255,15 @@ users_panel_key:
     strb    wzr, [x20, x0]
     b       upk_yes
 upk_tab:
-    ldr     x0, =up_focus
+    adrp    x0, up_focus
+    add     x0, x0, :lo12:up_focus
     ldr     w1, [x0]
     eor     w1, w1, #1
     str     w1, [x0]
     b       upk_yes
 upk_up:
-    ldr     x0, =up_sel
+    adrp    x0, up_sel
+    add     x0, x0, :lo12:up_sel
     ldr     w1, [x0]
     cbz     w1, upk_yes
     sub     w1, w1, #1
@@ -1070,7 +1271,8 @@ upk_up:
     b       upk_yes
 upk_down:
     bl      users_count
-    ldr     x1, =up_sel
+    adrp    x1, up_sel
+    add     x1, x1, :lo12:up_sel
     ldr     w2, [x1]
     add     w2, w2, #1
     cmp     w2, w0
@@ -1086,12 +1288,15 @@ upk_enter:
 2:  bl      users_panel_action
     b       upk_yes
 upk_back:
-    ldr     x0, =up_focus
+    adrp    x0, up_focus
+    add     x0, x0, :lo12:up_focus
     ldr     w0, [x0]
     cbnz    w0, 1f
-    ldr     x20, =up_name_buf
+    adrp    x20, up_name_buf
+    add     x20, x20, :lo12:up_name_buf
     b       2f
-1:  ldr     x20, =up_pass_buf
+1:  adrp    x20, up_pass_buf
+    add     x20, x20, :lo12:up_pass_buf
 2:  mov     x0, x20
     bl      us_strlen
     cbz     w0, upk_yes
@@ -1128,17 +1333,21 @@ up_field:
     mov     w2, w21
     mov     w3, #40
     mov     w4, #10
-    ldr     w5, =0x00FFFFFF
-    ldr     w6, =0x00E9E2D2
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
+    movz    w6, #58066
+    movk    w6, #233, lsl #16
     bl      gradient_squircle_rect
     add     w0, w19, #12
     add     w1, w20, #4
     ldr     x2, [sp, #40]
-    ldr     w3, =COL_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_small
     ldr     w0, [sp, #56]
     cbz     w0, 1f
-    ldr     x0, =login_show_buf
+    adrp    x0, login_show_buf
+    add     x0, x0, :lo12:login_show_buf
     ldr     x1, [sp, #48]
     mov     w2, #0
 2:  ldrb    w3, [x1, x2]
@@ -1150,12 +1359,14 @@ up_field:
     add     w2, w2, #1
     b       2b
 3:  strb    wzr, [x0, x2]
-    ldr     x2, =login_show_buf
+    adrp    x2, login_show_buf
+    add     x2, x2, :lo12:login_show_buf
     b       4f
 1:  ldr     x2, [sp, #48]
 4:  add     w0, w19, #12
     add     w1, w20, #20
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -1187,19 +1398,22 @@ set_draw_users:
     // linhas
     bl      users_count
     mov     w21, w0                 // n
-    ldr     x0, =up_sel
+    adrp    x0, up_sel
+    add     x0, x0, :lo12:up_sel
     ldr     w22, [x0]
     cmp     w22, w21
     b.lt    1f
     mov     w22, #0
-    ldr     x0, =up_sel
+    adrp    x0, up_sel
+    add     x0, x0, :lo12:up_sel
     str     wzr, [x0]
 1:  // base visivel: manter selecao visivel (6 linhas)
     mov     w0, #0
     cmp     w22, #6
     b.lt    2f
     sub     w0, w22, #5
-2:  ldr     x1, =up_row_base
+2:  adrp    x1, up_row_base
+    add     x1, x1, :lo12:up_row_base
     str     w0, [x1]
     mov     w19, w0                 // i = base
     mov     w20, #0                 // linha visivel
@@ -1213,7 +1427,8 @@ sdu_loop:
     mov     w0, w19
     bl      users_name_at
     mov     x1, x0
-    ldr     x0, =session_name
+    adrp    x0, session_name
+    add     x0, x0, :lo12:session_name
     bl      us_streq
     cbz     w0, sdu_next
 3:  mov     w0, #34
@@ -1230,8 +1445,10 @@ sdu_loop:
     sub     w2, w24, #16
     mov     w3, #32
     mov     w4, #9
-    ldr     w5, =COL_AMBER_L
-    ldr     w6, =COL_AMBER
+    movz    w5, #50780
+    movk    w5, #255, lsl #16
+    movz    w6, #35642
+    movk    w6, #232, lsl #16
     bl      gradient_squircle_rect
 6:  // clique na linha
     add     w0, w23, #8
@@ -1245,7 +1462,8 @@ sdu_loop:
     ldr     w1, [sp, #72]
     add     w1, w1, #16
     mov     w2, #11
-    ldr     w3, =GUI_WIN_TITLE
+    movz    w3, #19034
+    movk    w3, #14, lsl #16
     bl      fill_circle
     mov     w0, w19
     bl      users_name_at
@@ -1253,7 +1471,8 @@ sdu_loop:
     add     w0, w23, #52
     ldr     w1, [sp, #72]
     add     w1, w1, #8
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     mov     w0, w19
     bl      users_role_at
@@ -1261,15 +1480,19 @@ sdu_loop:
     b.eq    7f
     cmp     w0, #1
     b.eq    8f
-    ldr     x2, =str_up_comum
+    adrp    x2, str_up_comum
+    add     x2, x2, :lo12:str_up_comum
     b       9f
-8:  ldr     x2, =str_users_admin
+8:  adrp    x2, str_users_admin
+    add     x2, x2, :lo12:str_users_admin
     b       9f
-7:  ldr     x2, =str_up_guard_role
+7:  adrp    x2, str_up_guard_role
+    add     x2, x2, :lo12:str_up_guard_role
 9:  add     w0, w23, #220
     ldr     w1, [sp, #72]
     add     w1, w1, #8
-    ldr     w3, =COL_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     add     w20, w20, #1
 sdu_next:
@@ -1283,8 +1506,10 @@ sdu_form:
     mov     w1, w19
     lsr     w2, w24, #1
     sub     w2, w2, #6
-    ldr     x3, =str_login_user
-    ldr     x4, =up_name_buf
+    adrp    x3, str_login_user
+    add     x3, x3, :lo12:str_login_user
+    adrp    x4, up_name_buf
+    add     x4, x4, :lo12:up_name_buf
     mov     w5, #0
     mov     w6, #604
     bl      up_field
@@ -1294,21 +1519,26 @@ sdu_form:
     mov     w1, w19
     lsr     w2, w24, #1
     sub     w2, w2, #6
-    ldr     x3, =str_login_pass
-    ldr     x4, =up_pass_buf
+    adrp    x3, str_login_pass
+    add     x3, x3, :lo12:str_login_pass
+    adrp    x4, up_pass_buf
+    add     x4, x4, :lo12:up_pass_buf
     mov     w5, #1
     mov     w6, #605
     bl      up_field
     add     w19, w19, #50
     // papel + botoes
-    ldr     x0, =up_new_role
+    adrp    x0, up_new_role
+    add     x0, x0, :lo12:up_new_role
     ldr     w0, [x0]
     mov     w1, w19
     mov     w2, #180
     cbz     w0, 1f
-    ldr     x3, =str_users_admin
+    adrp    x3, str_users_admin
+    add     x3, x3, :lo12:str_users_admin
     b       2f
-1:  ldr     x3, =str_users_comum
+1:  adrp    x3, str_users_comum
+    add     x3, x3, :lo12:str_users_comum
 2:  mov     w0, w23
     mov     w4, #603
     mov     w5, #0
@@ -1316,7 +1546,8 @@ sdu_form:
     add     w0, w23, #190
     mov     w1, w19
     mov     w2, #180
-    ldr     x3, =str_users_new
+    adrp    x3, str_users_new
+    add     x3, x3, :lo12:str_users_new
     mov     w4, #600
     mov     w5, #1
     bl      set_btn
@@ -1324,14 +1555,16 @@ sdu_form:
     mov     w0, w23
     mov     w1, w19
     mov     w2, #180
-    ldr     x3, =str_up_changepass
+    adrp    x3, str_up_changepass
+    add     x3, x3, :lo12:str_up_changepass
     mov     w4, #602
     mov     w5, #0
     bl      set_btn
     add     w0, w23, #190
     mov     w1, w19
     mov     w2, #180
-    ldr     x3, =str_users_delete
+    adrp    x3, str_users_delete
+    add     x3, x3, :lo12:str_users_delete
     mov     w4, #601
     mov     w5, #0
     bl      set_btn
@@ -1340,8 +1573,10 @@ sdu_common_form:
     mov     w0, w23
     mov     w1, w19
     mov     w2, w24
-    ldr     x3, =str_login_newpass
-    ldr     x4, =up_pass_buf
+    adrp    x3, str_login_newpass
+    add     x3, x3, :lo12:str_login_newpass
+    adrp    x4, up_pass_buf
+    add     x4, x4, :lo12:up_pass_buf
     mov     w5, #1
     mov     w6, #605
     bl      up_field
@@ -1349,7 +1584,8 @@ sdu_common_form:
     mov     w0, w23
     mov     w1, w19
     mov     w2, #200
-    ldr     x3, =str_up_changepass
+    adrp    x3, str_up_changepass
+    add     x3, x3, :lo12:str_up_changepass
     mov     w4, #602
     mov     w5, #1
     bl      set_btn
@@ -1358,22 +1594,27 @@ sdu_status:
     mov     w0, w23
     mov     w1, w19
     mov     w2, #180
-    ldr     x3, =str_up_logout
+    adrp    x3, str_up_logout
+    add     x3, x3, :lo12:str_up_logout
     mov     w4, #606
     mov     w5, #0
     bl      set_btn
-    ldr     x0, =up_status
+    adrp    x0, up_status
+    add     x0, x0, :lo12:up_status
     ldr     x2, [x0]
     cbz     x2, 1f
     add     w0, w23, #200
     add     w1, w19, #10
-    ldr     w3, =COL_TEAL
+    movz    w3, #19034
+    movk    w3, #14, lsl #16
     bl      draw_text_t
 1:  add     w19, w19, #44
     mov     w0, w23
     mov     w1, w19
-    ldr     x2, =str_users_guard_note
-    ldr     w3, =COL_MUTED
+    adrp    x2, str_users_guard_note
+    add     x2, x2, :lo12:str_users_guard_note
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_small
     ldr     x30, [sp, #64]
     ldp     x25, x26, [sp, #48]

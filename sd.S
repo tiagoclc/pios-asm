@@ -34,6 +34,37 @@
 // offsets SDHOST: SDCMD 00 SDARG 04 SDTOUT 08 SDCDIV 0C
 // SDRSP0-3 10-1C SDHSTS 20 SDVDD 30 SDEDM 34 SDHCFG 38
 // SDHBCT 3C SDDATA 40 SDHBLC 50
+// Bases por placa: no kernel vem do boot.S; em compilacao
+// isolada (testes) derivam da placa (omissao: Pi 3).
+.ifndef PIOS_BOARD_ASM
+#ifdef PIOS_BOARD
+.equ PIOS_BOARD_ASM, PIOS_BOARD
+#else
+.equ PIOS_BOARD_ASM, 3
+#endif
+// via .include o pre-processador nao corre: montam as
+// duas linhas .equ e ganha a ultima (Pi 3); quem inclui
+// p/ outra placa define PIOS_BOARD_ASM antes.
+.endif
+.ifndef EMMC_BASE
+.if PIOS_BOARD_ASM == 4
+.equ EMMC_BASE, 0xFE340000
+.elseif PIOS_BOARD_ASM == 5
+.equ EMMC_BASE, 0x107C0FF000
+.else
+.equ EMMC_BASE, 0x3F300000
+.endif
+.endif
+.ifndef GPIO_BASE
+.if PIOS_BOARD_ASM == 4
+.equ GPIO_BASE, 0xFE200000
+.elseif PIOS_BOARD_ASM == 5
+.equ GPIO_BASE, 0x1F000D0000
+.else
+.equ GPIO_BASE, 0x3F200000
+.endif
+.endif
+
 .if PIOS_BOARD_ASM == 3
 .equ SDHOST_BASE, 0x3F202000
 .endif
@@ -76,7 +107,9 @@ sd_set_clock_div:
     mov     w0, #1                  // Pi 5: sem driver SD
     ret
 .else
-    ldr     x1, =EMMC_BASE
+    movz    x1, #(EMMC_BASE & 0xFFFF)
+    movk    x1, #((EMMC_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x1, #((EMMC_BASE >> 32) & 0xFFFF), lsl #32
     ldr     w2, [x1, #0x2C]         // CONTROL1
     bic     w2, w2, #4              // CLK_EN off
     str     w2, [x1, #0x2C]
@@ -84,10 +117,12 @@ sd_set_clock_div:
     bic     w2, w2, #0xC0
     orr     w2, w2, w0, lsl #8
     orr     w2, w2, #1              // CLK_INTLEN
-    ldr     w3, =0xE0000
+    movz    w3, #0
+    movk    w3, #14, lsl #16
     orr     w2, w2, w3              // timeout maximo
     str     w2, [x1, #0x2C]
-    ldr     x3, =SD_TIMEOUT
+    movz    x3, #33920
+    movk    x3, #30, lsl #16
 1:  ldr     w2, [x1, #0x2C]
     tst     w2, #2                  // CLK_STABLE
     b.ne    2f
@@ -133,9 +168,12 @@ emmc_send_cmd:
     mov     w20, w1
     mov     w21, w2
     mov     w22, w3
-    ldr     x0, =EMMC_BASE
+    movz    x0, #(EMMC_BASE & 0xFFFF)
+    movk    x0, #((EMMC_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((EMMC_BASE >> 32) & 0xFFFF), lsl #32
     // esperar CMD/DAT inhibit limpar
-    ldr     x1, =SD_TIMEOUT
+    movz    x1, #33920
+    movk    x1, #30, lsl #16
 1:  ldr     w2, [x0, #0x24]         // STATUS
     tst     w2, #3
     b.eq    2f
@@ -144,7 +182,8 @@ emmc_send_cmd:
     mov     w0, #10
     b       sd_cmd_done
 2:  // limpar interrupcoes pendentes
-    ldr     w2, =0xFFFFFFFF
+    movz    w2, #65535
+    movk    w2, #65535, lsl #16
     str     w2, [x0, #0x30]
     str     w20, [x0, #0x08]        // ARG1
     // construir CMDTM
@@ -157,9 +196,11 @@ emmc_send_cmd:
     orr     w2, w2, #(1 << 20)      // index check
 3:  orr     w2, w2, w22
     str     w2, [x0, #0x0C]         // CMDTM
-    ldr     x1, =SD_TIMEOUT
+    movz    x1, #33920
+    movk    x1, #30, lsl #16
 4:  ldr     w2, [x0, #0x30]         // INTERRUPT
-    ldr     w3, =0x017E8000
+    movz    w3, #32768
+    movk    w3, #382, lsl #16
     tst     w2, w3                  // erro?
     b.ne    sd_cmd_error
     tst     w2, #1                  // CMD_DONE
@@ -169,13 +210,15 @@ emmc_send_cmd:
     mov     w0, #11
     b       sd_cmd_done
 sd_cmd_error:
-    ldr     x1, =sd_last_int
+    adrp    x1, sd_last_int
+    add     x1, x1, :lo12:sd_last_int
     str     w2, [x1]
     str     w2, [x0, #0x30]
     mov     w0, #12
     b       sd_cmd_done
 5:  str     w2, [x0, #0x30]         // limpar
-    ldr     x1, =sd_resp
+    adrp    x1, sd_resp
+    add     x1, x1, :lo12:sd_resp
     ldr     w2, [x0, #0x10]
     str     w2, [x1]
     ldr     w2, [x0, #0x14]
@@ -215,10 +258,12 @@ sd_cmd_done:
 // sdhost_set_clock: w0=SDCDIV. SDTOUT = 500ms em ciclos do
 // cartao (como o bcm2835_set_clock do Linux).
 sdhost_set_clock:
-    ldr     x1, =SDHOST_BASE
+    movz    x1, #8192
+    movk    x1, #16160, lsl #16
     str     w0, [x1, #0x0C]         // SDCDIV
     add     w2, w0, #2
-    ldr     w3, =250000000
+    movz    w3, #45696
+    movk    w3, #3814, lsl #16
     udiv    w3, w3, w2              // freq do cartao
     lsr     w3, w3, #1              // 500 ms
     str     w3, [x1, #0x08]         // SDTOUT
@@ -237,8 +282,10 @@ sdhost_send_cmd:
     mov     w20, w1                 // arg
     mov     w21, w2                 // tipo resposta
     mov     w22, w3                 // flags estilo CMDTM
-    ldr     x23, =SDHOST_BASE
-    ldr     x1, =SD_TIMEOUT
+    movz    x23, #8192
+    movk    x23, #16160, lsl #16
+    movz    x1, #33920
+    movk    x1, #30, lsl #16
 sdhost_cmd_wait_idle:
     ldr     w2, [x23]               // SDCMD
     tst     w2, #0x8000             // NEW: comando anterior
@@ -272,7 +319,8 @@ sdhost_cmd_issue:
     mov     w3, #0x40               // READ_CMD
 6:  orr     w2, w2, w3
 5:  str     w2, [x23]               // SDCMD: arranca
-    ldr     x1, =SD_TIMEOUT
+    movz    x1, #33920
+    movk    x1, #30, lsl #16
 sdhost_cmd_wait_done:
     ldr     w2, [x23]               // SDCMD
     tst     w2, #0x8000
@@ -287,7 +335,8 @@ sdhost_cmd_check:
     b.ne    sdhost_cmd_error
     tst     w3, #0xF8               // timeouts/CRC/FIFO
     b.ne    sdhost_cmd_error
-    ldr     x1, =sd_resp
+    adrp    x1, sd_resp
+    add     x1, x1, :lo12:sd_resp
     ldr     w2, [x23, #0x10]        // SDRSP0
     str     w2, [x1]
     ldr     w2, [x23, #0x14]
@@ -320,7 +369,8 @@ sdhost_cmd_ok:
     mov     w0, #0
     b       sdhost_cmd_done
 sdhost_cmd_error:
-    ldr     x1, =sd_last_int
+    adrp    x1, sd_last_int
+    add     x1, x1, :lo12:sd_last_int
     str     w3, [x1]                // SDHSTS do erro
     mov     w2, #0x7F8
     str     w2, [x23, #0x20]
@@ -338,8 +388,10 @@ sdhost_cmd_done:
 sdhost_wait_fsm:
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
-    ldr     x2, =SDHOST_BASE
-    ldr     x1, =20000000           // escrita pode demorar
+    movz    x2, #8192
+    movk    x2, #16160, lsl #16
+    movz    x1, #11520           // escrita pode demorar
+    movk    x1, #305, lsl #16
 sdhost_fsm_loop:                    // (programacao do cartao)
     ldr     w3, [x2, #0x34]         // SDEDM
     and     w4, w3, #0xF            // FSM
@@ -361,7 +413,8 @@ sdhost_fsm_done:
     str     w4, [x2, #0x20]         // limpar p/ o proximo
     tst     w3, #0xF8
     b.eq    1f
-    ldr     x1, =sd_last_int
+    adrp    x1, sd_last_int
+    add     x1, x1, :lo12:sd_last_int
     str     w3, [x1]
     mov     w0, #1
     b       sdhost_fsm_ret
@@ -388,9 +441,11 @@ sdhost_pio_read:
     stp     x21, x22, [sp, #16]
     stp     x23, x30, [sp, #32]
     mov     x19, x0                 // buffer
-    ldr     x20, =SDHOST_BASE
+    movz    x20, #8192
+    movk    x20, #16160, lsl #16
     mov     w21, #128               // words por ler
-    ldr     x22, =5000000
+    movz    x22, #19264
+    movk    x22, #76, lsl #16
 sdhost_pio_r_first:
     ldr     w2, [x20, #0x34]        // SDEDM
     lsr     w3, w2, #4
@@ -411,7 +466,8 @@ sdhost_pio_r_loop:
     mov     w9, #8
     cmp     w21, w9
     csel    w9, w21, w9, lt         // rajada=min(8, resto)
-    ldr     x10, =200000
+    movz    x10, #3392
+    movk    x10, #3, lsl #16
 sdhost_pio_r_wait:
     ldr     w2, [x20, #0x34]
     lsr     w3, w2, #4
@@ -435,7 +491,8 @@ sdhost_pio_r_ok:
     mov     w0, #0
     b       sdhost_pio_r_ret
 sdhost_pio_r_fail:
-    ldr     x1, =sd_last_int
+    adrp    x1, sd_last_int
+    add     x1, x1, :lo12:sd_last_int
     ldr     w2, [x20, #0x20]
     str     w2, [x1]
     mov     w0, #1
@@ -453,7 +510,8 @@ sdhost_pio_write:
     stp     x21, x22, [sp, #16]
     stp     x23, x30, [sp, #32]
     mov     x19, x0
-    ldr     x20, =SDHOST_BASE
+    movz    x20, #8192
+    movk    x20, #16160, lsl #16
     mov     w21, #128
     mrs     x23, daif
     msr     daifset, #2
@@ -462,7 +520,8 @@ sdhost_pio_w_loop:
     mov     w9, #8
     cmp     w21, w9
     csel    w9, w21, w9, lt
-    ldr     x10, =200000
+    movz    x10, #3392
+    movk    x10, #3, lsl #16
 sdhost_pio_w_wait:
     ldr     w2, [x20, #0x34]
     lsr     w3, w2, #4
@@ -488,7 +547,8 @@ sdhost_pio_w_ok:
     mov     w0, #0
     b       sdhost_pio_w_ret
 sdhost_pio_w_fail:
-    ldr     x1, =sd_last_int
+    adrp    x1, sd_last_int
+    add     x1, x1, :lo12:sd_last_int
     ldr     w2, [x20, #0x20]
     str     w2, [x1]
     mov     w0, #1
@@ -515,12 +575,14 @@ sdhost_read_blocks:
     cbnz    w0, sdhost_read_fail
 sdhost_read_loop:
     cbz     w22, sdhost_read_ok
-    ldr     x0, =SDHOST_BASE
+    movz    x0, #8192
+    movk    x0, #16160, lsl #16
     mov     w1, #512
     str     w1, [x0, #0x3C]         // SDHBCT
     mov     w1, #1
     str     w1, [x0, #0x50]         // SDHBLC
-    ldr     x1, =sd_sdhc
+    adrp    x1, sd_sdhc
+    add     x1, x1, :lo12:sd_sdhc
     ldr     w1, [x1]
     cbnz    w1, 1f
     lsl     x1, x19, #9             // SDSC: offset em bytes
@@ -529,7 +591,8 @@ sdhost_read_loop:
 2:  mov     w1, w1
     mov     w0, #17
     mov     w2, #2
-    ldr     w3, =((1 << 21) | (1 << 4))
+    movz    w3, #16
+    movk    w3, #32, lsl #16
     bl      sd_send_cmd
     cbnz    w0, sdhost_read_fail
     mov     x0, x21
@@ -546,7 +609,8 @@ sdhost_read_ok:
     mov     w0, #0
     b       sdhost_read_done
 sdhost_read_fail:
-    ldr     x0, =sd_ready
+    adrp    x0, sd_ready
+    add     x0, x0, :lo12:sd_ready
     str     wzr, [x0]               // forcar re-init a seguir
     mov     w0, #3
 sdhost_read_done:
@@ -572,12 +636,14 @@ sdhost_write_blocks:
     cbnz    w0, sdhost_write_fail
 sdhost_write_loop:
     cbz     w22, sdhost_write_ok
-    ldr     x0, =SDHOST_BASE
+    movz    x0, #8192
+    movk    x0, #16160, lsl #16
     mov     w1, #512
     str     w1, [x0, #0x3C]
     mov     w1, #1
     str     w1, [x0, #0x50]
-    ldr     x1, =sd_sdhc
+    adrp    x1, sd_sdhc
+    add     x1, x1, :lo12:sd_sdhc
     ldr     w1, [x1]
     cbnz    w1, 1f
     lsl     x1, x19, #9
@@ -586,7 +652,8 @@ sdhost_write_loop:
 2:  mov     w1, w1
     mov     w0, #24
     mov     w2, #2
-    ldr     w3, =(1 << 21)
+    movz    w3, #0
+    movk    w3, #32, lsl #16
     bl      sd_send_cmd
     cbnz    w0, sdhost_write_fail
     mov     x0, x21
@@ -605,7 +672,8 @@ sdhost_write_ok:
     mov     w0, #0
     b       sdhost_write_done
 sdhost_write_fail:
-    ldr     x0, =sd_ready
+    adrp    x0, sd_ready
+    add     x0, x0, :lo12:sd_ready
     str     wzr, [x0]
     mov     w0, #4
 sdhost_write_done:
@@ -622,7 +690,8 @@ sd_app_cmd:
     mov     w19, w0
     mov     w20, w1
     mov     w21, w2
-    ldr     x0, =sd_rca
+    adrp    x0, sd_rca
+    add     x0, x0, :lo12:sd_rca
     ldr     w1, [x0]
     lsl     w1, w1, #16
     mov     w0, #55
@@ -646,7 +715,8 @@ sd_app_cmd:
 sd_init:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =sd_ready
+    adrp    x0, sd_ready
+    add     x0, x0, :lo12:sd_ready
     ldr     w0, [x0]
     cbnz    w0, sd_init_ok
 .if PIOS_BOARD_ASM == 5
@@ -655,7 +725,9 @@ sd_init:
 .elseif PIOS_BOARD_ASM == 3
     // Pi 3: GPIO48-53 ALT0 (SDHOST). GPIO34-39 (Arasan do
     // Wi-Fi) nao sao tocados: cartao e Wi-Fi coexistem.
-    ldr     x0, =GPIO_BASE
+    movz    x0, #(GPIO_BASE & 0xFFFF)
+    movk    x0, #((GPIO_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((GPIO_BASE >> 32) & 0xFFFF), lsl #32
     ldr     w1, [x0, #0x10]         // GPFSEL4 (40-49)
     bic     w1, w1, #(7 << 24)      // GPIO48 CLK
     bic     w1, w1, #(7 << 27)      // GPIO49 CMD
@@ -693,11 +765,13 @@ sd_init:
     // Reset do host SDHOST (bcm2835_reset_internal do Linux;
     // SDVDD no Pi e a FSM de power-on, a alimentacao do slot
     // esta sempre ligada).
-    ldr     x19, =SDHOST_BASE
+    movz    x19, #8192
+    movk    x19, #16160, lsl #16
     str     wzr, [x19, #0x30]       // SDVDD off
     str     wzr, [x19]              // SDCMD
     str     wzr, [x19, #0x04]       // SDARG
-    ldr     w1, =0xF00000
+    movz    w1, #0
+    movk    w1, #240, lsl #16
     str     w1, [x19, #0x08]        // SDTOUT
     str     wzr, [x19, #0x0C]       // SDCDIV
     mov     w1, #0x7F8
@@ -706,7 +780,8 @@ sd_init:
     str     wzr, [x19, #0x3C]       // SDHBCT
     str     wzr, [x19, #0x50]       // SDHBLC
     ldr     w1, [x19, #0x34]        // SDEDM: limiares FIFO 4/4
-    ldr     w2, =0x000FFE00         // (bug de silicio se maior;
+    movz    w2, #65024         // (bug de silicio se maior;
+    movk    w2, #15, lsl #16
     bic     w1, w1, w2              //  limpa tambem FORCE_DATA)
     orr     w1, w1, #(4 << 14)      // limiar leitura
     orr     w1, w1, #(4 << 9)       // limiar escrita
@@ -719,7 +794,7 @@ sd_init:
     bl      delay_ms
     mov     w1, #0xA                // SLOW_CARD|WIDE_INT,
     str     w1, [x19, #0x38]        // 1-bit, sem IRQ
-    ldr     w0, =623                // 400 kHz @ core 250 MHz
+    movz    w0, #623                // 400 kHz @ core 250 MHz
     bl      sdhost_set_clock
     mov     x0, #10
     bl      delay_ms
@@ -727,7 +802,9 @@ sd_init:
 .else
     // Pi 4: EMMC2 tem pinos dedicados do slot; o mux
     // GPIO48-53 de sempre mantem-se (inalterado).
-    ldr     x0, =GPIO_BASE
+    movz    x0, #(GPIO_BASE & 0xFFFF)
+    movk    x0, #((GPIO_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((GPIO_BASE >> 32) & 0xFFFF), lsl #32
     ldr     w1, [x0, #0x10]         // GPFSEL4 (40-49)
     bic     w1, w1, #(7 << 24)
     bic     w1, w1, #(7 << 27)
@@ -739,12 +816,15 @@ sd_init:
     orr     w1, w1, #0xFFF
     str     w1, [x0, #0x14]
 
-    ldr     x19, =EMMC_BASE
+    movz    x19, #(EMMC_BASE & 0xFFFF)
+    movk    x19, #((EMMC_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x19, #((EMMC_BASE >> 32) & 0xFFFF), lsl #32
     // reset do host
     ldr     w1, [x19, #0x2C]
     orr     w1, w1, #(1 << 24)
     str     w1, [x19, #0x2C]
-    ldr     x2, =SD_TIMEOUT
+    movz    x2, #33920
+    movk    x2, #30, lsl #16
 1:  ldr     w1, [x19, #0x2C]
     tst     w1, #(1 << 24)
     b.eq    2f
@@ -753,7 +833,8 @@ sd_init:
     mov     w0, #1
     b       sd_init_done
 2:  str     wzr, [x19, #0x3C]       // CONTROL2
-    ldr     w1, =0xFFFFFFFF
+    movz    w1, #65535
+    movk    w1, #65535, lsl #16
     str     w1, [x19, #0x34]        // IRPT_MASK: tudo visivel
     str     wzr, [x19, #0x38]       // IRPT_EN: sem IRQ, polling
     // alimentacao do barramento 3.3V, 1-bit
@@ -774,26 +855,29 @@ sd_init_cmd0:
     bl      sd_send_cmd
     // CMD8 (SD v2)
     mov     w0, #8
-    ldr     w1, =0x1AA
+    movz    w1, #426
     mov     w2, #2
     mov     w3, #0
     bl      sd_send_cmd
     cbnz    w0, sd_init_fail
-    ldr     x0, =sd_resp
+    adrp    x0, sd_resp
+    add     x0, x0, :lo12:sd_resp
     ldr     w0, [x0]
     and     w0, w0, #0xFFF
-    ldr     w1, =0x1AA
+    movz    w1, #426
     cmp     w0, w1
     b.ne    sd_init_fail
     // ACMD41 ate OCR ready
     mov     w19, #1000
 sd_acmd41:
     mov     w0, #41
-    ldr     w1, =0x40FF8000         // HCS + tensoes
+    movz    w1, #32768         // HCS + tensoes
+    movk    w1, #16639, lsl #16
     mov     w2, #2
     bl      sd_app_cmd
     cbnz    w0, sd_init_fail
-    ldr     x0, =sd_resp
+    adrp    x0, sd_resp
+    add     x0, x0, :lo12:sd_resp
     ldr     w20, [x0]               // OCR
     tst     w20, #(1 << 31)
     b.ne    sd_ocr_ready
@@ -803,13 +887,15 @@ sd_acmd41:
     b.ne    sd_acmd41
     b       sd_init_fail
 sd_ocr_ready:
-    ldr     x0, =sd_ocr
+    adrp    x0, sd_ocr
+    add     x0, x0, :lo12:sd_ocr
     str     w20, [x0]
     tst     w20, #(1 << 30)         // CCS = SDHC/SDXC
     mov     w0, #0
     b.eq    1f
     mov     w0, #1
-1:  ldr     x1, =sd_sdhc
+1:  adrp    x1, sd_sdhc
+    add     x1, x1, :lo12:sd_sdhc
     str     w0, [x1]
     // CMD2 CID
     mov     w0, #2
@@ -825,10 +911,12 @@ sd_ocr_ready:
     mov     w3, #0
     bl      sd_send_cmd
     cbnz    w0, sd_init_fail
-    ldr     x0, =sd_resp
+    adrp    x0, sd_resp
+    add     x0, x0, :lo12:sd_resp
     ldr     w0, [x0]
     lsr     w0, w0, #16
-    ldr     x1, =sd_rca
+    adrp    x1, sd_rca
+    add     x1, x1, :lo12:sd_rca
     str     w0, [x1]
     // CMD9 SEND_CSD (estado stand-by, antes do CMD7): tamanho
     // real do cartao p/ a expansao do PiOSFS no 1o arranque
@@ -840,7 +928,8 @@ sd_ocr_ready:
     // resp3=CSD[127:104] nos 24 bits baixos.
     // sd_card_sectors/sd_csd vivem no fs.S (harness do fs sem
     // sd.S tem de ligar; 0 = desconhecido).
-    ldr     x0, =sd_rca
+    adrp    x0, sd_rca
+    add     x0, x0, :lo12:sd_rca
     ldr     w1, [x0]
     lsl     w1, w1, #16
     mov     w0, #9
@@ -848,8 +937,10 @@ sd_ocr_ready:
     mov     w3, #0
     bl      sd_send_cmd
     cbnz    w0, sd_csd_done
-    ldr     x0, =sd_resp
-    ldr     x1, =sd_csd
+    adrp    x0, sd_resp
+    add     x0, x0, :lo12:sd_resp
+    adrp    x1, sd_csd
+    add     x1, x1, :lo12:sd_csd
     ldr     w2, [x0]
     str     w2, [x1]
     ldr     w2, [x0, #4]
@@ -891,15 +982,18 @@ sd_csd_v2:
     // capacidade = (C_SIZE+1) * 512 KiB = (C_SIZE+1)*1024 setores
     ldr     w2, [x1, #4]            // RESP1
     lsr     w2, w2, #8
-    ldr     w3, =0x3FFFFF
+    movz    w3, #65535
+    movk    w3, #63, lsl #16
     and     w2, w2, w3
     add     x2, x2, #1
     lsl     x2, x2, #10
 sd_csd_store:
-    ldr     x1, =sd_card_sectors
+    adrp    x1, sd_card_sectors
+    add     x1, x1, :lo12:sd_card_sectors
     str     x2, [x1]
 sd_csd_done:
-    ldr     x0, =sd_rca
+    adrp    x0, sd_rca
+    add     x0, x0, :lo12:sd_rca
     ldr     w0, [x0]
     // CMD7 selecionar
     lsl     w1, w0, #16
@@ -915,12 +1009,15 @@ sd_csd_done:
     bl      sd_app_cmd
     cbnz    w0, 2f
 .if PIOS_BOARD_ASM == 3
-    ldr     x0, =SDHOST_BASE
+    movz    x0, #8192
+    movk    x0, #16160, lsl #16
     ldr     w1, [x0, #0x38]         // SDHCFG
     orr     w1, w1, #4              // WIDE_EXT: 4-bit
     str     w1, [x0, #0x38]
 .elseif PIOS_BOARD_ASM == 4
-    ldr     x0, =EMMC_BASE
+    movz    x0, #(EMMC_BASE & 0xFFFF)
+    movk    x0, #((EMMC_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((EMMC_BASE >> 32) & 0xFFFF), lsl #32
     ldr     w1, [x0, #0x28]
     orr     w1, w1, #2              // DWIDTH 4-bit
     str     w1, [x0, #0x28]
@@ -934,7 +1031,8 @@ sd_csd_done:
     bl      sd_set_clock_div
 .endif
     mov     w0, #1
-    ldr     x1, =sd_ready
+    adrp    x1, sd_ready
+    add     x1, x1, :lo12:sd_ready
     str     w0, [x1]
 sd_init_ok:
     mov     w0, #0
@@ -964,13 +1062,16 @@ sd_read_blocks:
     mov     x21, x2
     bl      sd_init
     cbnz    w0, sd_read_fail
-    ldr     x0, =EMMC_BASE
+    movz    x0, #(EMMC_BASE & 0xFFFF)
+    movk    x0, #((EMMC_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((EMMC_BASE >> 32) & 0xFFFF), lsl #32
     // BLKSIZECNT: contagem<<16 | 512
     lsl     w1, w20, #16
     orr     w1, w1, #512
     str     w1, [x0, #0x04]
     // argumento: LBA (SDHC) ou byte offset (SDSC)
-    ldr     x1, =sd_sdhc
+    adrp    x1, sd_sdhc
+    add     x1, x1, :lo12:sd_sdhc
     ldr     w1, [x1]
     cbnz    w1, 1f
     lsl     x19, x19, #9
@@ -979,14 +1080,16 @@ sd_read_blocks:
     mov     w0, #18
     mov     w1, w19
     mov     w2, #2
-    ldr     w3, =((1 << 21) | (1 << 5) | (1 << 4) | (1 << 2) | (1 << 1))
+    movz    w3, #54
+    movk    w3, #32, lsl #16
     bl      sd_send_cmd
     b       sd_read_data
 sd_cmd17:
     mov     w0, #17
     mov     w1, w19
     mov     w2, #2
-    ldr     w3, =((1 << 21) | (1 << 4) | (1 << 1))
+    movz    w3, #18
+    movk    w3, #32, lsl #16
     bl      sd_send_cmd
 sd_read_data:
     cbnz    w0, sd_read_fail
@@ -995,10 +1098,14 @@ sd_block_loop:
     cmp     w22, w20
     b.ge    sd_wait_tc
     // esperar READ_RDY (bit5) ou erro
-    ldr     x0, =EMMC_BASE
-    ldr     x1, =SD_TIMEOUT
+    movz    x0, #(EMMC_BASE & 0xFFFF)
+    movk    x0, #((EMMC_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((EMMC_BASE >> 32) & 0xFFFF), lsl #32
+    movz    x1, #33920
+    movk    x1, #30, lsl #16
 1:  ldr     w2, [x0, #0x30]
-    ldr     w3, =0x017E8000
+    movz    w3, #32768
+    movk    w3, #382, lsl #16
     tst     w2, w3
     b.ne    sd_read_fail
     tst     w2, #(1 << 5)
@@ -1015,12 +1122,16 @@ sd_block_loop:
     add     w22, w22, #1
     b       sd_block_loop
 sd_wait_tc:
-    ldr     x0, =EMMC_BASE
-    ldr     x1, =SD_TIMEOUT
+    movz    x0, #(EMMC_BASE & 0xFFFF)
+    movk    x0, #((EMMC_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((EMMC_BASE >> 32) & 0xFFFF), lsl #32
+    movz    x1, #33920
+    movk    x1, #30, lsl #16
 1:  ldr     w2, [x0, #0x30]
     tst     w2, #2                  // TRANSFER_DONE
     b.ne    2f
-    ldr     w3, =0x017E8000
+    movz    w3, #32768
+    movk    w3, #382, lsl #16
     tst     w2, w3
     b.ne    sd_read_fail
     subs    x1, x1, #1
@@ -1042,38 +1153,50 @@ cmd_sdinfo:
     stp     x29, x30, [sp, #-16]!
     bl      sd_init
     cbnz    w0, 1f
-    ldr     x0, =msg_sd_ok
+    adrp    x0, msg_sd_ok
+    add     x0, x0, :lo12:msg_sd_ok
     bl      print_string
-    ldr     x0, =msg_sd_backend
+    adrp    x0, msg_sd_backend
+    add     x0, x0, :lo12:msg_sd_backend
     bl      print_string
-    ldr     x0, =sd_rca
+    adrp    x0, sd_rca
+    add     x0, x0, :lo12:sd_rca
     ldr     w0, [x0]
     bl      print_dec
-    ldr     x0, =msg_sd_sdhc
+    adrp    x0, msg_sd_sdhc
+    add     x0, x0, :lo12:msg_sd_sdhc
     bl      print_string
-    ldr     x0, =sd_sdhc
+    adrp    x0, sd_sdhc
+    add     x0, x0, :lo12:sd_sdhc
     ldr     w0, [x0]
     bl      print_dec
-    ldr     x0, =msg_sd_ocr
+    adrp    x0, msg_sd_ocr
+    add     x0, x0, :lo12:msg_sd_ocr
     bl      print_string
-    ldr     x0, =sd_ocr
+    adrp    x0, sd_ocr
+    add     x0, x0, :lo12:sd_ocr
     ldr     w0, [x0]
     bl      print_hex
-    ldr     x0, =msg_sd_card
+    adrp    x0, msg_sd_card
+    add     x0, x0, :lo12:msg_sd_card
     bl      print_string
-    ldr     x0, =sd_card_sectors
+    adrp    x0, sd_card_sectors
+    add     x0, x0, :lo12:sd_card_sectors
     ldr     x0, [x0]
     bl      print_dec
-    ldr     x0, =msg_sd_card_mb
+    adrp    x0, msg_sd_card_mb
+    add     x0, x0, :lo12:msg_sd_card_mb
     bl      print_string
-    ldr     x0, =sd_card_sectors
+    adrp    x0, sd_card_sectors
+    add     x0, x0, :lo12:sd_card_sectors
     ldr     x0, [x0]
     lsr     x0, x0, #11             // setores -> MiB
     bl      print_dec
     mov     w0, #'\n'
     bl      putc
     b       2f
-1:  ldr     x0, =msg_sd_fail
+1:  adrp    x0, msg_sd_fail
+    add     x0, x0, :lo12:msg_sd_fail
     bl      print_string
 2:  ldp     x29, x30, [sp], #16
     ret
@@ -1085,10 +1208,12 @@ mbr_parse:
     str     x30, [sp, #16]
     mov     x0, #0
     mov     w1, #1
-    ldr     x2, =sector_buf
+    adrp    x2, sector_buf
+    add     x2, x2, :lo12:sector_buf
     bl      sd_read_blocks
     cbnz    w0, mbr_fail
-    ldr     x19, =sector_buf
+    adrp    x19, sector_buf
+    add     x19, x19, :lo12:sector_buf
     ldrb    w0, [x19, #510]
     cmp     w0, #0x55
     b.ne    mbr_fail
@@ -1107,34 +1232,41 @@ mbr_loop:
     cmp     w20, #1
     b.ne    1f
     ldr     w1, [x0, #8]
-    ldr     x2, =part2_lba
+    adrp    x2, part2_lba
+    add     x2, x2, :lo12:part2_lba
     str     w1, [x2]
     ldr     w1, [x0, #12]
-    ldr     x2, =part2_sectors
+    adrp    x2, part2_sectors
+    add     x2, x2, :lo12:part2_sectors
     str     w1, [x2]
-1:  ldr     x0, =msg_part
+1:  adrp    x0, msg_part
+    add     x0, x0, :lo12:msg_part
     bl      print_string
     add     w0, w20, #1
     bl      print_dec
-    ldr     x0, =msg_part_type
+    adrp    x0, msg_part_type
+    add     x0, x0, :lo12:msg_part_type
     bl      print_string
     add     x0, x19, #446
     add     x0, x0, w20, uxtw #4
     ldrb    w0, [x0, #4]
     bl      print_hex
-    ldr     x0, =msg_part_lba
+    adrp    x0, msg_part_lba
+    add     x0, x0, :lo12:msg_part_lba
     bl      print_string
     add     x0, x19, #446
     add     x0, x0, w20, uxtw #4
     ldr     w0, [x0, #8]
     bl      print_dec
-    ldr     x0, =msg_part_size
+    adrp    x0, msg_part_size
+    add     x0, x0, :lo12:msg_part_size
     bl      print_string
     add     x0, x19, #446
     add     x0, x0, w20, uxtw #4
     ldr     w0, [x0, #12]
     bl      print_dec
-    ldr     x0, =msg_part_sectors
+    adrp    x0, msg_part_sectors
+    add     x0, x0, :lo12:msg_part_sectors
     bl      print_string
 mbr_next:
     add     w20, w20, #1
@@ -1153,7 +1285,8 @@ cmd_mbr:
     stp     x29, x30, [sp, #-16]!
     bl      mbr_parse
     cbz     w0, 1f
-    ldr     x0, =msg_mbr_fail
+    adrp    x0, msg_mbr_fail
+    add     x0, x0, :lo12:msg_mbr_fail
     bl      print_string
 1:  ldp     x29, x30, [sp], #16
     ret
@@ -1216,11 +1349,14 @@ sd_write_blocks:
     mov     x21, x2
     bl      sd_init
     cbnz    w0, sd_write_fail
-    ldr     x0, =EMMC_BASE
+    movz    x0, #(EMMC_BASE & 0xFFFF)
+    movk    x0, #((EMMC_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((EMMC_BASE >> 32) & 0xFFFF), lsl #32
     lsl     w1, w20, #16
     orr     w1, w1, #512
     str     w1, [x0, #0x04]         // BLKSIZECNT
-    ldr     x1, =sd_sdhc
+    adrp    x1, sd_sdhc
+    add     x1, x1, :lo12:sd_sdhc
     ldr     w1, [x1]
     cbnz    w1, 1f
     lsl     x19, x19, #9
@@ -1229,14 +1365,16 @@ sd_write_blocks:
     mov     w0, #25
     mov     w1, w19
     mov     w2, #2
-    ldr     w3, =((1 << 21) | (1 << 5) | (1 << 2) | (1 << 1))
+    movz    w3, #38
+    movk    w3, #32, lsl #16
     bl      sd_send_cmd
     b       sd_write_data
 sd_cmd24:
     mov     w0, #24
     mov     w1, w19
     mov     w2, #2
-    ldr     w3, =((1 << 21) | (1 << 1))
+    movz    w3, #2
+    movk    w3, #32, lsl #16
     bl      sd_send_cmd
 sd_write_data:
     cbnz    w0, sd_write_fail
@@ -1244,10 +1382,14 @@ sd_write_data:
 sd_wblock_loop:
     cmp     w22, w20
     b.ge    sd_write_wait_tc
-    ldr     x0, =EMMC_BASE
-    ldr     x1, =SD_TIMEOUT
+    movz    x0, #(EMMC_BASE & 0xFFFF)
+    movk    x0, #((EMMC_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((EMMC_BASE >> 32) & 0xFFFF), lsl #32
+    movz    x1, #33920
+    movk    x1, #30, lsl #16
 1:  ldr     w2, [x0, #0x30]
-    ldr     w3, =0x017E8000
+    movz    w3, #32768
+    movk    w3, #382, lsl #16
     tst     w2, w3
     b.ne    sd_write_fail
     tst     w2, #(1 << 4)           // WRITE_RDY
@@ -1264,12 +1406,16 @@ sd_wblock_loop:
     add     w22, w22, #1
     b       sd_wblock_loop
 sd_write_wait_tc:
-    ldr     x0, =EMMC_BASE
-    ldr     x1, =SD_TIMEOUT
+    movz    x0, #(EMMC_BASE & 0xFFFF)
+    movk    x0, #((EMMC_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((EMMC_BASE >> 32) & 0xFFFF), lsl #32
+    movz    x1, #33920
+    movk    x1, #30, lsl #16
 1:  ldr     w2, [x0, #0x30]
     tst     w2, #2                  // TRANSFER_DONE
     b.ne    2f
-    ldr     w3, =0x017E8000
+    movz    w3, #32768
+    movk    w3, #382, lsl #16
     tst     w2, w3
     b.ne    sd_write_fail
     subs    x1, x1, #1
@@ -1299,7 +1445,8 @@ sd_write_done:
 // cache dele, a garantia do diario em hardware real fica por
 // provar -- ver docs/PIOSFS-V4-E-USUARIOS.md.
 sd_flush:
-    ldr     x0, =sd_ready
+    adrp    x0, sd_ready
+    add     x0, x0, :lo12:sd_ready
     ldr     w0, [x0]
     cbz     w0, 1f                  // nunca inicializado: nada
                                     // a descarregar (harness)
@@ -1315,7 +1462,8 @@ sd_wait_card_ready:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     w19, #1000
-1:  ldr     x0, =sd_rca
+1:  adrp    x0, sd_rca
+    add     x0, x0, :lo12:sd_rca
     ldr     w1, [x0]
     lsl     w1, w1, #16
     mov     w0, #13
@@ -1323,7 +1471,8 @@ sd_wait_card_ready:
     mov     w3, #0
     bl      sd_send_cmd
     cbnz    w0, 2f
-    ldr     x0, =sd_resp
+    adrp    x0, sd_resp
+    add     x0, x0, :lo12:sd_resp
     ldr     w0, [x0]
     tst     w0, #(1 << 8)           // READY_FOR_DATA
     b.eq    2f
