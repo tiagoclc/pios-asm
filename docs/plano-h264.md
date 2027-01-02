@@ -2,8 +2,18 @@
 
 Plano por partes para a fase seguinte da fila (depois do AAC), antes do
 TLS e do navegador. Descodificador H.264/AVC **por software, em
-assembly AArch64 próprio**, sem GPU/VCHIQ. Este documento é só o
-plano: nenhum código do sistema é alterado por ele.
+assembly AArch64 próprio**, sem GPU/VCHIQ.
+
+**Estado final (v0.9): as fases 1–7 estão fechadas** — Constrained
+Baseline (66) e o subconjunto CAVLC I/P dos perfis Main (77) e
+High (100), com predição ponderada explícita (`weighted_pred`),
+listas de escala 4×4 (`scaling_list`), NEON no caminho quente e
+áudio AAC/MP3 sincronizado no MP4, provado quadro a quadro bit a
+bit contra o ffmpeg (`tools/test_h264.py`,
+`tools/test_h264_audio.py`). Teto de 1280×720; CABAC, fatias
+B/SP/SI, entrelaçado e transformada 8×8 devolvem erro claro.
+Fps e som no jack continuam por provar em hardware real. O resto
+deste documento é o plano tal como foi executado.
 
 Estado de partida (v0.7/v0.8): o MP4 só tem parser de caixas e
 metadados (`md_mp4_parse` em `media.S`: duração, faixas, codec,
@@ -192,13 +202,46 @@ Orçamento por frame 720p (1280×720, macroblocos 80×45):
   no arranque do descodificador a partir do SPS, libertadas ao fechar.
 
 Desempenho: o caminho quente é compensação de movimento +
-transformada + deblocking. Primeira versão escalar correta; depois
-otimizar os três com **NEON** (o A53 tem NEON; o assembly pode usá-lo
-sem sair do «100% assembly») e medir. Meta honesta: 480p30 e
-720p24/30 em baseline típico; se a medição disser menos, o README
-diz menos. Medição real só no Pi — QEMU/Unicorn provam correção,
-não velocidade; contagem de instruções no Unicorn serve de
-comparação relativa entre otimizações, não de promessa de fps.
+transformada + deblocking + conversão YUV→ecrã. A primeira versão
+foi escalar e correta; a fase 6 (§6) otimizou as quatro peças com
+**NEON** (o A53 tem NEON; o assembly usa-o sem sair do «100%
+assembly»), mantendo os caminhos escalares como reserva para
+bordas, tamanhos genéricos e casos fora das condições rápidas
+(ex.: YUV com escala ou dimensões ímpares, blocos encostados à
+borda da referência). O resultado continua **bit a bit** igual ao
+ffmpeg na matriz da fase 5.
+
+Números da fase 6, medidos com `tools/bench_h264.py` (contagem de
+instruções executadas no Unicorn, mesmos fluxos e mesmos blocos
+antes/depois; «antes» é a versão escalar já com predição ponderada
+e `scaling_list`):
+
+| Peça | Antes | Depois | Razão |
+|---|---:|---:|---:|
+| Compensação de movimento luma 16×16 (média das 16 frações) | 111 472 instr/bloco | 3 726 | ~30× menos |
+| Compensação de movimento chroma 8×8 (média das 16 frações) | 7 472 instr/bloco | 455 | ~16× menos |
+| Predição ponderada 16×16 | 5 008 instr/bloco | 448 | ~11× menos |
+| IDCT + requantização + soma 4×4 | 1 109 instr/bloco | 156 | ~7× menos |
+| Desvarrer zigzag 4×4 | 118 instr/bloco | 17 | ~7× menos |
+| Deblocking 640×480 (BS2 inter / BS4-3 intra / BS0 skip) | 16,6 / 16,3 / 6,3 Minstr/quadro | 8,1 / 7,2 / 2,9 | ~2,1–2,3× menos |
+| YUV→ecrã sem escala 640×480 | 79,5 Minstr/quadro | 7,2 | ~11× menos |
+| YUV→ecrã sem escala 854×480 | 106,1 Minstr/quadro | 9,7 | ~11× menos |
+| Fluxo completo 640×480 (30 quadros, GOP P) | 1 939 Minstr | 460 Minstr (15,3/quadro) | ~4,2× menos |
+| Fluxo completo 854×480 (15 quadros, GOP P) | 1 365 Minstr | 322 Minstr (21,5/quadro) | ~4,2× menos |
+
+Depois da fase 6, o custo restante reparte-se sobretudo por
+deblocking (~27%), núcleo de bits/cabeçalhos (~20%), predição
+intra (~15%), CAVLC (~13%) e resíduo/IDCT (~10%); a compensação
+de movimento, que era ~61% do total escalar, fica em ~6%.
+
+Estes números são **comparação relativa de instruções no
+emulador, não fps nem tempo de placa**: o Unicorn não modela
+cache, largura de memória nem o relógio do Cortex-A53, e uma
+instrução NEON não custa o mesmo que uma escalar no Pi real.
+Meta honesta continua a ser 480p fluido, com teto de
+descodificação de 720p e sem promessa de 1080p; a taxa de
+quadros real só a medição em hardware a prova, e até lá nenhuma
+promessa de fps é feita.
 
 ## 5. Testes contra o ffmpeg
 
@@ -272,9 +315,14 @@ fingida.
    POC tipo 1 se os testes o pedirem, várias fatias com ordens
    variadas, recuperação de erros sem crash. Prova: matriz §5
    inteira + fuzz.
-6. **Desempenho.** NEON na compensação de movimento, transformada
-   e deblocking; medição e teto de resolução/fps documentado com
-   números. Sem prometer 1080p.
+6. **Desempenho.** NEON na compensação de movimento (inclui
+   predição ponderada), transformada/resíduo, deblocking e
+   conversão YUV→ecrã sem escala, com reserva escalar para bordas
+   e casos genéricos. Medição relativa por contagem de instruções
+   no Unicorn em §4 (`tools/bench_h264.py`): fluxo 640×480/854×480
+   com ~4,2× menos instruções que a versão escalar, bit a bit
+   mantido. Fps real continua por provar em hardware; sem
+   prometer 1080p.
 7. **Áudio sincronizado.** AAC/MP3 do mesmo MP4 com relógio comum,
    pausa/seek coerentes entre áudio e vídeo.
 

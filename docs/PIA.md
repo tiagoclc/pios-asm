@@ -1,4 +1,4 @@
-# Aplicativos .pia — formato, API e SDK (v0.8)
+# Aplicativos .pia — formato, API e SDK (v0.9)
 
 Um aplicativo `.pia` instala-se a partir do gerenciador de arquivos
 (diálogo "Instalar aplicativo? Sim/Não"), aparece na gaveta e em
@@ -368,7 +368,7 @@ HTTPS/Bluetooth/notificação/relógio/estado de rede, exemplo em C
 compilado+empacotado+aberto, desinstalar e fsck do PiOSFS.
 
 
-## 12. Aplicativos de fábrica v0.8
+## 12. Aplicativos de fábrica v0.9
 
 18 apps de fábrica, todos com pacote `.pia` real em
 `factory-apps/pacotes/`, pré-instalados em

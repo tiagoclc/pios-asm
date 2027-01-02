@@ -1,4 +1,4 @@
-# PiOS-ASM v0.8 — Raspberry Pi 3, 4 e 5, 100% assembly
+# PiOS-ASM v0.9 — Raspberry Pi 3, 4 e 5, 100% assembly
 
 Sistema operacional bare-metal em assembly AArch64 para o
 Raspberry Pi 3 (BCM2837), o Raspberry Pi 4 (BCM2711) e o
@@ -46,21 +46,55 @@ ou Unicorn rotulado); nenhuma é foto de hardware.
   ambiente com barra superior translúcida fixa e dock
   inferior, Lixeira sozinha à direita do relógio (Unicorn
   rotulado)
-- ![início de sessão](screenshots/44-inicio-sessao.png)
+- ![início de sessão](screenshots/44-qemu-inicio-sessao.png)
   início de sessão, `guard` com senha inicial alterável
 - ![Configurações, Aplicativos](screenshots/42-unicorn-configuracoes-aplicativos.png)
   Configurações > Aplicativos: aplicativos de fábrica `.pia`
   desinstaláveis e restauráveis (Unicorn rotulado)
-- ![Música](screenshots/24-unicorn-musica-mp3.png)
-  Música, com botões de ícone e barra superior visível
+- ![Vídeo H.264 com áudio](screenshots/59-unicorn-video-h264-mp4-audio.png)
+  Vídeo a tocar `video.mp4` H.264 com áudio AAC
+  sincronizado, botões de ícone e barra superior visível
   (Unicorn rotulado)
 
 O restante das capturas — gaveta, Alt+Tab, cada aplicativo
 e cada seção das Configurações — está em
 [`screenshots/`](screenshots/).
 
-## O que a v0.8 traz
+## O que a v0.9 traz
 
+- **H.264 no aplicativo Vídeo**, em assembly próprio
+  (`h264.S`, `h264_inter.S`, `h264_deblock.S`,
+  `h264_pslice.S` e tabelas padrão em `h264_tables.inc`):
+  Constrained Baseline (perfil 66) e o subconjunto CAVLC
+  dos perfis Main (77) e High (100) — fatias I e P,
+  predição intra e inter com compensação de movimento de
+  quarto de pixel, **predição ponderada explícita**
+  (`weighted_pred`) em fatias P, **listas de escala 4×4**
+  (`scaling_list` no SPS/PPS, com padrões e `use_default`),
+  filtro de deblocking e até 4 quadros de referência. Toca **MP4** (`.mp4`, amostras H.264 pelas
+  tabelas do contentor) e fluxo **Annex B** (`.h264`/`.264`),
+  ao lado do MJPEG em AVI que já tocava; exemplos
+  `files-exemplo/video.mp4` e `files-exemplo/video.h264`
+  (320×240). **Teto de 1280×720 (720p)**; acima disso o
+  erro é claro, sem tentar tocar. **480p fluido é a meta**,
+  mas a taxa de quadros por segundo (fps) real **está por
+  provar em hardware** — emulador não mede tempo de placa,
+  e nenhuma promessa de fps é feita antes dessa medição.
+  Compensação de movimento, transformada/resíduo, deblocking
+  e conversão YUV→ecrã sem escala têm caminhos **NEON** (com
+  reserva escalar para bordas e casos genéricos), mantendo o
+  resultado bit a bit: por contagem de instruções no Unicorn
+  (`tools/bench_h264.py`), o fluxo 640×480/854×480 executa
+  ~4,2× menos instruções que a versão escalar — comparação
+  relativa no emulador, **não é fps**; números por peça em
+  `docs/plano-h264.md` §4.
+  Provado no PC contra o ffmpeg, quadro a quadro bit a bit
+  (`tools/test_h264.py`, incluindo `weighted_pred` e
+  `scaling_list`). Fora do âmbito, com erro claro e sem
+  fingir que toca: **CABAC**, fatias **B**/SP/SI,
+  entrelaçado, transformada **8×8**, FMO/ASO, 4:2:2/4:4:4
+  e 10 bits — ou seja, os perfis Main/High completos; o
+  subconjunto CAVLC I/P deles (acima) toca.
 - **AAC-LC completo** em assembly próprio (`aac.S`): ADTS e
   M4A/MP4 (átomos `moov`/`trak`/`stbl`/`mp4a`/`esds` e
   tabelas de amostras), mono, estéreo e multicanal com
@@ -72,6 +106,23 @@ e cada seção das Configurações — está em
   contra o ffmpeg (`tools/test_aac.py`, RMS ≤ 0,5 LSB).
   Fora do âmbito, com erro claro e sem fingir: HE-AAC/SBR/PS,
   perfis Main/SSR/LTP, CCE e quadros de 960 amostras.
+- **Áudio sincronizado no Vídeo (MP4 H.264 + AAC/MP3)**: a
+  faixa de áudio do MP4 é parseada pelas tabelas próprias
+  (`mp4a`/`esds`, `stsz`/`stco`/`stsc`/`stts`, `elst` com
+  priming do codificador fora) e descodificada com o AAC-LC
+  ou o MP3 existentes; o áudio é o relógio mestre e o vídeo
+  mostra o quadro cujo PTS venceu, descartando quadros
+  atrasados sem perder áudio. Pausa, procura (linha do
+  tempo, Início/Fim, `,`/`.`), volume (botões Vol−/Vol+ e
+  `+`/`-`) e mudo (`m`) são coerentes nos dois. Sem faixa
+  de áudio, ou com codec fora do âmbito (AC-3, HE-AAC…), o
+  vídeo toca **mudo e dito** no estado e no painel — nunca
+  fingido. O exemplo `files-exemplo/video.mp4` já traz
+  faixa AAC. Provado no Unicorn contra o ffmpeg (amostras
+  vs `ffprobe`, PCM, sincronia por posição/timestamps,
+  pausa/procura/volume/mudo, streaming com `moov` no fim)
+  em `tools/test_h264_audio.py`; **som no jack por ouvir em
+  hardware real** — emulador não prova a saída física.
 - **18 aplicativos de fábrica em pacotes `.pia`**, pré-
   instalados em `/Sistema/Aplicativos/`, escritos em
   assembly, desinstaláveis em Configurações > Aplicativos
@@ -220,7 +271,7 @@ e cada seção das Configurações — está em
 | Imagens | Galeria com miniaturas; BMP/PPM/GIF/PNG/JPEG/SVG/PSD |
 | Música | WAV, FLAC, MP3 e **AAC-LC** tocando; fila, capas, busca, seek |
 | E-mail | POP3/SMTP sem TLS, HTML, anexos, banco único `email.db` |
-| Vídeo | Biblioteca e leitor MJPEG em AVI; MP4 só metadados |
+| Vídeo | Biblioteca e leitor MJPEG em AVI e H.264 (Baseline + subconjunto CAVLC Main/High) em MP4/Annex B, com áudio AAC/MP3 sincronizado (teto 720p) |
 | Planilha | Grade com fórmulas e `SUM`, CSV, fontes selecionáveis |
 | Apresentações | Slides `.prs`, navegar/editar, fontes selecionáveis |
 | 3D | Cubo rotativo em perspectiva |
@@ -366,10 +417,11 @@ subsistemas em [`docs/PLACAS.md`](docs/PLACAS.md).
 ```
 boot.S hal.S gui.S apps.S files.S settings.S session.S
 users.S fs.S fs4.S sd.S usb.S usbgadget.S net.S mail.S
-html.S media.S mp3.S aac.S fonts.S sound.S pia.S
+html.S media.S mp3.S aac.S h264.S h264_inter.S
+h264_deblock.S h264_pslice.S fonts.S sound.S pia.S
 crypto.S ssh.S topbar_state.S topbar_draw.S topbar_menu.S
                    código do sistema, 100% assembly AArch64
-*.inc              dados: fontes e tabelas padrão MP3/AAC
+*.inc              dados: fontes e tabelas padrão MP3/AAC/H.264
 Makefile           make / make pi4 / make pi5 / make placas
 config.txt         inicialização multi-placa ([pi3]/[pi4]/[pi5])
 linker.ld          layout do kernel
@@ -382,11 +434,11 @@ firmware/pi3|pi4|pi5/  firmware oficial por placa + licenças
 licences/          MIT do projeto, OFL das fontes, Broadcom, DejaVu
 screenshots/       capturas de todas as interfaces (origem no nome)
 docs/              PIA, PLACAS, DEPURACAO-USB, PIOSFS-V4-E-USUARIOS,
-                   planos de H.264 e TLS/navegador
+                   planos de TLS/navegador e notas técnicas
 tools/             ferramentas de PC: mkfs, make_pia, make_sd_image,
                    piosfs4 (modelo v4), geradores e testes test_*.py
 README.md          este arquivo
-RELEASE-v0.8.md    notas da versão
+RELEASE-v0.9.md    notas da versão
 ```
 
 ## Compilar e testar no PC
@@ -396,7 +448,9 @@ Precisa de `clang` e `ld.lld` (testes Unicorn também de
 
     make placas        # kernel8.img, kernel8-2711.img, kernel_2712.img
     python3 tools/mkfs.py --selftest
+    python3 tools/test_h264.py --fase 5  # H.264 baseline vs ffmpeg
     python3 tools/test_aac.py          # AAC-LC vs ffmpeg
+    python3 tools/test_h264_audio.py   # MP4 H.264+AAC/MP3 sincronizado
     python3 tools/test_mp3.py          # MP3 vs ffmpeg
     python3 tools/test_factory_pia.py  # 18 aplicativos de fábrica
     python3 tools/test_session.py      # início de sessão e usuários
@@ -434,15 +488,15 @@ ver a seção do PiOSFS v4 acima.
 > apaga o disco errado. Na primeira inicialização, entre com
 > `guard` / `1234` e troque a senha quando o sistema pedir.
 
-## Pacotes da versão
+## Pacotes da versão v0.9
 
 | Pacote | Tamanho | SHA-256 |
 |---|---|---|
-| `pios-asm-pi3-v0.8-sd.img.xz` | 2.530.308 bytes | `90eaf84a46551ef7f374905c3f3d6820d66c4020194190dc4fa223f993dac47b` |
-| `pios-asm-pi4-v0.8-sd.img.xz` | 2.204.976 bytes | `f1fdf765f296d5020025dfb2d7c5238688bfe70e8fa6ce4f467553b4bf827160` |
-| `pios-asm-pi5-v0.8-sd.img.xz` | 1.057.640 bytes | `bd4a5fba377adc1dbc054fdf7cc35b73554656f1db37e66de7084300d5bf4382` |
-| `pios-asm-all-v0.8-sd.img.xz` | 2.768.288 bytes | `43615a03fcd57cae34d72d5f5c8e85f6f74a770c369f01f7e837b391bc6465b5` |
-| `pios-asm-v0.8.zip` | 15.441.361 bytes | `58504da7e0eaf093e47fd10689855d5ef239c11e7dc01311a2606be0e2dc0c42` |
+| `pios-asm-pi3-v0.9-sd.img.xz` | 2.670.496 bytes | `37d3cb337c7f9ab2a842d1913c2c298bd02e41e92950d21954d5e7d68034a471` |
+| `pios-asm-pi4-v0.9-sd.img.xz` | 2.343.888 bytes | `6402fc0125e1de6508568e5233d0c11dce6717da3c197fcdce0165ef9c25548d` |
+| `pios-asm-pi5-v0.9-sd.img.xz` | 1.200.324 bytes | `af4b3eb8dc111a9241c61a9735974229c2bde19e371e62c4270fb7e7a1c7c306` |
+| `pios-asm-all-v0.9-sd.img.xz` | 2.912.232 bytes | `a46fbb553333af3d097ec7ae136d6c9f3179b94b41ad8b2cca49dd2f3414ca19` |
+| `pios-asm-v0.9.zip` | 16.452.146 bytes | `c6a4b0c13d35def5a2cc2d874f98bdb01be798a8fb40c08b56f6ff43f0067083` |
 
 ## Ordem de teste no Pi real
 
@@ -472,12 +526,14 @@ reporte a saída do primeiro passo que parar:
    ping a partir do PC, E-mail contra servidor local sem
    TLS, hora por NTP no Relógio.
 6. Mídia com som: Música tocando MP3 e AAC, MIDI, Vídeo
-   MJPEG — ouvir se o PWM aguenta sem falhas (Pi 3).
+   MJPEG e H.264 (MP4 e Annex B, 480p) — ouvir se o PWM
+   aguenta sem falhas (Pi 3) e medir os fps reais do H.264,
+   que só a placa prova.
 7. Registrar placa, versão do firmware, fonte de detecção
    e a primeira linha que falhar. Sem esse registro, nada
    passa a «provado».
 
-## Limitações conhecidas (v0.8)
+## Limitações conhecidas (v0.9)
 
 - Nada testado em hardware real; Pi 5 por provar por
   inteiro (sem QEMU, sem driver de vídeo/SD/USB/Ethernet).
@@ -490,9 +546,21 @@ reporte a saída do primeiro passo que parar:
   (servidores locais/de teste); HTTPS devolve erro claro.
   SSH é só preferências guardadas — nenhum servidor escuta.
   Wi-Fi é só interface e senha criptografada — sem driver.
-- H.264/MP4 continua só com metadados; vídeo que toca é
-  MJPEG em AVI. AAC é AAC-LC: HE-AAC/SBR/PS fora, com erro
-  claro.
+- H.264 é Constrained Baseline (perfil 66) mais o
+  subconjunto CAVLC I/P dos perfis Main (77) e High (100)
+  — com predição ponderada explícita e listas de escala
+  4×4 — em MP4 e Annex B, com teto de 1280×720 (720p);
+  CABAC, fatias B/SP/SI, entrelaçado e transformada 8×8
+  devolvem erro claro. Fps reais por provar em hardware
+  (meta: 480p fluido); som no jack por ouvir em hardware. AAC é AAC-LC:
+  HE-AAC/SBR/PS fora, com erro claro. Áudio sincronizado
+  no Vídeo é só AAC-LC/MP3 em MP4 (AVI e Annex B tocam
+  mudos, dito), com teto de PCM linear de 8 388 608
+  quadros estéreo (~174 s a 48 kHz; depois o vídeo
+  continua mudo, dito), MP3 descodificado inteiro ao
+  tocar (amostras juntas até 8 MiB) e `elst` só com o
+  primeiro segmento real; sem áudio HDMI, só jack PWM,
+  por ouvir em hardware.
 - Sem escalonador nem preempção completa; aplicativo `.pia`
   que não retorna bloqueia o ambiente; sem proteção de
   memória completa entre aplicativos e sistema.
@@ -510,33 +578,29 @@ reporte a saída do primeiro passo que parar:
 
 Ordem prevista:
 
-1. **H.264** — decodificador por software próprio, baseline
-   primeiro (plano em `docs/plano-h264.md`), com caminho
-   para 4K no Pi 5 e sem prometer 4K fluido no Pi 3. Até lá,
-   MP4 continua só com metadados, dito com verdade.
-2. **TLS** — cliente TLS completo em assembly (plano em
+1. **TLS** — cliente TLS completo em assembly (plano em
    `docs/plano-tls-navegador.md`), para e-mail, API `.pia` e
    navegador; as primitivas (ChaCha20-Poly1305, X25519,
    SHA-512, HMAC/HKDF) já estão provadas em `crypto.S`.
-3. **SSH com senha** — servidor SSH ativável nas
+2. **SSH com senha** — servidor SSH ativável nas
    Configurações, com porta escolhível e autenticação por
    usuário e senha do `guard` e dos administradores, sem
    chave RSA do cliente (a seção e as preferências já
    ficam guardadas).
-4. **Driver Wi-Fi** — driver SDIO com o firmware oficial
+3. **Driver Wi-Fi** — driver SDIO com o firmware oficial
    redistribuível e pilha WPA2/WPA3 em assembly (a
    interface completa, com lista/rolagem e a senha
    criptografada, já está pronta).
-5. **Navegador** — motor HTML/CSS/JavaScript em assembly
+4. **Navegador** — motor HTML/CSS/JavaScript em assembly
    sobre HTTPS, por fases provadas, com abas, favoritos,
    histórico e downloads para Downloads como meta — sem
    prometer a web moderna inteira numa versão só.
-6. **Limitações** — corrigir faseadamente as limitações
+5. **Limitações** — corrigir faseadamente as limitações
    conhecidas acima (proteção
    de memória, hotplug USB, Bluetooth completo, streaming
    de mídia, PNG Adam7, JPEG progressivo…), até sobrar só o
    teste em hardware real.
-7. **Office** — melhoria grande do Editor de texto, da
+6. **Office** — melhoria grande do Editor de texto, da
    Planilha e das Apresentações: grade maior, fórmulas e
    formatação antes de formatos binários `.xlsx`/`.pptx`.
 
