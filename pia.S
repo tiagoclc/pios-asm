@@ -39,9 +39,10 @@
 // ponteiros nao impede instrucoes diretas fora da area;
 // plano em docs/PIA.md); callback que nunca retorna bloqueia
 // o ambiente (sem preempcao); Bluetooth e esqueleto HCI
-// (sondar/estado, sem pareamento); HTTPS ainda nao existe
-// (rede_http_get devolve -21 para https://, mesma chamada
-// quando TLS existir); nao ha relogio de data (so hora do
+// (sondar/estado, sem pareamento); rede_http_get aceita
+// http:// e https:// (TLS 1.3 de tls.S, com verificacao de
+// certificado; erro de certificado nunca e ignorado nem
+// convertido em http); nao ha relogio de data (so hora do
 // dia base+uptime); notificacoes sao fila de 1 mensagem
 // para o gestor mostrar, se ele a implementar.
 // ============================================================
@@ -88,10 +89,27 @@
 //  -9 nao encontrado       -11 limite/ja aberto (4 inst.)
 // -12 app recusou abrir    -13 aplicativo protegido
 // -20 nao suportado (esqueleto)
-// -21 TLS/HTTPS indisponivel -22 sem rede/IP
-// -23 tempo esgotado       -24 pedido/URL/argumento invalido
+// -21 (antigo: HTTPS indisponivel; ja nao e devolvido)
+// -22 sem rede/IP          -23 tempo esgotado
+// -24 pedido/URL/argumento invalido
 // -25 ocupado (TCP/HTTP)   -26 falha de DNS
 // -27 ligacao recusada/erro TCP  -28 HTTP nao-200
+// -29 certificado expirado/ainda nao valido
+// -30 certificado nao corresponde ao servidor
+// -31 certificado nao confiavel (cadeia/assinatura)
+// -32 falha na conexao segura (TLS)
+// -33 data/hora por acertar (sem NTP nao ha verificacao
+//     de validade do certificado)
+// Codigos de tls_last_error() (tls.S):
+//   -2 TCP, -3 prazo, -5 sem relogio, -8 certificado,
+//   -9 CertificateVerify, -15 hostname invalido; resto
+//   = falha TLS generica (-32). Para -8, o detalhe vem de
+//   tls_last_x509_error() (tls_x509.S): -3 expirado, -4
+//   ainda nao valido, -5 nome nao casa, resto = cadeia/
+//   assinatura/uso nao confiavel.
+// tls_connect falhado ja fechou o TCP; tls_close fecha a
+// sessao TLS e o TCP por baixo. tls_recv -1 = fechado ou
+// erro: limpo so se tls_last_error()==0.
 
 // ---------- utilitarios internos ----------
 // pia_strlen: x0=str -> x0=comprimento
@@ -2236,10 +2254,14 @@ pia_notif_ret:
 
 // api.rede_http_get(x0=url x1=buf w2=max w3=timeout_ms)
 // -> w0=bytes do corpo (sem cabecalhos, com NUL se couber)
-// ou erro negativo. HTTP/1.0 simples sobre TCP+DNS do
-// sistema; https:// devolve -21 (TLS ainda nao existe; a
-// mesma chamada passa a servir quando existir). Bloqueante
-// ate timeout (1000..30000 ms; 0 = 10000). Uma de cada vez.
+// ou erro negativo. HTTP/1.0 simples sobre DNS+TCP do
+// sistema; https:// usa tls_connect/tls_send/tls_recv/
+// tls_close (tls.S) com o nome do servidor para SNI e
+// verificacao do certificado. Certificado invalido e erro
+// proprio (-29/-30/-31), nunca aceite em silencio nem
+// refeito em http. Bloqueante ate timeout (1000..30000 ms;
+// 0 = 10000; o handshake TLS conta dentro do prazo tanto
+// quanto tls_connect o respeitar). Uma de cada vez.
 pia_api_http_get:
     stp     x19, x20, [sp, #-96]!
     stp     x21, x22, [sp, #16]
@@ -2267,19 +2289,31 @@ pia_api_http_get:
 1:  ldr     x0, =pia_http_busy
     ldr     w0, [x0]
     cbnz    w0, pia_http_e25
-    // esquema
+    // esquema (sem distinguir maiusculas)
+    ldr     x0, =pia_http_tls
+    str     wzr, [x0]
     mov     x0, x19
     ldr     x1, =pia_str_https
     mov     w2, #8
-    bl      pia_prefixo
-    cbnz    w0, pia_http_e21
+    bl      pia_prefixo_ci
+    cbz     w0, pia_http_esquema_http
+    ldr     x0, =pia_http_tls
+    mov     w1, #1
+    str     w1, [x0]
+    add     x23, x19, #8            // host[:porta][/caminho]
+    mov     w25, #443               // porta padrao https
+    b       pia_http_host_parse
+pia_http_esquema_http:
     mov     x0, x19
     ldr     x1, =pia_str_http
     mov     w2, #7
-    bl      pia_prefixo
+    bl      pia_prefixo_ci
     cbz     w0, pia_http_e24
-    add     x23, x19, #7            // host[:porta][/caminho]
-    // host ate ':', '/' ou fim
+    add     x23, x19, #7
+    mov     w25, #80                // porta padrao http
+pia_http_host_parse:
+    // host ate ':', '/', '?', '#' ou fim (sem usuario@,
+    // sem IPv6 literal: recusados como URL invalida)
     ldr     x24, =pia_http_host
     mov     x0, #0
 1:  ldrb    w1, [x23, x0]
@@ -2288,6 +2322,20 @@ pia_api_http_get:
     b.eq    2f
     cmp     w1, #'/'
     b.eq    2f
+    cmp     w1, #'?'
+    b.eq    2f
+    cmp     w1, #'#'
+    b.eq    2f
+    cmp     w1, #'@'
+    b.eq    pia_http_e24
+    cmp     w1, #'['
+    b.eq    pia_http_e24
+    cmp     w1, #']'
+    b.eq    pia_http_e24
+    cmp     w1, #0x20
+    b.le    pia_http_e24
+    cmp     w1, #0x7f
+    b.eq    pia_http_e24
     cmp     x0, #127
     b.ge    pia_http_e24
     strb    w1, [x24, x0]
@@ -2296,7 +2344,6 @@ pia_api_http_get:
 2:  cbz     x0, pia_http_e24
     strb    wzr, [x24, x0]
     add     x23, x23, x0            // resto
-    mov     w25, #80                // porta
     ldrb    w1, [x23]
     cmp     w1, #':'
     b.ne    pia_http_path
@@ -2325,14 +2372,25 @@ pia_http_path:
     ldr     x24, =pia_http_path_buf
     ldrb    w1, [x23]
     cbz     w1, 2f
-    cmp     w1, #'/'
+    cmp     w1, #'#'
+    b.eq    2f                      // so fragmento: caminho "/"
+    cmp     w1, #'?'
+    b.ne    4f
+    mov     w1, #'/'
+    strb    w1, [x24]
+    add     x24, x24, #1            // "/?consulta"
+    mov     x0, #0
+    b       1f
+4:  cmp     w1, #'/'
     b.ne    pia_http_e24
     mov     x0, #0
 1:  ldrb    w1, [x23, x0]
     cbz     w1, 3f
+    cmp     w1, #'#'
+    b.eq    3f                      // fragmento nao e enviado
     cmp     w1, #0x20
     b.le    pia_http_e24
-    cmp     x0, #511
+    cmp     x0, #510
     b.ge    pia_http_e24
     strb    w1, [x24, x0]
     add     x0, x0, #1
@@ -2353,7 +2411,10 @@ pia_http_go:
     ldr     x1, =pia_ip4_buf
     bl      net_resolve
     cbnz    w0, pia_http_dns_err
-    // TCP ligar
+    ldr     x0, =pia_http_tls
+    ldr     w0, [x0]
+    cbnz    w0, pia_http_tls_connect
+    // TCP ligar (http)
     ldr     x0, =pia_ip4_buf
     mov     w1, w25
     bl      tcp_connect
@@ -2375,6 +2436,28 @@ pia_http_wait_conn:
     cmp     x0, x26
     b.lt    pia_http_wait_conn
     b       pia_http_e23
+pia_http_tls_connect:
+    // tls_connect(ip, porta, nome, len): TCP + handshake +
+    // verificacao do certificado contra o nome do servidor.
+    // Repor ALPN http/1.1 (o e-mail limpa-o com tls_set_alpn
+    // ("",0) e a oferta e global).
+    ldr     x0, =pia_str_http11
+    mov     x1, #8
+    bl      tls_set_alpn
+    ldr     x0, =pia_http_host
+    bl      pia_strlen
+    mov     x3, x0
+    ldr     x0, =pia_ip4_buf
+    mov     w1, w25
+    ldr     x2, =pia_http_host
+    bl      tls_connect
+    cbz     w0, pia_http_send
+    str     w0, [sp, #80]
+    bl      tls_last_error
+    cbnz    w0, 1f
+    ldr     w0, [sp, #80]
+1:  bl      pia_tls_map_error
+    b       pia_http_done
 pia_http_send:
     ldr     x24, =pia_http_req
     mov     x0, x24
@@ -2386,6 +2469,21 @@ pia_http_send:
     bl      pia_append
     ldr     x1, =pia_http_host
     bl      pia_append
+    ldr     x1, =pia_http_tls
+    ldr     w1, [x1]
+    cbz     w1, pia_http_host_http
+    cmp     w25, #443
+    b.eq    pia_http_host_done
+    b       pia_http_host_porta
+pia_http_host_http:
+    cmp     w25, #80
+    b.eq    pia_http_host_done
+pia_http_host_porta:
+    ldr     x1, =pia_str_colon
+    bl      pia_append
+    mov     w1, w25
+    bl      pia_append_u32
+pia_http_host_done:
     ldr     x1, =pia_http_get3
     bl      pia_append
     sub     x23, x0, x24            // total pedido
@@ -2395,10 +2493,19 @@ pia_http_send_loop:
     b.ge    pia_http_recv_init
     add     x0, x24, x25
     sub     w1, w23, w25
+    ldr     x2, =pia_http_tls
+    ldr     w2, [x2]
+    cbz     w2, pia_http_send_tcp
+    bl      tls_send
+    b       pia_http_send_done
+pia_http_send_tcp:
     bl      tcp_send
+pia_http_send_done:
     cmp     w0, #0
-    b.le    1f
-    add     x25, x25, w0, uxtw
+    b.gt    2f
+    b.lt    pia_http_tls_io_err
+    b       1f
+2:  add     x25, x25, w0, uxtw
     b       pia_http_send_loop
 1:  bl      net_poll
     bl      pia_api_tempo_ms
@@ -2412,11 +2519,28 @@ pia_http_recv_loop:
     add     x0, x20, w23, uxtw
     sub     w1, w21, w23
     cbz     w1, pia_http_parse      // buffer cheio
+    ldr     x2, =pia_http_tls
+    ldr     w2, [x2]
+    cbz     w2, pia_http_recv_tcp
+    bl      tls_recv                // 0 nenhum, -1 fechado/erro
+    cmp     w0, #0
+    b.gt    3f
+    b.eq    pia_http_recv_wait
+    bl      tls_last_error
+    cbz     w0, pia_http_parse      // fecho limpo (close_notify)
+    b       pia_http_tls_io_err     // truncado/erro: nao aceitar
+pia_http_recv_tcp:
     bl      tcp_recv
     cmp     w0, #0
     b.le    1f
-    add     w23, w23, w0
+3:  add     w23, w23, w0
     b       pia_http_recv_loop
+pia_http_recv_wait:
+    bl      pia_api_tempo_ms
+    cmp     x0, x26
+    b.lt    pia_http_recv_loop
+    cbz     w23, pia_http_e23
+    b       pia_http_parse
 1:  ldr     x0, =tcp_eof
     ldr     w0, [x0]
     cbnz    w0, pia_http_parse
@@ -2428,7 +2552,7 @@ pia_http_recv_loop:
     b.lt    pia_http_recv_loop
     cbz     w23, pia_http_e23
 pia_http_parse:
-    bl      tcp_close
+    bl      pia_http_close_conn
     cmp     w23, #12
     b.lt    pia_http_e28
     mov     x0, x20
@@ -2476,9 +2600,10 @@ pia_http_dns_err:
     b.eq    pia_http_e22b
     mov     w0, #-26
     b       pia_http_done
-pia_http_e21:
-    mov     w0, #-21
-    b       pia_http_ret
+pia_http_tls_io_err:
+    bl      pia_http_close_conn
+    mov     w0, #-32
+    b       pia_http_done
 pia_http_e24:
     mov     w0, #-24
     b       pia_http_ret
@@ -2495,11 +2620,11 @@ pia_http_e24b:
     mov     w0, #-24
     b       pia_http_done
 pia_http_e27:
-    bl      tcp_abort
+    bl      pia_http_abort_conn
     mov     w0, #-27
     b       pia_http_done
 pia_http_e23:
-    bl      tcp_abort
+    bl      pia_http_abort_conn
     mov     w0, #-23
     b       pia_http_done
 pia_http_e28:
@@ -2532,6 +2657,99 @@ pia_prefixo:
 2:  mov     w0, #1
     ret
 9:  mov     w0, #0
+    ret
+
+// pia_prefixo_ci: como pia_prefixo, sem distinguir caixa
+pia_prefixo_ci:
+    mov     w3, #0
+1:  cmp     w3, w2
+    b.ge    2f
+    ldrb    w4, [x0, x3]
+    ldrb    w5, [x1, x3]
+    cmp     w4, #'A'
+    b.lt    3f
+    cmp     w4, #'Z'
+    b.gt    3f
+    add     w4, w4, #32
+3:  cmp     w5, #'A'
+    b.lt    4f
+    cmp     w5, #'Z'
+    b.gt    4f
+    add     w5, w5, #32
+4:  cmp     w4, w5
+    b.ne    9f
+    add     w3, w3, #1
+    b       1b
+2:  mov     w0, #1
+    ret
+9:  mov     w0, #0
+    ret
+
+// pia_tls_map_error: w0=codigo tls -> erro .pia
+// Certificado tem codigos proprios e claros; nunca vira
+// sucesso nem http. Ver tabela no cabecalho do arquivo.
+pia_tls_map_error:
+    stp     x19, x30, [sp, #-16]!
+    cmp     w0, #-8
+    b.eq    pia_tls_map_cert
+    cmp     w0, #-9
+    b.eq    3f                        // CertificateVerify
+    cmp     w0, #-5
+    b.eq    8f                        // sem relogio/NTP
+    cmp     w0, #-2
+    b.eq    4f                        // TCP
+    cmp     w0, #-3
+    b.eq    6f                        // prazo
+    cmp     w0, #-15
+    b.eq    9f                        // hostname invalido
+    mov     w0, #-32
+    b       pia_tls_map_ret
+pia_tls_map_cert:
+    bl      tls_last_x509_error
+    cmp     w0, #-3
+    b.eq    1f                        // expirado
+    cmp     w0, #-4
+    b.eq    1f                        // ainda nao valido
+    cmp     w0, #-5
+    b.eq    2f                        // nome nao casa
+3:  mov     w0, #-31
+    b       pia_tls_map_ret
+1:  mov     w0, #-29
+    b       pia_tls_map_ret
+2:  mov     w0, #-30
+    b       pia_tls_map_ret
+4:  mov     w0, #-27
+    b       pia_tls_map_ret
+6:  mov     w0, #-23
+    b       pia_tls_map_ret
+8:  mov     w0, #-33
+    b       pia_tls_map_ret
+9:  mov     w0, #-24
+pia_tls_map_ret:
+    ldp     x19, x30, [sp], #16
+    ret
+
+// pia_http_close_conn / pia_http_abort_conn: fecha pela
+// camada certa (TLS fecha tambem o TCP por baixo)
+pia_http_close_conn:
+    stp     x29, x30, [sp, #-16]!
+    ldr     x0, =pia_http_tls
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    bl      tls_close
+    b       2f
+1:  bl      tcp_close
+2:  ldp     x29, x30, [sp], #16
+    ret
+pia_http_abort_conn:
+    stp     x29, x30, [sp, #-16]!
+    ldr     x0, =pia_http_tls
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    bl      tls_close
+    b       2f
+1:  bl      tcp_abort
+2:  ldp     x29, x30, [sp], #16
     ret
 
 // pia_error_text: w0=codigo -> x0=texto pt-BR (Latin-1)
@@ -2578,6 +2796,16 @@ pia_error_text:
     b.eq    pia_et_27
     cmp     w0, #-28
     b.eq    pia_et_28
+    cmp     w0, #-29
+    b.eq    pia_et_29
+    cmp     w0, #-30
+    b.eq    pia_et_30
+    cmp     w0, #-31
+    b.eq    pia_et_31
+    cmp     w0, #-32
+    b.eq    pia_et_32
+    cmp     w0, #-33
+    b.eq    pia_et_33
     ldr     x0, =pia_et_ok
     ret
 pia_et_1:
@@ -2642,6 +2870,21 @@ pia_et_27:
     ret
 pia_et_28:
     ldr     x0, =pia_et_s28
+    ret
+pia_et_29:
+    ldr     x0, =pia_et_s29
+    ret
+pia_et_30:
+    ldr     x0, =pia_et_s30
+    ret
+pia_et_31:
+    ldr     x0, =pia_et_s31
+    ret
+pia_et_32:
+    ldr     x0, =pia_et_s32
+    ret
+pia_et_33:
+    ldr     x0, =pia_et_s33
     ret
 
 // ---------- tabela API (passada ao app em x0) ----------
@@ -2723,7 +2966,7 @@ pia_str_lixeira:   .asciz "/Sistema/Lixeira"
 pia_str_sons:      .asciz "/Sistema/Sons"
 pia_str_usuario:   .asciz "/Usu\303\241rio"
 pia_str_marcador:  .asciz "/Sistema/Configura\303\247\303\265es/registro.txt"
-pia_str_marcador_txt: .asciz "PiOS-ASM v0.9: aplicativos de fabrica instalados\n"
+pia_str_marcador_txt: .asciz "PiOS-ASM v0.10: aplicativos de fabrica instalados\n"
 pia_str_settings_cfg: .asciz "/settings.cfg"
 pia_str_settings_cfg2: .asciz "settings.cfg"
 pia_str_settings_novo: .asciz "/Sistema/Configura\303\247\303\265es/settings.cfg"
@@ -2778,7 +3021,9 @@ pia_str_ext_pia:   .asciz ".pia"
 pia_str_ext_reg:   .asciz ".reg"
 pia_str_http:      .asciz "http://"
 pia_str_https:     .asciz "https://"
+pia_str_http11:    .asciz "http/1.1"
 pia_str_http_slash: .asciz "HTTP/"
+pia_str_colon:     .asciz ":"
 pia_http_get1:     .asciz "GET "
 pia_http_get2:     .asciz " HTTP/1.0\r\nHost: "
 pia_http_get3:     .asciz "\r\nUser-Agent: PiOS-ASM/0.7\r\nAccept: */*\r\nConnection: close\r\n\r\n"
@@ -2804,7 +3049,7 @@ pia_et_s11:  .asciz "Limite de aplicativos .pia abertos (4) ou j\341 aberto"
 pia_et_s13:  .asciz "Aplicativo protegido do sistema (n\343o desinstala)"
 pia_et_s12:  .asciz "O aplicativo recusou abrir"
 pia_et_s20:  .asciz "Ainda n\343o suportado"
-pia_et_s21:  .asciz "HTTPS/TLS ainda n\343o dispon\355vel"
+pia_et_s21:  .asciz "Conex\343o segura indispon\355vel"
 pia_et_s22:  .asciz "Sem rede (verifique o cabo/DHCP)"
 pia_et_s23:  .asciz "Tempo esgotado"
 pia_et_s24:  .asciz "Pedido inv\341lido"
@@ -2812,6 +3057,11 @@ pia_et_s25:  .asciz "Rede ocupada"
 pia_et_s26:  .asciz "Falha ao resolver o nome (DNS)"
 pia_et_s27:  .asciz "Liga\347\343o recusada"
 pia_et_s28:  .asciz "Resposta HTTP inv\341lida ou n\343o-200"
+pia_et_s29:  .asciz "Certificado expirado ou ainda n\343o v\341lido (verifique a data e a hora)"
+pia_et_s30:  .asciz "O certificado n\343o corresponde a este servidor"
+pia_et_s31:  .asciz "Certificado n\343o confi\341vel"
+pia_et_s32:  .asciz "Falha na conex\343o segura"
+pia_et_s33:  .asciz "Data/hora por acertar: sem isso n\343o d\341 para verificar o certificado"
 
 .section .bss,"aw",@nobits
 .align 3
@@ -2831,6 +3081,7 @@ pia_key_head:         .word 0
 pia_key_tail:         .word 0
 pia_notification_pending: .word 0
 pia_http_busy:        .word 0
+pia_http_tls:         .word 0
 .align 3
 pia_saved_sp:         .quad 0
 pia_current_info:     .space PIA_INFO_SIZE

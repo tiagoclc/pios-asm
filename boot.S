@@ -1,5 +1,5 @@
 // ============================================================
-// PiOS-ASM v0.9 - sistema operacional bare-metal para Raspberry Pi 3
+// PiOS-ASM v0.10 - sistema operacional bare-metal para Raspberry Pi 3
 // 100% assembly AArch64. Sem C, sem bibliotecas, sem Linux.
 //
 // Arranque: o firmware do Pi carrega kernel8.img em 0x80000 e
@@ -84,6 +84,19 @@
 #else
 .equ FB_MAX_W, 1024
 .equ FB_MAX_H, 768
+#endif
+// Teto H.264 por placa (constantes para os .include, que o
+// pre-processador nao revisita): Pi 3 720p, Pi 4/Pi 5 4K.
+#if PIOS_BOARD >= 4
+.equ H264_MAX_MB_W, 240
+.equ H264_MAX_MB_H, 135
+.equ H264_MAX_MBS, 32400
+.equ H264_FRAME_SLOT, 12441600
+#else
+.equ H264_MAX_MB_W, 80
+.equ H264_MAX_MB_H, 45
+.equ H264_MAX_MBS, 3600
+.equ H264_FRAME_SLOT, 1382400
 #endif
 .equ CHAR_W, 16          // fonte 8x16 com escala 2
 .equ CHAR_H, 32
@@ -2574,6 +2587,9 @@ exec_done:
 .include "h264_pslice.S" // sintaxe de fatia P (frente B2)
 .include "settings.S"
 .include "crypto.S" // ChaCha/Poly1305/X25519/SHA-512 p/ TLS e SSH
+.include "tls_crypto.S" // AES-GCM/SHA-256/384/P-256/P-384/RSA/Ed25519
+.include "tls_x509.S"   // X.509 + raizes Mozilla (tls_roots.inc)
+.include "tls.S"        // TLS 1.3 (https/SMTPS/IMAPS/STARTTLS)
 .include "ssh.S"    // config SSH (servidor apos TLS; desligado)
 .include "session.S" // sessao/login/usuarios ligados
 .include "pia.S"
@@ -2583,7 +2599,7 @@ exec_done:
 // ------------------------------------------------------------
 .section .rodata,"a",@progbits
 msg_banner:
-    .asciz "PiOS-ASM v0.9 - Raspberry Pi 3/4/5, 100% assembly AArch64\n"
+    .asciz "PiOS-ASM v0.10 - Raspberry Pi 3/4/5, 100% assembly AArch64\n"
 msg_pi5_partial:
     .asciz "Pi 5: SD/USB/Ethernet/GPIO (RP1) e video KMS ainda sem driver; shell serie ativa. Ver docs/PLACAS.md\n"
 msg_help_hint:

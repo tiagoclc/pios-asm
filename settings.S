@@ -1248,7 +1248,7 @@ set_net_field:
     ret
 
 // set_draw_net_fields: w0=iface; usa w24/w25/w20 do pai
-// linhas a partir de cy+196, passo 44
+// linhas a partir de cy+196, passo 42
 set_draw_net_fields:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
@@ -1262,13 +1262,13 @@ set_draw_net_fields:
     mov     w20, #0
 1:  cmp     w20, #5
     b.ge    9f
-    mov     w0, #44
+    mov     w0, #42
     mul     w0, w20, w0
     add     w0, w0, w20
-    // y = cy + 196 + campo*44 (w20 do pai guardado?)
+    // y = cy + 196 + campo*42 (w20 do pai guardado?)
     ldr     x1, =win_content_y
     ldr     w1, [x1]
-    mov     w0, #44
+    mov     w0, #42
     mul     w0, w20, w0
     add     w21, w1, w0
     ldr     x0, =set_net_fields_y
@@ -1301,7 +1301,7 @@ set_draw_net_fields:
 
 
 
-// ---- SSH (so preferencia; servidor apos a fase TLS) ----
+// ---- SSH (so preferencia; servidor ainda nao ativo) ----
 // w24=dx w20=cy w25=dw (como set_draw_net)
 set_draw_ssh:
     mov     w19, w24
@@ -1448,22 +1448,27 @@ set_draw_net:
     mov     w0, #0
     bl      set_draw_net_fields
     add     w0, w24, #18
-    add     w1, w20, #424
+    add     w1, w20, #410
     mov     w2, #170
     ldr     x3, =str_set_apply
     mov     w4, #420
     mov     w5, #1
     bl      set_btn
     add     w0, w24, #198
-    add     w1, w20, #424
+    add     w1, w20, #410
     mov     w2, #190
     ldr     x3, =str_set_dhcp_renew
     mov     w4, #2
     mov     w5, #0
     bl      set_btn
     add     w0, w24, #18
-    add     w1, w20, #468
+    add     w1, w20, #454
     ldr     x2, =str_set_net_note
+    ldr     w3, =COL_MUTED
+    bl      draw_text_small
+    add     w0, w24, #18
+    add     w1, w20, #474
+    ldr     x2, =str_set_net_tls
     ldr     w3, =COL_MUTED
     bl      draw_text_small
     b       set_draw_done
@@ -6063,17 +6068,17 @@ set_sec_colors:     // topo (13) + fundo (13)
     .word 0x0020508A
 str_sec_users_en: .asciz "Users"
 str_sec_ssh:      .asciz "SSH"
-str_sub_ssh:      .asciz "Acesso remoto ap\363s a fase TLS"
-str_sub_ssh_en:   .asciz "Remote access after the TLS phase"
+str_sub_ssh:      .asciz "Acesso remoto a este sistema"
+str_sub_ssh_en:   .asciz "Remote access to this system"
 str_ssh_on:       .asciz "Ativar servidor SSH"
 str_ssh_state:    .asciz "Ainda n\343o ativo"
 str_ssh_port:     .asciz "Porta"
-str_ssh_note1:    .asciz "O servidor entra ap\363s a fase TLS; ainda n\343o est\341 ativo."
+str_ssh_note1:    .asciz "O servidor SSH ainda n\343o est\341 ativo nesta vers\343o."
 str_ssh_note2:    .asciz "Acesso com usu\341rio e senha: guard e administradores."
 str_ssh_note3:    .asciz "Usu\341rios comuns n\343o entram. Desligado por padr\343o."
-str_ssh_saved_on: .asciz "SSH marcado para ativar. O servidor entra ap\363s a fase TLS."
+str_ssh_saved_on: .asciz "SSH marcado para ativar. O servidor ainda n\343o est\341 ativo."
 str_ssh_saved_off: .asciz "SSH desligado e guardado."
-str_ssh_port_saved: .asciz "Porta SSH guardada. O servidor entra ap\363s a fase TLS."
+str_ssh_port_saved: .asciz "Porta SSH guardada. O servidor ainda n\343o est\341 ativo."
 str_ssh_port_bad: .asciz "Porta inv\341lida: use um n\372mero de 1 a 65535."
 str_k_ssh:        .asciz "ssh="
 str_k_ssh_port:   .asciz "ssh_porta="
@@ -6139,7 +6144,8 @@ str_set_dhcp_renew: .asciz "Renovar DHCP"
 str_set_dhcp_renewing: .asciz "Renovando DHCP..."
 str_set_net_starting: .asciz "Inicializando Ethernet..."
 str_set_net_off: .asciz "Ethernet desligada (sem polling na interface)"
-str_set_net_note: .asciz "No QEMU n\343o h\341 LAN9514: status \351 do emulador."
+str_set_net_note: .asciz "Conex\365es seguras (HTTPS e e-mail): ativas, com verifica\347\343o de certificado."
+str_set_net_tls:  .asciz "Para o certificado ser aceito, a data e a hora precisam estar certas."
 str_set_wifi_none: .asciz "Sem driver Wi-Fi"
 str_wifi_no_driver: .asciz "Sem driver Wi-Fi (lista vazia)"
 str_wifi_networks: .asciz "Redes dispon\355veis"
@@ -6147,7 +6153,7 @@ str_wifi_refresh: .asciz "Atualizar"
 str_wifi_secure: .asciz "Protegida"
 str_wifi_open: .asciz "Aberta"
 str_wifi_empty1: .asciz "Nenhuma rede encontrada."
-str_wifi_empty2: .asciz "Sem driver Wi-Fi nesta vers\343o: o driver SDIO/WPA entra depois do TLS."
+str_wifi_empty2: .asciz "Wi-Fi ainda n\343o est\341 dispon\355vel nesta vers\343o."
 str_wifi_empty_status: .asciz "Nenhuma rede: sem driver Wi-Fi ainda."
 str_wifi_known: .asciz "Rede conhecida guardada:"
 str_wifi_pass: .asciz "Senha"
@@ -6157,8 +6163,8 @@ str_wifi_connect: .asciz "Ligar"
 str_wifi_advanced: .asciz "Avan\347ado (IP manual)"
 str_wifi_back: .asciz "Voltar \340s redes"
 str_wifi_forget: .asciz "Esquecer rede"
-str_wifi_note: .asciz "Senha guardada cifrada (ChaCha20-Poly1305), nunca em texto simples."
-str_wifi_adv_note: .asciz "IP manual do Wi-Fi: guardado; aplica quando o driver existir."
+str_wifi_note: .asciz "A senha fica guardada cifrada, nunca em texto simples."
+str_wifi_adv_note: .asciz "IP manual do Wi-Fi: guardado para quando o Wi-Fi estiver dispon\355vel."
 str_wifi_saved_no_driver: .asciz "Rede guardada (senha cifrada). Sem driver: ainda n\343o ligou."
 str_wifi_save_fail: .asciz "N\343o foi poss\355vel guardar a rede."
 str_wifi_forgotten: .asciz "Rede conhecida esquecida."
@@ -6220,7 +6226,7 @@ str_set_trash_n: .asciz "Na lixeira"
 str_set_open_files: .asciz "Abrir Arquivos"
 str_set_open_trash: .asciz "Abrir Lixeira"
 str_set_about_name: .asciz "PiOS-ASM"
-str_set_about_ver: .asciz "Vers\343o 0.9 - 18 aplicativos"
+str_set_about_ver: .asciz "Vers\343o 0.10 - 18 aplicativos"
 str_set_cpu: .asciz "Processador"
 str_set_cpu_v: .asciz "BCM2837 Cortex-A53 (Pi 3)"
 str_set_arch: .asciz "Arquitetura"

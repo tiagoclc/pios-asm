@@ -6665,7 +6665,7 @@ str_page_next: .asciz ">"
 
 term_lines:
     .quad tl1, tl2, tl3, tl4, tl5, 0
-tl1: .asciz "PiOS-ASM v0.9 - GUI em assembly"
+tl1: .asciz "PiOS-ASM v0.10 - GUI em assembly"
 tl2: .asciz "Dock: dir./f fixa apps. l: gaveta de apps."
 tl3: .asciz "m mover - r tamanho - z min - x max"
 tl4: .asciz "Ctrl-T alt+tab - espaco: clique - Esc foco"

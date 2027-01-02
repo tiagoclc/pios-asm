@@ -27,18 +27,21 @@
 //   letras nos campos - isentar 11/12 como o Editor.
 //
 // O QUE FAZ:
-//   Email: POP3 (USER/PASS/STAT/RETR, ate 10 mensagens,
-//     assunto/remetente/corpo truncado guardados em RAM),
-//     SMTP (HELO/MAIL FROM/RCPT TO/DATA), compor e enviar,
-//     ler da lista. Configuracao em mail.cfg (PiOSFS):
-//       smtp_ip=192.168.1.10   smtp_port=25
-//       pop_ip=192.168.1.10    pop_port=110
-//       user=eu@exemplo.pt     pass=segredo
-//       from=eu@exemplo.pt
-//       chat_ip=192.168.1.10   chat_port=7777
+//   Email: POP3 (USER/PASS/STAT/RETR), IMAP (LOGIN/SELECT/
+//     FETCH BODY.PEEK[], ultimas 10) e SMTP (EHLO/AUTH/
+//     MAIL FROM/RCPT TO/DATA), compor e enviar, ler da
+//     lista. Configuracao em mail.cfg (PiOSFS); o servidor
+//     pode ser nome ou IP (nome vai para DNS e para a
+//     verificacao do certificado):
+//       smtp_ip=smtp.exemplo.com  smtp_port=465
+//       pop_ip=imap.exemplo.com   pop_port=993
+//       user=eu@exemplo.com       pass=segredo
+//       from=eu@exemplo.com
+//       chat_ip=192.168.1.10      chat_port=7777
 //       nick=pios
-//     Editavel no ecra Config (Guardar/Carregar). A senha
-//     fica em texto simples no cartao - rede local apenas.
+//     (chaves smtp_ip/pop_ip sao historicas; guardam o
+//     servidor.) Editavel no ecra Config (Salvar/Carregar).
+//     A senha fica em texto simples no cartao.
 //   Mensagens: chat LAN de linhas de texto sobre TCP,
 //     porta 7777 (configuravel). Protocolo:
 //       cliente -> "NICK <nick>\n" ao ligar, depois cada
@@ -52,28 +55,32 @@
 //     da erro claro. Sem servidor/rede: estado/erro na
 //     janela, nunca crash, timeouts de 10 s por passo.
 //
-// TLS - O QUE FALTA (nao fingido):
-//   Nao ha TLS. Servidores reais (Gmail/Outlook/etc.) exigem
-//   TLS (465/587/993/995) e recusam texto simples; isto so
-//   serve servidores locais/de teste sem TLS. Para TLS
-//   faltaria implementar, tudo em assembly:
-//     - handshake TLS 1.2/1.3 (ClientHello, extensoes SNI/
-//       ALPN, parsing de certificados X.509 DER);
-//     - troca de chaves ECDHE (X25519 ou P-256: aritmetica
-//       de campo/curva) e/ou RSA (modexp de 2048+ bits);
-//     - verificacao de assinatura do certificado (RSA-PSS/
-//       ECDSA) e cadeia ate uma raiz de confianca embutida,
-//       validade temporal (sem RTC! data base + uptime nao
-//       chega) e nome do servidor;
-//     - HKDF/HMAC-SHA-256, SHA-256, AES-GCM (ou ChaCha20-
-//       Poly1305) para registos, com fonte de aleatoriedade
-//       a serio (o BCM2837 tem RNG por hardware, por ligar).
-//   Sao milhares de linhas e auditoria propria; nao entrou
-//   nesta versao. Ponto de extensao preparado: todo o
-//   trafego passa por mail_q_* (envio) e mail_pump (rececao)
-//   sobre tcp_send/tcp_recv - uma camada TLS futura entra
-//   entre essas funcoes e o TCP sem tocar nas maquinas de
-//   estado POP3/SMTP/chat.
+// CONEXAO SEGURA (TLS 1.3 de tls.S, por baixo de mail_q_*
+// e mail_pump; as maquinas de estado nao mudam):
+//   - envio porta 465: TLS desde o inicio (SMTPS);
+//     porta 587: STARTTLS obrigatorio antes de AUTH/dados;
+//   - receber porta 993: IMAPS; 143: IMAP com STARTTLS
+//     obrigatorio antes do LOGIN; 995: POP3S;
+//   - outras portas (25/110/2525...): texto simples, como
+//     antes, para servidor local/de teste.
+//   Se a porta segura nao conseguir TLS (ou o servidor nao
+//   oferecer STARTTLS), a sessao termina com erro claro:
+//   nunca cai para texto simples nem envia a senha. Erro de
+//   certificado (validade/nome/confianca) tem mensagem
+//   propria. AUTH LOGIN/PLAIN so dentro de TLS. Sem OAuth2:
+//   provedores que o exigem precisam de senha de aplicativo
+//   quando o provedor a oferece.
+//   Externos de tls.S: tls_connect(ip,porta,nome,len),
+//   tls_send/tls_recv/tls_close, tls_last_error,
+//   tls_last_x509_error (detalhe do certificado) e
+//   tls_upgrade(nome,len) para STARTTLS sobre o TCP ja
+//   ligado (mesmo handshake/verificacao; 0 ok, <0 erro com
+//   os mesmos codigos de tls_last_error). tls_connect/
+//   tls_upgrade sao bloqueantes (handshake); o resto da
+//   sessao continua por tick, sem bloquear. Antes de cada
+//   connect/upgrade chama-se tls_set_alpn("", 0): e-mail
+//   nao oferece ALPN (http/1.1 podia ser recusado); o
+//   https repoe "http/1.1" antes do seu connect.
 //
 // WHATSAPP - POR QUE NAO ENTRA:
 //   Nao ha cliente oficial nem protocolo aberto para
@@ -95,6 +102,7 @@
 .equ MAIL_SESS_POP, 1
 .equ MAIL_SESS_SMTP, 2
 .equ MAIL_SESS_CHAT, 3
+.equ MAIL_SESS_IMAP, 4
 .equ MAIL_MAX_MSGS, 10
 .equ MAIL_MSG_SUBJ, 0               // offsets na entrada
 .equ MAIL_MSG_FROM, 80
@@ -299,26 +307,51 @@ mail_q_char:
     add     sp, sp, #16
     ret
 
-// mail_q_flush: tenta escoar a fila p/ o TCP
+// mail_q_flush: tenta escoar a fila p/ o TCP ou TLS
 mail_q_flush:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
+    // sessao terminada a meio do tick: a fila e da sessao
+    // anterior (pode ter senha); descartar, nunca escoar
+    // pela camada errada
+    ldr     x0, =mail_sess
+    ldr     w0, [x0]
+    cbnz    w0, 1f
     ldr     x0, =mail_outq_len
+    str     wzr, [x0]
+    b       9f
+1:  ldr     x0, =mail_outq_len
     ldr     w19, [x0]
     cbz     w19, 9f
     ldr     x0, =mail_outq
     mov     w1, w19
-    bl      tcp_send
-    cbz     w0, 9f
+    ldr     x2, =mail_tls_active
+    ldr     w2, [x2]
+    cbz     w2, 1f
+    bl      tls_send
+    cmp     w0, #0
+    b.ge    2f
+    ldr     x0, =mail_tls_io_err
+    mov     w1, #1
+    str     w1, [x0]                  // tick termina a sessao
+    b       9f
+1:  bl      tcp_send
+2:  cbz     w0, 9f
     mov     w20, w0                   // enviados
     sub     w19, w19, w20
     ldr     x0, =mail_outq_len
     str     w19, [x0]
-    cbz     w19, 9f
+    cbz     w19, 3f
     ldr     x0, =mail_outq
     add     x1, x0, w20, uxtw
     mov     w2, w19
     bl      net_memcpy                // sobreposto p/ a frente
+3:  // apagar os bytes ja enviados (podem ter a senha)
+    ldr     x0, =mail_outq
+    add     x0, x0, w19, uxtw
+    mov     w1, #0
+    mov     w2, w20
+    bl      net_memset
 9:  ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
     ret
@@ -550,13 +583,303 @@ mail_sess_fail:
     str     wzr, [x0]
     ldr     x0, =mail_outq_len
     str     wzr, [x0]
-    bl      tcp_abort
+    ldr     x0, =mail_send_active
+    str     wzr, [x0]
+    bl      mail_abort_conn
+    bl      mail_tls_reset
     ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
     ret
 
-// mail_cfg_ip_port: w0=campo ip w1=campo porta
-// -> w0=0 ok (mail_sess_ip/porta prontos) 1 config ma
+// mail_sess_fail_keep_status: termina a sessao mantendo a
+// mensagem de estado atual (x0 ignorado)
+mail_sess_fail_keep_status:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x0, =mail_sess
+    str     wzr, [x0]
+    ldr     x0, =mail_outq_len
+    str     wzr, [x0]
+    ldr     x0, =mail_send_active
+    str     wzr, [x0]
+    bl      mail_abort_conn
+    ldr     x0, =mail_dirty
+    mov     w1, #1
+    str     w1, [x0]
+    ldp     x19, x30, [sp], #16
+    ret
+
+// mail_tls_reset: limpa flags da conexao segura
+mail_tls_reset:
+    ldr     x0, =mail_tls_active
+    str     wzr, [x0]
+    ldr     x0, =mail_tls_pending
+    str     wzr, [x0]
+    ldr     x0, =mail_tls_io_err
+    str     wzr, [x0]
+    ldr     x0, =mail_tls_upgraded
+    str     wzr, [x0]
+    ret
+
+// mail_close_conn / mail_abort_conn: TLS fecha tambem o
+// TCP por baixo; sem TLS e o fecho TCP de sempre
+mail_close_conn:
+    stp     x29, x30, [sp, #-16]!
+    ldr     x0, =mail_tls_active
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    bl      tls_close
+    b       2f
+1:  bl      tcp_close
+2:  bl      mail_tls_reset
+    ldp     x29, x30, [sp], #16
+    ret
+mail_abort_conn:
+    stp     x29, x30, [sp, #-16]!
+    ldr     x0, =mail_tls_active
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    bl      tls_close
+    b       2f
+1:  bl      tcp_abort
+2:  bl      mail_tls_reset
+    ldp     x29, x30, [sp], #16
+    ret
+
+// mail_tls_error_msg: w0=codigo tls -> x0=mensagem clara
+// (codigos de tls.S; detalhe de certificado de
+// tls_x509.S via tls_last_x509_error)
+mail_tls_error_msg:
+    stp     x19, x30, [sp, #-16]!
+    cmp     w0, #-8
+    b.eq    mail_tls_msg_cert
+    cmp     w0, #-9
+    b.eq    3f                        // CertificateVerify
+    cmp     w0, #-5
+    b.eq    8f                        // sem relogio/NTP
+    cmp     w0, #-2
+    b.eq    4f                        // TCP
+    cmp     w0, #-3
+    b.eq    6f                        // prazo
+    cmp     w0, #-15
+    b.eq    9f                        // servidor invalido
+    ldr     x0, =mail_str_tls_fail
+    b       mail_tls_msg_ret
+mail_tls_msg_cert:
+    bl      tls_last_x509_error
+    cmp     w0, #-3
+    b.eq    1f
+    cmp     w0, #-4
+    b.eq    1f
+    cmp     w0, #-5
+    b.eq    2f
+3:  ldr     x0, =mail_str_cert_confianca
+    b       mail_tls_msg_ret
+1:  ldr     x0, =mail_str_cert_validade
+    b       mail_tls_msg_ret
+2:  ldr     x0, =mail_str_cert_nome
+    b       mail_tls_msg_ret
+4:  ldr     x0, =mail_str_conn_refused
+    b       mail_tls_msg_ret
+6:  ldr     x0, =mail_str_conn_timeout
+    b       mail_tls_msg_ret
+8:  ldr     x0, =mail_str_clock_fail
+    b       mail_tls_msg_ret
+9:  ldr     x0, =mail_str_cfg_bad_host
+mail_tls_msg_ret:
+    ldp     x19, x30, [sp], #16
+    ret
+
+// mail_tls_fail_status: w0=retorno tls (<0); poe o estado
+// com a mensagem certa (consulta tls_last_error)
+mail_tls_fail_status:
+    stp     x19, x30, [sp, #-16]!
+    mov     w19, w0
+    bl      tls_last_error
+    cbnz    w0, 1f
+    mov     w0, w19
+1:  bl      mail_tls_error_msg
+    bl      mail_set_status
+    ldp     x19, x30, [sp], #16
+    ret
+
+// mail_tls_no_alpn: e-mail nao oferece ALPN (nada de
+// http/1.1, que servidores de e-mail podem recusar).
+// Chamado antes de cada tls_connect/tls_upgrade do e-mail;
+// o https (.pia) repoe "http/1.1" antes do seu connect.
+mail_tls_no_alpn:
+    ldr     x0, =mail_str_empty
+    mov     x1, #0
+    b       tls_set_alpn        // cauda: w0=0
+
+// mail_tls_upgrade_now: STARTTLS sobre o TCP ja ligado.
+// Escoa a fila em texto simples primeiro, recusa se houver
+// bytes simples por ler (nao sao ServerHello) e faz o
+// handshake com verificacao. -> w0=0 ok (TLS ativo),
+// 1 falhou (estado ja posto; chamador termina a sessao)
+mail_tls_upgrade_now:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    ldr     x0, =mail_str_tls_connecting
+    bl      mail_set_status
+1:  bl      mail_q_flush
+    ldr     x0, =mail_outq_len
+    ldr     w0, [x0]
+    cbz     w0, 2f
+    bl      net_poll
+    bl      net_now_ms
+    ldr     x1, =mail_sess_deadline
+    ldr     x1, [x1]
+    cmp     x0, x1
+    b.lt    1b
+    ldr     x0, =mail_str_conn_timeout
+    bl      mail_set_status
+    mov     w0, #1
+    b       9f
+2:  ldr     x0, =mail_rx_len
+    ldr     w0, [x0]
+    cbnz    w0, 3f
+    ldr     x0, =tcp_rx_count
+    ldr     w0, [x0]
+    cbz     w0, 4f
+3:  ldr     x0, =mail_str_tls_fail
+    bl      mail_set_status
+    mov     w0, #1
+    b       9f
+4:  bl      mail_tls_no_alpn
+    ldr     x0, =mail_sess_host
+    bl      mail_strlen
+    mov     w1, w0
+    ldr     x0, =mail_sess_host
+    bl      tls_upgrade
+    cbz     w0, 5f
+    bl      mail_tls_fail_status
+    mov     w0, #1
+    b       9f
+5:  ldr     x0, =mail_tls_active
+    mov     w1, #1
+    str     w1, [x0]
+    ldr     x0, =mail_tls_pending
+    str     wzr, [x0]
+    ldr     x0, =mail_tls_upgraded
+    mov     w1, #1
+    str     w1, [x0]
+    ldr     x0, =mail_rx_len
+    str     wzr, [x0]
+    bl      mail_sess_arm
+    mov     w0, #0
+9:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// mail_q_dec: w0=numero decimal sem sinal p/ a fila
+mail_q_dec:
+    stp     x19, x20, [sp, #-48]!
+    str     x30, [sp, #16]
+    sub     sp, sp, #16
+    mov     x19, sp
+    add     x19, x19, #15
+    strb    wzr, [x19]
+    cbnz    w0, 1f
+    sub     x19, x19, #1
+    mov     w1, #'0'
+    strb    w1, [x19]
+    b       3f
+1:  cbz     w0, 3f
+    mov     w1, #10
+    udiv    w2, w0, w1
+    msub    w3, w2, w1, w0
+    add     w3, w3, #'0'
+    sub     x19, x19, #1
+    strb    w3, [x19]
+    mov     w0, w2
+    b       1b
+3:  mov     x0, x19
+    bl      mail_q_str
+    add     sp, sp, #16
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// mail_q_b64: x0=ptr w1=len -> base64 p/ a fila (AUTH)
+mail_q_b64:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x30, [sp, #32]
+    mov     x19, x0
+    mov     w20, w1
+    ldr     x21, =mail_auth_buf
+    mov     w22, #0                   // lidos
+    mov     w23, #0                   // escritos
+1:  cmp     w22, w20
+    b.ge    8f
+    sub     w0, w20, w22
+    cmp     w0, #3
+    b.le    2f
+    mov     w0, #3
+2:  str     w0, [sp, #48]             // n do grupo
+    ldrb    w1, [x19, x22]
+    lsl     w1, w1, #16
+    cmp     w0, #2
+    b.lt    3f
+    add     w2, w22, #1
+    ldrb    w2, [x19, x2]
+    lsl     w2, w2, #8
+    orr     w1, w1, w2
+3:  cmp     w0, #3
+    b.lt    4f
+    add     w2, w22, #2
+    ldrb    w2, [x19, x2]
+    orr     w1, w1, w2
+4:  str     w1, [sp, #52]             // grupo de 24 bits
+    mov     w0, #0
+    str     w0, [sp, #56]             // i 0..3
+5:  ldr     w0, [sp, #56]
+    cmp     w0, #4
+    b.ge    7f
+    ldr     w1, [sp, #48]
+    add     w1, w1, #1
+    cmp     w0, w1
+    b.lt    6f
+    mov     w1, #'='
+    strb    w1, [x21, x23]
+    b       10f
+6:  mov     w2, #18
+    mov     w3, #6
+    mul     w3, w0, w3
+    sub     w2, w2, w3
+    ldr     w1, [sp, #52]
+    lsr     w1, w1, w2
+    and     w1, w1, #63
+    ldr     x0, =mail_b64_alphabet
+    ldrb    w1, [x0, x1]
+    strb    w1, [x21, x23]
+10: add     w23, w23, #1
+    ldr     w0, [sp, #56]
+    add     w0, w0, #1
+    str     w0, [sp, #56]
+    b       5b
+7:  ldr     w0, [sp, #48]
+    add     w22, w22, w0
+    b       1b
+8:  mov     x0, x21
+    mov     w1, w23
+    bl      mail_q_mem
+    // apagar a copia codificada da senha
+    mov     x0, x21
+    mov     w1, #0
+    mov     w2, #256
+    bl      mail_memset
+    ldp     x23, x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// mail_cfg_ip_port: w0=campo servidor w1=campo porta
+// -> w0=0 ok (mail_sess_host/ip/porta prontos)
+//    1 configuracao invalida  2 nome nao resolvido (DNS)
+//    3 sem rede/IP
+// O servidor pode ser nome (imap.exemplo.com) ou IP; o
+// nome fica em mail_sess_host para SNI/verificacao.
 mail_cfg_ip_port:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
@@ -564,12 +887,24 @@ mail_cfg_ip_port:
     mov     w20, w1
     mov     w0, w19
     bl      mail_cfg_field
-    ldr     x1, =mail_sess_ip
-    bl      net_parse_ip
-    cbz     x0, 9f
-    ldrb    w0, [x0]
-    cbnz    w0, 9f                    // lixo apos o IP
-    mov     w0, w20
+    mov     x1, x0
+    ldr     x0, =mail_sess_host
+    mov     w2, #64
+    bl      mail_strcpy
+    ldr     x0, =mail_sess_host
+    ldrb    w1, [x0]
+    cbz     w1, 9f
+    // sem espacos/controlos no servidor
+    mov     w2, #0
+1:  ldrb    w1, [x0, x2]
+    cbz     w1, 2f
+    cmp     w1, #0x20
+    b.le    9f
+    cmp     w1, #0x7f
+    b.eq    9f
+    add     w2, w2, #1
+    b       1b
+2:  mov     w0, w20
     bl      mail_cfg_field
     bl      net_parse_dec
     cbz     w2, 9f
@@ -580,15 +915,50 @@ mail_cfg_ip_port:
     b.gt    9f
     ldr     x1, =mail_sess_port
     str     w0, [x1]
-    mov     w0, #0
-    b       8f
+    ldr     x0, =mail_sess_host
+    ldr     x1, =mail_sess_ip
+    bl      net_resolve               // IP literal ou DNS
+    cbz     w0, 8f
+    cmp     w0, #2
+    b.eq    7f
+    cmp     w0, #1
+    b.eq    9f
+    mov     w0, #2
+    b       6f
+7:  mov     w0, #3
+    b       6f
+8:  mov     w0, #0
+    b       6f
 9:  mov     w0, #1
-8:  ldr     x30, [sp, #16]
+6:  ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
     ret
 
-// mail_sess_begin: w0=sessao; liga TCP p/ mail_sess_ip:porta
-// -> w0=0 a ligar, 1 erro (estado ja posto)
+// mail_cfg_fail_status: w0=codigo de mail_cfg_ip_port,
+// x1=mensagem de configuracao incompleta
+mail_cfg_fail_status:
+    stp     x19, x30, [sp, #-16]!
+    mov     x19, x1
+    cmp     w0, #2
+    b.eq    1f
+    cmp     w0, #3
+    b.eq    2f
+    mov     x0, x19
+    b       3f
+1:  ldr     x0, =mail_str_dns_fail
+    b       3f
+2:  ldr     x0, =mail_str_no_net
+3:  bl      mail_set_status
+    ldp     x19, x30, [sp], #16
+    ret
+
+// mail_sess_begin: w0=sessao; liga p/ mail_sess_ip:porta
+// Modo seguro decidido pela porta (ver cabecalho): TLS
+// imediato (465/993/995) liga ja com tls_connect e entra
+// no passo 1 (saudacao); STARTTLS (587/143) liga em texto
+// simples com mail_tls_pending=1 e a maquina de estado
+// faz o upgrade antes de senha/dados; resto texto simples.
+// -> w0=0 a ligar/ligado, 1 erro (estado ja posto)
 mail_sess_begin:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
@@ -597,7 +967,81 @@ mail_sess_begin:
     str     wzr, [x0]
     ldr     x0, =mail_rx_len
     str     wzr, [x0]
+    ldr     x0, =mail_rx_raw
+    str     wzr, [x0]
+    ldr     x0, =mail_send_active
+    str     wzr, [x0]
+    ldr     x0, =mail_imap_literal
+    str     wzr, [x0]
+    ldr     x0, =mail_smtp_cap_starttls
+    str     wzr, [x0]
+    ldr     x0, =mail_smtp_cap_auth
+    str     wzr, [x0]
+    bl      mail_tls_reset
+    // decidir modo: w20=0 simples 1 TLS ja 2 STARTTLS
+    mov     w20, #0
+    ldr     x0, =mail_sess_port
+    ldr     w0, [x0]
+    cmp     w19, #MAIL_SESS_SMTP
+    b.ne    1f
+    cmp     w0, #465
+    b.eq    mail_begin_tls
+    cmp     w0, #587
+    b.ne    mail_begin_tcp
+    mov     w20, #2
+    b       mail_begin_tcp
+1:  cmp     w19, #MAIL_SESS_IMAP
+    b.ne    2f
+    cmp     w0, #993
+    b.eq    mail_begin_tls
+    cmp     w0, #143
+    b.ne    mail_begin_tcp
+    mov     w20, #2
+    b       mail_begin_tcp
+2:  cmp     w19, #MAIL_SESS_POP
+    b.ne    mail_begin_tcp
+    cmp     w0, #995
+    b.ne    mail_begin_tcp
+mail_begin_tls:
+    mov     w20, #1
+    ldr     x0, =mail_str_tls_connecting
+    bl      mail_set_status
+    bl      mail_tls_no_alpn
+    ldr     x0, =mail_sess_host
+    bl      mail_strlen
+    mov     x3, x0
     ldr     x0, =mail_sess_ip
+    ldr     x1, =mail_sess_port
+    ldr     w1, [x1]
+    ldr     x2, =mail_sess_host
+    bl      tls_connect
+    cbz     w0, mail_begin_tls_ok
+    bl      mail_tls_fail_status      // certificado etc.
+    ldr     x0, =mail_sess
+    str     wzr, [x0]
+    mov     w0, #1
+    b       9f
+mail_begin_tls_ok:
+    ldr     x0, =mail_tls_active
+    mov     w1, #1
+    str     w1, [x0]
+    ldr     x0, =mail_sess
+    str     w19, [x0]
+    ldr     x0, =mail_sess_step
+    mov     w1, #1                    // a espera da saudacao
+    str     w1, [x0]
+    bl      mail_sess_arm
+    ldr     x0, =mail_str_tls_connected
+    bl      mail_set_status
+    mov     w0, #0
+    b       9f
+mail_begin_tcp:
+    cmp     w20, #2
+    b.ne    1f
+    ldr     x0, =mail_tls_pending
+    mov     w1, #1
+    str     w1, [x0]
+1:  ldr     x0, =mail_sess_ip
     ldr     x1, =mail_sess_port
     ldr     w1, [x1]
     bl      tcp_connect
@@ -626,18 +1070,21 @@ mail_sess_begin:
     bl      mail_set_status
     mov     w0, #0
     b       9f
-2:  ldr     x0, =mail_str_no_net
+2:  bl      mail_tls_reset
+    ldr     x0, =mail_str_no_net
     bl      mail_set_status
     mov     w0, #1
     b       9f
-3:  ldr     x0, =mail_str_busy
+3:  bl      mail_tls_reset
+    ldr     x0, =mail_str_busy
     bl      mail_set_status
     mov     w0, #1
 9:  ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
     ret
 
-// mail_start_pop: botao Receber
+// mail_start_pop: botao Receber (POP3 ou IMAP pela porta:
+// 993/143 = IMAP seguro, 995 = POP3 seguro, resto POP3)
 mail_start_pop:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
@@ -645,28 +1092,41 @@ mail_start_pop:
     ldr     w0, [x0]
     cmp     w0, #MAIL_SESS_POP
     b.eq    9f
+    cmp     w0, #MAIL_SESS_IMAP
+    b.eq    9f
     cmp     w0, #MAIL_SESS_SMTP
     b.eq    8f
     cmp     w0, #MAIL_SESS_CHAT
     b.ne    1f
     bl      mail_chat_disconnect      // uma ligacao de cada vez
-1:  mov     w0, #2                    // pop_ip
-    mov     w1, #3                    // pop_port
+1:  mov     w0, #2                    // servidor de entrada
+    mov     w1, #3                    // porta de entrada
     bl      mail_cfg_ip_port
     cbnz    w0, 7f
     mov     w0, #4                    // user
     bl      mail_cfg_field
     ldrb    w0, [x0]
-    cbz    w0, 7f
-    mov     w0, #MAIL_SESS_POP
+    cbz     w0, 6f
+    ldr     x0, =mail_sess_port
+    ldr     w0, [x0]
+    cmp     w0, #993
+    b.eq    5f
+    cmp     w0, #143
+    b.ne    4f
+5:  mov     w0, #MAIL_SESS_IMAP
     bl      mail_sess_begin
     b       9f
-7:  ldr     x0, =mail_str_cfg_bad_pop
+4:  mov     w0, #MAIL_SESS_POP
+    bl      mail_sess_begin
+    b       9f
+6:  ldr     x0, =mail_str_cfg_bad_pop
     bl      mail_set_status
+    b       9f
+7:  ldr     x1, =mail_str_cfg_bad_pop
+    bl      mail_cfg_fail_status
     b       9f
 8:  ldr     x0, =mail_str_busy
     bl      mail_set_status
-    ldr     x30, [sp, #16]
 9:  ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
     ret
@@ -681,6 +1141,8 @@ mail_start_smtp:
     b.eq    9f
     cmp     w0, #MAIL_SESS_POP
     b.eq    8f
+    cmp     w0, #MAIL_SESS_IMAP
+    b.eq    8f
     cmp     w0, #MAIL_SESS_CHAT
     b.ne    1f
     bl      mail_chat_disconnect
@@ -690,7 +1152,7 @@ mail_start_smtp:
     mov     w0, #0                    // smtp_ip
     mov     w1, #1                    // smtp_port
     bl      mail_cfg_ip_port
-    cbnz    w0, 7f
+    cbnz    w0, 5f
     mov     w0, #6                    // from
     bl      mail_cfg_field
     ldrb    w0, [x0]
@@ -704,6 +1166,9 @@ mail_start_smtp:
     b       9f
 6:  ldr     x0, =mail_str_no_to
     bl      mail_set_status
+    b       9f
+5:  ldr     x1, =mail_str_cfg_bad_smtp
+    bl      mail_cfg_fail_status
     b       9f
 7:  ldr     x0, =mail_str_cfg_bad_smtp
     bl      mail_set_status
@@ -726,7 +1191,7 @@ mail_chat_disconnect:
     str     wzr, [x0]
     ldr     x0, =mail_outq_len
     str     wzr, [x0]
-    bl      tcp_close
+    bl      mail_close_conn
     ldr     x0, =mail_str_chat_off
     bl      mail_chat_add_line
     ldr     x0, =mail_str_chat_off
@@ -753,8 +1218,9 @@ mail_start_chat:
     ldr     x0, =mail_str_chat_fail
     bl      mail_chat_add_line
     b       9f
-7:  ldr     x0, =mail_str_cfg_bad_chat
-    bl      mail_set_status
+7:  ldr     x1, =mail_str_cfg_bad_chat
+    bl      mail_cfg_fail_status
+    ldr     x0, =mail_status_buf
     bl      mail_chat_add_line
     b       9f
 8:  ldr     x0, =mail_str_busy_email
@@ -797,8 +1263,10 @@ mail_chat_add_line:
     ret
 
 // ---------- rececao por linhas ----------
-// mail_pump: le do TCP, junta linhas completas e despacha
-// para mail_on_line. Devolve w0=bytes lidos neste tick.
+// mail_pump: le do TCP/TLS, junta linhas completas e
+// despacha para mail_on_line. mail_rx_raw_line = bytes
+// crus da linha (com CR/LF), p/ o literal IMAP contar.
+// Devolve w0=bytes lidos neste tick.
 mail_pump:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
@@ -806,8 +1274,28 @@ mail_pump:
     mov     w21, #0                   // total lido
 1:  ldr     x0, =mail_rx_tmp
     mov     w1, #256
+    ldr     x2, =mail_tls_active
+    ldr     w2, [x2]
+    cbz     w2, mail_pump_tcp
+    bl      tls_recv                  // 0 nenhum, -1 fechado/erro
+    cmp     w0, #0
+    b.gt    mail_pump_got
+    b.eq    9f
+    bl      tls_last_error
+    cbnz    w0, mail_pump_tls_err     // truncado/erro, nao EOF
+    ldr     x0, =tcp_eof              // fecho limpo do TLS
+    mov     w1, #1
+    str     w1, [x0]
+    b       9f
+mail_pump_tls_err:
+    ldr     x0, =mail_tls_io_err
+    mov     w1, #1
+    str     w1, [x0]
+    b       9f
+mail_pump_tcp:
     bl      tcp_recv
     cbz     w0, 9f
+mail_pump_got:
     add     w21, w21, w0
     mov     w19, w0                   // bytes no tmp
     mov     w20, #0                   // i
@@ -816,6 +1304,10 @@ mail_pump:
     ldr     x0, =mail_rx_tmp
     ldrb    w1, [x0, x20]
     add     w20, w20, #1
+    ldr     x0, =mail_rx_raw
+    ldr     w2, [x0]
+    add     w2, w2, #1
+    str     w2, [x0]
     cmp     w1, #'\n'
     b.eq    3f
     cmp     w1, #'\r'
@@ -836,6 +1328,11 @@ mail_pump:
     ldr     x3, =mail_rx_line
     strb    wzr, [x3, x2]
     str     wzr, [x0]
+    ldr     x0, =mail_rx_raw
+    ldr     w2, [x0]
+    ldr     x3, =mail_rx_raw_line
+    str     w2, [x3]
+    str     wzr, [x0]
     str     w19, [sp, #40]
     str     w20, [sp, #44]
     bl      mail_sess_arm             // progresso: novo prazo
@@ -843,7 +1340,14 @@ mail_pump:
     bl      mail_on_line
     ldr     w19, [sp, #40]
     ldr     w20, [sp, #44]
-    // sessao pode ter terminado a meio do tmp: parar
+    // STARTTLS a meio do tmp: o resto seria texto simples
+    // ja lido do TCP; nao e dados TLS, parar aqui
+    ldr     x0, =mail_tls_upgraded
+    ldr     w1, [x0]
+    cbz     w1, 4f
+    str     wzr, [x0]
+    b       9f
+4:  // sessao pode ter terminado a meio do tmp: parar
     ldr     x0, =mail_sess
     ldr     w0, [x0]
     cbz     w0, 9f
@@ -869,12 +1373,14 @@ mail_on_line:
     b.ne    2f
     bl      mail_smtp_line
     b       9f
-2:
-    cmp     w0, #MAIL_SESS_CHAT
+2:  cmp     w0, #MAIL_SESS_IMAP
+    b.ne    3f
+    bl      mail_imap_line
+    b       9f
+3:  cmp     w0, #MAIL_SESS_CHAT
     b.ne    9f
     mov     x0, x19
     bl      mail_chat_add_line
-    ldr     x30, [sp, #16]
 9:  ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
     ret
@@ -1073,7 +1579,7 @@ mail_pop_send_quit:
 mail_pop_done:
     ldr     x0, =mail_sess
     str     wzr, [x0]
-    bl      tcp_close
+    bl      mail_close_conn
     ldr     x0, =mail_str_received
     ldr     x1, =mail_pop_received
     ldr     w1, [x1]
@@ -1088,7 +1594,7 @@ mail_pop_err_reply:
     // acrescentar linha a seguir ao prefixo se couber
     ldr     x0, =mail_sess
     str     wzr, [x0]
-    bl      tcp_abort
+    bl      mail_abort_conn
     b       mail_pop_ret
 mail_pop_set_step:
     ldr     x1, =mail_sess_step
@@ -1099,15 +1605,418 @@ mail_pop_ret:
     ldp     x19, x20, [sp], #48
     ret
 
+// ---------- IMAP (993 seguro / 143 STARTTLS) ----------
+// passos: 1 saudacao 2 STARTTLS(a001) 3 LOGIN(a002)
+//   4 SELECT INBOX(a003) 5 FETCH(a005, literal) 7 LOGOUT
+// Recebe as ultimas 10 mensagens (BODY.PEEK[], sem marcar
+// como lidas) para a Entrada, como o POP3. A senha so vai
+// depois do TLS (993) ou do upgrade (143).
+mail_q_quoted_field:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    bl      mail_cfg_field
+    mov     x19, x0
+    mov     w0, #'"'
+    bl      mail_q_char
+    mov     w20, #0
+1:  ldrb    w0, [x19, x20]
+    cbz     w0, 3f
+    add     w20, w20, #1
+    cmp     w0, #0x20
+    b.lt    1b                        // controlos nao entram
+    cmp     w0, #'"'
+    b.eq    2f
+    cmp     w0, #'\\'
+    b.ne    4f
+2:  str     w0, [sp, #24]
+    mov     w0, #'\\'
+    bl      mail_q_char
+    ldr     w0, [sp, #24]
+4:  bl      mail_q_char
+    b       1b
+3:  mov     w0, #'"'
+    bl      mail_q_char
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+mail_imap_send_login:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x0, =mail_str_imap_login
+    bl      mail_q_str
+    mov     w0, #4                    // user
+    bl      mail_q_quoted_field
+    mov     w0, #' '
+    bl      mail_q_char
+    mov     w0, #5                    // pass
+    bl      mail_q_quoted_field
+    ldr     x0, =mail_str_crlf
+    bl      mail_q_str
+    ldp     x19, x30, [sp], #16
+    ret
+
+// mail_imap_next_fetch: FETCH da proxima ou LOGOUT;
+// poe o passo (5 ou 7)
+mail_imap_next_fetch:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x0, =mail_pop_index
+    ldr     w0, [x0]
+    ldr     x1, =mail_pop_total
+    ldr     w1, [x1]
+    cmp     w0, w1
+    b.gt    mail_imap_send_logout
+    ldr     x0, =mail_imap_literal
+    str     wzr, [x0]
+    ldr     x0, =mail_imap_have
+    str     wzr, [x0]
+    ldr     x0, =mail_pop_body_len
+    str     wzr, [x0]
+    ldr     x0, =mail_str_imap_fetch
+    bl      mail_q_str
+    ldr     x0, =mail_pop_index
+    ldr     w0, [x0]
+    bl      mail_q_dec
+    ldr     x0, =mail_str_imap_fetch2
+    bl      mail_q_str
+    ldr     x0, =mail_str_receiving
+    ldr     x1, =mail_pop_index
+    ldr     w1, [x1]
+    bl      mail_set_status_num
+    mov     w0, #5
+    b       mail_imap_set_step_out
+mail_imap_send_logout:
+    ldr     x0, =mail_str_imap_logout
+    bl      mail_q_str
+    mov     w0, #7
+mail_imap_set_step_out:
+    ldr     x1, =mail_sess_step
+    str     w0, [x1]
+    ldp     x19, x30, [sp], #16
+    ret
+
+mail_imap_line:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    ldr     x19, =mail_rx_line
+    ldr     x0, =mail_imap_literal
+    ldr     w0, [x0]
+    cbnz    w0, mail_imap_body_line
+    ldr     x0, =mail_sess_step
+    ldr     w20, [x0]
+    cmp     w20, #1
+    b.eq    mail_imap_greeting
+    cmp     w20, #2
+    b.eq    mail_imap_starttls
+    cmp     w20, #3
+    b.eq    mail_imap_login
+    cmp     w20, #4
+    b.eq    mail_imap_select
+    cmp     w20, #5
+    b.eq    mail_imap_fetch
+    cmp     w20, #7
+    b.eq    mail_imap_logout
+    b       mail_imap_ret
+
+mail_imap_greeting:
+    mov     x0, x19
+    ldr     x1, =mail_str_imap_bye
+    mov     w2, #5
+    bl      mail_prefix_ci
+    cbnz    w0, mail_imap_err
+    mov     x0, x19
+    ldr     x1, =mail_str_imap_ok
+    mov     w2, #4
+    bl      mail_prefix_ci
+    cbnz    w0, 1f
+    mov     x0, x19
+    ldr     x1, =mail_str_imap_preauth
+    mov     w2, #9
+    bl      mail_prefix_ci
+    cbz     w0, mail_imap_ret         // outra linha: esperar
+1:  ldr     x0, =mail_tls_pending
+    ldr     w0, [x0]
+    cbz     w0, mail_imap_do_login
+    ldr     x0, =mail_str_imap_starttls
+    bl      mail_q_str
+    mov     w0, #2
+    b       mail_imap_set_step
+mail_imap_do_login:
+    bl      mail_imap_send_login
+    mov     w0, #3
+    b       mail_imap_set_step
+mail_imap_starttls:
+    mov     x0, x19
+    ldr     x1, =mail_str_imap_a001_ok
+    mov     w2, #7
+    bl      mail_prefix_ci
+    cbz     w0, 1f
+    bl      mail_q_flush
+    bl      mail_tls_upgrade_now
+    cbz     w0, mail_imap_do_login
+    ldr     x0, =mail_status_buf
+    bl      mail_sess_fail_keep_status
+    b       mail_imap_ret
+1:  mov     x0, x19
+    ldr     x1, =mail_str_imap_a001_no
+    mov     w2, #7
+    bl      mail_prefix_ci
+    cbnz    w0, mail_imap_starttls_refused
+    mov     x0, x19
+    ldr     x1, =mail_str_imap_a001_bad
+    mov     w2, #8
+    bl      mail_prefix_ci
+    cbnz    w0, mail_imap_starttls_refused
+    b       mail_imap_ret              // nao etiquetada: esperar
+mail_imap_starttls_refused:
+    ldr     x0, =mail_str_starttls_refused
+    bl      mail_sess_fail             // senha nunca enviada
+    b       mail_imap_ret
+mail_imap_login:
+    mov     x0, x19
+    ldr     x1, =mail_str_imap_a002_ok
+    mov     w2, #7
+    bl      mail_prefix_ci
+    cbz     w0, 1f
+    ldr     x0, =mail_pop_total
+    str     wzr, [x0]
+    ldr     x0, =mail_pop_received
+    str     wzr, [x0]
+    ldr     x0, =mail_str_imap_select
+    bl      mail_q_str
+    mov     w0, #4
+    b       mail_imap_set_step
+1:  mov     x0, x19
+    ldr     x1, =mail_str_imap_a002_no
+    mov     w2, #7
+    bl      mail_prefix_ci
+    cbnz    w0, mail_imap_auth_err
+    mov     x0, x19
+    ldr     x1, =mail_str_imap_a002_bad
+    mov     w2, #8
+    bl      mail_prefix_ci
+    cbnz    w0, mail_imap_auth_err
+    b       mail_imap_ret
+mail_imap_auth_err:
+    ldr     x0, =mail_str_auth_fail
+    bl      mail_sess_fail
+    b       mail_imap_ret
+mail_imap_select:
+    mov     x0, x19
+    ldr     x1, =mail_str_imap_a003_ok
+    mov     w2, #7
+    bl      mail_prefix_ci
+    cbz     w0, 1f
+    ldr     x0, =mail_pop_total
+    ldr     w0, [x0]
+    cbz     w0, mail_imap_send_logout_in
+    cmp     w0, #10
+    b.le    2f
+    sub     w0, w0, #9                // ultimas 10
+    b       3f
+2:  mov     w0, #1
+3:  ldr     x1, =mail_pop_index
+    str     w0, [x1]
+    bl      mail_imap_next_fetch
+    b       mail_imap_ret
+mail_imap_send_logout_in:
+    bl      mail_imap_send_logout
+    b       mail_imap_ret
+1:  mov     x0, x19
+    ldr     x1, =mail_str_imap_a003_no
+    mov     w2, #7
+    bl      mail_prefix_ci
+    cbnz    w0, mail_imap_err
+    mov     x0, x19
+    ldr     x1, =mail_str_imap_a003_bad
+    mov     w2, #8
+    bl      mail_prefix_ci
+    cbnz    w0, mail_imap_err
+    // "* N EXISTS"
+    mov     x0, x19
+    ldr     x1, =mail_str_imap_exists
+    bl      mail_contains_ci
+    cbz     w0, mail_imap_ret
+    ldrb    w0, [x19]
+    cmp     w0, #'*'
+    b.ne    mail_imap_ret
+    add     x0, x19, #2
+    bl      net_parse_dec
+    cbz     w2, mail_imap_ret
+    ldr     x1, =mail_pop_total
+    str     w0, [x1]
+    b       mail_imap_ret
+mail_imap_fetch:
+    mov     x0, x19
+    ldr     x1, =mail_str_imap_a005_ok
+    mov     w2, #7
+    bl      mail_prefix_ci
+    cbz     w0, 1f
+    ldr     x0, =mail_imap_have
+    ldr     w0, [x0]
+    cbz     w0, 2f
+    mov     w0, #MAIL_FOLDER_INBOX
+    ldr     x1, =mail_raw_buf
+    ldr     x2, =mail_pop_body_len
+    ldr     w2, [x2]
+    bl      mail_db_add_raw
+    cmp     w0, #0
+    b.lt    2f
+    ldr     x0, =mail_pop_received
+    ldr     w1, [x0]
+    add     w1, w1, #1
+    str     w1, [x0]
+2:  ldr     x0, =mail_pop_index
+    ldr     w1, [x0]
+    add     w1, w1, #1
+    str     w1, [x0]
+    ldr     x0, =mail_dirty
+    mov     w1, #1
+    str     w1, [x0]
+    bl      mail_imap_next_fetch
+    b       mail_imap_ret
+1:  mov     x0, x19
+    ldr     x1, =mail_str_imap_a005_no
+    mov     w2, #7
+    bl      mail_prefix_ci
+    cbnz    w0, mail_imap_err
+    mov     x0, x19
+    ldr     x1, =mail_str_imap_a005_bad
+    mov     w2, #8
+    bl      mail_prefix_ci
+    cbnz    w0, mail_imap_err
+    // literal "{n}" no fim da linha FETCH
+    mov     w21, #0                   // posicao do '{'
+2:  ldrb    w0, [x19, x21]
+    cbz     w0, mail_imap_ret         // sem literal: ignorar
+    cmp     w0, #'{'
+    b.eq    3f
+    add     w21, w21, #1
+    b       2b
+3:  add     x0, x19, x21
+    add     x0, x0, #1
+    bl      net_parse_dec             // x1 = apos os digitos
+    cbz     w2, mail_imap_ret
+    ldrb    w1, [x1]                  // confirmar '}'
+    cmp     w1, #'}'
+    b.ne    mail_imap_ret
+    ldr     x1, =mail_imap_literal
+    str     w0, [x1]
+    ldr     x1, =mail_pop_body_len
+    str     wzr, [x1]
+    cbnz    w0, mail_imap_ret
+    ldr     x1, =mail_imap_have       // mensagem vazia
+    mov     w0, #1
+    str     w0, [x1]
+    b       mail_imap_ret
+mail_imap_body_line:
+    // contar bytes crus (com CRLF) contra o literal
+    mov     x0, x19
+    bl      mail_strlen
+    mov     w21, w0                   // conteudo visivel
+    ldr     x0, =mail_rx_raw_line
+    ldr     w22, [x0]                 // bytes crus da linha
+    ldr     x0, =mail_imap_literal
+    ldr     w0, [x0]                  // faltam
+    cmp     w22, w0
+    b.lt    1f
+    // literal termina nesta linha
+    cmp     w0, w21
+    b.gt    2f
+    mov     w21, w0                   // so os bytes do literal
+    str     wzr, [sp, #40]            // sem CRLF extra
+    b       3f
+2:  mov     w1, #1
+    str     w1, [sp, #40]             // CRLF faz parte
+3:  ldr     x0, =mail_imap_literal
+    str     wzr, [x0]
+    ldr     x0, =mail_imap_have
+    mov     w1, #1
+    str     w1, [x0]
+    b       4f
+1:  sub     w0, w0, w22
+    ldr     x1, =mail_imap_literal
+    str     w0, [x1]
+    mov     w1, #1
+    str     w1, [sp, #40]
+4:  // acumular em mail_raw_buf (teto MAIL_RAW_MAX)
+    ldr     x0, =mail_pop_body_len
+    ldr     w22, [x0]
+    mov     w0, #MAIL_RAW_MAX
+    sub     w0, w0, w22
+    sub     w0, w0, #2
+    cmp     w21, w0
+    b.le    5f
+    mov     w21, w0
+5:  cmp     w21, #0
+    b.lt    mail_imap_ret
+    ldr     x0, =mail_raw_buf
+    add     x0, x0, w22, uxtw
+    mov     x1, x19
+    mov     w2, w21
+    bl      mail_memcpy
+    add     w22, w22, w21
+    ldr     w0, [sp, #40]
+    cbz     w0, 6f
+    ldr     x0, =mail_raw_buf
+    mov     w1, #13
+    strb    w1, [x0, x22]
+    add     w22, w22, #1
+    mov     w1, #10
+    strb    w1, [x0, x22]
+    add     w22, w22, #1
+6:  ldr     x0, =mail_pop_body_len
+    str     w22, [x0]
+    b       mail_imap_ret
+mail_imap_logout:
+    mov     x0, x19
+    ldr     x1, =mail_str_imap_a006_ok
+    mov     w2, #7
+    bl      mail_prefix_ci
+    cbnz    w0, mail_imap_done
+    mov     x0, x19
+    ldr     x1, =mail_str_imap_bye
+    mov     w2, #5
+    bl      mail_prefix_ci
+    cbz     w0, mail_imap_ret
+mail_imap_done:
+    ldr     x0, =mail_sess
+    str     wzr, [x0]
+    bl      mail_close_conn
+    ldr     x0, =mail_str_received
+    ldr     x1, =mail_pop_received
+    ldr     w1, [x1]
+    bl      mail_set_status_num
+    ldr     x0, =mail_sel
+    str     wzr, [x0]
+    b       mail_imap_ret
+mail_imap_err:
+    ldr     x0, =mail_str_imap_err
+    bl      mail_sess_fail
+    b       mail_imap_ret
+mail_imap_set_step:
+    ldr     x1, =mail_sess_step
+    str     w0, [x1]
+mail_imap_ret:
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
 // ---------- SMTP ----------
-// passos: 1 saudacao(220) 2 HELO(250) 3 MAIL(250)
-//         4 RCPT(250) 5 DATA(354) 6 corpo(250) 7 QUIT
+// passos: 1 saudacao(220) 2 EHLO/HELO(250) 3 MAIL(250)
+//   4 RCPT(250) 5 DATA(354) 6 corpo(250) 7 QUIT
+//   8 STARTTLS(220->upgrade->EHLO) 9 AUTH LOGIN(334 user)
+//   10 AUTH LOGIN(334 senha) 11 AUTH(235)
+// Texto simples (porta local): HELO, sem AUTH, como antes.
+// TLS/STARTTLS: EHLO, capacidades lidas das linhas 250-,
+// AUTH LOGIN/PLAIN so com TLS ativo e usuario+senha.
 mail_smtp_line:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     ldr     x19, =mail_rx_line
-    // codigo de 3 digitos; "250-" = continuacao, esperar
+    // codigo de 3 digitos; "250-" = continuacao
     mov     w20, #0                   // codigo (3 digitos)
     mov     w1, #0
 1:  cmp     w1, #3
@@ -1123,11 +2032,17 @@ mail_smtp_line:
     add     w20, w20, w2
     add     w1, w1, #1
     b       1b
-2:  ldrb    w1, [x19, #3]
-    cmp     w1, #'-'
-    b.eq    mail_smtp_ret                  // multiline: vem mais
+2:  // capacidades EHLO em qualquer linha 250 (passo 2)
     ldr     x0, =mail_sess_step
     ldr     w21, [x0]
+    cmp     w21, #2
+    b.ne    3f
+    cmp     w20, #250
+    b.ne    3f
+    bl      mail_smtp_scan_caps
+3:  ldrb    w1, [x19, #3]
+    cmp     w1, #'-'
+    b.eq    mail_smtp_ret                  // multiline: vem mais
     cmp     w21, #1
     b.eq    mail_smtp_greeting
     cmp     w21, #2
@@ -1142,17 +2057,212 @@ mail_smtp_line:
     b.eq    mail_smtp_body_ok
     cmp     w21, #7
     b.eq    mail_smtp_done
+    cmp     w21, #8
+    b.eq    mail_smtp_starttls_ok
+    cmp     w21, #9
+    b.eq    mail_smtp_auth_user
+    cmp     w21, #10
+    b.eq    mail_smtp_auth_pass
+    cmp     w21, #11
+    b.eq    mail_smtp_auth_ok
     b       mail_smtp_ret
+
+// mail_smtp_scan_caps: linha em x19; regista STARTTLS e
+// AUTH LOGIN/PLAIN anunciados pelo servidor
+mail_smtp_scan_caps:
+    stp     x19, x30, [sp, #-16]!
+    mov     x0, x19
+    ldr     x1, =mail_str_cap_starttls
+    bl      mail_contains_ci
+    cbz     w0, 1f
+    ldr     x0, =mail_smtp_cap_starttls
+    mov     w1, #1
+    str     w1, [x0]
+1:  mov     x0, x19
+    ldr     x1, =mail_str_cap_auth
+    bl      mail_contains_ci
+    cbz     w0, 9f
+    mov     x0, x19
+    ldr     x1, =mail_str_cap_login
+    bl      mail_contains_ci
+    cbz     w0, 2f
+    ldr     x0, =mail_smtp_cap_auth
+    ldr     w1, [x0]
+    orr     w1, w1, #1                // bit0 LOGIN
+    str     w1, [x0]
+2:  mov     x0, x19
+    ldr     x1, =mail_str_cap_plain
+    bl      mail_contains_ci
+    cbz     w0, 9f
+    ldr     x0, =mail_smtp_cap_auth
+    ldr     w1, [x0]
+    orr     w1, w1, #2                // bit1 PLAIN
+    str     w1, [x0]
+9:  ldp     x19, x30, [sp], #16
+    ret
+
+// mail_smtp_send_ehlo: EHLO se seguro/pendente, senao HELO;
+// limpa capacidades. Passo fica 2 (chamador poe).
+mail_smtp_send_ehlo:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x0, =mail_smtp_cap_starttls
+    str     wzr, [x0]
+    ldr     x0, =mail_smtp_cap_auth
+    str     wzr, [x0]
+    ldr     x0, =mail_tls_active
+    ldr     w0, [x0]
+    cbnz    w0, 1f
+    ldr     x0, =mail_tls_pending
+    ldr     w0, [x0]
+    cbz     w0, 2f
+1:  ldr     x0, =mail_str_smtp_ehlo
+    b       3f
+2:  ldr     x0, =mail_str_smtp_helo
+3:  bl      mail_q_str
+    ldp     x19, x30, [sp], #16
+    ret
+
 mail_smtp_greeting:
     cmp     w20, #220
     b.ne    mail_smtp_err_reply
-    ldr     x0, =mail_str_smtp_helo
-    bl      mail_q_str
+    bl      mail_smtp_send_ehlo
     mov     w0, #2
     b       mail_smtp_set_step
 mail_smtp_helo_ok:
     cmp     w20, #250
     b.ne    mail_smtp_err_reply
+    // STARTTLS pendente: obrigatorio antes de tudo o resto
+    ldr     x0, =mail_tls_pending
+    ldr     w0, [x0]
+    cbz     w0, mail_smtp_maybe_auth
+    ldr     x0, =mail_smtp_cap_starttls
+    ldr     w0, [x0]
+    cbnz    w0, 1f
+    ldr     x0, =mail_str_starttls_missing
+    bl      mail_sess_fail             // nunca em texto simples
+    b       mail_smtp_ret
+1:  ldr     x0, =mail_str_smtp_starttls
+    bl      mail_q_str
+    mov     w0, #8
+    b       mail_smtp_set_step
+mail_smtp_starttls_ok:
+    cmp     w20, #220
+    b.ne    mail_smtp_err_reply
+    // escoar o comando STARTTLS antes do handshake
+    bl      mail_q_flush
+    bl      mail_tls_upgrade_now
+    cbz     w0, 1f
+    // estado ja posto (certificado/TLS): terminar sessao
+    ldr     x0, =mail_status_buf
+    bl      mail_sess_fail_keep_status
+    b       mail_smtp_ret
+1:  bl      mail_smtp_send_ehlo       // EHLO outra vez, ja seguro
+    mov     w0, #2
+    b       mail_smtp_set_step
+mail_smtp_maybe_auth:
+    ldr     x0, =mail_tls_active
+    ldr     w0, [x0]
+    cbz     w0, mail_smtp_send_mail   // local simples: como antes
+    mov     w0, #4                    // user
+    bl      mail_cfg_field
+    ldrb    w0, [x0]
+    cbz     w0, mail_smtp_send_mail
+    mov     w0, #5                    // pass
+    bl      mail_cfg_field
+    ldrb    w0, [x0]
+    cbz     w0, mail_smtp_send_mail
+    ldr     x0, =mail_smtp_cap_auth
+    ldr     w0, [x0]
+    tbz     w0, #0, 1f                // LOGIN?
+    ldr     x0, =mail_str_smtp_auth_login
+    bl      mail_q_str
+    mov     w0, #9
+    b       mail_smtp_set_step
+1:  tbz     w0, #1, 2f                // PLAIN?
+    bl      mail_smtp_send_auth_plain
+    mov     w0, #11
+    b       mail_smtp_set_step
+2:  ldr     x0, =mail_str_auth_missing
+    bl      mail_sess_fail             // nao enviar a senha
+    b       mail_smtp_ret
+mail_smtp_auth_user:
+    cmp     w20, #334
+    b.ne    mail_smtp_auth_err
+    mov     w0, #4
+    bl      mail_cfg_field
+    mov     x19, x0
+    bl      mail_strlen
+    mov     w1, w0
+    mov     x0, x19
+    bl      mail_q_b64
+    ldr     x0, =mail_str_crlf
+    bl      mail_q_str
+    mov     w0, #10
+    b       mail_smtp_set_step
+mail_smtp_auth_pass:
+    cmp     w20, #334
+    b.ne    mail_smtp_auth_err
+    mov     w0, #5
+    bl      mail_cfg_field
+    mov     x19, x0
+    bl      mail_strlen
+    mov     w1, w0
+    mov     x0, x19
+    bl      mail_q_b64
+    ldr     x0, =mail_str_crlf
+    bl      mail_q_str
+    mov     w0, #11
+    b       mail_smtp_set_step
+mail_smtp_auth_ok:
+    cmp     w20, #235
+    b.ne    mail_smtp_auth_err
+    b       mail_smtp_send_mail
+mail_smtp_auth_err:
+    ldr     x0, =mail_str_auth_fail
+    bl      mail_sess_fail
+    b       mail_smtp_ret
+// AUTH PLAIN base64("\0usuario\0senha") numa linha
+mail_smtp_send_auth_plain:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    ldr     x19, =mail_auth_plain_buf
+    strb    wzr, [x19]
+    mov     w20, #1
+    mov     w0, #4
+    bl      mail_cfg_field
+    mov     x21, x0
+1:  ldrb    w1, [x21], #1
+    cbz     w1, 2f
+    strb    w1, [x19, x20]
+    add     w20, w20, #1
+    b       1b
+2:  strb    wzr, [x19, x20]
+    add     w20, w20, #1
+    mov     w0, #5
+    bl      mail_cfg_field
+    mov     x21, x0
+3:  ldrb    w1, [x21], #1
+    cbz     w1, 4f
+    strb    w1, [x19, x20]
+    add     w20, w20, #1
+    b       3b
+4:  ldr     x0, =mail_str_smtp_auth_plain
+    bl      mail_q_str
+    mov     x0, x19
+    mov     w1, w20
+    bl      mail_q_b64
+    ldr     x0, =mail_str_crlf
+    bl      mail_q_str
+    mov     x0, x19
+    mov     w1, #0
+    mov     w2, #192
+    bl      mail_memset                // apagar a senha em claro
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+mail_smtp_send_mail:
     ldr     x0, =mail_str_smtp_mailfrom
     bl      mail_q_str
     mov     w0, #6                    // from
@@ -1224,7 +2334,7 @@ mail_smtp_body_ok:
 mail_smtp_done:
     ldr     x0, =mail_sess
     str     wzr, [x0]
-    bl      tcp_close
+    bl      mail_close_conn
     ldr     x0, =mail_str_sent
     bl      mail_set_status
     ldr     x0, =mail_mode
@@ -1236,7 +2346,7 @@ mail_smtp_err_reply:
     bl      mail_set_status_num
     ldr     x0, =mail_sess
     str     wzr, [x0]
-    bl      tcp_abort
+    bl      mail_abort_conn
     b       mail_smtp_ret
 mail_smtp_bad_reply:
     ldr     x0, =mail_str_smtp_bad
@@ -1369,10 +2479,17 @@ mail_tick_active:
     bl      mail_pump
     bl      mail_smtp_stream_refill
     bl      mail_q_flush               // respostas do pump saem ja
-    // par fechou e ja nao ha dados?
     ldr     x0, =mail_sess
     ldr     w19, [x0]
     cbz     w19, mail_tick_done
+    ldr     x0, =mail_tls_io_err
+    ldr     w0, [x0]
+    cbz     w0, mail_tick_eof_check
+    ldr     x0, =mail_str_tls_interrupted
+    bl      mail_sess_fail             // erro TLS a meio: claro
+    b       mail_tick_done
+mail_tick_eof_check:
+    // par fechou e ja nao ha dados?
     ldr     x0, =tcp_eof
     ldr     w0, [x0]
     cbz     w0, mail_tick_deadline
@@ -1388,9 +2505,12 @@ mail_tick_active:
     b       mail_tick_done
 2:  ldr     x0, =mail_sess
     str     wzr, [x0]
-    bl      tcp_close
+    bl      mail_close_conn
     cmp     w19, #MAIL_SESS_POP
+    b.eq    4f
+    cmp     w19, #MAIL_SESS_IMAP
     b.ne    3f
+4:
     ldr     x0, =mail_str_received
     ldr     x1, =mail_pop_received
     ldr     w1, [x1]
@@ -2066,6 +3186,22 @@ mail_cfg_draw_note:
     mov     w0, w19
     add     w1, w20, #4
     ldr     x2, =mail_str_cfg_note
+    ldr     w3, =MAIL_COL_MUTED
+    ldr     x4, =mail_cw
+    ldr     w4, [x4]
+    lsr     w4, w4, #3
+    bl      mail_text_trunc
+    mov     w0, w19
+    add     w1, w20, #26
+    ldr     x2, =mail_str_cfg_note2
+    ldr     w3, =MAIL_COL_MUTED
+    ldr     x4, =mail_cw
+    ldr     w4, [x4]
+    lsr     w4, w4, #3
+    bl      mail_text_trunc
+    mov     w0, w19
+    add     w1, w20, #48
+    ldr     x2, =mail_str_cfg_note3
     ldr     w3, =MAIL_COL_ERR
     ldr     x4, =mail_cw
     ldr     w4, [x4]
@@ -2832,14 +3968,14 @@ mail_cfg_labels:
     .quad mail_lbl_user, mail_lbl_pass
     .quad mail_lbl_from, mail_lbl_chat_ip
     .quad mail_lbl_chat_port, mail_lbl_nick
-mail_lbl_smtp_ip:   .asciz "SMTP IP"
+mail_lbl_smtp_ip:   .asciz "SMTP servidor"
 mail_lbl_smtp_port: .asciz "SMTP porta"
-mail_lbl_pop_ip:    .asciz "POP3 IP"
-mail_lbl_pop_port:  .asciz "POP3 porta"
-mail_lbl_user:      .asciz "Utilizador"
+mail_lbl_pop_ip:    .asciz "Receber servidor"
+mail_lbl_pop_port:  .asciz "Receber porta"
+mail_lbl_user:      .asciz "Usu\341rio"
 mail_lbl_pass:      .asciz "Senha"
-mail_lbl_from:      .asciz "De (from)"
-mail_lbl_chat_ip:   .asciz "Chat IP"
+mail_lbl_from:      .asciz "De"
+mail_lbl_chat_ip:   .asciz "Chat servidor"
 mail_lbl_chat_port: .asciz "Chat porta"
 mail_lbl_nick:      .asciz "Nick"
 mail_str_cfgname:   .asciz "mail.cfg"
@@ -2850,14 +3986,63 @@ mail_str_pios:      .asciz "pios"
 mail_str_cursor:    .asciz "_"
 mail_str_crlf:      .asciz "\r\n"
 mail_str_crlf2:     .asciz "\r\n\r\n"
-mail_str_cfg_loaded:.asciz "Configuracao carregada de mail.cfg."
-mail_str_cfg_none:  .asciz "Sem mail.cfg: preenche Config e Salvar."
-mail_str_cfg_saved: .asciz "mail.cfg guardado no PiOSFS."
-mail_str_cfg_save_err:.asciz "Erro ao salvar mail.cfg (SD/PiOSFS?)."
-mail_str_cfg_note:  .asciz "Sem TLS: so servidor local. Senha em texto simples no cartao!"
-mail_str_cfg_bad_pop:.asciz "Config POP3 incompleta (IP/usuario) - ve Config."
-mail_str_cfg_bad_smtp:.asciz "Config SMTP incompleta (IP/de) - ve Config."
-mail_str_cfg_bad_chat:.asciz "Config chat incompleta (IP) - ve Config."
+mail_str_cfg_loaded:.asciz "Configura\347\343o carregada."
+mail_str_cfg_none:  .asciz "Sem configura\347\343o guardada: preencha Config e toque em Salvar."
+mail_str_cfg_saved: .asciz "Configura\347\343o guardada."
+mail_str_cfg_save_err:.asciz "N\343o foi poss\355vel guardar a configura\347\343o (cart\343o SD?)."
+mail_str_cfg_note:  .asciz "Portas seguras: enviar 465 ou 587; receber 993, 143 ou 995."
+mail_str_cfg_note2: .asciz "Servidor pode ser nome (ex.: imap.exemplo.com) ou IP."
+mail_str_cfg_note3: .asciz "A senha fica guardada no cart\343o. Alguns provedores pedem senha de aplicativo."
+mail_str_cfg_bad_pop:.asciz "Configura\347\343o de recebimento incompleta (servidor/usu\341rio)."
+mail_str_cfg_bad_smtp:.asciz "Configura\347\343o de envio incompleta (servidor/de)."
+mail_str_cfg_bad_chat:.asciz "Configura\347\343o do chat incompleta (servidor)."
+mail_str_dns_fail:  .asciz "N\343o foi poss\355vel encontrar o servidor (nome/DNS)."
+mail_str_tls_connecting:.asciz "Conectando de forma segura..."
+mail_str_empty:        .asciz ""
+mail_str_tls_connected:.asciz "Conex\343o segura estabelecida."
+mail_str_tls_fail:  .asciz "Falha na conex\343o segura. Nada foi enviado."
+mail_str_tls_interrupted:.asciz "A conex\343o segura foi interrompida."
+mail_str_cert_validade:.asciz "Certificado expirado ou ainda n\343o v\341lido (verifique data/hora)."
+mail_str_cert_nome: .asciz "O certificado n\343o corresponde a este servidor."
+mail_str_cert_confianca:.asciz "Certificado n\343o confi\341vel. Conex\343o recusada."
+mail_str_starttls_missing:.asciz "O servidor n\343o oferece conex\343o segura. Nada foi enviado."
+mail_str_starttls_refused:.asciz "O servidor recusou a conex\343o segura. Nada foi enviado."
+mail_str_auth_missing:.asciz "O servidor n\343o oferece login compat\355vel. Senha n\343o enviada."
+mail_str_clock_fail:.asciz "Data/hora por acertar: sem isso n\343o d\341 para verificar o certificado."
+mail_str_cfg_bad_host:.asciz "Nome do servidor inv\341lido. Veja Config."
+mail_str_auth_fail: .asciz "Login recusado (usu\341rio/senha de aplicativo?)."
+mail_str_imap_err:  .asciz "O servidor de e-mail recusou o pedido."
+mail_str_cap_starttls:.asciz "STARTTLS"
+mail_str_cap_auth:  .asciz "AUTH"
+mail_str_cap_login: .asciz "LOGIN"
+mail_str_cap_plain: .asciz "PLAIN"
+mail_str_smtp_ehlo: .asciz "EHLO pios.local\r\n"
+mail_str_smtp_starttls:.asciz "STARTTLS\r\n"
+mail_str_smtp_auth_login:.asciz "AUTH LOGIN\r\n"
+mail_str_smtp_auth_plain:.asciz "AUTH PLAIN "
+mail_str_imap_bye:  .asciz "* BYE"
+mail_str_imap_ok:   .asciz "* OK"
+mail_str_imap_preauth:.asciz "* PREAUTH"
+mail_str_imap_starttls:.asciz "a001 STARTTLS\r\n"
+mail_str_imap_login:.asciz "a002 LOGIN "
+mail_str_imap_select:.asciz "a003 SELECT INBOX\r\n"
+mail_str_imap_fetch:.asciz "a005 FETCH "
+mail_str_imap_fetch2:.asciz " (BODY.PEEK[])\r\n"
+mail_str_imap_logout:.asciz "a006 LOGOUT\r\n"
+mail_str_imap_exists:.asciz " EXISTS"
+mail_str_imap_a001_ok:.asciz "a001 OK"
+mail_str_imap_a001_no:.asciz "a001 NO"
+mail_str_imap_a001_bad:.asciz "a001 BAD"
+mail_str_imap_a002_ok:.asciz "a002 OK"
+mail_str_imap_a002_no:.asciz "a002 NO"
+mail_str_imap_a002_bad:.asciz "a002 BAD"
+mail_str_imap_a003_ok:.asciz "a003 OK"
+mail_str_imap_a003_no:.asciz "a003 NO"
+mail_str_imap_a003_bad:.asciz "a003 BAD"
+mail_str_imap_a005_ok:.asciz "a005 OK"
+mail_str_imap_a005_no:.asciz "a005 NO"
+mail_str_imap_a005_bad:.asciz "a005 BAD"
+mail_str_imap_a006_ok:.asciz "a006 OK"
 mail_str_no_net:    .asciz "Sem rede/IP: corre 'net' na shell primeiro."
 mail_str_busy:      .asciz "Ja ha uma sessao de email ativa."
 mail_str_busy_email:.asciz "Email ocupado: espera que termine."
@@ -2877,7 +4062,7 @@ mail_str_pop_pass:  .asciz "PASS "
 mail_str_pop_stat:  .asciz "STAT\r\n"
 mail_str_pop_retr:  .asciz "RETR "
 mail_str_pop_quit:  .asciz "QUIT\r\n"
-mail_str_pop_err:   .asciz "POP3: servidor recusou (user/senha?)."
+mail_str_pop_err:   .asciz "Servidor recusou (usu\341rio/senha?)."
 mail_str_hdr_subject:.asciz "Subject:"
 mail_str_hdr_from:  .asciz "From:"
 mail_str_hdr_from_sp:.asciz "From: "
@@ -2890,8 +4075,8 @@ mail_str_smtp_gt_crlf:.asciz ">\r\n"
 mail_str_smtp_data: .asciz "DATA\r\n"
 mail_str_smtp_end:  .asciz "\r\n.\r\n"
 mail_str_smtp_quit: .asciz "QUIT\r\n"
-mail_str_smtp_err:  .asciz "SMTP: erro do servidor, codigo "
-mail_str_smtp_bad:  .asciz "SMTP: resposta nao reconhecida."
+mail_str_smtp_err:  .asciz "Erro do servidor de envio, c\363digo "
+mail_str_smtp_bad:  .asciz "Resposta do servidor de envio n\343o reconhecida."
 mail_str_chat_nick: .asciz "NICK "
 mail_str_chat_on:   .asciz "* ligado ao chat"
 mail_str_chat_off:  .asciz "* desligado"
@@ -2907,8 +4092,8 @@ mail_str_btn_save:  .asciz "Salvar"
 mail_str_btn_load:  .asciz "Carregar"
 mail_str_btn_connect:.asciz "Ligar"
 mail_str_btn_disconnect:.asciz "Desligar"
-mail_str_no_msgs:   .asciz "Sem mensagens. Prime Receber (POP3)."
-mail_str_no_msgs2:  .asciz "Servidor local sem TLS: ve Config."
+mail_str_no_msgs:   .asciz "Sem mensagens. Toque em Receber."
+mail_str_no_msgs2:  .asciz "Configure o servidor em Config."
 mail_str_no_subject:.asciz "(sem assunto)"
 mail_str_lbl_to:    .asciz "Para"
 mail_str_lbl_subject:.asciz "Assunto"
@@ -2939,10 +4124,23 @@ mail_cy:        .word 0
 mail_cw:        .word 0
 mail_ch:        .word 0
 mail_rx_len:    .word 0
+mail_rx_raw:    .word 0
+mail_rx_raw_line:.word 0
 mail_outq_len:  .word 0
+mail_tls_active:.word 0
+mail_tls_pending:.word 0
+mail_tls_io_err:.word 0
+mail_tls_upgraded:.word 0
+mail_smtp_cap_starttls:.word 0
+mail_smtp_cap_auth:.word 0
+mail_imap_literal:.word 0
+mail_imap_have: .word 0
 .align 3
 mail_sess_deadline:.quad 0
 mail_sess_ip:   .space 4
+mail_sess_host: .space 64
+mail_auth_buf:  .space 256
+mail_auth_plain_buf:.space 192
 mail_status_buf:.space 96
 mail_cfg_fields:.space MAIL_CFG_FIELDS*64
 mail_cfg_file_buf:.space 1024
@@ -6502,12 +7700,12 @@ mail_img_load:
     cmp     w0, #3
     b.ne    mail_img_load_ret
     mov     x20, x19                // src
-    // https: erro claro (sem TLS)
+    // https: mesmo caminho do http, com TLS verificado
     mov     x0, x20
     ldr     x1, =mail_str_https
     mov     w2, #8
     bl      mail_prefix_ci
-    cbnz    w0, mail_img_err_https
+    cbnz    w0, mail_img_http
     mov     x0, x20
     ldr     x1, =mail_str_cid
     mov     w2, #4
@@ -6524,9 +7722,6 @@ mail_img_load:
     bl      mail_prefix_ci
     cbnz    w0, mail_img_http
     b       mail_img_err_src
-mail_img_err_https:
-    ldr     x1, =mail_str_img_https_err
-    b       mail_img_set_err
 mail_img_err_src:
     ldr     x1, =mail_str_img_src_err
     b       mail_img_set_err
@@ -6616,7 +7811,34 @@ mail_img_http:
     str     w0, [x1]
     b       mail_img_decode
 mail_img_err_http:
+    // w0 = erro .pia: certificado tem mensagem propria,
+    // nunca imagem em silencio nem troca p/ http
+    cmp     w0, #-29
+    b.eq    mail_img_err_cert_validade
+    cmp     w0, #-30
+    b.eq    mail_img_err_cert_nome
+    cmp     w0, #-31
+    b.eq    mail_img_err_cert_confianca
+    cmp     w0, #-32
+    b.eq    mail_img_err_tls
+    cmp     w0, #-33
+    b.eq    mail_img_err_clock
     ldr     x1, =mail_str_img_http_err
+    b       mail_img_set_err
+mail_img_err_cert_validade:
+    ldr     x1, =mail_str_img_cert_validade
+    b       mail_img_set_err
+mail_img_err_cert_nome:
+    ldr     x1, =mail_str_img_cert_nome
+    b       mail_img_set_err
+mail_img_err_cert_confianca:
+    ldr     x1, =mail_str_img_cert_confianca
+    b       mail_img_set_err
+mail_img_err_tls:
+    ldr     x1, =mail_str_img_tls_err
+    b       mail_img_set_err
+mail_img_err_clock:
+    ldr     x1, =mail_str_img_clock_err
     b       mail_img_set_err
 mail_img_decode:
     bl      md_decode_image
@@ -8600,18 +9822,22 @@ mail_str_https:     .asciz "https://"
 mail_str_http:      .asciz "http://"
 mail_str_cid:       .asciz "cid:"
 mail_str_data:      .asciz "data:"
-mail_str_img_https_err:.asciz "Imagem HTTPS nao carregada: sem TLS ainda."
+mail_str_img_cert_validade:.asciz "Imagem n\343o carregada: certificado expirado (data/hora?)."
+mail_str_img_cert_nome:.asciz "Imagem n\343o carregada: certificado de outro servidor."
+mail_str_img_cert_confianca:.asciz "Imagem n\343o carregada: certificado n\343o confi\341vel."
+mail_str_img_tls_err:.asciz "Imagem n\343o carregada: falha na conex\343o segura."
+mail_str_img_clock_err:.asciz "Imagem n\343o carregada: data/hora por acertar."
 mail_str_img_src_err:.asciz "Imagem nao encontrada (cid/origem)."
-mail_str_img_http_err:.asciz "Imagem remota nao carregada (rede/HTTP)."
+mail_str_img_http_err:.asciz "Imagem remota n\343o carregada (rede/servidor)."
 mail_str_img_fmt_err:.asciz "Formato de imagem nao descodificado."
 mail_str_re:        .asciz "Re: "
 mail_str_fwd:       .asciz "Fwd: "
 mail_str_quote_intro:.asciz "Em "
 mail_str_quote_intro2:.asciz " escreveu:\n"
-mail_str_draft_saved:.asciz "Rascunho guardado em Rascunhos (email.db)."
+mail_str_draft_saved:.asciz "Rascunho guardado em Rascunhos."
 mail_str_draft_err: .asciz "Erro ao guardar rascunho."
 mail_str_lbl_search:.asciz "Buscar"
-mail_str_no_msgs_db:.asciz "Sem mensagens nesta pasta. Receber (POP3) ou Escrever."
+mail_str_no_msgs_db:.asciz "Sem mensagens nesta pasta. Toque em Receber ou Escrever."
 mail_str_attachments:.asciz "Anexos:"
 mail_str_att_hint:  .asciz "Clique num anexo: guarda em Downloads e abre pelo tipo."
 mail_str_att_opened:.asciz "Anexo guardado em Downloads e aberto."
@@ -8841,8 +10067,5 @@ mail_build_buf:     .space MAIL_BUILD_MAX
 mail_db_buf:        .space MAIL_DB_MAX
 .section .text,"ax",@progbits
 
-// Motor HTML reutilizavel (futuro navegador). Incluido aqui
-// para nao tocar boot.S/Makefile nesta frente; integracao
-// pode mover para boot.S apos net.S e acrescentar html.S as
-// dependencias do Makefile.
+// Motor HTML reutilizavel (e-mail e futuro navegador).
 .include "html.S"
