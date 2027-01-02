@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Teste fim-a-fim do servidor SSH v0.11 contra OpenSSH real.
+"""Teste fim-a-fim do servidor SSH v0.12 contra OpenSSH real.
 
 Compila os modulos REAIS fs.S + fs4.S + users.S + crypto.S +
 tls_crypto.S + ssh.S (ordem de boot.S) numa so unidade, corre-os
@@ -32,7 +32,7 @@ modulos nao definem):
 Contrato esperado de ssh.S: cfg_ssh_on/cfg_ssh_port (words),
 ssh_poll(), ssh_status(), ssh_last_error,
 ssh_test_set_host_seed(x0=semente32), banner
-SSH-2.0-PiOS-ASM_0.11, curve25519-sha256, ssh-ed25519,
+SSH-2.0-PiOS-ASM_0.12, curve25519-sha256, ssh-ed25519,
 aes256-gcm@openssh.com/aes128-gcm@openssh.com, senha guard/admin
 (comum e senha errada recusados), shell/exec, SFTP e SCP.
 Se faltar algum simbolo do contrato, o harness monta a imagem,
@@ -2182,7 +2182,7 @@ def debug_crypto(asm, clients, port, strict, args):
 def run_tests(asm, clients, port, args):
     # banner + host key
     banner = read_banner(port, timeout=args.timeout)
-    check(banner == b"SSH-2.0-PiOS-ASM_0.11",
+    check(banner == b"SSH-2.0-PiOS-ASM_0.12",
           "banner cru %r" % banner)
     # ligacao do banner cru fechada em read_banner; esperar o
     # poll libertar o cliente antes do keyscan
@@ -2228,7 +2228,7 @@ def run_tests(asm, clients, port, args):
              detail(p) if p.returncode else "ok"))
     err = p.stderr.decode("utf-8", "replace")
     for alg in ("curve25519-sha256", "ssh-ed25519",
-                "aes256-gcm@openssh.com", "PiOS-ASM_0.11"):
+                "aes256-gcm@openssh.com", "PiOS-ASM_0.12"):
         check(alg in err, "negociacao contem %s" % alg)
     if strict == "accept-new" and os.path.exists(
             clients.known_hosts):
@@ -2460,7 +2460,7 @@ def run_tests(asm, clients, port, args):
           % (porta2, pokes, caiu, subiu,
              Asm.snapshot_str(snap)))
     banner2 = read_banner(porta2, timeout=args.timeout)
-    check(banner2 == b"SSH-2.0-PiOS-ASM_0.11",
+    check(banner2 == b"SSH-2.0-PiOS-ASM_0.12",
           "porta configuravel: banner na porta nova %d (%r)"
           % (porta2, banner2))
     if not wait_client_free(asm, timeout=20):
@@ -2535,7 +2535,7 @@ def main():
         if faltam or missing_data:
             if faltam:
                 print("BLOQUEIO: ssh.S ainda nao tem o contrato "
-                      "v0.11; faltam simbolos: %s"
+                      "v0.12; faltam simbolos: %s"
                       % ", ".join(faltam))
             if missing_data:
                 print("BLOQUEIO: dados/buffers internos "

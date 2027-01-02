@@ -4,8 +4,24 @@
 Uso:
     python3 tools/mkfs.py PASTA SAIDA.img [--size-mb N | --size-gb N]
     python3 tools/mkfs.py PASTA SAIDA.img --layout tree
+    python3 tools/mkfs.py PASTA SAIDA.img --com-fabrica \
+        --firmware-wifi pi3|pi4|pi5|all
     python3 tools/mkfs.py --check IMAGEM.img
     python3 tools/mkfs.py --selftest
+
+--firmware-wifi injeta em Sistema/Firmware o firmware oficial
+do chip Wi-Fi da placa (trios .bin/.clm_blob/.txt com o nome
+especifico de cada modelo, de firmware/<placa>/, mais as
+licencas Cypress/Synaptics de firmware/; ver firmware/WIFI.md
+e docs/WIFI.md). Sem nomes genericos: o
+generico 43430 e antigo (sem WPA3) e os restantes genericos
+duplicam o conteudo dos especificos. "all" junta os conjuntos
+das tres placas sem duplicar nomes (cartao multi-placa).
+Cada ficheiro e verificado contra tamanho+SHA-256 fixados
+abaixo; falta ou divergencia aborta, nunca gera imagem sem
+firmware em silencio. O kernel abre os nomes especificos em
+/Sistema/Firmware/ (o PiOSFS marca Sistema/* como sistema/
+protegido, dono guard).
 
 Formato v4 (blocos de 512 bytes, relativos ao inicio da
 particao; detalhe completo em tools/piosfs4.py e
@@ -40,7 +56,7 @@ ocupam disco no PC; ao gravar no cartao vao a zeros).
 Layout de exemplos: os ficheiros do nivel superior da PASTA
 sao organizados em pastas em portugues (Usuário/Documentos,
 Músicas, Imagens, Vídeos, Downloads; .cfg em
-Sistema/Configurações) e cria-se a estrutura v0.11
+Sistema/Configurações) e cria-se a estrutura v0.12
 (Sistema/... + Usuário/...). Subpastas ja existentes na
 PASTA sao copiadas como estao. --layout tree copia a arvore
 tal e qual, sem organizar. A imagem nasce com a conta
@@ -53,6 +69,7 @@ Gravar na particao 2 (Linux, cuidado com o dispositivo!):
 Desenvolvido por tiagoclc.
 """
 import argparse
+import hashlib
 import os
 import sys
 
@@ -68,6 +85,7 @@ SISTEMA_DIRS = ["Sistema", "Sistema/Configurações",
                 "Sistema/Fontes", "Sistema/Aplicativos",
                 "Sistema/Dados", "Sistema/Recuperação",
                 "Sistema/Lixeira", "Sistema/Sons",
+                "Sistema/Firmware",
                 "Usuário", "Usuário/Documentos",
                 "Usuário/Imagens", "Usuário/Músicas",
                 "Usuário/Vídeos", "Usuário/Downloads"]
@@ -96,7 +114,7 @@ def com_fabrica(tree):
             dados = f.read()
         tree[f"Sistema/Aplicativos/{nome}.pia"] = dados
         tree[f"Sistema/Recuperação/{nome}.pia"] = dados
-        reg = (f"nome={nome}\nversao=0.11\nautor=tiagoclc\n"
+        reg = (f"nome={nome}\nversao=0.12\nautor=tiagoclc\n"
                f"api=1\nicone=32x32\ntamanho={len(dados)}\n"
                f"origem=fabrica\nid_sistema={aid}\n"
                f"tipo={'pia' if tipo == 'pia' else 'interno'}\n"
@@ -110,8 +128,179 @@ def com_fabrica(tree):
         with open(sons, "rb") as f:
             tree["Sistema/Sons/alarme.mp3"] = f.read()
     tree["Sistema/Configurações/registro.txt"] = \
-        b"PiOS-ASM v0.11: aplicativos de fabrica instalados\n"
+        b"PiOS-ASM v0.12: aplicativos de fabrica instalados\n"
     return arvore_v09(tree)
+
+
+# Firmware Wi-Fi oficial por placa (firmware/WIFI.md): so os
+# trios com nome especifico do modelo que cada imagem arranca
+# (pelos DTB de firmware/<placa>/). Pi 3: 3B (43430, .bin e o
+# build 43436s) + 3B+ (43455). Pi 4: 4B e CM4 com 43455, Pi 400
+# e CM4 rev.9 com 43456. Pi 5: 5B (43455). Os nomes genericos
+# brcmfmac<chip>-sdio.* ficam de fora: o generico 43430 e a
+# versao antiga sem extsae/mfp (sem WPA3) e os genericos
+# 43455/43456 sao copias byte a byte dos especificos.
+# Conteudos repetidos entre nomes especificos (ex.: o trio
+# 43455 do 3B+/4B/CM4/5B) vao repetidos de proposito: o
+# kernel escolhe pelo nome do modelo, sem links no PiOSFS.
+WIFI_FIRMWARE = {
+    "pi3": [
+        "brcmfmac43430-sdio.raspberrypi,3-model-b.bin",
+        "brcmfmac43430-sdio.raspberrypi,3-model-b.clm_blob",
+        "brcmfmac43430-sdio.raspberrypi,3-model-b.txt",
+        "brcmfmac43455-sdio.raspberrypi,3-model-b-plus.bin",
+        "brcmfmac43455-sdio.raspberrypi,3-model-b-plus.clm_blob",
+        "brcmfmac43455-sdio.raspberrypi,3-model-b-plus.txt",
+    ],
+    "pi4": [
+        "brcmfmac43455-sdio.raspberrypi,4-model-b.bin",
+        "brcmfmac43455-sdio.raspberrypi,4-model-b.clm_blob",
+        "brcmfmac43455-sdio.raspberrypi,4-model-b.txt",
+        "brcmfmac43455-sdio.raspberrypi,4-compute-module.bin",
+        "brcmfmac43455-sdio.raspberrypi,4-compute-module.clm_blob",
+        "brcmfmac43455-sdio.raspberrypi,4-compute-module.txt",
+        "brcmfmac43456-sdio.raspberrypi,400.bin",
+        "brcmfmac43456-sdio.raspberrypi,400.clm_blob",
+        "brcmfmac43456-sdio.raspberrypi,400.txt",
+        "brcmfmac43456-sdio.raspberrypi,4-compute-module.bin",
+        "brcmfmac43456-sdio.raspberrypi,4-compute-module.clm_blob",
+        "brcmfmac43456-sdio.raspberrypi,4-compute-module.txt",
+    ],
+    "pi5": [
+        "brcmfmac43455-sdio.raspberrypi,5-model-b.bin",
+        "brcmfmac43455-sdio.raspberrypi,5-model-b.clm_blob",
+        "brcmfmac43455-sdio.raspberrypi,5-model-b.txt",
+    ],
+}
+# Licencas que acompanham os binarios de cada placa (textos em
+# firmware/): 43430 .clm_blob e 43455 sao Cypress; o .bin do
+# 3B (43436s) e o 43456 sao Synaptics. Pi 5 so precisa Cypress.
+WIFI_LICENCES = {
+    "pi3": ["LICENCE.cypress-wifi.txt",
+            "LICENCE.synaptics-wifi.txt"],
+    "pi4": ["LICENCE.cypress-wifi.txt",
+            "LICENCE.synaptics-wifi.txt"],
+    "pi5": ["LICENCE.cypress-wifi.txt"],
+}
+# nome -> (bytes, SHA-256) fixados de firmware/WIFI.md (fonte
+# RPi-Distro/firmware-nonfree, commit 323b1ec66b69...). Nomes
+# especificos com o mesmo conteudo partilham tamanho/hash.
+_WIFI_43430_BIN = (442211, "68b9bcc9855d91733cd44c21de4cb507c9"
+                           "1b0d32d838c0696def5eb96c99e2de")
+_WIFI_43430_CLM = (4733, "3376b9c9b32d16bf762e21c7fafb66536"
+                         "5070ae240d092498d0d1987c22022aa")
+_WIFI_43430_TXT = (1121, "fc3949a4c32f07c18308e7e145c7615be"
+                         "314158e7d714a80e04e4791f16495f9")
+_WIFI_43455_BIN = (609309, "d608f866582519c0a28d86db43040f4"
+                           "f1b98dd1d153e72e9752586546b4a36c3")
+_WIFI_43455_CLM = (2676, "9823842cae9fb9a5dd1e5fb31f595516"
+                         "ec7deee341354bef30bb3026eee29cc1")
+_WIFI_43455_TXT = (2074, "ca709be81a78bdb6932936374f39943a"
+                         "cbd7af07fae6151011127599a3ce9e3d")
+_WIFI_43456_BIN = (593869, "dc4429f13b59f8c271e940c28b2a197"
+                           "455a8e02270fcc7a2f9036aa1e4c739fb")
+_WIFI_43456_CLM = (7163, "2dbd7d22fc9af0eb560ceab45b19646d"
+                         "211bc7b34a1dd00c6bfac5dd6ba25e8a")
+_WIFI_43456_TXT = (2053, "44e0bb322dc1f39a4b0a89f30ffdd28b"
+                         "c93f7d7aaf534d06d229fe56f6198194")
+WIFI_SHA256 = {
+    "brcmfmac43430-sdio.raspberrypi,3-model-b.bin": _WIFI_43430_BIN,
+    "brcmfmac43430-sdio.raspberrypi,3-model-b.clm_blob":
+        _WIFI_43430_CLM,
+    "brcmfmac43430-sdio.raspberrypi,3-model-b.txt": _WIFI_43430_TXT,
+    "brcmfmac43455-sdio.raspberrypi,3-model-b-plus.bin":
+        _WIFI_43455_BIN,
+    "brcmfmac43455-sdio.raspberrypi,3-model-b-plus.clm_blob":
+        _WIFI_43455_CLM,
+    "brcmfmac43455-sdio.raspberrypi,3-model-b-plus.txt":
+        _WIFI_43455_TXT,
+    "brcmfmac43455-sdio.raspberrypi,4-model-b.bin": _WIFI_43455_BIN,
+    "brcmfmac43455-sdio.raspberrypi,4-model-b.clm_blob":
+        _WIFI_43455_CLM,
+    "brcmfmac43455-sdio.raspberrypi,4-model-b.txt": _WIFI_43455_TXT,
+    "brcmfmac43455-sdio.raspberrypi,4-compute-module.bin":
+        _WIFI_43455_BIN,
+    "brcmfmac43455-sdio.raspberrypi,4-compute-module.clm_blob":
+        _WIFI_43455_CLM,
+    "brcmfmac43455-sdio.raspberrypi,4-compute-module.txt":
+        _WIFI_43455_TXT,
+    "brcmfmac43456-sdio.raspberrypi,400.bin": _WIFI_43456_BIN,
+    "brcmfmac43456-sdio.raspberrypi,400.clm_blob": _WIFI_43456_CLM,
+    "brcmfmac43456-sdio.raspberrypi,400.txt": _WIFI_43456_TXT,
+    "brcmfmac43456-sdio.raspberrypi,4-compute-module.bin":
+        _WIFI_43456_BIN,
+    "brcmfmac43456-sdio.raspberrypi,4-compute-module.clm_blob":
+        _WIFI_43456_CLM,
+    "brcmfmac43456-sdio.raspberrypi,4-compute-module.txt":
+        _WIFI_43456_TXT,
+    "brcmfmac43455-sdio.raspberrypi,5-model-b.bin": _WIFI_43455_BIN,
+    "brcmfmac43455-sdio.raspberrypi,5-model-b.clm_blob":
+        _WIFI_43455_CLM,
+    "brcmfmac43455-sdio.raspberrypi,5-model-b.txt": _WIFI_43455_TXT,
+    "LICENCE.cypress-wifi.txt":
+        (9258, "9907354e6c53679d74a79c485f24867aa76964503"
+               "314aa3d79a4986211953473"),
+    "LICENCE.synaptics-wifi.txt":
+        (7439, "c1de87a4507d410a00f8d3237e1178de76e0f2dce"
+               "1a8987da9bf94f7a2545ea7"),
+}
+
+
+def _wifi_ler_verificado(caminho, nome):
+    if not os.path.exists(caminho):
+        raise ValueError(
+            f"falta firmware Wi-Fi {caminho} "
+            f"(ver firmware/WIFI.md)")
+    with open(caminho, "rb") as f:
+        dados = f.read()
+    tamanho, sha = WIFI_SHA256[nome]
+    real = hashlib.sha256(dados).hexdigest()
+    if len(dados) != tamanho or real != sha:
+        raise ValueError(
+            f"firmware Wi-Fi {caminho} diverge do fixado em "
+            f"firmware/WIFI.md: {len(dados)} bytes sha256={real}, "
+            f"esperado {tamanho} bytes sha256={sha}")
+    return dados
+
+
+def com_firmware_wifi(tree, placas):
+    """Injeta Sistema/Firmware com os conjuntos das placas.
+
+    placas: "pi3"|"pi4"|"pi5"|"all" ou lista delas. "all"
+    junta pi3+pi4+pi5 sem duplicar nomes (licencas partilhadas
+    entram uma vez). Os ficheiros ficam sob Sistema/, logo o
+    PiOSFS marca-os sistema/protegido (FLAG_SYSTEM, guard)."""
+    if isinstance(placas, str):
+        placas = [placas]
+    if "all" in placas:
+        placas = [p for p in placas if p != "all"] + \
+            ["pi3", "pi4", "pi5"]
+    placas = list(dict.fromkeys(placas))
+    for placa in placas:
+        if placa not in WIFI_FIRMWARE:
+            raise ValueError(f"placa desconhecida: {placa!r} "
+                             f"(pi3|pi4|pi5|all)")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    tree.setdefault("Sistema", None)
+    tree.setdefault("Sistema/Firmware", None)
+    for placa in placas:
+        for nome in WIFI_FIRMWARE[placa]:
+            dados = _wifi_ler_verificado(
+                os.path.join(root, "firmware", placa, nome), nome)
+            destino = f"Sistema/Firmware/{nome}"
+            if destino in tree and tree[destino] != dados:
+                raise ValueError(f"{destino} ja existe com outro "
+                                 f"conteudo na arvore")
+            tree[destino] = dados
+        for nome in WIFI_LICENCES[placa]:
+            dados = _wifi_ler_verificado(
+                os.path.join(root, "firmware", nome), nome)
+            destino = f"Sistema/Firmware/{nome}"
+            if destino in tree and tree[destino] != dados:
+                raise ValueError(f"{destino} ja existe com outro "
+                                 f"conteudo na arvore")
+            tree[destino] = dados
+    return tree
 
 
 EXT_FOLDERS = {}
@@ -370,9 +559,54 @@ def selftest():
            and q.endswith(".pia")]
     assert len(pia) == 18, pia
     assert "Sistema/Configurações/registro.txt" in fab
+    assert "Sistema/Firmware" in fab
     assert not any("Mensagens" in q for q in fab)
+    # firmware Wi-Fi: conjuntos exactos por placa, sem
+    # genericos, licencas certas, hash/tamanho fixados, e
+    # "all" = uniao sem duplicar nomes
+    conjuntos = {}
+    for placa in ("pi3", "pi4", "pi5", "all"):
+        arv = com_firmware_wifi({}, placa)
+        nomes = sorted(q.split("/", 2)[2] for q in arv
+                       if q.startswith("Sistema/Firmware/")
+                       and arv[q] is not None)
+        conjuntos[placa] = nomes
+        for nome in nomes:
+            dados = arv[f"Sistema/Firmware/{nome}"]
+            tamanho, sha = WIFI_SHA256[nome]
+            assert len(dados) == tamanho, nome
+            assert hashlib.sha256(dados).hexdigest() == sha, nome
+            if nome.startswith("brcmfmac"):
+                assert ".raspberrypi," in nome, nome
+    assert conjuntos["pi3"] == sorted(
+        WIFI_FIRMWARE["pi3"] + WIFI_LICENCES["pi3"])
+    assert conjuntos["pi4"] == sorted(
+        WIFI_FIRMWARE["pi4"] + WIFI_LICENCES["pi4"])
+    assert conjuntos["pi5"] == sorted(
+        WIFI_FIRMWARE["pi5"] + WIFI_LICENCES["pi5"])
+    assert "LICENCE.synaptics-wifi.txt" not in conjuntos["pi5"]
+    assert conjuntos["all"] == sorted(
+        set(conjuntos["pi3"]) | set(conjuntos["pi4"]) |
+        set(conjuntos["pi5"]))
+    # imagem de 8 MiB (particao 2 da imagem minima de 42 MiB)
+    # com o conjunto "all": conteudo integro e protegido
+    arv = com_firmware_wifi({}, "all")
+    img = build_image(arv, size_mb=8)
+    info, probs = check_image(img)
+    assert not probs, probs
+    by_path = {e["path"]: e for e in info["entries"]}
+    assert by_path["Sistema/Firmware"]["type"] == 1
+    assert by_path["Sistema/Firmware"]["flags"] & 1
+    for nome in conjuntos["all"]:
+        e = by_path[f"Sistema/Firmware/{nome}"]
+        assert e["flags"] & 1, nome      # sistema/protegido
+        assert e["owner"] == 0, nome     # guard
+        dados = read_entry(img, info, e)
+        assert hashlib.sha256(dados).hexdigest() == \
+            WIFI_SHA256[nome][1], nome
     print("selftest OK: v4 pastas/unicode/nome255/vazio, "
-          "2 GB esparso, exemplos, fabrica")
+          "2 GB esparso, exemplos, fabrica, firmware Wi-Fi "
+          "pi3/pi4/pi5/all em 8 MiB")
 
 
 def fmt_bytes(n):
@@ -417,6 +651,13 @@ def main():
     ap.add_argument("--com-fabrica", action="store_true",
                     help="pré-instalar apps de fábrica .pia em "
                          "Sistema/Aplicativos (+Recuperação)")
+    ap.add_argument("--firmware-wifi",
+                    choices=("pi3", "pi4", "pi5", "all"),
+                    default=None,
+                    help="injetar em Sistema/Firmware o firmware "
+                         "Wi-Fi oficial da placa (trios com nome "
+                         "especifico + licencas Cypress/Synaptics, "
+                         "SHA-256 verificado); all junta as tres")
     args = ap.parse_args()
     try:
         if args.selftest:
@@ -438,6 +679,8 @@ def main():
         tree = scan_folder(args.folder, args.layout)
         if args.com_fabrica:
             com_fabrica(tree)
+        if args.firmware_wifi:
+            com_firmware_wifi(tree, args.firmware_wifi)
         write_image(args.output, tree, size_mb=args.size_mb,
                     size_gb=args.size_gb,
                     max_entries=args.max_entries or None)

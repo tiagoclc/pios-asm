@@ -330,9 +330,12 @@ def main():
                   "rb") as f:
             check(data == f.read(), "ler Documentos/folha.csv exacto")
         r, sp = fs.space()
+        # 47 entradas: as 46 anteriores + Sistema/Firmware/
+        # (pasta do firmware Wi-Fi, v0.12; vazia sem
+        # --firmware-wifi, mas sempre criada por mkfs.py)
         check(r == 0 and sp["total"] == sp["used"] + sp["free"]
               and sp["version"] == 4 and sp["max_entries"] == 1024
-              and sp["entries"] == 46
+              and sp["entries"] == 47
               and sp["total"] == 8 * 1024 * 1024,
               f"espaco coerente: {sp}")
 

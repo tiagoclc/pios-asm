@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Constroi a imagem completa do cartao SD do PiOS-ASM (v0.11).
+"""Constroi a imagem completa do cartao SD do PiOS-ASM (v0.12).
 
 Layout (omissao: cartao de 2 GiB; --size-gb/--size-mb muda):
   - MBR com 2 particoes
@@ -18,7 +18,13 @@ Layout (omissao: cartao de 2 GiB; --size-gb/--size-mb muda):
       em GB conforme o tamanho escolhido; entradas da tabela
       conforme o tamanho (2 GiB -> ~8192). O fs.S localiza-a
       pela entrada 2 do MBR (qualquer tipo). A imagem escreve-se
-      esparsa: os zeros nao ocupam disco no PC.
+      esparsa: os zeros nao ocupam disco no PC. Inclui em
+      /Sistema/Firmware o firmware Wi-Fi oficial da placa
+      (trios .bin/.clm_blob/.txt com nome especifico do modelo
+      + licencas Cypress/Synaptics, SHA-256 verificado pelo
+      mkfs.py; --board all junta pi3+pi4+pi5 sem duplicar
+      nomes nem genericos). O firmware Wi-Fi nao vai na FAT:
+      a particao 1 leva so o firmware de arranque de sempre.
 
 FAT32 e escrito em Python puro (sem root, sem loop devices, sem mtools).
 Os ficheiros oficiais sao descarregados das fontes oficiais para
@@ -29,14 +35,15 @@ Uso:
   python3 tools/make_sd_image.py [--board pi3|pi4|pi5|all]
                                  [--size-gb 2 | --size-mb 42]
                                  [--p1-mb 33]
-                                 [--output pios-asm-pi3-v0.11-sd.img]
+                                 [--output pios-asm-pi3-v0.12-sd.img]
 
 Imagem minima de distribuicao: --p1-mb 33 --size-mb 42
-(1 MiB de alinhamento + 33 MiB FAT32 + 8 MiB PiOSFS; o
-conteudo real da particao 2 sao ~2,1 MiB com metadados,
-8 MiB deixa ~5,9 MiB livres p/ o primeiro arranque antes
-da expansao). Gravada num cartao maior, expande no
-primeiro arranque p/ o resto do cartao.
+(1 MiB de alinhamento + 33 MiB FAT32 + 8 MiB PiOSFS; com o
+firmware Wi-Fi, o conteudo real da particao 2 vai de
+~2,9 MiB (pi5) a ~6,2 MiB (all) com metadados, por isso os
+8 MiB continuam a caber e deixam pelo menos ~1,8 MiB livres
+p/ o primeiro arranque antes da expansao). Gravada num cartao maior,
+expande no primeiro arranque p/ o resto do cartao.
 
 --size-gb aceita o tamanho do cartao (16/32/64/128 confirmado
 a gerar; teto do MBR/formato: 2 TiB). Tambem se pode gravar
@@ -387,7 +394,7 @@ def main():
                     help="placa da imagem (firmware/<placa>/ + kernel "
                          "dessa placa); all = cartao multi-placa")
     ap.add_argument("--output", default=None,
-                    help="omissao: ../pios-asm-<placa>-v0.11-sd.img")
+                    help="omissao: ../pios-asm-<placa>-v0.12-sd.img")
     ap.add_argument("--no-download", action="store_true")
     ap.add_argument("--size-gb", type=float, default=0,
                     help="tamanho do cartao em GiB (omissao 2)")
@@ -401,7 +408,7 @@ def main():
         set_p1_size(args.p1_mb)
     if args.output is None:
         args.output = os.path.join(
-            os.path.dirname(ROOT), f"pios-asm-{args.board}-v0.11-sd.img")
+            os.path.dirname(ROOT), f"pios-asm-{args.board}-v0.12-sd.img")
     boards = ["pi3", "pi4", "pi5"] if args.board == "all" else [args.board]
 
     with open(os.path.join(ROOT, "config.txt"), "rb") as f:
@@ -444,7 +451,8 @@ def main():
         subprocess.run([sys.executable, os.path.join(ROOT, "tools", "mkfs.py"),
                         os.path.join(ROOT, "files-exemplo"), piosfs,
                         "--size-mb", str(p2_size / (1024 * 1024)),
-                        "--com-fabrica"], check=True)
+                        "--com-fabrica",
+                        "--firmware-wifi", args.board], check=True)
         assert os.path.getsize(piosfs) == p2_size
         fat = build_fat32(files)
         with open(args.output, "wb") as out, \
@@ -462,6 +470,24 @@ def main():
         print(f"  part1/{name}: {len(data)} bytes")
     print(f"  part2 PiOSFS v4: particao de {p2_size} bytes "
           f"({p2_size / 1024 ** 3:.2f} GiB geridos)")
+    # resumo do firmware Wi-Fi injetado em /Sistema/Firmware
+    # (nomes/tamanhos fixados em tools/mkfs.py, ja verificados
+    # por SHA-256 durante a geracao da particao 2)
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import mkfs as _mkfs
+    nomes = []
+    for board in boards:
+        for nome in (_mkfs.WIFI_FIRMWARE[board] +
+                     _mkfs.WIFI_LICENCES[board]):
+            if nome not in nomes:
+                nomes.append(nome)
+    total_fw = 0
+    for nome in nomes:
+        tamanho = _mkfs.WIFI_SHA256[nome][0]
+        total_fw += tamanho
+        print(f"  part2/Sistema/Firmware/{nome}: {tamanho} bytes")
+    print(f"  part2/Sistema/Firmware: {len(nomes)} ficheiros, "
+          f"{total_fw} bytes")
 
 
 if __name__ == "__main__":
