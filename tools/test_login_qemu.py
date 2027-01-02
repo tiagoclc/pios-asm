@@ -6,7 +6,7 @@ controlador, persistencia prova-se no modelo/Unicorn).
 Arranque -> ecra de inicio de sessao -> senha errada recusada
 -> guard/1234 -> aviso/troca da senha inicial -> ambiente ->
 q p/ a shell com sessao. Capturas em screenshots/
-44-inicio-sessao.png e 45-trocar-senha-inicial.png.
+44-qemu-inicio-sessao.png e 45-qemu-trocar-senha-inicial.png.
 Configuracoes > Usuarios: tools/capture_usuarios_unicorn.py
 (rotulado; sem FS a gaveta do QEMU fica vazia).
 Uso: python3 tools/test_login_qemu.py
@@ -78,7 +78,7 @@ def main():
         check("arranque no ecra de inicio de sessao",
               img.getpixel((512, 200))[0] > 200)
         img.save(os.path.join(ROOT, "screenshots",
-                              "44-inicio-sessao.png"))
+                              "44-qemu-inicio-sessao.png"))
         send("guard\t0000\n", 4)
         img = shot("login-erro")
         check("senha errada recusada (continua no login)",
@@ -89,7 +89,7 @@ def main():
               img.getpixel((512, 200))[0] > 200)
         img.save(os.path.join(
             ROOT, "screenshots",
-            "45-trocar-senha-inicial.png"))
+            "45-qemu-trocar-senha-inicial.png"))
         send("nova-senha\tnova-senha\n", 25)
         img = shot("desktop")
         check("ambiente depois da troca de senha",

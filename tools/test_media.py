@@ -27,6 +27,8 @@ STUBS = r"""
 .section .text,"ax",@progbits
 .globl app_geom, fill_rect, draw_text_t, draw_text_s
 .globl fs_mount, fs_read_file, fs_write_file, strcmp
+.globl fs_read_at, fs_path_of
+.globl text_width_p, draw_text_p, draw_button2
 .globl print_string, putc, print_dec, print_hex
 .globl fb_ptr, fb_pitch, fs_slots, fs_table, font_data
 .globl soft_shadow_rounded, gradient_rounded_rect, blend_rounded_rect
@@ -74,6 +76,18 @@ fs_mount:
     ret
 fs_read_file:
     mov w0, #-1
+    ret
+fs_read_at:
+    mov w0, #-1
+    ret
+fs_path_of:
+    mov w0, #-1
+    ret
+text_width_p:
+    mov w0, #0
+    ret
+draw_text_p:
+draw_button2:
     ret
 fs_write_file:
     mov w0, #1
@@ -135,6 +149,8 @@ def build(tmp):
         wrap = os.path.join(tmp, "wrap-" + src)
         with open(wrap, "w") as f:
             f.write(".equ PERIPHERAL_BASE, 0x3F000000\n")
+            f.write(".equ BTN_PRIMARY, 0\n.equ BTN_SECONDARY, 1\n"
+                    ".equ BTN_AUTO, 4\n")
             f.write(f'.include "{src}"\n')
         subprocess.run(["clang", "--target=aarch64-none-elf", "-c",
                         wrap, "-o", obj],

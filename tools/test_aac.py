@@ -78,6 +78,8 @@ CASES = [
 def build(tmp):
     """media.S (inclui mp3.S e aac.S) + sound.S + stubs."""
     with open(os.path.join(tmp, "wrap.S"), "w") as f:
+        f.write(".equ BTN_PRIMARY, 0\n.equ BTN_SECONDARY, 1\n"
+                ".equ BTN_AUTO, 4\n")
         f.write('.include "media.S"\n')
     with open(os.path.join(tmp, "stubs.S"), "w") as f:
         f.write(STUBS)

@@ -321,6 +321,10 @@ def main():
               == {"escala.mid", "exemplo.aac", "exemplo.m4a",
                   "tema.mid", "teste.flac", "teste.mp3",
                   "teste.wav"}, "Músicas/ completa")
+        _, vids = fs.list_path("Usuário/Vídeos")
+        check({e["name"] for e in vids}
+              == {"video.avi", "video.h264", "video.mp4"},
+              "Vídeos/ completa (MJPEG + H.264 MP4/Annex B)")
         n, data = fs.read("Usuário/Documentos/folha.csv")
         with open(os.path.join(ROOT, "files-exemplo/folha.csv"),
                   "rb") as f:
@@ -328,7 +332,7 @@ def main():
         r, sp = fs.space()
         check(r == 0 and sp["total"] == sp["used"] + sp["free"]
               and sp["version"] == 4 and sp["max_entries"] == 1024
-              and sp["entries"] == 44
+              and sp["entries"] == 46
               and sp["total"] == 8 * 1024 * 1024,
               f"espaco coerente: {sp}")
 

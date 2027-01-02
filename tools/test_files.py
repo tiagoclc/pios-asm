@@ -148,6 +148,7 @@ wp_set_file:
 md_avi_load:
 md_mp4_parse:
 md_video_show:
+md_video_open_loaded:
 pia_wm_refresh:
 fill_tri_down:
 menubar_draw:

@@ -40,7 +40,7 @@ ocupam disco no PC; ao gravar no cartao vao a zeros).
 Layout de exemplos: os ficheiros do nivel superior da PASTA
 sao organizados em pastas em portugues (Usuário/Documentos,
 Músicas, Imagens, Vídeos, Downloads; .cfg em
-Sistema/Configurações) e cria-se a estrutura v0.8
+Sistema/Configurações) e cria-se a estrutura v0.9
 (Sistema/... + Usuário/...). Subpastas ja existentes na
 PASTA sao copiadas como estao. --layout tree copia a arvore
 tal e qual, sem organizar. A imagem nasce com a conta
@@ -73,7 +73,7 @@ SISTEMA_DIRS = ["Sistema", "Sistema/Configurações",
                 "Usuário/Vídeos", "Usuário/Downloads"]
 
 
-def arvore_v08(tree):
+def arvore_v09(tree):
     for d in SISTEMA_DIRS:
         tree.setdefault(d, None)
     return tree
@@ -96,7 +96,7 @@ def com_fabrica(tree):
             dados = f.read()
         tree[f"Sistema/Aplicativos/{nome}.pia"] = dados
         tree[f"Sistema/Recuperação/{nome}.pia"] = dados
-        reg = (f"nome={nome}\nversao=0.8\nautor=tiagoclc\n"
+        reg = (f"nome={nome}\nversao=0.9\nautor=tiagoclc\n"
                f"api=1\nicone=32x32\ntamanho={len(dados)}\n"
                f"origem=fabrica\nid_sistema={aid}\n"
                f"tipo={'pia' if tipo == 'pia' else 'interno'}\n"
@@ -110,8 +110,8 @@ def com_fabrica(tree):
         with open(sons, "rb") as f:
             tree["Sistema/Sons/alarme.mp3"] = f.read()
     tree["Sistema/Configurações/registro.txt"] = \
-        b"PiOS-ASM v0.8: aplicativos de fabrica instalados\n"
-    return arvore_v08(tree)
+        b"PiOS-ASM v0.9: aplicativos de fabrica instalados\n"
+    return arvore_v09(tree)
 
 
 EXT_FOLDERS = {}
@@ -123,7 +123,8 @@ for _ext in (".wav", ".flac", ".mp3", ".aac", ".m4a", ".ogg",
 for _ext in (".bmp", ".jpg", ".jpeg", ".png", ".gif", ".svg",
              ".psd", ".ppm", ".pgm"):
     EXT_FOLDERS[_ext] = "Usuário/Imagens"
-for _ext in (".avi", ".mp4", ".mkv", ".mov", ".mjpeg"):
+for _ext in (".avi", ".mp4", ".mkv", ".mov", ".mjpeg",
+             ".h264", ".264"):
     EXT_FOLDERS[_ext] = "Usuário/Vídeos"
 
 
@@ -328,7 +329,7 @@ def scan_folder(folder, layout):
                     q = f"Usuário/Downloads/{fn}"
             tree[q] = data
     if layout == "examples":
-        arvore_v08(tree)
+        arvore_v09(tree)
     return tree
 
 
@@ -361,7 +362,7 @@ def selftest():
     assert free > 3_900_000, (total, used, free)
     assert fs.check_image() == []
     assert EXT_FOLDERS[".wav"] == "Usuário/Músicas"
-    arv = arvore_v08({})
+    arv = arvore_v09({})
     for d in SISTEMA_DIRS:
         assert d in arv, d
     fab = com_fabrica({})
