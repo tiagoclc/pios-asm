@@ -12,6 +12,9 @@
 // (com confirmacao).
 // ============================================================
 
+.ifndef APP_BROWSER
+.equ APP_BROWSER, 18
+.endif
 .equ FM_MAX, 64
 .equ FM_ENT, 288                 // dirent v4: nome[256] u64 tam@256 id@264 tipo@268 pai@272
 
@@ -30,66 +33,85 @@ trash_refresh:
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]       // antes de qualquer bl
     // primeira abertura da sessao: pasta do utilizador
-    ldr     x0, =fm_home_done
+    adrp    x0, fm_home_done
+    add     x0, x0, :lo12:fm_home_done
     ldr     w0, [x0]
     cbnz    w0, 1f
-    ldr     x0, =session_uid
+    adrp    x0, session_uid
+    add     x0, x0, :lo12:session_uid
     ldr     w0, [x0]
     cmp     w0, #0
     b.lt    1f
-    ldr     x0, =fm_home_done
+    adrp    x0, fm_home_done
+    add     x0, x0, :lo12:fm_home_done
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =fm_home_buf
+    adrp    x0, fm_home_buf
+    add     x0, x0, :lo12:fm_home_buf
     mov     w1, #128
     bl      users_home_path
     cmp     w0, #0
     b.lt    1f
-    ldr     x0, =fm_home_buf
+    adrp    x0, fm_home_buf
+    add     x0, x0, :lo12:fm_home_buf
     bl      fs_resolve_path
     cmp     w0, #0
     b.le    1f
-    ldr     x1, =fm_cur_id
+    adrp    x1, fm_cur_id
+    add     x1, x1, :lo12:fm_cur_id
     str     w0, [x1]
 1:
-    ldr     x0, =fm_count
+    adrp    x0, fm_count
+    add     x0, x0, :lo12:fm_count
     str     wzr, [x0]
-    ldr     x0, =tr_count
+    adrp    x0, tr_count
+    add     x0, x0, :lo12:tr_count
     str     wzr, [x0]
-    ldr     x0, =fm_ok
+    adrp    x0, fm_ok
+    add     x0, x0, :lo12:fm_ok
     str     wzr, [x0]
     bl      fs_mount
     cbnz    w0, 9f
     mov     w1, #1
-    ldr     x0, =fm_ok
+    adrp    x0, fm_ok
+    add     x0, x0, :lo12:fm_ok
     str     w1, [x0]
     // espaco usado/livre (MB/GB na UI a partir de KB)
-    ldr     x0, =fm_space_buf
+    adrp    x0, fm_space_buf
+    add     x0, x0, :lo12:fm_space_buf
     bl      fs_space_info
     cbnz    w0, 1f
-    ldr     x0, =fm_space_buf
+    adrp    x0, fm_space_buf
+    add     x0, x0, :lo12:fm_space_buf
     ldr     x1, [x0, #8]            // usado_bytes u64
     lsr     x1, x1, #10
-    ldr     x0, =fm_used_kb
+    adrp    x0, fm_used_kb
+    add     x0, x0, :lo12:fm_used_kb
     str     x1, [x0]
-    ldr     x0, =fm_space_buf
+    adrp    x0, fm_space_buf
+    add     x0, x0, :lo12:fm_space_buf
     ldr     x1, [x0, #16]           // livre_bytes u64
     lsr     x1, x1, #10
-    ldr     x0, =fm_free_kb
+    adrp    x0, fm_free_kb
+    add     x0, x0, :lo12:fm_free_kb
     str     x1, [x0]
 1:  // lista da pasta atual
-    ldr     x0, =fm_cur_id
+    adrp    x0, fm_cur_id
+    add     x0, x0, :lo12:fm_cur_id
     ldr     w0, [x0]
-    ldr     x1, =fm_dirents
+    adrp    x1, fm_dirents
+    add     x1, x1, :lo12:fm_dirents
     mov     w2, #FM_MAX
     bl      fs_list_dir
     cmp     w0, #0
     b.ge    2f
     // pasta atual sumiu: voltar a raiz
-    ldr     x0, =fm_cur_id
+    adrp    x0, fm_cur_id
+    add     x0, x0, :lo12:fm_cur_id
     str     wzr, [x0]
     mov     w0, #0
-    ldr     x1, =fm_dirents
+    adrp    x1, fm_dirents
+    add     x1, x1, :lo12:fm_dirents
     mov     w2, #FM_MAX
     bl      fs_list_dir
     cmp     w0, #0
@@ -99,19 +121,23 @@ trash_refresh:
     mov     w21, #0                 // escritos
 3:  cmp     w20, w19
     b.ge    6f
-    ldr     x22, =fm_dirents
+    adrp    x22, fm_dirents
+    add     x22, x22, :lo12:fm_dirents
     mov     w0, #FM_ENT
     mul     w0, w20, w0
     add     x22, x22, w0, uxtw
     // esconder .lixo na raiz
-    ldr     x0, =fm_cur_id
+    adrp    x0, fm_cur_id
+    add     x0, x0, :lo12:fm_cur_id
     ldr     w0, [x0]
     cbnz    w0, 4f
     mov     x0, x22
-    ldr     x1, =str_lixo_legado
+    adrp    x1, str_lixo_legado
+    add     x1, x1, :lo12:str_lixo_legado
     bl      strcmp
     cbz     w0, 5f
-4:  ldr     x23, =fm_entries
+4:  adrp    x23, fm_entries
+    add     x23, x23, :lo12:fm_entries
     mov     w0, #FM_ENT
     mul     w0, w21, w0
     add     x23, x23, w0, uxtw
@@ -125,15 +151,18 @@ trash_refresh:
 8:  add     w21, w21, #1
 5:  add     w20, w20, #1
     b       3b
-6:  ldr     x0, =fm_count
+6:  adrp    x0, fm_count
+    add     x0, x0, :lo12:fm_count
     str     w21, [x0]
     bl      fm_sort_entries
     // lixeira: listar .lixo se existir
-    ldr     x0, =str_lixo_name
+    adrp    x0, str_lixo_name
+    add     x0, x0, :lo12:str_lixo_name
     bl      fs_resolve_path
     cmp     w0, #0
     b.le    6f
-    ldr     x1, =tr_dirents
+    adrp    x1, tr_dirents
+    add     x1, x1, :lo12:tr_dirents
     mov     w2, #FM_MAX
     bl      fs_list_dir
     cmp     w0, #0
@@ -142,11 +171,13 @@ trash_refresh:
     mov     w20, #0
 3:  cmp     w20, w19
     b.ge    4f
-    ldr     x22, =tr_dirents
+    adrp    x22, tr_dirents
+    add     x22, x22, :lo12:tr_dirents
     mov     w0, #FM_ENT
     mul     w0, w20, w0
     add     x22, x22, w0, uxtw
-    ldr     x23, =tr_entries
+    adrp    x23, tr_entries
+    add     x23, x23, :lo12:tr_entries
     mul     w0, w20, w0
     // recomputar destino com FM_ENT
     mov     w0, #FM_ENT
@@ -161,24 +192,30 @@ trash_refresh:
     b       7b
 8:  add     w20, w20, #1
     b       3b
-4:  ldr     x0, =tr_count
+4:  adrp    x0, tr_count
+    add     x0, x0, :lo12:tr_count
     str     w19, [x0]
-6:  ldr     x0, =fm_cur_id
+6:  adrp    x0, fm_cur_id
+    add     x0, x0, :lo12:fm_cur_id
     ldr     w0, [x0]
-    ldr     x1, =fm_cur_path
+    adrp    x1, fm_cur_path
+    add     x1, x1, :lo12:fm_cur_path
     mov     w2, #1023
     bl      fs_path_of
     cmp     w0, #0
     b.ge    6f
-    ldr     x0, =fm_cur_path
+    adrp    x0, fm_cur_path
+    add     x0, x0, :lo12:fm_cur_path
     mov     w1, #'/'
     strb    w1, [x0]
     strb    wzr, [x0, #1]
 6:  bl      fm_build_tree
 9:  // manter selecoes dentro dos limites
-    ldr     x0, =fm_count
+    adrp    x0, fm_count
+    add     x0, x0, :lo12:fm_count
     ldr     w0, [x0]
-    ldr     x1, =fm_sel
+    adrp    x1, fm_sel
+    add     x1, x1, :lo12:fm_sel
     ldr     w2, [x1]
     cmp     w2, w0
     b.lt    1f
@@ -187,9 +224,11 @@ trash_refresh:
     b.ge    1f
     mov     w2, #0
 1:  str     w2, [x1]
-    ldr     x0, =tr_count
+    adrp    x0, tr_count
+    add     x0, x0, :lo12:tr_count
     ldr     w0, [x0]
-    ldr     x1, =tr_sel
+    adrp    x1, tr_sel
+    add     x1, x1, :lo12:tr_sel
     ldr     w2, [x1]
     cmp     w2, w0
     b.lt    1f
@@ -209,7 +248,8 @@ fm_sort_entries:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =fm_count
+    adrp    x0, fm_count
+    add     x0, x0, :lo12:fm_count
     ldr     w19, [x0]
     mov     w20, #0                 // i
 1:  add     w0, w20, #1
@@ -220,7 +260,8 @@ fm_sort_entries:
     sub     w0, w0, w20
     cmp     w21, w0
     b.ge    3f
-    ldr     x22, =fm_entries
+    adrp    x22, fm_entries
+    add     x22, x22, :lo12:fm_entries
     mov     w0, #FM_ENT
     mul     w0, w21, w0
     add     x22, x22, w0, uxtw      // a
@@ -235,7 +276,8 @@ fm_sort_entries:
     cmp     w0, #0
     b.le    4f
 5:  // trocar a<->b via temporario
-    ldr     x0, =fm_tmp_entry
+    adrp    x0, fm_tmp_entry
+    add     x0, x0, :lo12:fm_tmp_entry
     mov     w2, #0
 6:  cmp     w2, #FM_ENT
     b.ge    7f
@@ -251,7 +293,8 @@ fm_sort_entries:
     strb    w3, [x22, x2]
     add     w2, w2, #1
     b       6b
-7:  ldr     x0, =fm_tmp_entry
+7:  adrp    x0, fm_tmp_entry
+    add     x0, x0, :lo12:fm_tmp_entry
     add     x1, x22, #FM_ENT
     mov     w2, #0
 6:  cmp     w2, #FM_ENT
@@ -286,7 +329,8 @@ fm_strcmp:
 
 // fm_expanded: w0=id -> w0=1 se expandida na arvore
 fm_expanded:
-    ldr     x1, =fm_exp_ids
+    adrp    x1, fm_exp_ids
+    add     x1, x1, :lo12:fm_exp_ids
     mov     w2, #0
 1:  cmp     w2, #32
     b.ge    9f
@@ -302,7 +346,8 @@ fm_expanded:
 
 // fm_toggle_expand: w0=id
 fm_toggle_expand:
-    ldr     x1, =fm_exp_ids
+    adrp    x1, fm_exp_ids
+    add     x1, x1, :lo12:fm_exp_ids
     mov     w2, #0
 1:  cmp     w2, #32
     b.ge    9f
@@ -324,10 +369,12 @@ fm_build_tree:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =fm_tree_count
+    adrp    x0, fm_tree_count
+    add     x0, x0, :lo12:fm_tree_count
     str     wzr, [x0]
     // raiz
-    ldr     x19, =fm_tree
+    adrp    x19, fm_tree
+    add     x19, x19, :lo12:fm_tree
     mov     w0, #0
 1:  cmp     w0, #FM_ENT
     b.ge    2f
@@ -341,7 +388,8 @@ fm_build_tree:
     mov     w0, #1
     str     w0, [x19, #40]
     str     w0, [x19, #44]
-    ldr     x0, =fm_tree_count
+    adrp    x0, fm_tree_count
+    add     x0, x0, :lo12:fm_tree_count
     mov     w1, #1
     str     w1, [x0]
     mov     w0, #0
@@ -367,7 +415,8 @@ fm_tree_walk:
     sub     w0, w20, #1
     mov     w1, #(FM_MAX*FM_ENT)
     mul     w0, w0, w1
-    ldr     x22, =fm_tree_bufs
+    adrp    x22, fm_tree_bufs
+    add     x22, x22, :lo12:fm_tree_bufs
     add     x22, x22, w0, uxtw
     mov     w0, w19
     mov     x1, x22
@@ -387,14 +436,17 @@ fm_tree_walk:
     cbz     w19, 4f
     b       5f
 4:  mov     x0, x24
-    ldr     x1, =str_lixo_legado
+    adrp    x1, str_lixo_legado
+    add     x1, x1, :lo12:str_lixo_legado
     bl      strcmp
     cbz     w0, 7f                  // esconder .lixo
-5:  ldr     x0, =fm_tree_count
+5:  adrp    x0, fm_tree_count
+    add     x0, x0, :lo12:fm_tree_count
     ldr     w0, [x0]
     cmp     w0, #FM_MAX
     b.ge    8f
-    ldr     x1, =fm_tree
+    adrp    x1, fm_tree
+    add     x1, x1, :lo12:fm_tree
     mov     w2, #48
     mul     w2, w0, w2
     add     x1, x1, w2, uxtw
@@ -419,7 +471,8 @@ fm_tree_walk:
     str     w0, [x1, #44]
     mov     w2, #1
     str     w2, [x1, #40]           // assume filhos (setinha)
-    ldr     x0, =fm_tree_count
+    adrp    x0, fm_tree_count
+    add     x0, x0, :lo12:fm_tree_count
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -441,7 +494,8 @@ fm_tree_walk:
 
 // fm_is_trash_name: x0=nome -> w0=1 se comeca por ".lixo/"
 fm_is_trash_name:
-    ldr     x1, =str_trash_prefix
+    adrp    x1, str_trash_prefix
+    add     x1, x1, :lo12:str_trash_prefix
     mov     w2, #0
 1:  cmp     w2, #6
     b.ge    2f
@@ -457,24 +511,29 @@ fm_is_trash_name:
     ret
 
 trash_count_cached:
-    ldr     x0, =tr_count
+    adrp    x0, tr_count
+    add     x0, x0, :lo12:tr_count
     ldr     w0, [x0]
     ret
 
 // fm_entry: w0=indice w1=1 lixeira -> x0=entrada ou 0
 fm_entry:
     cbz     w1, 1f
-    ldr     x2, =tr_count
+    adrp    x2, tr_count
+    add     x2, x2, :lo12:tr_count
     ldr     w2, [x2]
     cmp     w0, w2
     b.ge    9f
-    ldr     x2, =tr_entries
+    adrp    x2, tr_entries
+    add     x2, x2, :lo12:tr_entries
     b       2f
-1:  ldr     x2, =fm_count
+1:  adrp    x2, fm_count
+    add     x2, x2, :lo12:fm_count
     ldr     w2, [x2]
     cmp     w0, w2
     b.ge    9f
-    ldr     x2, =fm_entries
+    adrp    x2, fm_entries
+    add     x2, x2, :lo12:fm_entries
 2:  mov     w3, #FM_ENT
     mul     w0, w0, w3
     add     x0, x2, w0, uxtw
@@ -522,10 +581,12 @@ fm_type:
     bl      fm_is_folder
     cbz     w0, 1f
     mov     w0, #APP_FILES
-    ldr     x1, =str_type_folder
+    adrp    x1, str_type_folder
+    add     x1, x1, :lo12:str_type_folder
     b       8f
 1:
-    ldr     x20, =fm_ext_table
+    adrp    x20, fm_ext_table
+    add     x20, x20, :lo12:fm_ext_table
 1:  ldr     x1, [x20]
     cbz     x1, 9f
     mov     x0, x19
@@ -537,18 +598,21 @@ fm_type:
     ldr     x1, [x20, #8]
     b       8f
 9:  mov     w0, #-1
-    ldr     x1, =str_type_file
+    adrp    x1, str_type_file
+    add     x1, x1, :lo12:str_type_file
 8:  ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
     ret
 
 // fm_set_status: x0=string
 fm_set_status:
-    ldr     x1, =fm_status
+    adrp    x1, fm_status
+    add     x1, x1, :lo12:fm_status
     str     x0, [x1]
     ret
 tr_set_status:
-    ldr     x1, =tr_status
+    adrp    x1, tr_status
+    add     x1, x1, :lo12:tr_status
     str     x0, [x1]
     ret
 
@@ -561,7 +625,8 @@ fm_kind:
     mov     x19, x0
     bl      fm_is_folder
     cbz     w0, 13f
-    ldr     x20, =fm_folder_kinds
+    adrp    x20, fm_folder_kinds
+    add     x20, x20, :lo12:fm_folder_kinds
 14: ldr     x1, [x20]
     cbz     x1, 10f
     mov     x0, x19
@@ -573,7 +638,8 @@ fm_kind:
     b       9f
 13:
     mov     x0, x19
-    ldr     x1, =ext_cfg
+    adrp    x1, ext_cfg
+    add     x1, x1, :lo12:ext_cfg
     bl      fm_ext_is
     cbnz    w0, 8f
     mov     x0, x19
@@ -594,6 +660,8 @@ fm_kind:
     b.eq    7f
     cmp     w0, #APP_EMAIL
     b.eq    11f
+    cmp     w0, #APP_BROWSER
+    b.eq    17f
     cmp     w0, #21
     b.eq    12f
     cmp     w0, #22
@@ -622,6 +690,8 @@ fm_kind:
     b       9f
 16: mov     w0, #19
     b       9f
+17: mov     w0, #25
+    b       9f
 12: mov     w0, #11
 9:  ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
@@ -641,7 +711,8 @@ fm_type_icon:
     mov     w0, #22
     str     w0, [sp, #8]
     str     w0, [sp, #12]
-    ldr     x0, =fm_type_icon_cb
+    adrp    x0, fm_type_icon_cb
+    add     x0, x0, :lo12:fm_type_icon_cb
     str     x0, [sp, #16]
     str     w2, [sp, #24]
     str     wzr, [sp, #28]
@@ -675,7 +746,8 @@ fm_type_icon:
     FMY     w1, \dy
     FMS     w2, \w
     FMS     w3, \h
-    ldr     w4, =\cor
+    movz    w4, #(\cor & 0xFFFF)
+    movk    w4, #((\cor >> 16) & 0xFFFF), lsl #16
     bl      fill_rect
 .endm
 .macro FMRRECT dx, dy, w, h, r, cor
@@ -684,14 +756,16 @@ fm_type_icon:
     FMS     w2, \w
     FMS     w3, \h
     FMS     w4, \r
-    ldr     w5, =\cor
+    movz    w5, #(\cor & 0xFFFF)
+    movk    w5, #((\cor >> 16) & 0xFFFF), lsl #16
     bl      fill_squircle_rect
 .endm
 .macro FMCIRC cx, cy, r, cor
     FMX     w0, \cx
     FMY     w1, \cy
     FMS     w2, \r
-    ldr     w3, =\cor
+    movz    w3, #(\cor & 0xFFFF)
+    movk    w3, #((\cor >> 16) & 0xFFFF), lsl #16
     bl      fill_circle
 .endm
 .macro FMLINE x0, y0, x1, y1, cor
@@ -699,7 +773,8 @@ fm_type_icon:
     FMY     w1, \y0
     FMX     w2, \x1
     FMY     w3, \y1
-    ldr     w4, =\cor
+    movz    w4, #(\cor & 0xFFFF)
+    movk    w4, #((\cor >> 16) & 0xFFFF), lsl #16
     bl      draw_line
 .endm
 
@@ -713,11 +788,13 @@ fm_type_icon_cb:
     mov     w21, w0                 // tipo
     lsr     w22, w1, #8             // SS
     lsl     w0, w22, #1
-    ldr     x1, =line_thickness
+    adrp    x1, line_thickness
+    add     x1, x1, :lo12:line_thickness
     str     w0, [x1]
-    ldr     x0, =fm_kind_colors
+    adrp    x0, fm_kind_colors
+    add     x0, x0, :lo12:fm_kind_colors
     ldr     w4, [x0, w21, uxtw #2]
-    add     x0, x0, #100
+    add     x0, x0, #104
     ldr     w5, [x0, w21, uxtw #2]
     mov     w0, w19
     mov     w1, w20
@@ -772,6 +849,8 @@ fm_type_icon_cb:
     b.eq    ft_dados
     cmp     w21, #24
     b.eq    ft_recup
+    cmp     w21, #25
+    b.eq    ft_web
     // desconhecido: "?" vetorial (arco de pontos + haste)
     FMCIRC 8, 7, 2, GUI_WHITE
     FMCIRC 11, 5, 2, GUI_WHITE
@@ -779,6 +858,13 @@ fm_type_icon_cb:
     FMCIRC 13, 10, 2, GUI_WHITE
     FMCIRC 11, 12, 2, GUI_WHITE
     FMCIRC 11, 17, 2, GUI_WHITE
+    b       ft_done
+ft_web:         // globo (pagina web)
+    FMCIRC 11, 11, 8, GUI_WHITE
+    FMCIRC 11, 11, 6, 0x00BFE3F2
+    FMRECT 4, 10, 14, 2, 0x000E5A7A
+    FMRECT 10, 4, 2, 14, 0x000E5A7A
+    FMCIRC 11, 11, 2, COL_AMBER
     b       ft_done
 ft_text:
     FMRRECT 6, 4, 10, 14, 2, GUI_WHITE
@@ -792,7 +878,8 @@ ft_image:
     FMY     w1, 9
     FMS     w2, 7
     FMS     w3, 9
-    ldr     w4, =GUI_WHITE
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     bl      fill_tri_up
     b       ft_done
 ft_audio:
@@ -811,7 +898,8 @@ ft_video:
     FMY     w1, 11
     FMS     w2, 5
     FMS     w3, 8
-    ldr     w4, =GUI_WHITE
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     bl      fill_tri_right
     b       ft_done
 ft_sheet:
@@ -831,8 +919,9 @@ ft_config:
     FMX     w0, 11
     FMY     w1, 11
     FMS     w2, 3
-    ldr     x3, =fm_kind_colors
-    ldr     w3, [x3, #132]
+    adrp    x3, fm_kind_colors
+    add     x3, x3, :lo12:fm_kind_colors
+    ldr     w3, [x3, #136]
     bl      fill_circle
     FMRECT 10, 2, 2, 4, GUI_WHITE
     FMRECT 10, 16, 2, 4, GUI_WHITE
@@ -873,7 +962,8 @@ ft_downloads:
     FMY     w1, 12
     FMS     w2, 6
     FMS     w3, 6
-    ldr     w4, =GUI_WHITE
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     bl      fill_tri_down
     FMRECT 4, 19, 14, 2, COL_AMBER_L
     b       ft_done
@@ -899,7 +989,8 @@ ft_recup:
     FMRECT 10, 4, 3, 3, COL_AMBER_L
     b       ft_done
 ft_done:
-    ldr     x0, =line_thickness
+    adrp    x0, line_thickness
+    add     x0, x0, :lo12:line_thickness
     str     wzr, [x0]
     ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -939,27 +1030,38 @@ fm_pia_open_dialog:
     str     x30, [sp, #16]
     mov     x19, x0                 // entrada
     mov     x0, x19
-    ldr     x1, =fm_pia_path
+    adrp    x1, fm_pia_path
+    add     x1, x1, :lo12:fm_pia_path
     bl      fm_entry_path
     ldr     x0, [x19, #256]
-    ldr     x1, =fm_pia_size
+    adrp    x1, fm_pia_size
+    add     x1, x1, :lo12:fm_pia_size
     str     x0, [x1]
-    ldr     x0, =fm_pia_name
+    adrp    x0, fm_pia_name
+    add     x0, x0, :lo12:fm_pia_name
     mov     x1, x19
     bl      fm_strcpy
-    ldr     x0, =fm_pia_version
-    ldr     x1, =str_pia_version_unknown
+    adrp    x0, fm_pia_version
+    add     x0, x0, :lo12:fm_pia_version
+    adrp    x1, str_pia_version_unknown
+    add     x1, x1, :lo12:str_pia_version_unknown
     bl      fm_strcpy
-    ldr     x0, =pia_info_hook
+    adrp    x0, pia_info_hook
+    add     x0, x0, :lo12:pia_info_hook
     ldr     x0, [x0]
     cbz     x0, 1f
-    ldr     x0, =fm_pia_path
-    ldr     x1, =fm_pia_name
-    ldr     x2, =fm_pia_version
-    ldr     x3, =pia_info_hook
+    adrp    x0, fm_pia_path
+    add     x0, x0, :lo12:fm_pia_path
+    adrp    x1, fm_pia_name
+    add     x1, x1, :lo12:fm_pia_name
+    adrp    x2, fm_pia_version
+    add     x2, x2, :lo12:fm_pia_version
+    adrp    x3, pia_info_hook
+    add     x3, x3, :lo12:pia_info_hook
     ldr     x3, [x3]
     blr     x3
-1:  ldr     x0, =fm_pia_dialog
+1:  adrp    x0, fm_pia_dialog
+    add     x0, x0, :lo12:fm_pia_dialog
     mov     w1, #1
     str     w1, [x0]
     ldr     x30, [sp, #16]
@@ -968,22 +1070,28 @@ fm_pia_open_dialog:
 
 fm_pia_confirm:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =fm_pia_dialog
+    adrp    x0, fm_pia_dialog
+    add     x0, x0, :lo12:fm_pia_dialog
     str     wzr, [x0]
-    ldr     x0, =pia_install_hook
+    adrp    x0, pia_install_hook
+    add     x0, x0, :lo12:pia_install_hook
     ldr     x0, [x0]
     cbz     x0, 8f
-    ldr     x0, =fm_pia_path
-    ldr     x1, =pia_install_hook
+    adrp    x0, fm_pia_path
+    add     x0, x0, :lo12:fm_pia_path
+    adrp    x1, pia_install_hook
+    add     x1, x1, :lo12:pia_install_hook
     ldr     x1, [x1]
     blr     x1
     cbnz    w0, 8f
     bl      pia_wm_refresh          // gaveta com o novo .pia
-    ldr     x0, =str_pia_installed
+    adrp    x0, str_pia_installed
+    add     x0, x0, :lo12:str_pia_installed
     bl      fm_set_status
     bl      files_refresh
     b       9f
-8:  ldr     x0, =str_pia_unavailable
+8:  adrp    x0, str_pia_unavailable
+    add     x0, x0, :lo12:str_pia_unavailable
     bl      fm_set_status
 9:  ldp     x19, x30, [sp], #16
     ret
@@ -1003,7 +1111,8 @@ fm_draw_pia_dialog:
     mov     w2, w21
     mov     w3, w22
     mov     w4, #14
-    ldr     w5, =0x00041C26
+    movz    w5, #7206
+    movk    w5, #4, lsl #16
     mov     w6, #110
     bl      blend_squircle_rect
     // cartao centrado 420x220
@@ -1026,15 +1135,19 @@ fm_draw_pia_dialog:
     mov     w2, #420
     mov     w3, #220
     mov     w4, #18
-    ldr     w5, =0x00FFFFFF
-    ldr     w6, =0x00F2EEE2
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
+    movz    w6, #61154
+    movk    w6, #242, lsl #16
     bl      gradient_squircle_rect
     ldr     w0, [sp, #40]
     add     w0, w0, #24
     ldr     w1, [sp, #44]
     add     w1, w1, #20
-    ldr     x2, =str_pia_install_title
-    ldr     w3, =COL_INK
+    adrp    x2, str_pia_install_title
+    add     x2, x2, :lo12:str_pia_install_title
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_title
     ldr     w0, [sp, #40]
     add     w0, w0, #24
@@ -1046,26 +1159,34 @@ fm_draw_pia_dialog:
     add     w0, w0, #56
     ldr     w1, [sp, #44]
     add     w1, w1, #64
-    ldr     x2, =fm_pia_name
-    ldr     w3, =COL_INK
+    adrp    x2, fm_pia_name
+    add     x2, x2, :lo12:fm_pia_name
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     ldr     w0, [sp, #40]
     add     w0, w0, #56
     ldr     w1, [sp, #44]
     add     w1, w1, #90
-    ldr     x2, =fm_pia_version
-    ldr     w3, =COL_MUTED
+    adrp    x2, fm_pia_version
+    add     x2, x2, :lo12:fm_pia_version
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
-    ldr     x0, =fm_pia_size
+    adrp    x0, fm_pia_size
+    add     x0, x0, :lo12:fm_pia_size
     ldr     x0, [x0]
-    ldr     x1, =fm_num_buf
+    adrp    x1, fm_num_buf
+    add     x1, x1, :lo12:fm_num_buf
     bl      fmt_size_bytes
     ldr     w0, [sp, #40]
     add     w0, w0, #56
     ldr     w1, [sp, #44]
     add     w1, w1, #114
-    ldr     x2, =fm_num_buf
-    ldr     w3, =COL_MUTED
+    adrp    x2, fm_num_buf
+    add     x2, x2, :lo12:fm_num_buf
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     // botoes Sim / Nao
     ldr     w0, [sp, #40]
@@ -1074,7 +1195,8 @@ fm_draw_pia_dialog:
     add     w1, w1, #160
     mov     w2, #96
     mov     w3, #38
-    ldr     x4, =str_btn_no
+    adrp    x4, str_btn_no
+    add     x4, x4, :lo12:str_btn_no
     mov     w5, #BTN_SECONDARY
     mov     w6, #BTN_AUTO
     mov     w7, #-1
@@ -1085,7 +1207,8 @@ fm_draw_pia_dialog:
     add     w1, w1, #160
     mov     w2, #96
     mov     w3, #38
-    ldr     x4, =str_btn_yes
+    adrp    x4, str_btn_yes
+    add     x4, x4, :lo12:str_btn_yes
     mov     w5, #BTN_PRIMARY
     mov     w6, #BTN_AUTO
     mov     w7, #13
@@ -1110,10 +1233,13 @@ fm_draw_tree:
     mov     w2, #186
     mov     w3, w21
     mov     w4, #12
-    ldr     w5, =0x00EAF1F2
-    ldr     w6, =0x00DCE8EA
+    movz    w5, #61938
+    movk    w5, #234, lsl #16
+    movz    w6, #59626
+    movk    w6, #220, lsl #16
     bl      gradient_squircle_rect
-    ldr     x0, =fm_tree_count
+    adrp    x0, fm_tree_count
+    add     x0, x0, :lo12:fm_tree_count
     ldr     w22, [x0]
     mov     w23, #0                 // i
 1:  cmp     w23, w22
@@ -1125,14 +1251,16 @@ fm_draw_tree:
     b.gt    9f
     add     w24, w20, w0
     sub     w24, w24, #24           // y da linha
-    ldr     x0, =fm_tree
+    adrp    x0, fm_tree
+    add     x0, x0, :lo12:fm_tree
     mov     w1, #48
     mul     w1, w23, w1
     add     x0, x0, w1, uxtw
     str     x0, [sp, #56]
     // destaque pasta atual
     ldr     w1, [x0, #36]
-    ldr     x2, =fm_cur_id
+    adrp    x2, fm_cur_id
+    add     x2, x2, :lo12:fm_cur_id
     ldr     w2, [x2]
     cmp     w1, w2
     b.ne    2f
@@ -1141,8 +1269,10 @@ fm_draw_tree:
     mov     w2, #178
     mov     w3, #24
     mov     w4, #8
-    ldr     w5, =COL_AMBER_L
-    ldr     w6, =COL_AMBER
+    movz    w5, #50780
+    movk    w5, #255, lsl #16
+    movz    w6, #35642
+    movk    w6, #232, lsl #16
     bl      gradient_squircle_rect
 2:  ldr     x0, [sp, #56]
     ldr     w1, [x0, #32]           // profundidade
@@ -1154,13 +1284,16 @@ fm_draw_tree:
     ldr     x0, [sp, #56]
     ldr     w0, [x0, #44]
     cbz     w0, 3f
-    ldr     x2, =str_tree_open
+    adrp    x2, str_tree_open
+    add     x2, x2, :lo12:str_tree_open
     b       4f
-3:  ldr     x2, =str_tree_closed
+3:  adrp    x2, str_tree_closed
+    add     x2, x2, :lo12:str_tree_closed
 4:  ldr     w0, [sp, #64]
     add     w0, w0, #6
     add     w1, w24, #4
-    ldr     w3, =COL_TEAL
+    movz    w3, #19034
+    movk    w3, #14, lsl #16
     bl      draw_text_t
     // icone pasta
     ldr     w0, [sp, #64]
@@ -1173,7 +1306,8 @@ fm_draw_tree:
     add     w0, w0, #46
     add     w1, w24, #4
     ldr     x2, [sp, #56]
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     add     w23, w23, #1
     b       1b
@@ -1184,20 +1318,23 @@ fm_draw_tree:
     ret
 
 // fm_draw_list: w0=1 lixeira
-.ltorg
 fm_draw_list:
     stp     x19, x20, [sp, #-112]!
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #96]
     mov     w19, w0
-    ldr     x0, =win_content_x
+    adrp    x0, win_content_x
+    add     x0, x0, :lo12:win_content_x
     ldr     w20, [x0]
-    ldr     x0, =win_content_y
+    adrp    x0, win_content_y
+    add     x0, x0, :lo12:win_content_y
     ldr     w21, [x0]
-    ldr     x0, =win_content_w
+    adrp    x0, win_content_w
+    add     x0, x0, :lo12:win_content_w
     ldr     w22, [x0]
-    ldr     x0, =win_content_h
+    adrp    x0, win_content_h
+    add     x0, x0, :lo12:win_content_h
     ldr     w23, [x0]
     // barra de ferramentas
     mov     w0, w20
@@ -1205,23 +1342,29 @@ fm_draw_list:
     mov     w2, w22
     mov     w3, #42
     mov     w4, #14
-    ldr     w5, =0x001E7A8C
-    ldr     w6, =0x000E4A5A
+    movz    w5, #31372
+    movk    w5, #30, lsl #16
+    movz    w6, #19034
+    movk    w6, #14, lsl #16
     bl      gradient_squircle_rect
     cbz     w19, 1f
     add     w0, w20, #4
     add     w1, w21, #4
     mov     w2, #130
-    ldr     x3, =str_btn_restore
+    adrp    x3, str_btn_restore
+    add     x3, x3, :lo12:str_btn_restore
     mov     w4, #4
     mov     w5, #1
     bl      fm_toolbar_btn
-    ldr     x0, =tr_confirm
+    adrp    x0, tr_confirm
+    add     x0, x0, :lo12:tr_confirm
     ldr     w0, [x0]
     cbz     w0, 2f
-    ldr     x3, =str_btn_confirm
+    adrp    x3, str_btn_confirm
+    add     x3, x3, :lo12:str_btn_confirm
     b       3f
-2:  ldr     x3, =str_btn_empty
+2:  adrp    x3, str_btn_empty
+    add     x3, x3, :lo12:str_btn_empty
 3:  add     w0, w20, #142
     add     w1, w21, #4
     mov     w2, #130
@@ -1231,27 +1374,31 @@ fm_draw_list:
     add     w0, w20, #280
     add     w1, w21, #4
     mov     w2, #120
-    ldr     x3, =str_btn_refresh
+    adrp    x3, str_btn_refresh
+    add     x3, x3, :lo12:str_btn_refresh
     mov     w4, #3
     mov     w5, #0
     bl      fm_toolbar_btn
     b       4f
 1:  add     w0, w20, #4
     add     w1, w21, #6
-    ldr     x2, =fm_menus
+    adrp    x2, fm_menus
+    add     x2, x2, :lo12:fm_menus
     mov     w3, #5
     bl      menubar_draw
     add     w0, w20, #470
     add     w1, w21, #4
     mov     w2, #104
-    ldr     x3, =str_btn_open
+    adrp    x3, str_btn_open
+    add     x3, x3, :lo12:str_btn_open
     mov     w4, #0
     mov     w5, #1
     bl      fm_toolbar_btn
     add     w0, w20, #582
     add     w1, w21, #4
     mov     w2, #104
-    ldr     x3, =str_btn_trash
+    adrp    x3, str_btn_trash
+    add     x3, x3, :lo12:str_btn_trash
     mov     w4, #1
     mov     w5, #0
     bl      fm_toolbar_btn
@@ -1260,37 +1407,47 @@ fm_draw_list:
     add     w0, w20, #4
     add     w1, w21, #44
     mov     w2, #84
-    ldr     x3, =str_btn_back
+    adrp    x3, str_btn_back
+    add     x3, x3, :lo12:str_btn_back
     mov     w4, #17
     mov     w5, #0
     bl      fm_toolbar_btn
-    ldr     x0, =fm_input_mode
+    adrp    x0, fm_input_mode
+    add     x0, x0, :lo12:fm_input_mode
     ldr     w0, [x0]
     cbz     w0, 5f
     add     w0, w20, #96
     add     w1, w21, #48
     cmp     w0, #0
-    ldr     x0, =fm_input_mode
+    adrp    x0, fm_input_mode
+    add     x0, x0, :lo12:fm_input_mode
     ldr     w0, [x0]
     cmp     w0, #1
     b.ne    6f
-    ldr     x2, =str_input_newfolder
+    adrp    x2, str_input_newfolder
+    add     x2, x2, :lo12:str_input_newfolder
     b       7f
-6:  ldr     x2, =str_input_rename
+6:  adrp    x2, str_input_rename
+    add     x2, x2, :lo12:str_input_rename
 7:  add     w0, w20, #96
     add     w1, w21, #48
-    ldr     w3, =COL_TEAL
+    movz    w3, #19034
+    movk    w3, #14, lsl #16
     bl      draw_text_t
     add     w0, w20, #300
     add     w1, w21, #48
-    ldr     x2, =fm_input_buf
-    ldr     w3, =COL_INK
+    adrp    x2, fm_input_buf
+    add     x2, x2, :lo12:fm_input_buf
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     b       4f
 5:  add     w0, w20, #96
     add     w1, w21, #48
-    ldr     x2, =fm_cur_path
-    ldr     w3, =COL_TEAL
+    adrp    x2, fm_cur_path
+    add     x2, x2, :lo12:fm_cur_path
+    movz    w3, #19034
+    movk    w3, #14, lsl #16
     bl      draw_text_t
 4:  // cartao da lista
     mov     w0, w20
@@ -1304,8 +1461,10 @@ fm_draw_list:
     mov     w2, w22
     sub     w3, w23, #140
     mov     w4, #14
-    ldr     w5, =0x00FFFFFF
-    ldr     w6, =0x00F2EEE2
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
+    movz    w6, #61154
+    movk    w6, #242, lsl #16
     bl      gradient_squircle_rect
     // arvore esquerda + lista deslocada (Arquivos)
     str     w20, [sp, #48]
@@ -1323,18 +1482,23 @@ fm_draw_list:
     ldr     w0, [sp, #48]
     add     w0, w0, #44
     add     w1, w21, #80
-    ldr     x2, =str_col_name
-    ldr     w3, =COL_MUTED
+    adrp    x2, str_col_name
+    add     x2, x2, :lo12:str_col_name
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_small
     ldr     w0, [sp, #52]
     sub     w0, w0, #170
     ldr     w1, [sp, #48]
     add     w0, w0, w1
     add     w1, w21, #80
-    ldr     x2, =str_col_type
-    ldr     w3, =COL_MUTED
+    adrp    x2, str_col_type
+    add     x2, x2, :lo12:str_col_type
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_small
-    ldr     x0, =str_col_size
+    adrp    x0, str_col_size
+    add     x0, x0, :lo12:str_col_size
     mov     w1, #0
     bl      text_width_p
     ldr     w1, [sp, #52]
@@ -1343,8 +1507,10 @@ fm_draw_list:
     add     w1, w1, w2
     sub     w0, w1, w0
     add     w1, w21, #80
-    ldr     x2, =str_col_size
-    ldr     w3, =COL_MUTED
+    adrp    x2, str_col_size
+    add     x2, x2, :lo12:str_col_size
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_small
     ldr     w0, [sp, #48]
     add     w0, w0, #14
@@ -1352,21 +1518,27 @@ fm_draw_list:
     ldr     w2, [sp, #52]
     sub     w2, w2, #28
     mov     w3, #1
-    ldr     w4, =0x00E3DCC8
+    movz    w4, #56520
+    movk    w4, #227, lsl #16
     bl      fill_rect
     cbz     w19, 1f
-    ldr     x0, =tr_count
+    adrp    x0, tr_count
+    add     x0, x0, :lo12:tr_count
     ldr     w24, [x0]
-    ldr     x0, =tr_sel
+    adrp    x0, tr_sel
+    add     x0, x0, :lo12:tr_sel
     ldr     w0, [x0]
     str     w0, [sp, #80]
     b       2f
-1:  ldr     x0, =fm_count
+1:  adrp    x0, fm_count
+    add     x0, x0, :lo12:fm_count
     ldr     w24, [x0]
-    ldr     x0, =fm_sel
+    adrp    x0, fm_sel
+    add     x0, x0, :lo12:fm_sel
     ldr     w0, [x0]
     str     w0, [sp, #80]
-2:  ldr     x0, =fm_ok
+2:  adrp    x0, fm_ok
+    add     x0, x0, :lo12:fm_ok
     ldr     w0, [x0]
     cbnz    w0, 3f
     // estado de erro cuidado
@@ -1375,8 +1547,10 @@ fm_draw_list:
     sub     w2, w22, #120
     mov     w3, #110
     mov     w4, #16
-    ldr     w5, =0x00FBE9E4
-    ldr     w6, =0x00F6D8CE
+    movz    w5, #59876
+    movk    w5, #251, lsl #16
+    movz    w6, #55502
+    movk    w6, #246, lsl #16
     bl      gradient_rounded_rect
     mov     w0, #APP_TRASH
     lsr     w1, w22, #1
@@ -1390,15 +1564,18 @@ fm_draw_list:
     mov     w7, #0
     mov     w8, #0
     bl      draw_app_icon_ex
-    ldr     x0, =str_fm_nosd
+    adrp    x0, str_fm_nosd
+    add     x0, x0, :lo12:str_fm_nosd
     bl      text_width
     lsr     w0, w0, #1
     lsr     w1, w22, #1
     add     w1, w20, w1
     sub     w0, w1, w0
     add     w1, w21, #196
-    ldr     x2, =str_fm_nosd
-    ldr     w3, =COL_RED
+    adrp    x2, str_fm_nosd
+    add     x2, x2, :lo12:str_fm_nosd
+    movz    w3, #20285
+    movk    w3, #217, lsl #16
     bl      draw_text_t
     b       fm_draw_footer
 3:  cbnz    w24, 3f
@@ -1418,9 +1595,11 @@ fm_draw_list:
     mov     w8, #0
     bl      draw_app_icon_ex
     cbz     w19, 1f
-    ldr     x0, =str_tr_empty
+    adrp    x0, str_tr_empty
+    add     x0, x0, :lo12:str_tr_empty
     b       2f
-1:  ldr     x0, =str_fm_empty
+1:  adrp    x0, str_fm_empty
+    add     x0, x0, :lo12:str_fm_empty
 2:  str     x0, [sp, #56]
     bl      text_width
     lsr     w0, w0, #1
@@ -1429,7 +1608,8 @@ fm_draw_list:
     sub     w0, w1, w0
     add     w1, w21, #204
     ldr     x2, [sp, #56]
-    ldr     w3, =COL_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     b       fm_draw_footer
 3:  sub     w0, w23, #140
@@ -1437,9 +1617,11 @@ fm_draw_list:
     udiv    w0, w0, w1
     str     w0, [sp, #84]
     ldr     w1, [sp, #80]
-    ldr     x2, =fm_scroll
+    adrp    x2, fm_scroll
+    add     x2, x2, :lo12:fm_scroll
     cbz     w19, 1f
-    ldr     x2, =tr_scroll
+    adrp    x2, tr_scroll
+    add     x2, x2, :lo12:tr_scroll
 1:  ldr     w3, [x2]
     cmp     w1, w3
     b.ge    2f
@@ -1478,8 +1660,10 @@ fm_row_loop:
     sub     w2, w2, #12
     mov     w3, #24
     mov     w4, #8
-    ldr     w5, =COL_AMBER_L
-    ldr     w6, =COL_AMBER
+    movz    w5, #50780
+    movk    w5, #255, lsl #16
+    movz    w6, #35642
+    movk    w6, #232, lsl #16
     bl      gradient_squircle_rect
     b       2f
 1:  tst     w0, #1
@@ -1491,7 +1675,8 @@ fm_row_loop:
     sub     w2, w2, #12
     mov     w3, #24
     mov     w4, #8
-    ldr     w5, =0x00F2EEE2
+    movz    w5, #61154
+    movk    w5, #242, lsl #16
     bl      fill_squircle_rect
 2:  ldr     w0, [sp, #92]
     mov     w1, w19
@@ -1519,12 +1704,14 @@ fm_row_loop:
     ldr     w1, [sp, #72]
     add     w1, w1, #4
     ldr     x2, [sp, #64]
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     ldr     x0, [sp, #56]
     ldr     w0, [x0, #268]
     cbz     w0, 1f
-    ldr     x2, =str_type_folder
+    adrp    x2, str_type_folder
+    add     x2, x2, :lo12:str_type_folder
     b       2f
 1:  ldr     x0, [sp, #64]
     bl      fm_type
@@ -1535,16 +1722,19 @@ fm_row_loop:
     add     w0, w0, w1
     ldr     w1, [sp, #72]
     add     w1, w1, #4
-    ldr     w3, =COL_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     ldr     x0, [sp, #56]
     ldr     w0, [x0, #268]
     cbnz    w0, 1f
     ldr     x0, [sp, #56]
     ldr     x0, [x0, #256]
-    ldr     x1, =fm_num_buf
+    adrp    x1, fm_num_buf
+    add     x1, x1, :lo12:fm_num_buf
     bl      fmt_size_bytes
-    ldr     x0, =fm_num_buf
+    adrp    x0, fm_num_buf
+    add     x0, x0, :lo12:fm_num_buf
     bl      text_width
     ldr     w1, [sp, #52]
     sub     w1, w1, #18
@@ -1553,15 +1743,18 @@ fm_row_loop:
     sub     w0, w1, w0
     ldr     w1, [sp, #72]
     add     w1, w1, #4
-    ldr     x2, =fm_num_buf
-    ldr     w3, =COL_INK
+    adrp    x2, fm_num_buf
+    add     x2, x2, :lo12:fm_num_buf
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
 1:  ldr     w0, [sp, #92]
     add     w0, w0, #1
     str     w0, [sp, #92]
     b       fm_row_loop
 fm_draw_footer:
-    ldr     x0, =fm_pia_dialog
+    adrp    x0, fm_pia_dialog
+    add     x0, x0, :lo12:fm_pia_dialog
     ldr     w0, [x0]
     cbz     w0, 1f
     cbz     w19, 2f
@@ -1576,34 +1769,46 @@ fm_footer_body:
     add     w0, w20, #8
     add     w1, w21, w23
     sub     w1, w1, #56
-    ldr     x2, =str_fm_used
-    ldr     w3, =COL_MUTED
+    adrp    x2, str_fm_used
+    add     x2, x2, :lo12:str_fm_used
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_small
-    ldr     x0, =fm_used_kb
+    adrp    x0, fm_used_kb
+    add     x0, x0, :lo12:fm_used_kb
     ldr     x0, [x0]
-    ldr     x1, =fm_num_buf
+    adrp    x1, fm_num_buf
+    add     x1, x1, :lo12:fm_num_buf
     bl      fmt_size_kb
     add     w0, w20, #58
     add     w1, w21, w23
     sub     w1, w1, #56
-    ldr     x2, =fm_num_buf
-    ldr     w3, =COL_INK
+    adrp    x2, fm_num_buf
+    add     x2, x2, :lo12:fm_num_buf
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     add     w0, w20, #178
     add     w1, w21, w23
     sub     w1, w1, #56
-    ldr     x2, =str_fm_free
-    ldr     w3, =COL_MUTED
+    adrp    x2, str_fm_free
+    add     x2, x2, :lo12:str_fm_free
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_small
-    ldr     x0, =fm_free_kb
+    adrp    x0, fm_free_kb
+    add     x0, x0, :lo12:fm_free_kb
     ldr     x0, [x0]
-    ldr     x1, =fm_num_buf
+    adrp    x1, fm_num_buf
+    add     x1, x1, :lo12:fm_num_buf
     bl      fmt_size_kb
     add     w0, w20, #220
     add     w1, w21, w23
     sub     w1, w1, #56
-    ldr     x2, =fm_num_buf
-    ldr     w3, =COL_INK
+    adrp    x2, fm_num_buf
+    add     x2, x2, :lo12:fm_num_buf
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     // barra
     add     w0, w20, #330
@@ -1612,11 +1817,14 @@ fm_footer_body:
     sub     w2, w22, #338
     mov     w3, #10
     mov     w4, #5
-    ldr     w5, =0x00E3DCC8
+    movz    w5, #56520
+    movk    w5, #227, lsl #16
     bl      fill_rounded_rect
-    ldr     x0, =fm_used_kb
+    adrp    x0, fm_used_kb
+    add     x0, x0, :lo12:fm_used_kb
     ldr     x0, [x0]
-    ldr     x1, =fm_free_kb
+    adrp    x1, fm_free_kb
+    add     x1, x1, :lo12:fm_free_kb
     ldr     x1, [x1]
     add     x2, x0, x1
     cbz     x2, 1f
@@ -1629,18 +1837,23 @@ fm_footer_body:
     sub     w1, w1, #54
     mov     w3, #10
     mov     w4, #5
-    ldr     w5, =COL_AMBER_L
-    ldr     w6, =COL_AMBER
+    movz    w5, #50780
+    movk    w5, #255, lsl #16
+    movz    w6, #35642
+    movk    w6, #232, lsl #16
     bl      gradient_rounded_rect
 1:  add     w0, w20, #8
     add     w1, w21, w23
     sub     w1, w1, #30
     cbz     w19, 1f
-    ldr     x2, =tr_status
+    adrp    x2, tr_status
+    add     x2, x2, :lo12:tr_status
     b       2f
-1:  ldr     x2, =fm_status
+1:  adrp    x2, fm_status
+    add     x2, x2, :lo12:fm_status
 2:  ldr     x2, [x2]
-    ldr     w3, =COL_TEAL
+    movz    w3, #19034
+    movk    w3, #14, lsl #16
     bl      draw_text_t
     ldr     x30, [sp, #96]
     ldp     x23, x24, [sp, #32]
@@ -1659,11 +1872,13 @@ trash_draw:
 // fm_selected_name: w0=lixeira -> x0=nome ou 0
 fm_selected_name:
     cbz     w0, 1f
-    ldr     x1, =tr_sel
+    adrp    x1, tr_sel
+    add     x1, x1, :lo12:tr_sel
     ldr     w0, [x1]
     mov     w1, #1
     b       fm_entry
-1:  ldr     x1, =fm_sel
+1:  adrp    x1, fm_sel
+    add     x1, x1, :lo12:fm_sel
     ldr     w0, [x1]
     mov     w1, #0
     b       fm_entry
@@ -1693,7 +1908,6 @@ fm_is_folder:
 8:  mov     w0, #1
     ret
 
-.ltorg
 // // fm_sel_entry: w0=lixeira -> x0=entrada ou 0
 fm_sel_entry:
     b       fm_selected_name
@@ -1716,7 +1930,8 @@ fm_join_cur:
     mov     x19, x0
     mov     x20, x1
     mov     x0, x20
-    ldr     x1, =fm_cur_path
+    adrp    x1, fm_cur_path
+    add     x1, x1, :lo12:fm_cur_path
     bl      fm_strcpy
     // se nao termina em '/', acrescentar
     mov     x0, x20
@@ -1758,17 +1973,21 @@ fm_strlen:                          // x0 -> w0
 
 files_back:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =fm_cur_id
+    adrp    x0, fm_cur_id
+    add     x0, x0, :lo12:fm_cur_id
     ldr     w0, [x0]
     cbz     w0, 9f
     bl      fs_parent_of
     cmp     w0, #0
     b.lt    9f
-    ldr     x1, =fm_cur_id
+    adrp    x1, fm_cur_id
+    add     x1, x1, :lo12:fm_cur_id
     str     w0, [x1]
-    ldr     x0, =fm_sel
+    adrp    x0, fm_sel
+    add     x0, x0, :lo12:fm_sel
     str     wzr, [x0]
-    ldr     x0, =fm_scroll
+    adrp    x0, fm_scroll
+    add     x0, x0, :lo12:fm_scroll
     str     wzr, [x0]
     bl      files_refresh
 9:  ldp     x19, x30, [sp], #16
@@ -1780,48 +1999,61 @@ fm_pick_apply:
     stp     x19, x30, [sp, #-16]!
     mov     x19, x0
     mov     x0, x19
-    ldr     x1, =ext_bmp
+    adrp    x1, ext_bmp
+    add     x1, x1, :lo12:ext_bmp
     bl      fm_ext_is
     cbnz    w0, 1f
     mov     x0, x19
-    ldr     x1, =ext_png
+    adrp    x1, ext_png
+    add     x1, x1, :lo12:ext_png
     bl      fm_ext_is
     cbnz    w0, 1f
     mov     x0, x19
-    ldr     x1, =ext_jpg
+    adrp    x1, ext_jpg
+    add     x1, x1, :lo12:ext_jpg
     bl      fm_ext_is
     cbnz    w0, 1f
     mov     x0, x19
-    ldr     x1, =ext_jpeg
+    adrp    x1, ext_jpeg
+    add     x1, x1, :lo12:ext_jpeg
     bl      fm_ext_is
     cbnz    w0, 1f
     mov     x0, x19
-    ldr     x1, =ext_gif
+    adrp    x1, ext_gif
+    add     x1, x1, :lo12:ext_gif
     bl      fm_ext_is
     cbnz    w0, 1f
-    ldr     x0, =str_fm_pick_bad
+    adrp    x0, str_fm_pick_bad
+    add     x0, x0, :lo12:str_fm_pick_bad
     bl      fm_set_status
     b       9f
 1:  mov     x0, x19
-    ldr     x1, =fm_path_buf
+    adrp    x1, fm_path_buf
+    add     x1, x1, :lo12:fm_path_buf
     bl      fm_entry_path
-    ldr     x0, =fm_path_buf
+    adrp    x0, fm_path_buf
+    add     x0, x0, :lo12:fm_path_buf
     bl      wp_set_file
     cbnz    w0, 2f
-    ldr     x0, =fm_pick_wallpaper
+    adrp    x0, fm_pick_wallpaper
+    add     x0, x0, :lo12:fm_pick_wallpaper
     str     wzr, [x0]
-    ldr     x0, =str_fm_help
+    adrp    x0, str_fm_help
+    add     x0, x0, :lo12:str_fm_help
     bl      fm_set_status
-    ldr     x0, =wp_last_save_ok
+    adrp    x0, wp_last_save_ok
+    add     x0, x0, :lo12:wp_last_save_ok
     ldr     w0, [x0]
     cbz     w0, 3f
-    ldr     x0, =str_set_wp_applied
+    adrp    x0, str_set_wp_applied
+    add     x0, x0, :lo12:str_set_wp_applied
     bl      set_set_status
 3:  mov     w0, #APP_SETTINGS
     bl      app_raise
     bl      gui_redraw_all
     b       9f
-2:  ldr     x0, =str_fm_pick_fail
+2:  adrp    x0, str_fm_pick_fail
+    add     x0, x0, :lo12:str_fm_pick_fail
     bl      fm_set_status
 9:  ldp     x19, x30, [sp], #16
     ret
@@ -1838,15 +2070,19 @@ files_open_selected:
     cbz     w0, 1f
     // pasta: entrar
     ldr     w0, [x19, #264]
-    ldr     x1, =fm_cur_id
+    adrp    x1, fm_cur_id
+    add     x1, x1, :lo12:fm_cur_id
     str     w0, [x1]
-    ldr     x0, =fm_sel
+    adrp    x0, fm_sel
+    add     x0, x0, :lo12:fm_sel
     str     wzr, [x0]
-    ldr     x0, =fm_scroll
+    adrp    x0, fm_scroll
+    add     x0, x0, :lo12:fm_scroll
     str     wzr, [x0]
     bl      files_refresh
     b       9f
-1:  ldr     x0, =fm_pick_wallpaper
+1:  adrp    x0, fm_pick_wallpaper
+    add     x0, x0, :lo12:fm_pick_wallpaper
     ldr     w0, [x0]
     cbz     w0, 1f
     mov     x0, x19
@@ -1854,7 +2090,8 @@ files_open_selected:
     b       9f
 1:  // arquivo: caminho completo em fm_path_buf, nome base x19
     mov     x0, x19
-    ldr     x1, =fm_path_buf
+    adrp    x1, fm_path_buf
+    add     x1, x1, :lo12:fm_path_buf
     bl      fm_entry_path
     mov     x0, x19
     bl      fm_type
@@ -1863,9 +2100,11 @@ files_open_selected:
     mov     w20, w0
     cmp     w20, #22
     b.ne    1f
-    ldr     x0, =fm_pick_font
+    adrp    x0, fm_pick_font
+    add     x0, x0, :lo12:fm_pick_font
     str     wzr, [x0]
-    ldr     x0, =fm_path_buf
+    adrp    x0, fm_path_buf
+    add     x0, x0, :lo12:fm_path_buf
     bl      settings_font_open
     b       9f
 1:  cmp     w20, #21
@@ -1876,17 +2115,21 @@ files_open_selected:
 1:  mov     w0, w20
     bl      pia_wm_factory_installed
     cbnz    w0, 1f
-    ldr     x0, =str_fm_app_nao_instalado
+    adrp    x0, str_fm_app_nao_instalado
+    add     x0, x0, :lo12:str_fm_app_nao_instalado
     bl      fm_set_status
     b       9f
 1:  cmp     w20, #APP_EDITOR
     b.ne    1f
     // Editor .pia: deixar o caminho no pedido de abertura
-    ldr     x0, =fm_path_buf
+    adrp    x0, fm_path_buf
+    add     x0, x0, :lo12:fm_path_buf
     bl      fm_strlen
     mov     w2, w0
-    ldr     x0, =str_editor_pedido
-    ldr     x1, =fm_path_buf
+    adrp    x0, str_editor_pedido
+    add     x0, x0, :lo12:str_editor_pedido
+    adrp    x1, fm_path_buf
+    add     x1, x1, :lo12:fm_path_buf
     bl      fs_write_path
     b       fm_open_raise
 1:  cmp     w20, #APP_EMAIL
@@ -1896,18 +2139,29 @@ files_open_selected:
     mov     w0, w20
     bl      app_raise
     b       9f
+1:  cmp     w20, #APP_BROWSER
+    b.ne    1f
+    adrp    x0, fm_path_buf
+    add     x0, x0, :lo12:fm_path_buf
+    bl      browser_open_file
+    mov     w0, w20
+    bl      app_raise
+    bl      browser_on_open
+    b       9f
 1:  cmp     w20, #APP_SHEET
     b.eq    fm_open_sheet
     cmp     w20, #APP_SLIDES
     b.eq    fm_open_slides
     mov     w0, w20
     bl      md_scan
-    ldr     x0, =md_list_count
+    adrp    x0, md_list_count
+    add     x0, x0, :lo12:md_list_count
     ldr     w21, [x0]
     mov     w22, #0
 2:  cmp     w22, w21
     b.ge    4f
-    ldr     x0, =md_list_names
+    adrp    x0, md_list_names
+    add     x0, x0, :lo12:md_list_names
     lsl     w1, w22, #5
     add     x0, x0, w1, uxtw
     mov     x1, x19
@@ -1915,11 +2169,13 @@ files_open_selected:
     cbz     w0, 3f
     add     w22, w22, #1
     b       2b
-3:  ldr     x0, =md_list_sel
+3:  adrp    x0, md_list_sel
+    add     x0, x0, :lo12:md_list_sel
     str     w22, [x0]
     b       5f
 4:  // nao esta na lista do app: carregar pelo caminho
-    ldr     x0, =fm_path_buf
+    adrp    x0, fm_path_buf
+    add     x0, x0, :lo12:fm_path_buf
     bl      md_load_name
     cbnz    w0, fm_open_fail
     mov     w0, w20
@@ -1929,7 +2185,8 @@ files_open_selected:
 5:  mov     w0, w20
     bl      md_open_current
     str     w0, [sp, #40]
-6:  ldr     x0, =md_loaded_app
+6:  adrp    x0, md_loaded_app
+    add     x0, x0, :lo12:md_loaded_app
     str     w20, [x0]
     mov     w0, w20
     bl      app_raise
@@ -1940,24 +2197,28 @@ files_open_selected:
     bl      md_music_play
     b       9f
 fm_open_sheet:
-    ldr     x0, =fm_path_buf
+    adrp    x0, fm_path_buf
+    add     x0, x0, :lo12:fm_path_buf
     bl      md_load_name
     cbnz    w0, fm_open_fail
     bl      sh_load_csv
     b       fm_open_media_done
 fm_open_slides:
-    ldr     x0, =fm_path_buf
+    adrp    x0, fm_path_buf
+    add     x0, x0, :lo12:fm_path_buf
     bl      md_load_name
     cbnz    w0, fm_open_fail
     bl      sl_load_prs
 fm_open_media_done:
-    ldr     x0, =md_loaded_app
+    adrp    x0, md_loaded_app
+    add     x0, x0, :lo12:md_loaded_app
     str     w20, [x0]
     mov     w0, w20
     bl      md_scan
     b       fm_open_raise
 fm_open_fail:
-    ldr     x0, =str_fm_open_err
+    adrp    x0, str_fm_open_err
+    add     x0, x0, :lo12:str_fm_open_err
     bl      fm_set_status
     b       9f
 fm_open_raise:
@@ -1966,7 +2227,8 @@ fm_open_raise:
     mov     w0, w20
     bl      app_on_open
     b       9f
-8:  ldr     x0, =str_fm_unknown
+8:  adrp    x0, str_fm_unknown
+    add     x0, x0, :lo12:str_fm_unknown
     bl      fm_set_status
 9:  ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -2007,17 +2269,21 @@ fm_is_protected_entry:
     stp     x19, x30, [sp, #-16]!
     mov     x19, x0
     mov     x0, x19
-    ldr     x1, =fm_path_buf2
+    adrp    x1, fm_path_buf2
+    add     x1, x1, :lo12:fm_path_buf2
     bl      fm_entry_path
-    ldr     x0, =fm_path_buf2       // app Configuracoes e
+    adrp    x0, fm_path_buf2
+    add     x0, x0, :lo12:fm_path_buf2       // app Configuracoes e
     bl      fs_immutable_path       // dados de configuracao:
     cbnz    w0, 7f                  // imutaveis p/ todos
     ldr     w0, [x19, #268]
     cbz     w0, 8f
-    ldr     x19, =fm_prot_paths
+    adrp    x19, fm_prot_paths
+    add     x19, x19, :lo12:fm_prot_paths
 1:  ldr     x1, [x19], #8
     cbz     x1, 8f
-    ldr     x0, =fm_path_buf2
+    adrp    x0, fm_path_buf2
+    add     x0, x0, :lo12:fm_path_buf2
     bl      strcmp
     cbnz    w0, 1b
 7:  mov     w0, #1
@@ -2036,35 +2302,44 @@ files_delete_selected:
     mov     x0, x19
     bl      fm_is_protected_entry
     cbz     w0, 1f
-    ldr     x0, =str_fm_protegida
+    adrp    x0, str_fm_protegida
+    add     x0, x0, :lo12:str_fm_protegida
     bl      fm_set_status
     b       9f
 1:
     ldr     w0, [x19, #268]
     cbz     w0, 1f
     // pasta: confirmacao (conteudo vai p/ Lixeira)
-    ldr     x0, =fm_confirm_del
+    adrp    x0, fm_confirm_del
+    add     x0, x0, :lo12:fm_confirm_del
     ldr     w0, [x0]
     cbnz    w0, 1f
     mov     w0, #1
-    ldr     x1, =fm_confirm_del
+    adrp    x1, fm_confirm_del
+    add     x1, x1, :lo12:fm_confirm_del
     str     w0, [x1]
-    ldr     x0, =str_fm_del_folder_confirm
+    adrp    x0, str_fm_del_folder_confirm
+    add     x0, x0, :lo12:str_fm_del_folder_confirm
     bl      fm_set_status
     b       9f
-1:  ldr     x0, =fm_confirm_del
+1:  adrp    x0, fm_confirm_del
+    add     x0, x0, :lo12:fm_confirm_del
     str     wzr, [x0]
     mov     x0, x19
-    ldr     x1, =fm_path_buf
+    adrp    x1, fm_path_buf
+    add     x1, x1, :lo12:fm_path_buf
     bl      fm_entry_path
-    ldr     x0, =fm_path_buf
+    adrp    x0, fm_path_buf
+    add     x0, x0, :lo12:fm_path_buf
     bl      fs_trash_path
     cbnz    w0, 8f
-    ldr     x0, =str_fm_trashed
+    adrp    x0, str_fm_trashed
+    add     x0, x0, :lo12:str_fm_trashed
     bl      fm_set_status
     bl      files_refresh
     b       9f
-8:  ldr     x0, =str_fm_trash_err
+8:  adrp    x0, str_fm_trash_err
+    add     x0, x0, :lo12:str_fm_trash_err
     bl      fm_set_status
 9:  ldr     x30, [sp, #16]
     ldp     x19, x30, [sp], #32
@@ -2080,15 +2355,19 @@ files_duplicate_selected:
     mov     x19, x0
     ldr     w0, [x19, #268]
     cbz     w0, 1f
-    ldr     x0, =str_fm_dup_folder
+    adrp    x0, str_fm_dup_folder
+    add     x0, x0, :lo12:str_fm_dup_folder
     bl      fm_set_status
     b       9f
 1:  mov     x0, x19
-    ldr     x1, =fm_path_buf
+    adrp    x1, fm_path_buf
+    add     x1, x1, :lo12:fm_path_buf
     bl      fm_entry_path
     // destino: copia-<nome> na mesma pasta
-    ldr     x20, =fm_name_buf
-    ldr     x1, =str_copy_prefix
+    adrp    x20, fm_name_buf
+    add     x20, x20, :lo12:fm_name_buf
+    adrp    x1, str_copy_prefix
+    add     x1, x1, :lo12:str_copy_prefix
     mov     x0, x20
     bl      fm_strcpy
     mov     x0, x20
@@ -2097,17 +2376,22 @@ files_duplicate_selected:
     mov     x1, x19
     bl      fm_strcpy
     mov     x0, x20
-    ldr     x1, =fm_path_buf2
+    adrp    x1, fm_path_buf2
+    add     x1, x1, :lo12:fm_path_buf2
     bl      fm_join_cur
-    ldr     x0, =fm_path_buf
-    ldr     x1, =fm_path_buf2
+    adrp    x0, fm_path_buf
+    add     x0, x0, :lo12:fm_path_buf
+    adrp    x1, fm_path_buf2
+    add     x1, x1, :lo12:fm_path_buf2
     bl      fs_copy_path
     cbnz    w0, 8f
-    ldr     x0, =str_fm_dup_ok
+    adrp    x0, str_fm_dup_ok
+    add     x0, x0, :lo12:str_fm_dup_ok
     bl      fm_set_status
     bl      files_refresh
     b       9f
-8:  ldr     x0, =str_fm_dup_err
+8:  adrp    x0, str_fm_dup_err
+    add     x0, x0, :lo12:str_fm_dup_err
     bl      fm_set_status
 9:  ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -2116,10 +2400,12 @@ files_duplicate_selected:
 
 // nova pasta / renomear: entrada de texto
 files_new_folder:
-    ldr     x0, =fm_input_mode
+    adrp    x0, fm_input_mode
+    add     x0, x0, :lo12:fm_input_mode
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =fm_input_buf
+    adrp    x0, fm_input_buf
+    add     x0, x0, :lo12:fm_input_buf
     strb    wzr, [x0]
     ret
 files_rename_start:
@@ -2131,14 +2417,17 @@ files_rename_start:
     mov     x0, x19
     bl      fm_is_protected_entry
     cbz     w0, 1f
-    ldr     x0, =str_fm_protegida
+    adrp    x0, str_fm_protegida
+    add     x0, x0, :lo12:str_fm_protegida
     bl      fm_set_status
     b       9f
 1:
-    ldr     x0, =fm_input_mode
+    adrp    x0, fm_input_mode
+    add     x0, x0, :lo12:fm_input_mode
     mov     w1, #2
     str     w1, [x0]
-    ldr     x0, =fm_input_buf
+    adrp    x0, fm_input_buf
+    add     x0, x0, :lo12:fm_input_buf
     mov     x1, x19
     bl      fm_strcpy
 9:  ldp     x19, x30, [sp], #16
@@ -2147,22 +2436,28 @@ files_rename_start:
 files_input_confirm:
     stp     x19, x20, [sp, #-48]!
     str     x30, [sp, #16]
-    ldr     x0, =fm_input_buf
+    adrp    x0, fm_input_buf
+    add     x0, x0, :lo12:fm_input_buf
     ldrb    w0, [x0]
     cbz     w0, 8f
-    ldr     x0, =fm_input_mode
+    adrp    x0, fm_input_mode
+    add     x0, x0, :lo12:fm_input_mode
     ldr     w19, [x0]
     str     wzr, [x0]
     cmp     w19, #1
     b.ne    1f
-    ldr     x0, =fm_input_buf
-    ldr     x1, =fm_path_buf
+    adrp    x0, fm_input_buf
+    add     x0, x0, :lo12:fm_input_buf
+    adrp    x1, fm_path_buf
+    add     x1, x1, :lo12:fm_path_buf
     bl      fm_join_cur
-    ldr     x0, =fm_path_buf
+    adrp    x0, fm_path_buf
+    add     x0, x0, :lo12:fm_path_buf
     bl      fs_mkdir
     cmp     w0, #0
     b.lt    8f
-    ldr     x0, =str_fm_folder_created
+    adrp    x0, str_fm_folder_created
+    add     x0, x0, :lo12:str_fm_folder_created
     bl      fm_set_status
     bl      files_refresh
     b       9f
@@ -2171,22 +2466,30 @@ files_input_confirm:
     cbz     x0, 9f
     mov     x19, x0
     mov     x0, x19
-    ldr     x1, =fm_path_buf
+    adrp    x1, fm_path_buf
+    add     x1, x1, :lo12:fm_path_buf
     bl      fm_entry_path
-    ldr     x0, =fm_input_buf
-    ldr     x1, =fm_path_buf2
+    adrp    x0, fm_input_buf
+    add     x0, x0, :lo12:fm_input_buf
+    adrp    x1, fm_path_buf2
+    add     x1, x1, :lo12:fm_path_buf2
     bl      fm_join_cur
-    ldr     x0, =fm_path_buf
-    ldr     x1, =fm_path_buf2
+    adrp    x0, fm_path_buf
+    add     x0, x0, :lo12:fm_path_buf
+    adrp    x1, fm_path_buf2
+    add     x1, x1, :lo12:fm_path_buf2
     bl      fs_move
     cbnz    w0, 8f
-    ldr     x0, =str_fm_renamed
+    adrp    x0, str_fm_renamed
+    add     x0, x0, :lo12:str_fm_renamed
     bl      fm_set_status
     bl      files_refresh
     b       9f
-8:  ldr     x0, =fm_input_mode
+8:  adrp    x0, fm_input_mode
+    add     x0, x0, :lo12:fm_input_mode
     str     wzr, [x0]
-    ldr     x0, =str_fm_op_err
+    adrp    x0, str_fm_op_err
+    add     x0, x0, :lo12:str_fm_op_err
     bl      fm_set_status
 9:  ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #48
@@ -2196,24 +2499,30 @@ files_input_confirm:
 files_cut_paste:
     stp     x19, x30, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =fm_cut_active
+    adrp    x0, fm_cut_active
+    add     x0, x0, :lo12:fm_cut_active
     ldr     w0, [x0]
     cbnz    w0, 1f
     mov     w0, #0
     bl      fm_selected_name
     cbz     x0, 9f
-    ldr     x1, =fm_cut_path
+    adrp    x1, fm_cut_path
+    add     x1, x1, :lo12:fm_cut_path
     bl      fm_entry_path
-    ldr     x0, =fm_cut_active
+    adrp    x0, fm_cut_active
+    add     x0, x0, :lo12:fm_cut_active
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =str_fm_cut
+    adrp    x0, str_fm_cut
+    add     x0, x0, :lo12:str_fm_cut
     bl      fm_set_status
     b       9f
-1:  ldr     x0, =fm_cut_active
+1:  adrp    x0, fm_cut_active
+    add     x0, x0, :lo12:fm_cut_active
     str     wzr, [x0]
     // nome base do recortado
-    ldr     x19, =fm_cut_path
+    adrp    x19, fm_cut_path
+    add     x19, x19, :lo12:fm_cut_path
     mov     x0, x19
     bl      fm_strlen
     mov     w1, w0
@@ -2224,17 +2533,22 @@ files_cut_paste:
     b.ne    2b
     add     w1, w1, #1
 3:  add     x0, x19, w1, uxtw
-    ldr     x1, =fm_path_buf2
+    adrp    x1, fm_path_buf2
+    add     x1, x1, :lo12:fm_path_buf2
     bl      fm_join_cur
-    ldr     x0, =fm_cut_path
-    ldr     x1, =fm_path_buf2
+    adrp    x0, fm_cut_path
+    add     x0, x0, :lo12:fm_cut_path
+    adrp    x1, fm_path_buf2
+    add     x1, x1, :lo12:fm_path_buf2
     bl      fs_move
     cbnz    w0, 8f
-    ldr     x0, =str_fm_moved
+    adrp    x0, str_fm_moved
+    add     x0, x0, :lo12:str_fm_moved
     bl      fm_set_status
     bl      files_refresh
     b       9f
-8:  ldr     x0, =str_fm_op_err
+8:  adrp    x0, str_fm_op_err
+    add     x0, x0, :lo12:str_fm_op_err
     bl      fm_set_status
 9:  ldr     x30, [sp, #16]
     ldp     x19, x30, [sp], #32
@@ -2248,27 +2562,36 @@ trash_restore_selected:
     cbz     x0, 9f
     mov     x19, x0
     mov     x0, x19
-    ldr     x1, =fm_path_buf
+    adrp    x1, fm_path_buf
+    add     x1, x1, :lo12:fm_path_buf
     bl      fm_entry_path
     // destino: /Usuario/Documentos/<nome> (ou raiz)
-    ldr     x0, =fm_path_buf2
-    ldr     x1, =str_restore_dir
+    adrp    x0, fm_path_buf2
+    add     x0, x0, :lo12:fm_path_buf2
+    adrp    x1, str_restore_dir
+    add     x1, x1, :lo12:str_restore_dir
     bl      fm_strcpy
-    ldr     x0, =fm_path_buf2
+    adrp    x0, fm_path_buf2
+    add     x0, x0, :lo12:fm_path_buf2
     bl      fm_strlen
-    ldr     x1, =fm_path_buf2
+    adrp    x1, fm_path_buf2
+    add     x1, x1, :lo12:fm_path_buf2
     add     x0, x1, w0, uxtw
     mov     x1, x19
     bl      fm_strcpy
-    ldr     x0, =fm_path_buf
-    ldr     x1, =fm_path_buf2
+    adrp    x0, fm_path_buf
+    add     x0, x0, :lo12:fm_path_buf
+    adrp    x1, fm_path_buf2
+    add     x1, x1, :lo12:fm_path_buf2
     bl      fs_move
     cbnz    w0, 8f
-    ldr     x0, =str_tr_restored
+    adrp    x0, str_tr_restored
+    add     x0, x0, :lo12:str_tr_restored
     bl      tr_set_status
     bl      trash_refresh
     b       9f
-8:  ldr     x0, =str_tr_restore_err
+8:  adrp    x0, str_tr_restore_err
+    add     x0, x0, :lo12:str_tr_restore_err
     bl      tr_set_status
 9:  ldr     x30, [sp, #16]
     ldp     x19, x30, [sp], #32
@@ -2277,32 +2600,40 @@ trash_restore_selected:
 trash_empty:
     stp     x19, x20, [sp, #-48]!
     str     x30, [sp, #16]
-    ldr     x0, =tr_confirm
+    adrp    x0, tr_confirm
+    add     x0, x0, :lo12:tr_confirm
     ldr     w0, [x0]
     cbnz    w0, 1f
     mov     w0, #1
-    ldr     x1, =tr_confirm
+    adrp    x1, tr_confirm
+    add     x1, x1, :lo12:tr_confirm
     str     w0, [x1]
-    ldr     x0, =str_tr_confirm
+    adrp    x0, str_tr_confirm
+    add     x0, x0, :lo12:str_tr_confirm
     bl      tr_set_status
     b       9f
-1:  ldr     x0, =tr_confirm
+1:  adrp    x0, tr_confirm
+    add     x0, x0, :lo12:tr_confirm
     str     wzr, [x0]
-2:  ldr     x0, =tr_count
+2:  adrp    x0, tr_count
+    add     x0, x0, :lo12:tr_count
     ldr     w0, [x0]
     cbz     w0, 3f
     mov     w0, #0
     mov     w1, #1
     bl      fm_entry
     cbz     x0, 3f
-    ldr     x1, =fm_path_buf
+    adrp    x1, fm_path_buf
+    add     x1, x1, :lo12:fm_path_buf
     bl      fm_entry_path
-    ldr     x0, =fm_path_buf
+    adrp    x0, fm_path_buf
+    add     x0, x0, :lo12:fm_path_buf
     bl      fs_delete_tree
     cbnz    w0, 3f
     bl      trash_refresh
     b       2b
-3:  ldr     x0, =str_tr_emptied
+3:  adrp    x0, str_tr_emptied
+    add     x0, x0, :lo12:str_tr_emptied
     bl      tr_set_status
     bl      trash_refresh
 9:  ldr     x30, [sp, #16]
@@ -2314,11 +2645,15 @@ trash_empty:
 // fm_move_sel: w0=delta w1=lixeira
 fm_move_sel:
     cbz     w1, 1f
-    ldr     x2, =tr_sel
-    ldr     x3, =tr_count
+    adrp    x2, tr_sel
+    add     x2, x2, :lo12:tr_sel
+    adrp    x3, tr_count
+    add     x3, x3, :lo12:tr_count
     b       2f
-1:  ldr     x2, =fm_sel
-    ldr     x3, =fm_count
+1:  adrp    x2, fm_sel
+    add     x2, x2, :lo12:fm_sel
+    adrp    x3, fm_count
+    add     x3, x3, :lo12:fm_count
 2:  ldr     w4, [x2]
     add     w4, w4, w0
     cmp     w4, #0
@@ -2335,11 +2670,11 @@ fm_move_sel:
 5:  str     w4, [x2]
     ret
 
-.ltorg
 files_key:                          // w0=tecla
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
-    ldr     x0, =fm_pia_dialog
+    adrp    x0, fm_pia_dialog
+    add     x0, x0, :lo12:fm_pia_dialog
     ldr     w0, [x0]
     cbz     w0, 1f
     cmp     w19, #13
@@ -2348,10 +2683,12 @@ files_key:                          // w0=tecla
     b.ne    3f
 2:  bl      fm_pia_confirm
     b       9f
-3:  ldr     x0, =fm_pia_dialog
+3:  adrp    x0, fm_pia_dialog
+    add     x0, x0, :lo12:fm_pia_dialog
     str     wzr, [x0]
     b       9f
-1:  ldr     x0, =fm_input_mode
+1:  adrp    x0, fm_input_mode
+    add     x0, x0, :lo12:fm_input_mode
     ldr     w0, [x0]
     cbz     w0, fm_key_normal
     cmp     w19, #13
@@ -2362,42 +2699,50 @@ files_key:                          // w0=tecla
     b       9f
 2:  cmp     w19, #27
     b.ne    2f
-    ldr     x0, =fm_input_mode
+    adrp    x0, fm_input_mode
+    add     x0, x0, :lo12:fm_input_mode
     str     wzr, [x0]
     b       9f
 2:  cmp     w19, #8
     b.eq    1f
     cmp     w19, #127
     b.ne    2f
-1:  ldr     x0, =fm_input_buf
+1:  adrp    x0, fm_input_buf
+    add     x0, x0, :lo12:fm_input_buf
     bl      fm_strlen
     cbz     w0, 9f
     sub     w0, w0, #1
-    ldr     x1, =fm_input_buf
+    adrp    x1, fm_input_buf
+    add     x1, x1, :lo12:fm_input_buf
     strb    wzr, [x1, x0]
     b       9f
 2:  cmp     w19, #32
     b.lt    9f
     cmp     w19, #255
     b.gt    9f
-    ldr     x0, =fm_input_buf
+    adrp    x0, fm_input_buf
+    add     x0, x0, :lo12:fm_input_buf
     bl      fm_strlen
     cmp     w0, #31
     b.ge    9f
-    ldr     x1, =fm_input_buf
+    adrp    x1, fm_input_buf
+    add     x1, x1, :lo12:fm_input_buf
     strb    w19, [x1, x0]
     add     w0, w0, #1
     strb    wzr, [x1, x0]
     b       9f
 fm_key_normal:
-    ldr     x0, =fm_pick_wallpaper
+    adrp    x0, fm_pick_wallpaper
+    add     x0, x0, :lo12:fm_pick_wallpaper
     ldr     w0, [x0]
     cbz     w0, 1f
     cmp     w19, #'q'
     b.ne    2f
-    ldr     x0, =fm_pick_wallpaper  // q: cancelar a escolha
+    adrp    x0, fm_pick_wallpaper
+    add     x0, x0, :lo12:fm_pick_wallpaper  // q: cancelar a escolha
     str     wzr, [x0]
-    ldr     x0, =str_fm_help
+    adrp    x0, str_fm_help
+    add     x0, x0, :lo12:str_fm_help
     bl      fm_set_status
     mov     x0, #0
     bl      set_set_status
@@ -2523,7 +2868,8 @@ fm_click_common:
     sub     w19, w0, #8             // cx relativo
     sub     w20, w1, #36            // cy relativo
     mov     w21, w3
-    ldr     x0, =fm_pia_dialog
+    adrp    x0, fm_pia_dialog
+    add     x0, x0, :lo12:fm_pia_dialog
     ldr     w0, [x0]
     cbz     w0, 1f
     cbnz    w21, 1f
@@ -2544,7 +2890,8 @@ fm_click_common:
     b.lt    9f
     cmp     w19, #454
     b.ge    9f
-    ldr     x0, =fm_pia_dialog
+    adrp    x0, fm_pia_dialog
+    add     x0, x0, :lo12:fm_pia_dialog
     str     wzr, [x0]
     b       9f
 1:  cmp     w20, #38
@@ -2564,7 +2911,8 @@ fm_click_common:
     b       9f
 4:  bl      trash_refresh
     b       9f
-1:  ldr     x0, =fm_pick_wallpaper
+1:  adrp    x0, fm_pick_wallpaper
+    add     x0, x0, :lo12:fm_pick_wallpaper
     ldr     w0, [x0]
     cbz     w0, 1f
     cmp     w19, #88
@@ -2575,7 +2923,8 @@ fm_click_common:
     b.ge    2f
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =fm_menus
+    adrp    x2, fm_menus
+    add     x2, x2, :lo12:fm_menus
     mov     w3, #5
     mov     w4, #1
     mov     w5, #0
@@ -2605,11 +2954,13 @@ fm_click_card:
     b.lt    9f
     mov     w1, #24
     udiv    w22, w0, w1
-    ldr     x0, =fm_tree_count
+    adrp    x0, fm_tree_count
+    add     x0, x0, :lo12:fm_tree_count
     ldr     w0, [x0]
     cmp     w22, w0
     b.ge    9f
-    ldr     x0, =fm_tree
+    adrp    x0, fm_tree
+    add     x0, x0, :lo12:fm_tree
     mov     w1, #48
     mul     w1, w22, w1
     add     x0, x0, w1, uxtw
@@ -2627,11 +2978,14 @@ fm_click_card:
     b       9f
 1:  ldr     x0, [sp, #40]
     ldr     w0, [x0, #36]
-    ldr     x1, =fm_cur_id
+    adrp    x1, fm_cur_id
+    add     x1, x1, :lo12:fm_cur_id
     str     w0, [x1]
-    ldr     x0, =fm_sel
+    adrp    x0, fm_sel
+    add     x0, x0, :lo12:fm_sel
     str     wzr, [x0]
-    ldr     x0, =fm_scroll
+    adrp    x0, fm_scroll
+    add     x0, x0, :lo12:fm_scroll
     str     wzr, [x0]
     bl      files_refresh
     b       9f
@@ -2642,31 +2996,39 @@ fm_click_rows:
     mov     w1, #26
     udiv    w0, w0, w1
     cbz     w21, 1f
-    ldr     x1, =tr_scroll
+    adrp    x1, tr_scroll
+    add     x1, x1, :lo12:tr_scroll
     ldr     w1, [x1]
     add     w0, w0, w1
-    ldr     x1, =tr_count
+    adrp    x1, tr_count
+    add     x1, x1, :lo12:tr_count
     ldr     w1, [x1]
     cmp     w0, w1
     b.ge    9f
-    ldr     x1, =tr_sel
+    adrp    x1, tr_sel
+    add     x1, x1, :lo12:tr_sel
     str     w0, [x1]
-    ldr     x1, =fm_click_direito
+    adrp    x1, fm_click_direito
+    add     x1, x1, :lo12:fm_click_direito
     ldr     w1, [x1]
     cbz     w1, 9f
     bl      fm_open_menu_trash
     b       9f
-1:  ldr     x1, =fm_scroll
+1:  adrp    x1, fm_scroll
+    add     x1, x1, :lo12:fm_scroll
     ldr     w1, [x1]
     add     w0, w0, w1
-    ldr     x1, =fm_count
+    adrp    x1, fm_count
+    add     x1, x1, :lo12:fm_count
     ldr     w1, [x1]
     cmp     w0, w1
     b.ge    9f
     str     w0, [sp, #40]
-    ldr     x1, =fm_sel
+    adrp    x1, fm_sel
+    add     x1, x1, :lo12:fm_sel
     str     w0, [x1]
-    ldr     x1, =fm_click_direito
+    adrp    x1, fm_click_direito
+    add     x1, x1, :lo12:fm_click_direito
     ldr     w1, [x1]
     cbz     w1, 3f
     bl      fm_open_menu
@@ -2681,22 +3043,27 @@ fm_click_rows:
     mov     x2, #1000
     udiv    x1, x1, x2
     udiv    x0, x0, x1              // ms
-    ldr     x1, =fm_last_click_id
+    adrp    x1, fm_last_click_id
+    add     x1, x1, :lo12:fm_last_click_id
     ldr     w2, [x1]
     cmp     w2, w22
     b.ne    2f
-    ldr     x1, =fm_last_click_ms
+    adrp    x1, fm_last_click_ms
+    add     x1, x1, :lo12:fm_last_click_ms
     ldr     x1, [x1]
     sub     x1, x0, x1
     cmp     x1, #600
     b.gt    2f
-    ldr     x1, =fm_last_click_id
+    adrp    x1, fm_last_click_id
+    add     x1, x1, :lo12:fm_last_click_id
     str     wzr, [x1]
     bl      files_open_selected
     b       9f
-2:  ldr     x1, =fm_last_click_id
+2:  adrp    x1, fm_last_click_id
+    add     x1, x1, :lo12:fm_last_click_id
     str     w22, [x1]
-    ldr     x1, =fm_last_click_ms
+    adrp    x1, fm_last_click_ms
+    add     x1, x1, :lo12:fm_last_click_ms
     str     x0, [x1]
 9:  ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -2705,17 +3072,18 @@ fm_click_rows:
 
 
 files_click:                        // w0=lx w1=ly w2=direito
-    ldr     x3, =fm_click_direito
+    adrp    x3, fm_click_direito
+    add     x3, x3, :lo12:fm_click_direito
     str     w2, [x3]
     mov     w3, #0
     b       fm_click_common
 trash_click:
-    ldr     x3, =fm_click_direito
+    adrp    x3, fm_click_direito
+    add     x3, x3, :lo12:fm_click_direito
     str     w2, [x3]
     mov     w3, #1
     b       fm_click_common
 
-.ltorg
 .section .rodata,"a",@progbits
 str_trash_prefix: .asciz "/Sistema/Lixeira/"
 str_trash_prefix_legado: .asciz ".lixo/"
@@ -2803,21 +3171,21 @@ fm_prot_paths:
     .quad fm_prot_p5, fm_prot_p6, fm_prot_p7, fm_prot_p8
     .quad fm_prot_p9, fm_prot_p10, fm_prot_p11, fm_prot_p12
     .quad fm_prot_p13, 0
-fm_kind_colors:  // topo 25 + fundo 25
+fm_kind_colors:  // topo 26 + fundo 26
     .word 0x009FB0B4, 0x0035A468, 0x0035A4BC, 0x00D95E8E
     .word 0x008E5AA3, 0x00E86A55, 0x0035A468, 0x003A74B8
     .word 0x005F7A8A, 0x00FFB35C, 0x0035A4BC, 0x0035A468
     .word 0x002E8A8E, 0x0035A4BC, 0x0035A468, 0x0035A4BC
     .word 0x00D95E8E, 0x00E86A55, 0x003A74B8, 0x008E5AA3
     .word 0x0035A468, 0x005F7A8A, 0x008A8A8A, 0x0035A4BC
-    .word 0x002E8A8E
+    .word 0x002E8A8E, 0x0035A4BC
     .word 0x005A5A5A, 0x001E7A4F, 0x001E6E7A, 0x00A32E5E
     .word 0x005A2E7A, 0x007A1E2E, 0x001E7A4F, 0x0020508A
     .word 0x00334A52, 0x00E88B3A, 0x001E6E7A, 0x001E7A4F
     .word 0x00145A5E, 0x001E6E7A, 0x001E7A4F, 0x001E6E7A
     .word 0x00A32E5E, 0x007A1E2E, 0x0020508A, 0x005A2E7A
     .word 0x001E7A4F, 0x00334A52, 0x005A5A5A, 0x001E6E7A
-    .word 0x00145A5E
+    .word 0x00145A5E, 0x000E5A7A
 str_col_name:     .asciz "Nome"
 str_col_type:     .asciz "Tipo"
 str_col_size:     .asciz "Tamanho"
@@ -2860,6 +3228,7 @@ str_type_slides:  .asciz "Apresenta\347\343o"
 str_type_config:  .asciz "Config"
 str_type_folder:  .asciz "Pasta"
 str_type_email:   .asciz "E-mail"
+str_type_web:     .asciz "P\341gina web"
 str_type_pia:     .asciz "Aplicativo"
 str_pia_install_title: .asciz "Instalar aplicativo?"
 str_pia_version_unknown: .asciz "Versao desconhecida"
@@ -2905,6 +3274,8 @@ fm_ext_table:
     .quad ext_odp, str_type_slides, APP_SLIDES
     .quad ext_ppt, str_type_slides, APP_SLIDES
     .quad ext_eml, str_type_email, APP_EMAIL
+    .quad ext_html, str_type_web, APP_BROWSER
+    .quad ext_htm, str_type_web, APP_BROWSER
     .quad ext_pia, str_type_pia, 21
     .quad ext_ttf, str_type_font, 22
     .quad ext_otf, str_type_font, 22
@@ -2939,6 +3310,8 @@ ext_mjpeg: .asciz "mjpeg"
 ext_odp: .asciz "odp"
 ext_ppt: .asciz "ppt"
 ext_eml: .asciz "eml"
+ext_html: .asciz "html"
+ext_htm: .asciz "htm"
 ext_pia: .asciz "pia"
 ext_ttf: .asciz "ttf"
 ext_otf: .asciz "otf"
@@ -3008,7 +3381,8 @@ fm_open_menu:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     // protegido? desativa renomear/excluir
-    ldr     x0, =fm_sel
+    adrp    x0, fm_sel
+    add     x0, x0, :lo12:fm_sel
     ldr     w0, [x0]
     mov     w1, #0
     bl      fm_entry
@@ -3017,15 +3391,18 @@ fm_open_menu:
     mov     w21, w0
     b       2f
 1:  mov     w21, #0
-2:  ldr     x22, =fm_menu_items
+2:  adrp    x22, fm_menu_items
+    add     x22, x22, :lo12:fm_menu_items
     str     w21, [x22, #44]         // renomear (item 2)
     str     w21, [x22, #92]        // excluir (item 5)
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w0, [x0]
-    ldr     x1, =mouse_y
+    adrp    x1, mouse_y
+    add     x1, x1, :lo12:mouse_y
     ldr     w1, [x1]
     mov     x2, x22
-    mov     w3, #8
+    mov     w3, #10
     mov     w4, #1
     mov     w5, #0
     bl      menu_ctx_open
@@ -3036,11 +3413,14 @@ fm_open_menu:
 
 fm_open_menu_trash:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w0, [x0]
-    ldr     x1, =mouse_y
+    adrp    x1, mouse_y
+    add     x1, x1, :lo12:mouse_y
     ldr     w1, [x1]
-    ldr     x2, =fm_menu_trash_items
+    adrp    x2, fm_menu_trash_items
+    add     x2, x2, :lo12:fm_menu_trash_items
     mov     w3, #3
     mov     w4, #1
     mov     w5, #1
@@ -3093,6 +3473,14 @@ fm_menu_action:
     b.ne    1f
     bl      trash_refresh
     b       9f
+1:  cmp     w19, #17
+    b.ne    1f
+    bl      fm_zip_selected
+    b       9f
+1:  cmp     w19, #18
+    b.ne    1f
+    bl      fm_unzip_selected
+    b       9f
 1:  cmp     w19, #14
     b.ne    1f
     bl      files_refresh
@@ -3103,7 +3491,8 @@ fm_menu_action:
     b       9f
 1:  cmp     w19, #16
     b.ne    9f
-    ldr     x0, =fm_str_ajuda
+    adrp    x0, fm_str_ajuda
+    add     x0, x0, :lo12:fm_str_ajuda
     bl      fm_set_status
 9:  ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
@@ -3114,28 +3503,34 @@ fm_properties:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =fm_sel
+    adrp    x0, fm_sel
+    add     x0, x0, :lo12:fm_sel
     ldr     w0, [x0]
     mov     w1, #0
     bl      fm_entry
     cbz     x0, 9f
     mov     x19, x0
-    ldr     x20, =fm_prop_buf
+    adrp    x20, fm_prop_buf
+    add     x20, x20, :lo12:fm_prop_buf
     mov     x21, x20
-    ldr     x0, =fm_str_prop
+    adrp    x0, fm_str_prop
+    add     x0, x0, :lo12:fm_str_prop
     bl      fm_prop_cat
     mov     x0, x19                 // nome na entrada @0
     bl      fm_prop_cat
     ldr     x0, [x19, #256]         // tamanho u64
     cbz     x0, 1f
-    ldr     x0, =fm_str_prop_size
+    adrp    x0, fm_str_prop_size
+    add     x0, x0, :lo12:fm_str_prop_size
     bl      fm_prop_cat
     ldr     x0, [x19, #256]
     bl      fm_prop_num
-    ldr     x0, =fm_str_prop_bytes
+    adrp    x0, fm_str_prop_bytes
+    add     x0, x0, :lo12:fm_str_prop_bytes
     bl      fm_prop_cat
 1:  strb    wzr, [x21]
-    ldr     x0, =fm_status
+    adrp    x0, fm_status
+    add     x0, x0, :lo12:fm_status
     str     x20, [x0]
 9:  ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -3190,6 +3585,8 @@ fm_m_mover: .asciz "Mover (recortar)"
 fm_m_excluir: .asciz "Excluir"
 fm_m_nova: .asciz "Nova pasta"
 fm_m_prop: .asciz "Propriedades"
+fm_m_zip: .asciz "Compactar (ZIP)"
+fm_m_unzip: .asciz "Extrair aqui"
 fm_m_restaurar: .asciz "Restaurar"
 fm_m_esvaziar: .asciz "Esvaziar lixeira"
 fm_m_atualizar: .asciz "Atualizar"
@@ -3211,6 +3608,10 @@ fm_menu_items:
     .word 7, 0
     .quad fm_m_prop
     .word 8, 0
+    .quad fm_m_zip
+    .word 17, 0
+    .quad fm_m_unzip
+    .word 18, 0
 fm_menu_trash_items:
     .quad fm_m_restaurar
     .word 11, 0
@@ -3275,3 +3676,106 @@ fm_str_ajuda: .asciz "Gerenciador de arquivos - Desenvolvido por tiagoclc"
 .section .rodata,"a",@progbits
 str_restore_dir: .asciz "/Usu\303\241rio/Documentos/"
 .section .text,"ax",@progbits
+
+// ---------- ZIP no Gerenciador ----------
+fm_zip_selected:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w0, #0
+    bl      fm_selected_name
+    cbz     x0, 9f
+    mov     x19, x0
+    mov     x0, x19
+    adrp    x1, fm_path_buf
+    add     x1, x1, :lo12:fm_path_buf
+    bl      fm_entry_path
+    // destino: caminho + .zip (pasta: sem '/' final)
+    adrp    x0, fm_zip_dst
+    add     x0, x0, :lo12:fm_zip_dst
+    adrp    x1, fm_path_buf
+    add     x1, x1, :lo12:fm_path_buf
+    mov     w2, #512
+    bl      zf_strcpy
+    adrp    x0, fm_zip_dst
+    add     x0, x0, :lo12:fm_zip_dst
+    bl      zf_strlen
+    cbz     w0, 9f
+    sub     w1, w0, #1
+    adrp    x0, fm_zip_dst
+    add     x0, x0, :lo12:fm_zip_dst
+    ldrb    w2, [x0, x1]
+    cmp     w2, #'/'
+    b.ne    1f
+    strb    wzr, [x0, x1]
+1:  adrp    x0, fm_zip_dst
+    add     x0, x0, :lo12:fm_zip_dst
+    adrp    x1, fm_str_zip_ext
+    add     x1, x1, :lo12:fm_str_zip_ext
+    mov     w2, #512
+    bl      zf_strcat
+    adrp    x0, fm_path_buf
+    add     x0, x0, :lo12:fm_path_buf
+    adrp    x1, fm_zip_dst
+    add     x1, x1, :lo12:fm_zip_dst
+    bl      zf_create_path
+    cbnz    w0, 8f
+    adrp    x0, fm_str_zipped
+    add     x0, x0, :lo12:fm_str_zipped
+    bl      fm_set_status
+    bl      files_refresh
+    b       9f
+8:  adrp    x0, fm_str_zip_fail
+    add     x0, x0, :lo12:fm_str_zip_fail
+    bl      fm_set_status
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+fm_unzip_selected:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w0, #0
+    bl      fm_selected_name
+    cbz     x0, 9f
+    mov     x19, x0
+    mov     x0, x19
+    adrp    x1, fm_str_zip
+    add     x1, x1, :lo12:fm_str_zip
+    bl      fm_ext_is
+    cbz     w0, 8f
+    mov     x0, x19
+    adrp    x1, fm_path_buf
+    add     x1, x1, :lo12:fm_path_buf
+    bl      fm_entry_path
+    adrp    x0, fm_path_buf
+    add     x0, x0, :lo12:fm_path_buf
+    adrp    x1, fm_cur_path
+    add     x1, x1, :lo12:fm_cur_path
+    bl      zf_extract_path
+    cmp     w0, #0
+    b.lt    8f
+    adrp    x0, fm_str_unzipped
+    add     x0, x0, :lo12:fm_str_unzipped
+    bl      fm_set_status
+    bl      files_refresh
+    b       9f
+8:  adrp    x0, fm_str_unzip_fail
+    add     x0, x0, :lo12:fm_str_unzip_fail
+    bl      fm_set_status
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+    .align 3
+fm_zip_dst: .skip 512
+fm_str_zip: .asciz "zip"
+fm_str_zip_ext: .asciz ".zip"
+fm_str_zipped: .asciz "Arquivo ZIP criado (ate 1 MiB)"
+fm_str_zip_fail: .asciz "Nao foi possivel compactar (limite 1 MiB/128 arquivos)"
+fm_str_unzipped: .asciz "ZIP extraido aqui"
+fm_str_unzip_fail: .asciz "ZIP invalido, inseguro ou grande demais"
+    .align 2

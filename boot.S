@@ -1,5 +1,5 @@
 // ============================================================
-// PiOS-ASM v0.12 - sistema operacional bare-metal para Raspberry Pi 3
+// PiOS-ASM v0.13 - sistema operacional bare-metal para Raspberry Pi 3
 // 100% assembly AArch64. Sem C, sem bibliotecas, sem Linux.
 //
 // Arranque: o firmware do Pi carrega kernel8.img em 0x80000 e
@@ -32,13 +32,10 @@
 // NOTA: os .include do assembler NAO passam pelo pre-processador,
 // por isso a placa e o EMMC vao como equates daqui (hal.S/sd.S).
 .equ PIOS_BOARD_ASM, PIOS_BOARD
-// Zona .pia: Pi3 128 MiB; Pi4/Pi5 256 MiB (buffers 4K + cache
-// PiOSFS v4 empurram o BSS para ~175 MiB nessas placas).
-#if PIOS_BOARD == 3
-.equ PIA_BASE_ASM, 0x08000000
-#else
+// Zona .pia: 256 MiB em todas as placas (o BSS do Pi 3 ja
+// passa de 138 MiB com o Navegador; a antiga zona a 128 MiB
+// sobrepunha o BSS e corrompia instancias .pia).
 .equ PIA_BASE_ASM, 0x10000000
-#endif
 #if PIOS_BOARD == 4
 .equ EMMC_BASE, 0xFE340000
 #elif PIOS_BOARD == 5
@@ -129,13 +126,15 @@ _start:
     msr     hcr_el2, x0
     mov     x0, #0x3C5              // SPSR: EL1h, DAIF mascarado
     msr     spsr_el2, x0
-    ldr     x0, =el1_entry
+    adrp    x0, el1_entry
+    add     x0, x0, :lo12:el1_entry
     msr     elr_el2, x0
     eret
 1:
 el1_entry:
     // Pilha logo abaixo do endereco de carga
-    ldr     x0, =0x80000
+    movz    x0, #0
+    movk    x0, #8, lsl #16
     mov     sp, x0
 
     // Desligar verificacao de alinhamento (SCTLR_EL1.A): o
@@ -153,8 +152,10 @@ el1_entry:
     isb
 
     // Limpar BSS
-    ldr     x0, =__bss_start
-    ldr     x1, =__bss_end
+    adrp    x0, __bss_start
+    add     x0, x0, :lo12:__bss_start
+    adrp    x1, __bss_end
+    add     x1, x1, :lo12:__bss_end
 1:  cmp     x0, x1
     b.ge    2f
     str     xzr, [x0], #8
@@ -168,17 +169,20 @@ el1_entry:
     bl      fb_init
     bl      kernel_init             // heap+escalonador+IRQ+SMP
 
-    ldr     x0, =msg_banner
+    adrp    x0, msg_banner
+    add     x0, x0, :lo12:msg_banner
     bl      print_string
     bl      hal_print_board         // placa detetada (hal.S)
     bl      usbg_print_boot_line    // depuracao USB/log (usbgadget.S)
-    ldr     x0, =msg_help_hint
+    adrp    x0, msg_help_hint
+    add     x0, x0, :lo12:msg_help_hint
     bl      print_string
 #if PIOS_BOARD == 5
     // Pi 5: SD/RP1/KMS ainda sem driver (hal_driver_status=2).
     // Nao sondar enderecos Pi3/Pi4: shell + deteccao + timer
     // GIC sao o que esta pronto; o resto e erro honesto.
-    ldr     x0, =msg_pi5_partial
+    adrp    x0, msg_pi5_partial
+    add     x0, x0, :lo12:msg_pi5_partial
     bl      print_string
     b       shell_loop
 #endif
@@ -189,7 +193,8 @@ el1_entry:
     bl      settings_load           // aplica fonte/idioma/rede
     bl      settings_apply_boot     // rede manual/DHCP + bonds BT
     bl      pia_init_hooks
-    ldr     x0, =cfg_startup_snd
+    adrp    x0, cfg_startup_snd
+    add     x0, x0, :lo12:cfg_startup_snd
     ldr     w0, [x0]
     cbz     w0, 1f
     bl      sound_startup
@@ -212,7 +217,9 @@ uart_init:
     // assumido 48 MHz como Pi3/Pi4 - por provar em hardware.
     b       uart_init_pl011
 #endif
-    ldr     x0, =GPIO_BASE
+    movz    x0, #(GPIO_BASE & 0xFFFF)
+    movk    x0, #((GPIO_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((GPIO_BASE >> 32) & 0xFFFF), lsl #32
     // GPIO14/15 -> funcao alternativa 0 (UART0)
     ldr     w1, [x0, #4]            // GPFSEL1
     bic     w1, w1, #(7 << 12)      // limpar GPIO14
@@ -233,7 +240,9 @@ uart_init:
     str     wzr, [x0, #0x98]
 
 uart_init_pl011:
-    ldr     x0, =UART0_BASE
+    movz    x0, #(UART0_BASE & 0xFFFF)
+    movk    x0, #((UART0_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((UART0_BASE >> 32) & 0xFFFF), lsl #32
     str     wzr, [x0, #0x30]        // UARTCR: desligar
     mov     w1, #0x7FF
     str     w1, [x0, #0x44]         // UARTICR: limpar interrupcoes
@@ -253,7 +262,9 @@ uart_init_pl011:
 uart_putc:
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
-    ldr     x1, =UART0_BASE
+    movz    x1, #(UART0_BASE & 0xFFFF)
+    movk    x1, #((UART0_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x1, #((UART0_BASE >> 32) & 0xFFFF), lsl #32
 1:  ldr     w2, [x1, #0x18]         // UARTFR
     tst     w2, #(1 << 5)           // TXFF: FIFO cheia?
     b.ne    1b
@@ -265,7 +276,9 @@ uart_putc:
 
 // uart_getc: devolve w0 = carater (bloqueante)
 uart_getc:
-    ldr     x1, =UART0_BASE
+    movz    x1, #(UART0_BASE & 0xFFFF)
+    movk    x1, #((UART0_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x1, #((UART0_BASE >> 32) & 0xFFFF), lsl #32
 1:  ldr     w2, [x1, #0x18]
     tst     w2, #(1 << 4)           // RXFE: FIFO vazia?
     b.ne    1b
@@ -281,7 +294,9 @@ uart_try_getc:
     bl      usbg_try_getc
     cmp     w0, #0
     b.ge    2f
-    ldr     x1, =UART0_BASE
+    movz    x1, #(UART0_BASE & 0xFFFF)
+    movk    x1, #((UART0_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x1, #((UART0_BASE >> 32) & 0xFFFF), lsl #32
     ldr     w2, [x1, #0x18]
     tst     w2, #(1 << 4)
     b.eq    1f
@@ -297,16 +312,20 @@ uart_try_getc:
 // ------------------------------------------------------------
 fb_init:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =mbox_msg
+    adrp    x0, mbox_msg
+    add     x0, x0, :lo12:mbox_msg
     // O endereco vai com os 4 bits baixos = canal 8;
     // a GPU ve o endereco pelo barramento (alias 0xC0000000)
     orr     x1, x0, #0xC0000000
     orr     x1, x1, #8
-    ldr     x2, =MBOX_BASE
+    movz    x2, #(MBOX_BASE & 0xFFFF)
+    movk    x2, #((MBOX_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x2, #((MBOX_BASE >> 32) & 0xFFFF), lsl #32
     // Timeout em todas as esperas: no Pi 5 nao ha framebuffer
     // legado e a mailbox pode nao responder a esta tag; sem
     // resposta fb_ptr fica 0 e a shell serie continua.
-    ldr     x4, =2000000
+    movz    x4, #33920
+    movk    x4, #30, lsl #16
 1:  ldr     w3, [x2, #0x18]         // STATUS
     tst     w3, #(1 << 31)          // FULL?
     b.eq    3f
@@ -314,7 +333,8 @@ fb_init:
     b.ne    1b
     b       fb_init_fail
 3:  str     w1, [x2, #0x20]         // WRITE
-    ldr     x4, =2000000
+    movz    x4, #33920
+    movk    x4, #30, lsl #16
 2:  ldr     w3, [x2, #0x18]
     tst     w3, #(1 << 30)          // EMPTY?
     b.eq    4f
@@ -327,13 +347,16 @@ fb_init:
     b.ne    2b
 
     // Resposta: ponteiro do framebuffer e pitch
-    ldr     x0, =mbox_msg
+    adrp    x0, mbox_msg
+    add     x0, x0, :lo12:mbox_msg
     ldr     w1, [x0, #0x5C]         // ponteiro devolvido pela tag "allocate"
     and     w1, w1, #0x3FFFFFFF     // endereco fisico ARM
-    ldr     x2, =fb_ptr
+    adrp    x2, fb_ptr
+    add     x2, x2, :lo12:fb_ptr
     str     x1, [x2]
     ldr     w1, [x0, #0x70]         // valor devolvido pela tag "pitch"
-    ldr     x2, =fb_pitch
+    adrp    x2, fb_pitch
+    add     x2, x2, :lo12:fb_pitch
     str     w1, [x2]
     // Resolucao real devolvida (tag tamanho fisico: +20/+24);
     // valida 320..3840 x 240..2160, senao fica o pedido.
@@ -347,9 +370,11 @@ fb_init:
     b.lt    5f
     cmp     w2, #2160
     b.gt    5f
-    ldr     x3, =fb_width
+    adrp    x3, fb_width
+    add     x3, x3, :lo12:fb_width
     str     w1, [x3]
-    ldr     x3, =fb_height
+    adrp    x3, fb_height
+    add     x3, x3, :lo12:fb_height
     str     w2, [x3]
 5:
 
@@ -357,27 +382,34 @@ fb_init:
     ldp     x29, x30, [sp], #16
     ret
 fb_init_fail:
-    ldr     x0, =fb_ptr
+    adrp    x0, fb_ptr
+    add     x0, x0, :lo12:fb_ptr
     str     xzr, [x0]               // sem framebuffer: dito, nao
     ldp     x29, x30, [sp], #16     // pendurado (Pi 5/KMS futuro)
     ret
 
 fb_clear:
-    ldr     x0, =fb_ptr
+    adrp    x0, fb_ptr
+    add     x0, x0, :lo12:fb_ptr
     ldr     x0, [x0]
     cbz     x0, 2f
-    ldr     w1, =COLOR_BG
-    ldr     x2, =fb_width           // resolucao real, nao constante
+    movz    w1, #6176
+    movk    w1, #16, lsl #16
+    adrp    x2, fb_width
+    add     x2, x2, :lo12:fb_width           // resolucao real, nao constante
     ldr     w2, [x2]
-    ldr     x3, =fb_height
+    adrp    x3, fb_height
+    add     x3, x3, :lo12:fb_height
     ldr     w3, [x3]
     umull   x2, w2, w3
 1:  str     w1, [x0], #4
     subs    x2, x2, #1
     b.ne    1b
-2:  ldr     x0, =cursor_x
+2:  adrp    x0, cursor_x
+    add     x0, x0, :lo12:cursor_x
     str     wzr, [x0]
-    ldr     x0, =cursor_y
+    adrp    x0, cursor_y
+    add     x0, x0, :lo12:cursor_y
     str     wzr, [x0]
     ret
 
@@ -385,10 +417,12 @@ fb_clear:
 // fb_scroll: desloca o framebuffer uma linha de texto para
 // cima e limpa a ultima linha; cursor_y = ROWS-1.
 fb_scroll:
-    ldr     x0, =fb_ptr
+    adrp    x0, fb_ptr
+    add     x0, x0, :lo12:fb_ptr
     ldr     x0, [x0]               // dst
     cbz     x0, 3f
-    ldr     x1, =fb_pitch
+    adrp    x1, fb_pitch
+    add     x1, x1, :lo12:fb_pitch
     ldr     w1, [x1]
     mov     w2, #CHAR_H
     mul     w2, w1, w2             // bytes por linha de texto
@@ -400,13 +434,15 @@ fb_scroll:
     str     x5, [x0], #8
     sub     x4, x4, #8
     b       1b
-2:  ldr     w5, =COLOR_BG          // limpar ultima linha
+2:  movz    w5, #6176          // limpar ultima linha
+    movk    w5, #16, lsl #16
     mov     x4, x2
 21: cbz     x4, 3f
     str     w5, [x0], #4
     sub     x4, x4, #4
     b       21b
-3:  ldr     x0, =cursor_y
+3:  adrp    x0, cursor_y
+    add     x0, x0, :lo12:cursor_y
     mov     w1, #(ROWS - 1)
     str     w1, [x0]
     ret
@@ -416,7 +452,8 @@ fb_putc:
     stp     x19, x20, [sp, #-32]!
     stp     x21, x22, [sp, #16]
     mov     w19, w0
-    ldr     x20, =fb_ptr
+    adrp    x20, fb_ptr
+    add     x20, x20, :lo12:fb_ptr
     ldr     x20, [x20]
     cbz     x20, fb_putc_done
 
@@ -433,14 +470,18 @@ fb_putc:
 
     // Endereco do glifo: font_data + (c-32)*16
     sub     w0, w19, #32
-    ldr     x21, =font_data
+    adrp    x21, font_data
+    add     x21, x21, :lo12:font_data
     add     x21, x21, x0, lsl #4
 
-    ldr     x0, =cursor_x
+    adrp    x0, cursor_x
+    add     x0, x0, :lo12:cursor_x
     ldr     w22, [x0]               // coluna
-    ldr     x0, =cursor_y
+    adrp    x0, cursor_y
+    add     x0, x0, :lo12:cursor_y
     ldr     w1, [x0]                // linha
-    ldr     x0, =fb_pitch
+    adrp    x0, fb_pitch
+    add     x0, x0, :lo12:fb_pitch
     ldr     w2, [x0]
     // base = fb + linha*CHAR_H*pitch + coluna*CHAR_W*4
     mov     w3, #CHAR_H
@@ -461,13 +502,16 @@ fb_col:
     lsr     w8, w5, w7
     and     w8, w8, #1
     cbz     w8, fb_bg
-    ldr     w9, =COLOR_FG
+    movz    w9, #61672
+    movk    w9, #232, lsl #16
     b       fb_pixel
 fb_bg:
-    ldr     w9, =COLOR_BG
+    movz    w9, #6176
+    movk    w9, #16, lsl #16
 fb_pixel:
     // pixel (x*2, y*2) e vizinhos: escala 2x2
-    ldr     x0, =fb_pitch
+    adrp    x0, fb_pitch
+    add     x0, x0, :lo12:fb_pitch
     ldr     w2, [x0]
     mov     w10, w4
     lsl     w10, w10, #1
@@ -489,7 +533,8 @@ fb_pixel:
     b.lt    fb_row
 
     // Avancar cursor
-    ldr     x0, =cursor_x
+    adrp    x0, cursor_x
+    add     x0, x0, :lo12:cursor_x
     ldr     w1, [x0]
     add     w1, w1, #1
     cmp     w1, #COLS
@@ -501,7 +546,8 @@ fb_pixel:
     b       fb_putc_done
 
 fb_backspace:
-    ldr     x0, =cursor_x
+    adrp    x0, cursor_x
+    add     x0, x0, :lo12:cursor_x
     ldr     w1, [x0]
     cbz     w1, fb_putc_done
     sub     w1, w1, #1
@@ -514,16 +560,19 @@ fb_backspace:
     stp     x29, x30, [sp, #-16]!
     bl      fb_putc
     ldp     x29, x30, [sp], #16
-    ldr     x0, =cursor_x
+    adrp    x0, cursor_x
+    add     x0, x0, :lo12:cursor_x
     ldr     w1, [x0]
     sub     w1, w1, #1
     str     w1, [x0]
     b       fb_putc_done
 
 fb_newline:
-    ldr     x0, =cursor_x
+    adrp    x0, cursor_x
+    add     x0, x0, :lo12:cursor_x
     str     wzr, [x0]
-    ldr     x0, =cursor_y
+    adrp    x0, cursor_y
+    add     x0, x0, :lo12:cursor_y
     ldr     w1, [x0]
     add     w1, w1, #1
     cmp     w1, #ROWS
@@ -552,7 +601,8 @@ putc:
     bl      uart_putc
 1:  mov     w0, w19
     bl      uart_putc
-    ldr     x0, =gui_active
+    adrp    x0, gui_active
+    add     x0, x0, :lo12:gui_active
     ldr     w0, [x0]
     cbnz    w0, 2f
     mov     w0, w19
@@ -684,7 +734,8 @@ kernel_init:
     bl      smp_start
     // Tarefa de fundo: acorda 1x/s e conta (prova sleep+tick
     // sem roubar a GUI; so incrementa um contador).
-    ldr     x0, =task_heartbeat
+    adrp    x0, task_heartbeat
+    add     x0, x0, :lo12:task_heartbeat
     mov     x1, #0
     bl      sched_create
     ldp     x19, x30, [sp], #16
@@ -693,7 +744,8 @@ kernel_init:
 // ---------- IRQ / excecoes ----------
 irq_init:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =exception_vectors
+    adrp    x0, exception_vectors
+    add     x0, x0, :lo12:exception_vectors
     msr     vbar_el1, x0
     isb
 #if PIOS_BOARD >= 4
@@ -713,7 +765,7 @@ irq_init:
     ret
 #endif
     // GPU IRQ -> nucleo 0 (bits 0-1=0), FIQ -> nucleo 0
-    ldr     x0, =LOCAL_BASE
+    mov     x0, #0x40000000
     str     wzr, [x0, #LOCAL_GPU_ROUTE]
     // nucleo 0: timer fisico + mailbox0 + GPU
     mov     w1, #(IRQ_SRC_TIMER | IRQ_SRC_MBOX0 | IRQ_SRC_GPU)
@@ -724,8 +776,10 @@ irq_init:
     // antes de desmascarar, senao IRQ em tempestade
     ldr     w1, [x0, #0x80]
     str     w1, [x0, #0x80]
-    ldr     x0, =GPU_IRQ_BASE
-    ldr     w1, =0xFFFFFFFF
+    movz    x0, #45568
+    movk    x0, #16128, lsl #16
+    movz    w1, #65535
+    movk    w1, #65535, lsl #16
     str     w1, [x0, #0x21C]
     str     w1, [x0, #0x220]
     str     w1, [x0, #0x224]
@@ -736,7 +790,7 @@ irq_init:
 
 // irq_enable_local: w0=mascara de fontes locais a ligar
 irq_enable_local:
-    ldr     x1, =LOCAL_BASE
+    mov     x1, #0x40000000
     ldr     w2, [x1, #LOCAL_TIMER_IRQCTL]
     orr     w2, w2, w0
     str     w2, [x1, #LOCAL_TIMER_IRQCTL]
@@ -887,7 +941,8 @@ exception_dispatch:
     b.eq    exc_ticks
     b       exc_fatal
 exc_ticks:
-    ldr     x0, =kernel_ticks
+    adrp    x0, kernel_ticks
+    add     x0, x0, :lo12:kernel_ticks
     ldr     x0, [x0]
     str     x0, [x20, #0]           // retorno em x0 do frame
     mov     x0, x20
@@ -911,7 +966,8 @@ exc_sleep:
     udiv    x0, x0, x1
     cbnz    x0, 1f
     mov     x0, #1
-1:  ldr     x1, =kernel_ticks
+1:  adrp    x1, kernel_ticks
+    add     x1, x1, :lo12:kernel_ticks
     ldr     x1, [x1]
     add     x0, x0, x1
     str     x0, [x2, #16]
@@ -921,7 +977,8 @@ exc_sleep:
     bl      sched_switch
     b       exc_ret
 exc_do_irq:
-    ldr     x0, =irq_count
+    adrp    x0, irq_count
+    add     x0, x0, :lo12:irq_count
     ldr     x1, [x0]
     add     x1, x1, #1
     str     x1, [x0]
@@ -930,13 +987,15 @@ exc_do_irq:
     // outros contam e levam EOI (sem driver de SPI ainda).
     bl      hal_gic_ack
     mov     w19, w0
-    ldr     x0, =last_irq_source
+    adrp    x0, last_irq_source
+    add     x0, x0, :lo12:last_irq_source
     str     w19, [x0]
     cmp     w19, #1023
     b.eq    exc_ret                 // espurio: sem EOI
     cmp     w19, #30
     b.ne    1f
-    ldr     x0, =kernel_ticks
+    adrp    x0, kernel_ticks
+    add     x0, x0, :lo12:kernel_ticks
     ldr     x1, [x0]
     add     x1, x1, #1
     str     x1, [x0]
@@ -946,7 +1005,8 @@ exc_do_irq:
     mov     x0, x20
     bl      sched_switch
     b       exc_ret
-1:  ldr     x0, =gpu_irq_count
+1:  adrp    x0, gpu_irq_count
+    add     x0, x0, :lo12:gpu_irq_count
     ldr     x1, [x0]
     add     x1, x1, #1
     str     x1, [x0]
@@ -955,9 +1015,10 @@ exc_do_irq:
     mov     x0, x20
     b       exc_ret
 #endif
-    ldr     x0, =LOCAL_BASE
+    mov     x0, #0x40000000
     ldr     w19, [x0, #LOCAL_IRQ_SOURCE]
-    ldr     x0, =last_irq_source
+    adrp    x0, last_irq_source
+    add     x0, x0, :lo12:last_irq_source
     str     w19, [x0]
     // fontes nao-timer: contar, tratar abaixo e mascarar no
     // controlador local p/ nunca entrar em tempestade; um
@@ -965,36 +1026,41 @@ exc_do_irq:
     mov     w1, #IRQ_SRC_TIMER
     bic     w1, w19, w1
     cbz     w1, 0f
-    ldr     x0, =LOCAL_BASE
+    mov     x0, #0x40000000
     ldr     w2, [x0, #LOCAL_TIMER_IRQCTL]
     bic     w2, w2, w1
     str     w2, [x0, #LOCAL_TIMER_IRQCTL]
 0:
     tst     w19, #IRQ_SRC_MBOX0
     b.eq    1f
-    ldr     x0, =ipi_count
+    adrp    x0, ipi_count
+    add     x0, x0, :lo12:ipi_count
     ldr     x1, [x0]
     add     x1, x1, #1
     str     x1, [x0]
-    ldr     x0, =LOCAL_BASE
+    mov     x0, #0x40000000
     ldr     w1, [x0, #0x80]         // mailbox0 rd/clr nucleo 0
     str     w1, [x0, #0x80]         // escrever limpa os bits
 1:  tst     w19, #IRQ_SRC_GPU
     b.eq    2f
-    ldr     x0, =gpu_irq_count
+    adrp    x0, gpu_irq_count
+    add     x0, x0, :lo12:gpu_irq_count
     ldr     x1, [x0]
     add     x1, x1, #1
     str     x1, [x0]
     // Sem driver de IRQ GPU ainda: mascarar tudo no legado
     // para nao entrar em storm; fica contado p/ diagnostico.
-    ldr     x0, =GPU_IRQ_BASE
-    ldr     w1, =0xFFFFFFFF
+    movz    x0, #45568
+    movk    x0, #16128, lsl #16
+    movz    w1, #65535
+    movk    w1, #65535, lsl #16
     str     w1, [x0, #0x21C]
     str     w1, [x0, #0x220]
     str     w1, [x0, #0x224]
 2:  tst     w19, #IRQ_SRC_TIMER
     b.eq    3f
-    ldr     x0, =kernel_ticks
+    adrp    x0, kernel_ticks
+    add     x0, x0, :lo12:kernel_ticks
     ldr     x1, [x0]
     add     x1, x1, #1
     str     x1, [x0]
@@ -1014,24 +1080,31 @@ exc_ret:
 exc_fatal:
     // Excecao nao tratada: registar e parar com diagnostico
     // (antes disto o sistema pendurava sem dizer nada).
-    ldr     x0, =fatal_esr
+    adrp    x0, fatal_esr
+    add     x0, x0, :lo12:fatal_esr
     mrs     x1, esr_el1
     str     x1, [x0]
-    ldr     x0, =fatal_elr
+    adrp    x0, fatal_elr
+    add     x0, x0, :lo12:fatal_elr
     ldr     x1, [x20, #248]
     str     x1, [x0]
-    ldr     x0, =fatal_count
+    adrp    x0, fatal_count
+    add     x0, x0, :lo12:fatal_count
     ldr     x1, [x0]
     add     x1, x1, #1
     str     x1, [x0]
-    ldr     x0, =msg_fatal
+    adrp    x0, msg_fatal
+    add     x0, x0, :lo12:msg_fatal
     bl      print_string
-    ldr     x0, =fatal_esr
+    adrp    x0, fatal_esr
+    add     x0, x0, :lo12:fatal_esr
     ldr     x0, [x0]
     bl      print_hex
-    ldr     x0, =msg_fatal_elr
+    adrp    x0, msg_fatal_elr
+    add     x0, x0, :lo12:msg_fatal_elr
     bl      print_string
-    ldr     x0, =fatal_elr
+    adrp    x0, fatal_elr
+    add     x0, x0, :lo12:fatal_elr
     ldr     x0, [x0]
     bl      print_hex
     mov     w0, #'\n'
@@ -1043,18 +1116,22 @@ exc_fatal:
 // Tarefa: +0 estado +8 frame +16 wake_tick +24 entry
 //         +32 arg +40 trocas +48 pilha_topo (64 bytes)
 sched_init:
-    ldr     x0, =sched_tasks
+    adrp    x0, sched_tasks
+    add     x0, x0, :lo12:sched_tasks
     mov     w1, #TASK_RUNNING
     str     w1, [x0, #0]
-    ldr     x1, =sched_current
+    adrp    x1, sched_current
+    add     x1, x1, :lo12:sched_current
     str     wzr, [x1]
     ret
 
 // sched_current_ptr -> x0 = ptr da tarefa atual
 sched_current_ptr:
-    ldr     x0, =sched_current
+    adrp    x0, sched_current
+    add     x0, x0, :lo12:sched_current
     ldr     w0, [x0]
-    ldr     x1, =sched_tasks
+    adrp    x1, sched_tasks
+    add     x1, x1, :lo12:sched_tasks
     add     x0, x1, x0, lsl #6
     ret
 
@@ -1072,7 +1149,8 @@ sched_create:
     mov     w21, #1
 1:  cmp     w21, #TASK_MAX
     b.gt    9f
-    ldr     x0, =sched_tasks
+    adrp    x0, sched_tasks
+    add     x0, x0, :lo12:sched_tasks
     add     x0, x0, x21, lsl #6
     ldr     w1, [x0, #0]
     cmp     w1, #TASK_FREE
@@ -1082,7 +1160,8 @@ sched_create:
     add     w21, w21, #1
     b       1b
 2:  // pilha da tarefa id: task_stacks + id*16KiB (id>=1)
-    ldr     x1, =task_stacks
+    adrp    x1, task_stacks
+    add     x1, x1, :lo12:task_stacks
     add     x1, x1, x21, lsl #14    // topo (TASK_STACK_SIZE)
     str     x1, [x0, #48]
     str     x19, [x0, #24]
@@ -1098,7 +1177,8 @@ sched_create:
     cmp     x3, #FRAME_SIZE
     b.lt    3b
     str     x20, [x2, #0]           // x0 = arg
-    ldr     x3, =sched_task_exit
+    adrp    x3, sched_task_exit
+    add     x3, x3, :lo12:sched_task_exit
     str     x3, [x2, #240]          // x30: retorno = exit
     str     x19, [x2, #248]         // ELR = entry
     mov     x3, #0x005              // SPSR: EL1h, DAIF livre
@@ -1129,7 +1209,8 @@ sched_sleep_ms:                     // x0 = ms
     svc     #2
     ret
 sched_ticks:                        // -> x0 = ticks (10 ms)
-    ldr     x0, =kernel_ticks
+    adrp    x0, kernel_ticks
+    add     x0, x0, :lo12:kernel_ticks
     ldr     x0, [x0]
     ret
 
@@ -1154,12 +1235,14 @@ sched_switch:
     mov     w1, #TASK_READY
     str     w1, [x0, #0]
 1:  // acordar sleepers cujo prazo chegou
-    ldr     x20, =kernel_ticks
+    adrp    x20, kernel_ticks
+    add     x20, x20, :lo12:kernel_ticks
     ldr     x20, [x20]
     mov     w21, #0
 2:  cmp     w21, #TASK_MAX
     b.gt    3f
-    ldr     x0, =sched_tasks
+    adrp    x0, sched_tasks
+    add     x0, x0, :lo12:sched_tasks
     add     x0, x0, x21, lsl #6
     ldr     w1, [x0, #0]
     cmp     w1, #TASK_SLEEPING
@@ -1172,7 +1255,8 @@ sched_switch:
 21: add     w21, w21, #1
     b       2b
 3:  // round-robin a partir da atual+1
-    ldr     x0, =sched_current
+    adrp    x0, sched_current
+    add     x0, x0, :lo12:sched_current
     ldr     w20, [x0]               // atual
     mov     w21, #1                 // passos
 4:  cmp     w21, #(TASK_MAX + 1)
@@ -1181,7 +1265,8 @@ sched_switch:
     cmp     w1, #TASK_MAX
     b.le    5f
     sub     w1, w1, #(TASK_MAX + 1)
-5:  ldr     x0, =sched_tasks
+5:  adrp    x0, sched_tasks
+    add     x0, x0, :lo12:sched_tasks
     add     x0, x0, x1, lsl #6
     ldr     w2, [x0, #0]
     cmp     w2, #TASK_READY
@@ -1194,9 +1279,11 @@ sched_switch:
     ldr     x2, [x0, #40]
     add     x2, x2, #1
     str     x2, [x0, #40]
-    ldr     x2, =sched_current
+    adrp    x2, sched_current
+    add     x2, x2, :lo12:sched_current
     str     w1, [x2]
-    ldr     x2, =sched_switches
+    adrp    x2, sched_switches
+    add     x2, x2, :lo12:sched_switches
     ldr     x3, [x2]
     add     x3, x3, #1
     str     x3, [x2]
@@ -1221,7 +1308,8 @@ sched_switch:
     ret
 
 task_heartbeat:
-    ldr     x0, =heartbeat_count
+    adrp    x0, heartbeat_count
+    add     x0, x0, :lo12:heartbeat_count
     ldr     x1, [x0]
     add     x1, x1, #1
     str     x1, [x0]
@@ -1235,25 +1323,32 @@ task_heartbeat:
 // Lista implicita first-fit varrendo a arena; free junta os
 // vizinhos livres (anterior via tamanho_anterior).
 heap_init_default:
-    ldr     x0, =heap_arena
-    ldr     x1, =HEAP_ARENA_SIZE
+    adrp    x0, heap_arena
+    add     x0, x0, :lo12:heap_arena
+    mov     x1, #0x400000
     b       heap_init
 // heap_init: x0=base x1=tamanho (multiplo de 16)
 heap_init:
-    ldr     x2, =heap_base
+    adrp    x2, heap_base
+    add     x2, x2, :lo12:heap_base
     str     x0, [x2]
-    ldr     x2, =heap_size
+    adrp    x2, heap_size
+    add     x2, x2, :lo12:heap_size
     str     x1, [x2]
     str     x1, [x0, #0]            // um bloco livre gigante
     str     xzr, [x0, #8]
-    ldr     x2, =HEAP_MAGIC
+    movz    x2, #20307
+    movk    x2, #20553, lsl #16
     str     x2, [x0, #16]
     str     xzr, [x0, #24]
-    ldr     x0, =heap_allocs
+    adrp    x0, heap_allocs
+    add     x0, x0, :lo12:heap_allocs
     str     xzr, [x0]
-    ldr     x0, =heap_frees
+    adrp    x0, heap_frees
+    add     x0, x0, :lo12:heap_frees
     str     xzr, [x0]
-    ldr     x0, =heap_errors
+    adrp    x0, heap_errors
+    add     x0, x0, :lo12:heap_errors
     str     xzr, [x0]
     ret
 
@@ -1272,9 +1367,11 @@ kmalloc:
     cmp     x19, #48
     b.ge    1f
     mov     x19, #48
-1:  ldr     x20, =heap_base
+1:  adrp    x20, heap_base
+    add     x20, x20, :lo12:heap_base
     ldr     x20, [x20]              // bloco atual
-    ldr     x21, =heap_size
+    adrp    x21, heap_size
+    add     x21, x21, :lo12:heap_size
     ldr     x21, [x21]
     add     x21, x21, x20           // fim da arena
 2:  cmp     x20, x21
@@ -1295,7 +1392,8 @@ kmalloc:
     add     x3, x20, x19            // novo bloco livre
     str     x2, [x3, #0]
     str     x19, [x3, #8]
-    ldr     x4, =HEAP_MAGIC
+    movz    x4, #20307
+    movk    x4, #20553, lsl #16
     str     x4, [x3, #16]
     str     xzr, [x3, #24]
     // corrigir tamanho_anterior do bloco seguinte
@@ -1311,7 +1409,8 @@ kmalloc:
     mov     x1, x19
 6:  orr     x1, x1, #1
     str     x1, [x20, #0]
-    ldr     x0, =heap_allocs
+    adrp    x0, heap_allocs
+    add     x0, x0, :lo12:heap_allocs
     ldr     x1, [x0]
     add     x1, x1, #1
     str     x1, [x0]
@@ -1336,17 +1435,20 @@ kfree:
     str     x30, [sp, #80]
     cbz     x0, 8f
     sub     x19, x0, #32            // cabecalho
-    ldr     x0, =heap_base
+    adrp    x0, heap_base
+    add     x0, x0, :lo12:heap_base
     ldr     x20, [x0]
     cmp     x19, x20
     b.lt    9f
-    ldr     x0, =heap_size
+    adrp    x0, heap_size
+    add     x0, x0, :lo12:heap_size
     ldr     x0, [x0]
     add     x21, x20, x0            // fim
     cmp     x19, x21
     b.ge    9f
     ldr     x0, [x19, #16]
-    ldr     x1, =HEAP_MAGIC
+    movz    x1, #20307
+    movk    x1, #20553, lsl #16
     cmp     x0, x1
     b.ne    9f
     ldr     x0, [x19, #0]
@@ -1354,7 +1456,8 @@ kfree:
     b.eq    9f                      // double-free
     and     x0, x0, #~1
     str     x0, [x19, #0]           // livre
-    ldr     x1, =heap_frees
+    adrp    x1, heap_frees
+    add     x1, x1, :lo12:heap_frees
     ldr     x2, [x1]
     add     x2, x2, #1
     str     x2, [x1]
@@ -1392,7 +1495,8 @@ kfree:
     b.ge    8f
     str     x0, [x1, #8]
     b       8f
-9:  ldr     x0, =heap_errors
+9:  adrp    x0, heap_errors
+    add     x0, x0, :lo12:heap_errors
     ldr     x1, [x0]
     add     x1, x1, #1
     str     x1, [x0]
@@ -1463,19 +1567,23 @@ heap_stats:
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
     mov     x19, x0
-    ldr     x0, =heap_size
+    adrp    x0, heap_size
+    add     x0, x0, :lo12:heap_size
     ldr     x0, [x0]
     str     x0, [x19, #0]
     str     xzr, [x19, #8]
     str     xzr, [x19, #16]
     str     xzr, [x19, #24]
     str     xzr, [x19, #32]
-    ldr     x0, =heap_errors
+    adrp    x0, heap_errors
+    add     x0, x0, :lo12:heap_errors
     ldr     x0, [x0]
     str     x0, [x19, #40]
-    ldr     x20, =heap_base
+    adrp    x20, heap_base
+    add     x20, x20, :lo12:heap_base
     ldr     x20, [x20]
-    ldr     x21, =heap_size
+    adrp    x21, heap_size
+    add     x21, x21, :lo12:heap_size
     ldr     x21, [x21]
     add     x21, x21, x20
 1:  cmp     x20, x21
@@ -1566,19 +1674,22 @@ heap_selftest:
     cmp     w1, #0xAA
     b.ne    97f
     // alocacao impossivel falha sem partir nada
-    ldr     x0, =heap_size
+    adrp    x0, heap_size
+    add     x0, x0, :lo12:heap_size
     ldr     x0, [x0]
     add     x0, x0, #4096
     bl      kmalloc
     cbnz    x0, 98f
     // double-free conta erro mas nao corrompe
-    ldr     x0, =heap_errors
+    adrp    x0, heap_errors
+    add     x0, x0, :lo12:heap_errors
     ldr     x23, [x0]
     mov     x0, x21
     bl      kfree
     mov     x0, x21
     bl      kfree                    // double-free
-    ldr     x0, =heap_errors
+    adrp    x0, heap_errors
+    add     x0, x0, :lo12:heap_errors
     ldr     x0, [x0]
     sub     x0, x0, x23
     cmp     x0, #1
@@ -1648,7 +1759,8 @@ smp_start:
     ret
 #endif
     // libertar 1-3 pela spin table do firmware
-    ldr     x0, =secondary_entry
+    adrp    x0, secondary_entry
+    add     x0, x0, :lo12:secondary_entry
     mov     x1, #0xE0
     str     x0, [x1]
     mov     x1, #0xE8
@@ -1662,8 +1774,10 @@ smp_start:
 1:  cmp     w19, #3
     b.gt    2f
     mov     w0, w19
-    ldr     x1, =smp_demo_work
-    ldr     x2, =100000
+    adrp    x1, smp_demo_work
+    add     x1, x1, :lo12:smp_demo_work
+    movz    x2, #34464
+    movk    x2, #1, lsl #16
     bl      smp_send_work
     add     w19, w19, #1
     b       1b
@@ -1674,7 +1788,8 @@ smp_start:
     mov     w1, #1
 31: cmp     w1, #3
     b.gt    32f
-    ldr     x0, =smp_jobs
+    adrp    x0, smp_jobs
+    add     x0, x0, :lo12:smp_jobs
     add     x0, x0, x1, lsl #5
     ldr     x0, [x0, #0]
     cmp     x0, #2
@@ -1687,13 +1802,16 @@ smp_start:
     bl      sched_ticks
     cmp     x0, x19
     b.lt    3b
-4:  ldr     x0, =smp_online
+4:  adrp    x0, smp_online
+    add     x0, x0, :lo12:smp_online
     str     w20, [x0]
-    ldr     x0, =msg_smp
+    adrp    x0, msg_smp
+    add     x0, x0, :lo12:msg_smp
     bl      print_string
     mov     w0, w20
     bl      print_dec
-    ldr     x0, =msg_smp2
+    adrp    x0, msg_smp2
+    add     x0, x0, :lo12:msg_smp2
     bl      print_string
     ldr     x30, [sp, #80]
     ldp     x27, x28, [sp, #64]
@@ -1709,7 +1827,8 @@ smp_send_work:
     b.lt    9f
     cmp     w0, #3
     b.gt    9f
-    ldr     x3, =smp_jobs
+    adrp    x3, smp_jobs
+    add     x3, x3, :lo12:smp_jobs
     add     x3, x3, x0, lsl #5
     ldr     x4, [x3, #0]
     cmp     x4, #1
@@ -1751,14 +1870,16 @@ secondary_entry:
     msr     hcr_el2, x0
     mov     x0, #0x3C5
     msr     spsr_el2, x0
-    ldr     x0, =secondary_el1
+    adrp    x0, secondary_el1
+    add     x0, x0, :lo12:secondary_el1
     msr     elr_el2, x0
     eret
 1:
 secondary_el1:
     mrs     x19, mpidr_el1
     and     x19, x19, #3            // id do nucleo
-    ldr     x0, =0x80000
+    movz    x0, #0
+    movk    x0, #8, lsl #16
     sub     x0, x0, x19, lsl #16    // 0x70000/0x60000/0x50000
     mov     sp, x0
     mrs     x0, cpacr_el1
@@ -1766,12 +1887,14 @@ secondary_el1:
     msr     cpacr_el1, x0
     isb
     bl      hal_mmu_enable          // tabelas do nucleo 0
-    ldr     x0, =smp_alive
+    adrp    x0, smp_alive
+    add     x0, x0, :lo12:smp_alive
     mov     w1, #1
     str     w1, [x0, x19, lsl #2]
     dsb     sy
 secondary_loop:
-    ldr     x0, =smp_jobs
+    adrp    x0, smp_jobs
+    add     x0, x0, :lo12:smp_jobs
     add     x20, x0, x19, lsl #5    // trabalho deste nucleo
     ldr     x0, [x20, #0]
     cmp     x0, #1
@@ -1780,7 +1903,8 @@ secondary_loop:
     ldr     x0, [x20, #16]
     blr     x1
     str     x0, [x20, #24]
-    ldr     x0, =smp_done_count
+    adrp    x0, smp_done_count
+    add     x0, x0, :lo12:smp_done_count
     ldr     x1, [x0, x19, lsl #3]
     add     x1, x1, #1
     str     x1, [x0, x19, lsl #3]
@@ -1803,34 +1927,44 @@ cmd_nucleo:
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
     sub     sp, sp, #64
-    ldr     x0, =msg_nuc_el
+    adrp    x0, msg_nuc_el
+    add     x0, x0, :lo12:msg_nuc_el
     bl      print_string
     mrs     x0, currentel
     lsr     x0, x0, #2
     bl      print_dec
-    ldr     x0, =msg_nuc_ticks
+    adrp    x0, msg_nuc_ticks
+    add     x0, x0, :lo12:msg_nuc_ticks
     bl      print_string
-    ldr     x0, =kernel_ticks
+    adrp    x0, kernel_ticks
+    add     x0, x0, :lo12:kernel_ticks
     ldr     x0, [x0]
     bl      print_dec
-    ldr     x0, =msg_nuc_irq
+    adrp    x0, msg_nuc_irq
+    add     x0, x0, :lo12:msg_nuc_irq
     bl      print_string
-    ldr     x0, =irq_count
+    adrp    x0, irq_count
+    add     x0, x0, :lo12:irq_count
     ldr     x0, [x0]
     bl      print_dec
-    ldr     x0, =msg_nuc_sw
+    adrp    x0, msg_nuc_sw
+    add     x0, x0, :lo12:msg_nuc_sw
     bl      print_string
-    ldr     x0, =sched_switches
+    adrp    x0, sched_switches
+    add     x0, x0, :lo12:sched_switches
     ldr     x0, [x0]
     bl      print_dec
-    ldr     x0, =msg_nuc_hb
+    adrp    x0, msg_nuc_hb
+    add     x0, x0, :lo12:msg_nuc_hb
     bl      print_string
-    ldr     x0, =heartbeat_count
+    adrp    x0, heartbeat_count
+    add     x0, x0, :lo12:heartbeat_count
     ldr     x0, [x0]
     bl      print_dec
     mov     w0, #'\n'
     bl      putc
-    ldr     x0, =msg_nuc_cores
+    adrp    x0, msg_nuc_cores
+    add     x0, x0, :lo12:msg_nuc_cores
     bl      print_string
     mov     w19, #1
 1:  cmp     w19, #3
@@ -1840,7 +1974,8 @@ cmd_nucleo:
     bl      putc
     mov     w0, #'='
     bl      putc
-    ldr     x0, =smp_jobs
+    adrp    x0, smp_jobs
+    add     x0, x0, :lo12:smp_jobs
     add     x0, x0, x19, lsl #5
     ldr     x0, [x0, #24]
     bl      print_dec
@@ -1852,24 +1987,29 @@ cmd_nucleo:
     bl      putc
     mov     x0, sp
     bl      heap_stats
-    ldr     x0, =msg_nuc_heap
+    adrp    x0, msg_nuc_heap
+    add     x0, x0, :lo12:msg_nuc_heap
     bl      print_string
     ldr     x0, [sp, #0]
     lsr     x0, x0, #20
     bl      print_dec
-    ldr     x0, =msg_nuc_heap2
+    adrp    x0, msg_nuc_heap2
+    add     x0, x0, :lo12:msg_nuc_heap2
     bl      print_string
     ldr     x0, [sp, #8]
     bl      print_dec
-    ldr     x0, =msg_nuc_heap3
+    adrp    x0, msg_nuc_heap3
+    add     x0, x0, :lo12:msg_nuc_heap3
     bl      print_string
     ldr     x0, [sp, #24]
     bl      print_dec
-    ldr     x0, =msg_nuc_heap4
+    adrp    x0, msg_nuc_heap4
+    add     x0, x0, :lo12:msg_nuc_heap4
     bl      print_string
     ldr     x0, [sp, #32]
     bl      print_dec
-    ldr     x0, =msg_nuc_heap5
+    adrp    x0, msg_nuc_heap5
+    add     x0, x0, :lo12:msg_nuc_heap5
     bl      print_string
     ldr     x0, [sp, #40]
     bl      print_dec
@@ -1889,11 +2029,13 @@ cmd_heap:
     stp     x19, x30, [sp, #-16]!
     bl      heap_selftest
     cbnz    w0, 1f
-    ldr     x0, =msg_heap_ok
+    adrp    x0, msg_heap_ok
+    add     x0, x0, :lo12:msg_heap_ok
     bl      print_string
     b       2f
 1:  mov     w19, w0
-    ldr     x0, =msg_heap_fail
+    adrp    x0, msg_heap_fail
+    add     x0, x0, :lo12:msg_heap_fail
     bl      print_string
     mov     w0, w19
     bl      print_dec
@@ -1911,18 +2053,22 @@ cmd_tarefas:
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
-    ldr     x0, =msg_tarefas
+    adrp    x0, msg_tarefas
+    add     x0, x0, :lo12:msg_tarefas
     bl      print_string
     mov     w19, #0                 // ids criados em x19..x21? ids
-    ldr     x0, =task_demo_letter
+    adrp    x0, task_demo_letter
+    add     x0, x0, :lo12:task_demo_letter
     mov     x1, #'A'
     bl      sched_create
     mov     w19, w0
-    ldr     x0, =task_demo_letter
+    adrp    x0, task_demo_letter
+    add     x0, x0, :lo12:task_demo_letter
     mov     x1, #'B'
     bl      sched_create
     mov     w20, w0
-    ldr     x0, =task_demo_letter
+    adrp    x0, task_demo_letter
+    add     x0, x0, :lo12:task_demo_letter
     mov     x1, #'C'
     bl      sched_create
     mov     w21, w0
@@ -1930,7 +2076,8 @@ cmd_tarefas:
 1:  mov     w0, #0
     // contar terminadas
     mov     x1, #0
-    ldr     x2, =sched_tasks
+    adrp    x2, sched_tasks
+    add     x2, x2, :lo12:sched_tasks
     add     x3, x2, x19, lsl #6
     ldr     w3, [x3, #0]
     cmp     w3, #TASK_DONE
@@ -1952,9 +2099,11 @@ cmd_tarefas:
     b       1b
 2:  mov     w0, #'\n'
     bl      putc
-    ldr     x0, =msg_tarefas_ok
+    adrp    x0, msg_tarefas_ok
+    add     x0, x0, :lo12:msg_tarefas_ok
     bl      print_string
-    ldr     x0, =sched_switches
+    adrp    x0, sched_switches
+    add     x0, x0, :lo12:sched_switches
     ldr     x0, [x0]
     bl      print_dec
     mov     w0, #'\n'
@@ -2045,10 +2194,15 @@ smp_jobs:       .space 32 * 4
 // Shell: le uma linha do UART, executa comandos
 // ------------------------------------------------------------
 shell_loop:
-    ldr     x0, =msg_prompt
+#if PIOS_BOARD != 5
+    b       pish_serial_main   // v0.13: pish + legados
+#endif
+    adrp    x0, msg_prompt
+    add     x0, x0, :lo12:msg_prompt
     bl      print_string
 
-    ldr     x19, =line_buffer
+    adrp    x19, line_buffer
+    add     x19, x19, :lo12:line_buffer
     mov     x20, #0                 // comprimento
 read_char:
     bl      net_poll
@@ -2118,273 +2272,378 @@ starts_with:
 
 exec_command:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =session_uid
+    adrp    x0, session_uid
+    add     x0, x0, :lo12:session_uid
     ldr     w0, [x0]
     cmp     w0, #0
     b.ge    exec_ok
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_gui
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_gui
+    add     x1, x1, :lo12:str_cmd_gui
     bl      strcmp
     cbz     w0, do_gui
-    ldr     x0, =line_buffer
-    ldr     x1, =cmd_help
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, cmd_help
+    add     x1, x1, :lo12:cmd_help
     bl      strcmp
     cbz     w0, do_help
-    ldr     x0, =msg_need_login
+    adrp    x0, msg_need_login
+    add     x0, x0, :lo12:msg_need_login
     bl      print_string
     b       exec_done
 exec_ok:
 
-    ldr     x0, =line_buffer
-    ldr     x1, =cmd_help
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, cmd_help
+    add     x1, x1, :lo12:cmd_help
     bl      strcmp
     cbz     w0, do_help
 
-    ldr     x0, =line_buffer
-    ldr     x1, =cmd_info
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, cmd_info
+    add     x1, x1, :lo12:cmd_info
     bl      strcmp
     cbz     w0, do_info
 
-    ldr     x0, =line_buffer
-    ldr     x1, =cmd_placa
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, cmd_placa
+    add     x1, x1, :lo12:cmd_placa
     bl      strcmp
     cbz     w0, do_placa
 
-    ldr     x0, =line_buffer
-    ldr     x1, =cmd_clear
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, cmd_clear
+    add     x1, x1, :lo12:cmd_clear
     bl      strcmp
     cbz     w0, do_clear
 
-    ldr     x0, =line_buffer
-    ldr     x1, =cmd_uptime
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, cmd_uptime
+    add     x1, x1, :lo12:cmd_uptime
     bl      strcmp
     cbz     w0, do_uptime
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_nucleo
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_nucleo
+    add     x1, x1, :lo12:str_cmd_nucleo
     bl      strcmp
     cbz     w0, do_nucleo
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_heap
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_heap
+    add     x1, x1, :lo12:str_cmd_heap
     bl      strcmp
     cbz     w0, do_heap
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_tarefas
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_tarefas
+    add     x1, x1, :lo12:str_cmd_tarefas
     bl      strcmp
     cbz     w0, do_tarefas
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_ntp
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_ntp
+    add     x1, x1, :lo12:str_cmd_ntp
     bl      strcmp
     cbz     w0, do_ntp
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_ntp_prefix
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_ntp_prefix
+    add     x1, x1, :lo12:str_cmd_ntp_prefix
     bl      starts_with
     cbz     w0, do_ntp
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_eco
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_eco
+    add     x1, x1, :lo12:str_cmd_eco
     bl      strcmp
     cbz     w0, do_eco
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_eco_prefix
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_eco_prefix
+    add     x1, x1, :lo12:str_cmd_eco_prefix
     bl      starts_with
     cbz     w0, do_eco
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_bt_scan
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_bt_scan
+    add     x1, x1, :lo12:str_cmd_bt_scan
     bl      strcmp
     cbz     w0, do_bt_scan
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_bt_patch
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_bt_patch
+    add     x1, x1, :lo12:str_cmd_bt_patch
     bl      strcmp
     cbz     w0, do_bt_patch
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_bt_list
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_bt_list
+    add     x1, x1, :lo12:str_cmd_bt_list
     bl      strcmp
     cbz     w0, do_bt_list
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_bt_pair
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_bt_pair
+    add     x1, x1, :lo12:str_cmd_bt_pair
     bl      starts_with
     cbz     w0, do_bt_pair
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_bt_unpair
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_bt_unpair
+    add     x1, x1, :lo12:str_cmd_bt_unpair
     bl      starts_with
     cbz     w0, do_bt_unpair
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_bt_off
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_bt_off
+    add     x1, x1, :lo12:str_cmd_bt_off
     bl      strcmp
     cbz     w0, do_bt_off
 
-    ldr     x0, =line_buffer
-    ldr     x1, =cmd_echo_prefix
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, cmd_echo_prefix
+    add     x1, x1, :lo12:cmd_echo_prefix
     bl      starts_with
     cbz     w0, do_echo
 
-    ldr     x0, =line_buffer
-    ldr     x1, =cmd_reboot
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, cmd_reboot
+    add     x1, x1, :lo12:cmd_reboot
     bl      strcmp
     cbz     w0, do_reboot
 
-    ldr     x0, =line_buffer
-    ldr     x1, =cmd_halt
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, cmd_halt
+    add     x1, x1, :lo12:cmd_halt
     bl      strcmp
     cbz     w0, do_halt
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_gui
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_gui
+    add     x1, x1, :lo12:str_cmd_gui
     bl      strcmp
     cbz     w0, do_gui
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_sdinfo
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_sdinfo
+    add     x1, x1, :lo12:str_cmd_sdinfo
     bl      strcmp
     cbz     w0, do_sdinfo
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_mbr
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_mbr
+    add     x1, x1, :lo12:str_cmd_mbr
     bl      strcmp
     cbz     w0, do_mbr
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_ls
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_ls
+    add     x1, x1, :lo12:str_cmd_ls
     bl      strcmp
     cbz     w0, do_ls
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_cat
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_cat
+    add     x1, x1, :lo12:str_cmd_cat
     bl      starts_with
     cbz     w0, do_cat
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_usb
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_usb
+    add     x1, x1, :lo12:str_cmd_usb
     bl      strcmp
     cbz     w0, do_usb
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_write
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_write
+    add     x1, x1, :lo12:str_cmd_write
     bl      starts_with
     cbz     w0, do_write
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_rm
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_rm
+    add     x1, x1, :lo12:str_cmd_rm
     bl      starts_with
     cbz     w0, do_rm
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_sdtest
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_sdtest
+    add     x1, x1, :lo12:str_cmd_sdtest
     bl      strcmp
     cbz     w0, do_sdtest
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_net
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_net
+    add     x1, x1, :lo12:str_cmd_net
     bl      strcmp
     cbz     w0, do_net
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_wifi
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_wifi
+    add     x1, x1, :lo12:str_cmd_wifi
     bl      strcmp
     cbz     w0, do_wifi
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_wifi_off
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_wifi_off
+    add     x1, x1, :lo12:str_cmd_wifi_off
     bl      strcmp
     cbz     w0, do_wifi_off
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_bt
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_bt
+    add     x1, x1, :lo12:str_cmd_bt
     bl      strcmp
     cbz     w0, do_bt
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_tcp
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_tcp
+    add     x1, x1, :lo12:str_cmd_tcp
     bl      starts_with
     cbz     w0, do_tcp
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_beep
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_beep
+    add     x1, x1, :lo12:str_cmd_beep
     bl      strcmp
     cbz     w0, do_beep_default
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_beep_prefix
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_beep_prefix
+    add     x1, x1, :lo12:str_cmd_beep_prefix
     bl      starts_with
     cbz     w0, do_beep_arg
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_som
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_som
+    add     x1, x1, :lo12:str_cmd_som
     bl      strcmp
     cbz     w0, do_som
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_som_teste
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_som_teste
+    add     x1, x1, :lo12:str_cmd_som_teste
     bl      strcmp
     cbz     w0, do_som_teste
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_som_off
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_som_off
+    add     x1, x1, :lo12:str_cmd_som_off
     bl      strcmp
     cbz     w0, do_som_off
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_usbgadget
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_usbgadget
+    add     x1, x1, :lo12:str_cmd_usbgadget
     bl      strcmp
     cbz     w0, do_usbgadget
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_usbg_status
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_usbg_status
+    add     x1, x1, :lo12:str_cmd_usbg_status
     bl      strcmp
     cbz     w0, do_usbgadget
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_usbg_ligar
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_usbg_ligar
+    add     x1, x1, :lo12:str_cmd_usbg_ligar
     bl      strcmp
     cbz     w0, do_usbgadget
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_usbg_otg
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_usbg_otg
+    add     x1, x1, :lo12:str_cmd_usbg_otg
     bl      strcmp
     cbz     w0, do_usbgadget
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_usbg_desligar
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_usbg_desligar
+    add     x1, x1, :lo12:str_cmd_usbg_desligar
     bl      strcmp
     cbz     w0, do_usbgadget
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_log
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_log
+    add     x1, x1, :lo12:str_cmd_log
     bl      strcmp
     cbz     w0, do_log
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_log_salvar
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_log_salvar
+    add     x1, x1, :lo12:str_cmd_log_salvar
     bl      strcmp
     cbz     w0, do_log
 
-    ldr     x0, =line_buffer
-    ldr     x1, =str_cmd_log_auto
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
+    adrp    x1, str_cmd_log_auto
+    add     x1, x1, :lo12:str_cmd_log_auto
     bl      strcmp
     cbz     w0, do_log
 
-    ldr     x0, =msg_unknown
+    adrp    x0, msg_unknown
+    add     x0, x0, :lo12:msg_unknown
     bl      print_string
-    ldr     x0, =line_buffer
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
     bl      print_string
     mov     w0, #'\n'
     bl      putc
     b       exec_done
 
 do_help:
-    ldr     x0, =msg_help
+    adrp    x0, msg_help
+    add     x0, x0, :lo12:msg_help
     bl      print_string
     b       exec_done
 
@@ -2393,7 +2652,8 @@ do_clear:
     b       exec_done
 
 do_echo:
-    ldr     x0, =line_buffer
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
     add     x0, x0, #5              // saltar "echo "
     bl      print_string
     mov     w0, #'\n'
@@ -2405,7 +2665,8 @@ do_uptime:
     mrs     x1, cntfrq_el0
     udiv    x0, x0, x1              // segundos
     bl      print_dec
-    ldr     x0, =msg_seconds
+    adrp    x0, msg_seconds
+    add     x0, x0, :lo12:msg_seconds
     bl      print_string
     b       exec_done
 
@@ -2415,22 +2676,26 @@ do_placa:
 
 do_info:
     bl      hal_print_board
-    ldr     x0, =msg_info1
+    adrp    x0, msg_info1
+    add     x0, x0, :lo12:msg_info1
     bl      print_string
     mrs     x0, midr_el1
     bl      print_hex
     mov     w0, #'\n'
     bl      putc
-    ldr     x0, =msg_info2
+    adrp    x0, msg_info2
+    add     x0, x0, :lo12:msg_info2
     bl      print_string
     mrs     x0, currentel
     lsr     x0, x0, #2
     bl      print_dec
     mov     w0, #'\n'
     bl      putc
-    ldr     x0, =msg_info3
+    adrp    x0, msg_info3
+    add     x0, x0, :lo12:msg_info3
     bl      print_string
-    ldr     x0, =fb_ptr
+    adrp    x0, fb_ptr
+    add     x0, x0, :lo12:fb_ptr
     ldr     x0, [x0]
     bl      print_hex
     mov     w0, #'\n'
@@ -2438,18 +2703,24 @@ do_info:
     b       exec_done
 
 do_reboot:
-    ldr     x0, =msg_reboot
+    adrp    x0, msg_reboot
+    add     x0, x0, :lo12:msg_reboot
     bl      print_string
-    ldr     x0, =PM_BASE
-    ldr     w1, =0x5A00000A
+    movz    x0, #(PM_BASE & 0xFFFF)
+    movk    x0, #((PM_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x0, #((PM_BASE >> 32) & 0xFFFF), lsl #32
+    movz    w1, #10
+    movk    w1, #23040, lsl #16
     str     w1, [x0, #0x24]         // PM_WDOG: timeout curto
-    ldr     w1, =0x5A000020
+    movz    w1, #32
+    movk    w1, #23040, lsl #16
     str     w1, [x0, #0x1C]         // PM_RSTC: full reset
 1:  wfe
     b       1b
 
 do_halt:
-    ldr     x0, =msg_halt
+    adrp    x0, msg_halt
+    add     x0, x0, :lo12:msg_halt
     bl      print_string
 1:  wfe
     b       1b
@@ -2551,7 +2822,8 @@ do_beep_default:
     bl      sound_beep
     b       exec_done
 do_beep_arg:
-    ldr     x0, =line_buffer
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
     add     x0, x0, #5
     mov     w1, #0
     mov     w2, #0
@@ -2595,7 +2867,9 @@ exec_done:
 .include "usbgadget.S" // depuracao USB CDC-ACM + registo (docs/DEPURACAO-USB.md)
 .include "net.S"
 .include "wifi.S" // driver Wi-Fi FullMAC SDIO/SDPCM/BCDC
-.include "mail.S"
+.include "web_css.S" // CSS do Navegador (autonomo)
+.include "mail.S" // inclui html.S no fim
+.include "js.S"      // JavaScript do Navegador (apos html.S)
 .include "sound.S"
 .include "media.S"
 .equ PIOS_H264_TU_ASM, 1 // TU unica: ver binding em h264.S
@@ -2609,16 +2883,22 @@ exec_done:
 .include "wifi_wpa.S" // WPA2/WPA3: PBKDF2/PTK/MIC/GTK/SAE (apos tls_crypto)
 .include "tls_x509.S"   // X.509 + raizes Mozilla (tls_roots.inc)
 .include "tls.S"        // TLS 1.3 (https/SMTPS/IMAPS/STARTTLS)
+.include "browser_net.S" // HTTP/HTTPS do Navegador (apos tls.S)
 .include "ssh.S"    // config SSH (servidor apos TLS; desligado)
 .include "session.S" // sessao/login/usuarios ligados
 .include "pia.S"
+.include "zip.S"     // DEFLATE/CRC p/ pish e Gerenciador
+.include "zipfile.S" // arquivos ZIP criar/extrair
+.include "pish.S"    // shell do Terminal/serie (apos pia.S)
+.include "browser.S" // Navegador (app 18)
+.include "terminal.S" // Terminal com pish (app 0)
 
 // ------------------------------------------------------------
 // Dados
 // ------------------------------------------------------------
 .section .rodata,"a",@progbits
 msg_banner:
-    .asciz "PiOS-ASM v0.12 - Raspberry Pi 3/4/5, 100% assembly AArch64\n"
+    .asciz "PiOS-ASM v0.13 - Raspberry Pi 3/4/5, 100% assembly AArch64\n"
 msg_pi5_partial:
     .asciz "Pi 5: SD/USB/Ethernet/GPIO (RP1) e video KMS ainda sem driver; shell serie ativa. Ver docs/PLACAS.md\n"
 msg_help_hint:

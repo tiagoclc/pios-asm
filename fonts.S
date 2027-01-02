@@ -270,9 +270,11 @@ fnt_face_parse:
     str     x30, [sp, #32]
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =fnt_data
+    adrp    x0, fnt_data
+    add     x0, x0, :lo12:fnt_data
     str     x19, [x0]
-    ldr     x0, =fnt_len
+    adrp    x0, fnt_len
+    add     x0, x0, :lo12:fnt_len
     str     w20, [x0]
     cmp     w20, #12
     b.lt    ffp_bad
@@ -280,16 +282,20 @@ fnt_face_parse:
     mov     x0, x19
     bl      fnt_be32
     mov     w21, w0
-    ldr     w1, =0x00010000         // TrueType 1.0
+    movz    w1, #0         // TrueType 1.0
+    movk    w1, #1, lsl #16
     cmp     w21, w1
     b.eq    ffp_sig_ok
-    ldr     w1, =0x74727565         // 'true'
+    movz    w1, #30053         // 'true'
+    movk    w1, #29810, lsl #16
     cmp     w21, w1
     b.eq    ffp_sig_ok
-    ldr     w1, =0x74797031         // 'typ1'
+    movz    w1, #28721         // 'typ1'
+    movk    w1, #29817, lsl #16
     cmp     w21, w1
     b.eq    ffp_sig_ok
-    ldr     w1, =0x4F54544F         // 'OTTO' = CFF
+    movz    w1, #21583         // 'OTTO' = CFF
+    movk    w1, #20308, lsl #16
     cmp     w21, w1
     b.eq    ffp_cff
     b       ffp_bad                 // TTC/WOFF/lixo
@@ -304,93 +310,113 @@ ffp_sig_ok:
     // head: unitsPerEm@18, indexToLocFormat@50, macStyle@44
     mov     x0, x19
     mov     w1, w20
-    ldr     w2, =0x68656164         // head
+    movz    w2, #24932         // head
+    movk    w2, #26725, lsl #16
     bl      fnt_find_table
     cbz     x0, ffp_corrupt
     mov     x21, x0
     add     x0, x21, #18
     bl      fnt_be16
     cbz     w0, ffp_corrupt
-    ldr     x1, =fnt_upem
+    adrp    x1, fnt_upem
+    add     x1, x1, :lo12:fnt_upem
     str     w0, [x1]
     add     x0, x21, #50
     bl      fnt_be16s
-    ldr     x1, =fnt_loca_fmt
+    adrp    x1, fnt_loca_fmt
+    add     x1, x1, :lo12:fnt_loca_fmt
     str     w0, [x1]
     add     x0, x21, #44
     bl      fnt_be16
-    ldr     x1, =fnt_mac_style
+    adrp    x1, fnt_mac_style
+    add     x1, x1, :lo12:fnt_mac_style
     str     w0, [x1]
     // maxp: numGlyphs@4
     mov     x0, x19
     mov     w1, w20
-    ldr     w2, =0x6D617870         // maxp
+    movz    w2, #30832         // maxp
+    movk    w2, #28001, lsl #16
     bl      fnt_find_table
     cbz     x0, ffp_corrupt
     add     x0, x0, #4
     bl      fnt_be16
-    ldr     x1, =fnt_num_glyphs
+    adrp    x1, fnt_num_glyphs
+    add     x1, x1, :lo12:fnt_num_glyphs
     str     w0, [x1]
     // hhea: ascender@4 descender@6 numberOfHMetrics@34
     mov     x0, x19
     mov     w1, w20
-    ldr     w2, =0x68686561         // hhea
+    movz    w2, #25953         // hhea
+    movk    w2, #26728, lsl #16
     bl      fnt_find_table
     cbz     x0, ffp_corrupt
     mov     x21, x0
     add     x0, x21, #4
     bl      fnt_be16s
-    ldr     x1, =fnt_asc
+    adrp    x1, fnt_asc
+    add     x1, x1, :lo12:fnt_asc
     str     w0, [x1]
     add     x0, x21, #6
     bl      fnt_be16s
-    ldr     x1, =fnt_desc
+    adrp    x1, fnt_desc
+    add     x1, x1, :lo12:fnt_desc
     str     w0, [x1]
     add     x0, x21, #34
     bl      fnt_be16
-    ldr     x1, =fnt_num_hmetrics
+    adrp    x1, fnt_num_hmetrics
+    add     x1, x1, :lo12:fnt_num_hmetrics
     str     w0, [x1]
     // hmtx, loca, glyf
     mov     x0, x19
     mov     w1, w20
-    ldr     w2, =0x686D7478         // hmtx
+    movz    w2, #29816         // hmtx
+    movk    w2, #26733, lsl #16
     bl      fnt_find_table
     cbz     x0, ffp_corrupt
-    ldr     x1, =fnt_hmtx
+    adrp    x1, fnt_hmtx
+    add     x1, x1, :lo12:fnt_hmtx
     str     x0, [x1]
     mov     x0, x19
     mov     w1, w20
-    ldr     w2, =0x6C6F6361         // loca
+    movz    w2, #25441         // loca
+    movk    w2, #27759, lsl #16
     bl      fnt_find_table
     cbz     x0, ffp_corrupt
-    ldr     x1, =fnt_loca
+    adrp    x1, fnt_loca
+    add     x1, x1, :lo12:fnt_loca
     str     x0, [x1]
     mov     x0, x19
     mov     w1, w20
-    ldr     w2, =0x676C7966         // glyf
+    movz    w2, #31078         // glyf
+    movk    w2, #26476, lsl #16
     bl      fnt_find_table
     cbnz    x0, 1f
     // sem glyf: se tem CFF/CFF2, erro claro de CFF
     mov     x0, x19
     mov     w1, w20
-    ldr     w2, =0x43464620         // 'CFF '
+    movz    w2, #17952         // 'CFF '
+    movk    w2, #17222, lsl #16
     bl      fnt_find_table
     cbnz    x0, ffp_cff
     mov     x0, x19
     mov     w1, w20
-    ldr     w2, =0x43464632         // 'CFF2'
+    movz    w2, #17970         // 'CFF2'
+    movk    w2, #17222, lsl #16
     bl      fnt_find_table
     cbnz    x0, ffp_cff
     b       ffp_corrupt
 1:  mov     w2, w1
-    ldr     x1, =fnt_glyf
+    adrp    x1, fnt_glyf
+    add     x1, x1, :lo12:fnt_glyf
     str     x0, [x1]
-    ldr     x1, =fnt_glyf_len
+    adrp    x1, fnt_glyf_len
+    add     x1, x1, :lo12:fnt_glyf_len
     str     w2, [x1]
     // cmap: escolher sub-tabela formato 12 ou 4
     mov     x0, x19
     mov     w1, w20
-    ldr     w2, =0x636D6170         // cmap
+    movz    w2, #24944         // cmap
+    movk    w2, #25453, lsl #16
     bl      fnt_find_table
     cbz     x0, ffp_corrupt
     mov     x21, x0                 // cmap base
@@ -400,9 +426,11 @@ ffp_sig_ok:
     mov     w3, w0
     cmp     w3, #32
     b.gt    ffp_corrupt
-    ldr     x0, =fnt_cmap_sub
+    adrp    x0, fnt_cmap_sub
+    add     x0, x0, :lo12:fnt_cmap_sub
     str     xzr, [x0]
-    ldr     x0, =fnt_cmap_fmt
+    adrp    x0, fnt_cmap_fmt
+    add     x0, x0, :lo12:fnt_cmap_fmt
     str     wzr, [x0]
     str     wzr, [sp, #44]          // i
     str     w3, [sp, #40]
@@ -439,13 +467,16 @@ ffp_cmap_loop:
     cmp     w6, #3
     b.eq    1f
     cbnz    w6, ffp_cmap_next
-1:  ldr     x0, =fnt_cmap_fmt
+1:  adrp    x0, fnt_cmap_fmt
+    add     x0, x0, :lo12:fnt_cmap_fmt
     ldr     w0, [x0]
     cbnz    w0, ffp_cmap_next       // ja temos uma
-    ldr     x0, =fnt_cmap_sub
+    adrp    x0, fnt_cmap_sub
+    add     x0, x0, :lo12:fnt_cmap_sub
     ldr     x8, [sp, #56]
     str     x8, [x0]
-    ldr     x0, =fnt_cmap_fmt
+    adrp    x0, fnt_cmap_fmt
+    add     x0, x0, :lo12:fnt_cmap_fmt
     mov     w1, #4
     str     w1, [x0]
     b       ffp_cmap_next
@@ -453,10 +484,12 @@ ffp_cmap_take12:
     cmp     w6, #3
     b.eq    1f
     cbnz    w6, ffp_cmap_next
-1:  ldr     x0, =fnt_cmap_sub
+1:  adrp    x0, fnt_cmap_sub
+    add     x0, x0, :lo12:fnt_cmap_sub
     ldr     x8, [sp, #56]
     str     x8, [x0]
-    ldr     x0, =fnt_cmap_fmt
+    adrp    x0, fnt_cmap_fmt
+    add     x0, x0, :lo12:fnt_cmap_fmt
     mov     w1, #12
     str     w1, [x0]
     b       ffp_cmap_done           // formato 12 e o melhor
@@ -466,7 +499,8 @@ ffp_cmap_next:
     str     w4, [sp, #44]
     b       ffp_cmap_loop
 ffp_cmap_done:
-    ldr     x0, =fnt_cmap_fmt
+    adrp    x0, fnt_cmap_fmt
+    add     x0, x0, :lo12:fnt_cmap_fmt
     ldr     w0, [x0]
     cbz     w0, ffp_cmap_err
     mov     w0, #0
@@ -489,10 +523,12 @@ fnt_cmap_lookup:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     mov     w19, w0
-    ldr     x0, =fnt_cmap_sub
+    adrp    x0, fnt_cmap_sub
+    add     x0, x0, :lo12:fnt_cmap_sub
     ldr     x20, [x0]
     cbz     x20, fcl_zero
-    ldr     x0, =fnt_cmap_fmt
+    adrp    x0, fnt_cmap_fmt
+    add     x0, x0, :lo12:fnt_cmap_fmt
     ldr     w0, [x0]
     cmp     w0, #12
     b.eq    fcl_12
@@ -609,7 +645,8 @@ fcl_ret:
 fnt_adv_units:
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
-    ldr     x0, =fnt_num_hmetrics
+    adrp    x0, fnt_num_hmetrics
+    add     x0, x0, :lo12:fnt_num_hmetrics
     ldr     w0, [x0]
     cmp     w19, w0
     b.lt    1f
@@ -617,7 +654,8 @@ fnt_adv_units:
     cmp     w19, #0
     b.ge    1f
     mov     w19, #0
-1:  ldr     x0, =fnt_hmtx
+1:  adrp    x0, fnt_hmtx
+    add     x0, x0, :lo12:fnt_hmtx
     ldr     x0, [x0]
     add     x0, x0, w19, uxtw #2
     bl      fnt_be16
@@ -627,7 +665,8 @@ fnt_adv_units:
 // fnt_scale256: w0=unidades w1=tamanho -> w0 px*256
 // (unidades * tamanho * 256 / upem, arredondado)
 fnt_scale256:
-    ldr     x2, =fnt_upem
+    adrp    x2, fnt_upem
+    add     x2, x2, :lo12:fnt_upem
     ldr     w2, [x2]
     sxtw    x0, w0
     uxtw    x4, w1
@@ -727,13 +766,15 @@ fnt_inst_entry:                     // w0=id -> x0 entrada ou 0
     sub     w0, w0, #FONT_BUILTIN_N
     cmp     w0, #FONT_MAX_INSTALLED
     b.ge    9f
-    ldr     x1, =font_installed_n
+    adrp    x1, font_installed_n
+    add     x1, x1, :lo12:font_installed_n
     ldr     w1, [x1]
     cmp     w0, w1
     b.ge    9f
     mov     w1, #160
     mul     w0, w0, w1
-    ldr     x1, =font_installed
+    adrp    x1, font_installed
+    add     x1, x1, :lo12:font_installed
     add     x0, x1, w0, uxtw
     ret
 9:  mov     x0, #0
@@ -746,7 +787,8 @@ fnt_builtin_entry:                  // w0=id -> x0 entrada ou 0
     b.ge    9f
     mov     w1, #88
     mul     w0, w0, w1
-    ldr     x1, =font_builtin_table
+    adrp    x1, font_builtin_table
+    add     x1, x1, :lo12:font_builtin_table
     add     x0, x1, w0, uxtw
     ret
 9:  mov     x0, #0
@@ -760,9 +802,11 @@ fnt_resolve:
     str     x30, [sp, #32]
     mov     w19, w0                 // id
     and     w20, w1, #3             // estilo
-    ldr     x0, =fnt_shear
+    adrp    x0, fnt_shear
+    add     x0, x0, :lo12:fnt_shear
     str     wzr, [x0]
-    ldr     x0, =fnt_fake_bold
+    adrp    x0, fnt_fake_bold
+    add     x0, x0, :lo12:fnt_fake_bold
     str     wzr, [x0]
     cmp     w19, #FONT_BUILTIN_N
     b.ge    fr_installed
@@ -779,19 +823,22 @@ fnt_resolve:
     // sintetizar: BI->B+inclinacao, I->R+inclinacao, B->R+dilatacao
     cmp     w22, #3
     b.ne    1f
-    ldr     x0, =fnt_shear
+    adrp    x0, fnt_shear
+    add     x0, x0, :lo12:fnt_shear
     mov     w1, #1
     str     w1, [x0]
     mov     w22, #1
     b       fr_pick
 1:  cmp     w22, #2
     b.ne    2f
-    ldr     x0, =fnt_shear
+    adrp    x0, fnt_shear
+    add     x0, x0, :lo12:fnt_shear
     mov     w1, #1
     str     w1, [x0]
     mov     w22, #0
     b       fr_pick
-2:  ldr     x0, =fnt_fake_bold
+2:  adrp    x0, fnt_fake_bold
+    add     x0, x0, :lo12:fnt_fake_bold
     mov     w1, #1
     str     w1, [x0]
     mov     w22, #0
@@ -820,14 +867,16 @@ fr_installed:
     b.eq    1f
     tst     w0, #8
     b.ne    1f
-    ldr     x1, =fnt_shear
+    adrp    x1, fnt_shear
+    add     x1, x1, :lo12:fnt_shear
     mov     w2, #1
     str     w2, [x1]
 1:  tst     w20, #FONT_BOLD
     b.eq    2f
     tst     w0, #4
     b.ne    2f
-    ldr     x1, =fnt_fake_bold
+    adrp    x1, fnt_fake_bold
+    add     x1, x1, :lo12:fnt_fake_bold
     mov     w2, #1
     str     w2, [x1]
 2:  ldr     x0, [x21]
@@ -862,14 +911,17 @@ fnt_decode_glyph:
     mov     w26, w7                 // profundidade
     cmp     w26, #4
     b.gt    fdg_ret
-    ldr     x0, =fnt_num_glyphs
+    adrp    x0, fnt_num_glyphs
+    add     x0, x0, :lo12:fnt_num_glyphs
     ldr     w0, [x0]
     cmp     w19, w0
     b.ge    fdg_ret
     // offsets loca[gid], loca[gid+1]
-    ldr     x0, =fnt_loca
+    adrp    x0, fnt_loca
+    add     x0, x0, :lo12:fnt_loca
     ldr     x0, [x0]
-    ldr     x1, =fnt_loca_fmt
+    adrp    x1, fnt_loca_fmt
+    add     x1, x1, :lo12:fnt_loca_fmt
     ldr     w1, [x1]
     cbnz    w1, 1f
     add     x0, x0, w19, uxtw #1
@@ -895,11 +947,13 @@ fnt_decode_glyph:
     ldr     w1, [sp, #84]
     cmp     w0, w1
     b.ge    fdg_ret                 // glifo vazio (espaco)
-    ldr     x2, =fnt_glyf_len
+    adrp    x2, fnt_glyf_len
+    add     x2, x2, :lo12:fnt_glyf_len
     ldr     w2, [x2]
     cmp     w1, w2
     b.gt    fdg_ret                 // corrompido: nao desenha
-    ldr     x0, =fnt_glyf
+    adrp    x0, fnt_glyf
+    add     x0, x0, :lo12:fnt_glyf
     ldr     x0, [x0]
     ldr     w1, [sp, #80]
     add     x19, x0, w1, uxtw       // ptr do glifo
@@ -908,31 +962,37 @@ fnt_decode_glyph:
     cmp     w0, #0
     b.lt    fdg_composite
     // ---- glifo simples ----
-    ldr     x1, =fnt_tmp_ncont
+    adrp    x1, fnt_tmp_ncont
+    add     x1, x1, :lo12:fnt_tmp_ncont
     str     w0, [x1]
     cbz     w0, fdg_ret
     cmp     w0, #64
     b.gt    fdg_ret
     add     x0, x19, #10
-    ldr     x1, =fnt_tmp_ncont
+    adrp    x1, fnt_tmp_ncont
+    add     x1, x1, :lo12:fnt_tmp_ncont
     ldr     w3, [x1]
     add     x0, x0, w3, uxtw #1
     sub     x0, x0, #2
     bl      fnt_be16                // ultimo endPt
     add     w0, w0, #1
-    ldr     x1, =fnt_tmp_total
+    adrp    x1, fnt_tmp_total
+    add     x1, x1, :lo12:fnt_tmp_total
     str     w0, [x1]
     cmp     w0, #2048
     b.gt    fdg_ret
-    ldr     x0, =fnt_npts
+    adrp    x0, fnt_npts
+    add     x0, x0, :lo12:fnt_npts
     ldr     w0, [x0]
-    ldr     x1, =fnt_tmp_total
+    adrp    x1, fnt_tmp_total
+    add     x1, x1, :lo12:fnt_tmp_total
     ldr     w1, [x1]
     add     w0, w0, w1
     cmp     w0, #2048
     b.gt    fdg_ret
     // instructionLength depois dos endPts
-    ldr     x1, =fnt_tmp_ncont
+    adrp    x1, fnt_tmp_ncont
+    add     x1, x1, :lo12:fnt_tmp_ncont
     ldr     w3, [x1]
     add     x0, x19, #10
     add     x0, x0, w3, uxtw #1
@@ -941,9 +1001,11 @@ fnt_decode_glyph:
     ldr     x1, [sp, #72]
     add     x1, x1, #2
     add     x1, x1, w0, uxtw        // flags
-    ldr     x2, =fnt_tmp_flags
+    adrp    x2, fnt_tmp_flags
+    add     x2, x2, :lo12:fnt_tmp_flags
     mov     w3, #0
-    ldr     x0, =fnt_tmp_total
+    adrp    x0, fnt_tmp_total
+    add     x0, x0, :lo12:fnt_tmp_total
     ldr     w4, [x0]
 fdg_flags:
     cmp     w3, w4
@@ -964,12 +1026,15 @@ fdg_flags_rep:
     b       fdg_flags_rep
 fdg_flags_done:
     // coordenadas X (bit1 short, bit4 mesmo/positivo)
-    ldr     x2, =fnt_tmp_flags
-    ldr     x3, =fnt_tmp_x
+    adrp    x2, fnt_tmp_flags
+    add     x2, x2, :lo12:fnt_tmp_flags
+    adrp    x3, fnt_tmp_x
+    add     x3, x3, :lo12:fnt_tmp_x
     mov     w4, #0
     mov     w5, #0
 fdg_x:
-    ldr     x0, =fnt_tmp_total
+    adrp    x0, fnt_tmp_total
+    add     x0, x0, :lo12:fnt_tmp_total
     ldr     w6, [x0]
     cmp     w4, w6
     b.ge    fdg_x_done
@@ -995,19 +1060,24 @@ fdg_x:
     ldr     w5, [sp, #84]
     add     x1, x1, #2
     add     w5, w5, w8
-    ldr     x2, =fnt_tmp_flags
-    ldr     x3, =fnt_tmp_x
+    adrp    x2, fnt_tmp_flags
+    add     x2, x2, :lo12:fnt_tmp_flags
+    adrp    x3, fnt_tmp_x
+    add     x3, x3, :lo12:fnt_tmp_x
 3:  str     w5, [x3, x4, lsl #2]
     add     w4, w4, #1
     b       fdg_x
 fdg_x_done:
     // coordenadas Y (bit2 short, bit5 mesmo/positivo)
-    ldr     x2, =fnt_tmp_flags
-    ldr     x3, =fnt_tmp_y
+    adrp    x2, fnt_tmp_flags
+    add     x2, x2, :lo12:fnt_tmp_flags
+    adrp    x3, fnt_tmp_y
+    add     x3, x3, :lo12:fnt_tmp_y
     mov     w4, #0
     mov     w5, #0
 fdg_y:
-    ldr     x0, =fnt_tmp_total
+    adrp    x0, fnt_tmp_total
+    add     x0, x0, :lo12:fnt_tmp_total
     ldr     w6, [x0]
     cmp     w4, w6
     b.ge    fdg_y_done
@@ -1033,24 +1103,30 @@ fdg_y:
     ldr     w5, [sp, #84]
     add     x1, x1, #2
     add     w5, w5, w8
-    ldr     x2, =fnt_tmp_flags
-    ldr     x3, =fnt_tmp_y
+    adrp    x2, fnt_tmp_flags
+    add     x2, x2, :lo12:fnt_tmp_flags
+    adrp    x3, fnt_tmp_y
+    add     x3, x3, :lo12:fnt_tmp_y
 3:  str     w5, [x3, x4, lsl #2]
     add     w4, w4, #1
     b       fdg_y
 fdg_y_done:
     // acrescentar pontos transformados + contornos
-    ldr     x0, =fnt_npts
+    adrp    x0, fnt_npts
+    add     x0, x0, :lo12:fnt_npts
     ldr     w9, [x0]                // base
     mov     w4, #0
 fdg_append:
-    ldr     x0, =fnt_tmp_total
+    adrp    x0, fnt_tmp_total
+    add     x0, x0, :lo12:fnt_tmp_total
     ldr     w6, [x0]
     cmp     w4, w6
     b.ge    fdg_append_done
-    ldr     x2, =fnt_tmp_x
+    adrp    x2, fnt_tmp_x
+    add     x2, x2, :lo12:fnt_tmp_x
     ldr     w7, [x2, x4, lsl #2]    // x
-    ldr     x2, =fnt_tmp_y
+    adrp    x2, fnt_tmp_y
+    add     x2, x2, :lo12:fnt_tmp_y
     ldr     w8, [x2, x4, lsl #2]    // y
     // X = (a*x + b*y)>>14 + dx ; Y = (c*x + d*y)>>14 + dy
     sxtw    x10, w7
@@ -1072,14 +1148,18 @@ fdg_append:
     asr     x11, x11, #14
     add     w11, w11, w25
     add     w12, w9, w4
-    ldr     x2, =fnt_pts_x
+    adrp    x2, fnt_pts_x
+    add     x2, x2, :lo12:fnt_pts_x
     str     w10, [x2, x12, lsl #2]
-    ldr     x2, =fnt_pts_y
+    adrp    x2, fnt_pts_y
+    add     x2, x2, :lo12:fnt_pts_y
     str     w11, [x2, x12, lsl #2]
-    ldr     x2, =fnt_tmp_flags
+    adrp    x2, fnt_tmp_flags
+    add     x2, x2, :lo12:fnt_tmp_flags
     ldrb    w7, [x2, x4]
     and     w7, w7, #1              // on-curve
-    ldr     x2, =fnt_pts_on
+    adrp    x2, fnt_pts_on
+    add     x2, x2, :lo12:fnt_pts_on
     strb    w7, [x2, x12]
     add     w4, w4, #1
     b       fdg_append
@@ -1088,7 +1168,8 @@ fdg_append_done:
     mov     w4, #0                  // i contorno
     mov     w5, #0                  // inicio relativo
 fdg_cont:
-    ldr     x0, =fnt_tmp_ncont
+    adrp    x0, fnt_tmp_ncont
+    add     x0, x0, :lo12:fnt_tmp_ncont
     ldr     w6, [x0]
     cmp     w4, w6
     b.ge    fdg_cont_done
@@ -1103,24 +1184,30 @@ fdg_cont:
     ldr     w9, [sp, #84]
     sub     w7, w0, w5
     add     w7, w7, #1              // pontos no contorno
-    ldr     x2, =fnt_ncont
+    adrp    x2, fnt_ncont
+    add     x2, x2, :lo12:fnt_ncont
     ldr     w8, [x2]
     cmp     w8, #64
     b.ge    fdg_cont_done
-    ldr     x2, =fnt_cont_start
+    adrp    x2, fnt_cont_start
+    add     x2, x2, :lo12:fnt_cont_start
     add     w10, w9, w5
     str     w10, [x2, x8, lsl #2]
-    ldr     x2, =fnt_cont_count
+    adrp    x2, fnt_cont_count
+    add     x2, x2, :lo12:fnt_cont_count
     str     w7, [x2, x8, lsl #2]
-    ldr     x2, =fnt_ncont
+    adrp    x2, fnt_ncont
+    add     x2, x2, :lo12:fnt_ncont
     add     w8, w8, #1
     str     w8, [x2]
     add     w5, w0, #1
     add     w4, w4, #1
     b       fdg_cont
 fdg_cont_done:
-    ldr     x0, =fnt_npts
-    ldr     x1, =fnt_tmp_total
+    adrp    x0, fnt_npts
+    add     x0, x0, :lo12:fnt_npts
+    adrp    x1, fnt_tmp_total
+    add     x1, x1, :lo12:fnt_tmp_total
     ldr     w1, [x1]
     add     w9, w9, w1
     str     w9, [x0]
@@ -1295,9 +1382,11 @@ fdg_ret:
 // Arestas em px*256, y para baixo a partir da linha de base.
 // fnt_pt2: w0=indice -> w0=x*2 w1=y*2
 fnt_pt2:
-    ldr     x2, =fnt_pts_x
+    adrp    x2, fnt_pts_x
+    add     x2, x2, :lo12:fnt_pts_x
     ldr     w2, [x2, x0, lsl #2]
-    ldr     x3, =fnt_pts_y
+    adrp    x3, fnt_pts_y
+    add     x3, x3, :lo12:fnt_pts_y
     ldr     w3, [x3, x0, lsl #2]
     lsl     w0, w2, #1
     lsl     w1, w3, #1
@@ -1306,12 +1395,14 @@ fnt_pt2:
 // fnt_to_px: w0=x*2 w1=y*2 w2=tamanho -> w0=px*256 w1=py*256
 // Aplica inclinacao sintetica se fnt_shear.
 fnt_to_px:
-    ldr     x3, =fnt_shear
+    adrp    x3, fnt_shear
+    add     x3, x3, :lo12:fnt_shear
     ldr     w3, [x3]
     cbz     w3, 1f
     asr     w3, w1, #2              // x += y/4
     add     w0, w0, w3
-1:  ldr     x3, =fnt_upem
+1:  adrp    x3, fnt_upem
+    add     x3, x3, :lo12:fnt_upem
     ldr     w3, [x3]
     sxtw    x0, w0
     uxtw    x4, w2
@@ -1330,11 +1421,13 @@ fnt_to_px:
 fnt_emit_edge:
     cmp     w1, w3
     b.eq    9f                      // horizontal: sem cobertura
-    ldr     x4, =fnt_nedges
+    adrp    x4, fnt_nedges
+    add     x4, x4, :lo12:fnt_nedges
     ldr     w5, [x4]
     cmp     w5, #4096
     b.ge    9f
-    ldr     x6, =fnt_edges
+    adrp    x6, fnt_edges
+    add     x6, x6, :lo12:fnt_edges
     add     x6, x6, w5, uxtw #4
     str     w0, [x6]
     str     w1, [x6, #4]
@@ -1352,18 +1445,22 @@ fnt_flat_line:
     str     x30, [sp, #16]
     mov     w19, w0
     mov     w20, w1
-    ldr     x0, =fnt_flat_cur_x
+    adrp    x0, fnt_flat_cur_x
+    add     x0, x0, :lo12:fnt_flat_cur_x
     ldr     w0, [x0]
-    ldr     x1, =fnt_flat_cur_y
+    adrp    x1, fnt_flat_cur_y
+    add     x1, x1, :lo12:fnt_flat_cur_y
     ldr     w1, [x1]
-    ldr     x2, =fnt_flat_size
+    adrp    x2, fnt_flat_size
+    add     x2, x2, :lo12:fnt_flat_size
     ldr     w2, [x2]
     bl      fnt_to_px
     str     w0, [sp, #24]
     str     w1, [sp, #28]
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =fnt_flat_size
+    adrp    x2, fnt_flat_size
+    add     x2, x2, :lo12:fnt_flat_size
     ldr     w2, [x2]
     bl      fnt_to_px
     mov     w2, w0
@@ -1371,9 +1468,11 @@ fnt_flat_line:
     ldr     w0, [sp, #24]
     ldr     w1, [sp, #28]
     bl      fnt_emit_edge
-    ldr     x0, =fnt_flat_cur_x
+    adrp    x0, fnt_flat_cur_x
+    add     x0, x0, :lo12:fnt_flat_cur_x
     str     w19, [x0]
-    ldr     x0, =fnt_flat_cur_y
+    adrp    x0, fnt_flat_cur_y
+    add     x0, x0, :lo12:fnt_flat_cur_y
     str     w20, [x0]
     ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
@@ -1390,9 +1489,11 @@ fnt_flat_quad:
     mov     w20, w1                 // ctrl y
     mov     w21, w2                 // end x
     mov     w22, w3                 // end y
-    ldr     x0, =fnt_flat_cur_x
+    adrp    x0, fnt_flat_cur_x
+    add     x0, x0, :lo12:fnt_flat_cur_x
     ldr     w23, [x0]               // start x
-    ldr     x0, =fnt_flat_cur_y
+    adrp    x0, fnt_flat_cur_y
+    add     x0, x0, :lo12:fnt_flat_cur_y
     ldr     w24, [x0]               // start y
     mov     w9, #1                  // j=1..8
 1:  cmp     w9, #8
@@ -1436,28 +1537,35 @@ fnt_flatten:
     stp     x23, x24, [sp, #32]
     stp     x25, x26, [sp, #48]
     str     x30, [sp, #64]
-    ldr     x1, =fnt_flat_size
+    adrp    x1, fnt_flat_size
+    add     x1, x1, :lo12:fnt_flat_size
     str     w0, [x1]
-    ldr     x1, =fnt_nedges
+    adrp    x1, fnt_nedges
+    add     x1, x1, :lo12:fnt_nedges
     str     wzr, [x1]
     mov     w19, #0                 // contorno i
 ff_cont:
-    ldr     x0, =fnt_ncont
+    adrp    x0, fnt_ncont
+    add     x0, x0, :lo12:fnt_ncont
     ldr     w0, [x0]
     cmp     w19, w0
     b.ge    ff_done
-    ldr     x0, =fnt_cont_start
+    adrp    x0, fnt_cont_start
+    add     x0, x0, :lo12:fnt_cont_start
     ldr     w20, [x0, x19, lsl #2]
-    ldr     x0, =fnt_cont_count
+    adrp    x0, fnt_cont_count
+    add     x0, x0, :lo12:fnt_cont_count
     ldr     w21, [x0, x19, lsl #2]
     cmp     w21, #2
     b.lt    ff_next
     add     w22, w20, w21
     sub     w22, w22, #1            // ultimo
-    ldr     x0, =fnt_pts_on
+    adrp    x0, fnt_pts_on
+    add     x0, x0, :lo12:fnt_pts_on
     ldrb    w0, [x0, x20]
     cbnz    w0, ff_start_first
-    ldr     x0, =fnt_pts_on
+    adrp    x0, fnt_pts_on
+    add     x0, x0, :lo12:fnt_pts_on
     ldrb    w0, [x0, x22]
     cbnz    w0, ff_start_last
     mov     w0, w20
@@ -1482,13 +1590,17 @@ ff_start_last:
     bl      fnt_pt2
     mov     w23, #0
 ff_set_start:
-    ldr     x2, =fnt_flat_cur_x
+    adrp    x2, fnt_flat_cur_x
+    add     x2, x2, :lo12:fnt_flat_cur_x
     str     w0, [x2]
-    ldr     x2, =fnt_flat_cur_y
+    adrp    x2, fnt_flat_cur_y
+    add     x2, x2, :lo12:fnt_flat_cur_y
     str     w1, [x2]
-    ldr     x2, =fnt_flat_start_x
+    adrp    x2, fnt_flat_start_x
+    add     x2, x2, :lo12:fnt_flat_start_x
     str     w0, [x2]
-    ldr     x2, =fnt_flat_start_y
+    adrp    x2, fnt_flat_start_y
+    add     x2, x2, :lo12:fnt_flat_start_y
     str     w1, [x2]
     mov     w24, #0                 // ctrl pendente?
     mov     w25, #0
@@ -1509,7 +1621,8 @@ ff_walk:
     str     w0, [sp, #76]           // px*2
     str     w1, [sp, #80]           // py*2
     ldr     w10, [sp, #88]
-    ldr     x0, =fnt_pts_on
+    adrp    x0, fnt_pts_on
+    add     x0, x0, :lo12:fnt_pts_on
     ldrb    w0, [x0, x10]
     cbz     w0, ff_off
     cbz     w24, 2f
@@ -1546,9 +1659,11 @@ ff_walk_next:
     str     w9, [sp, #72]
     b       ff_walk
 ff_close:
-    ldr     x0, =fnt_flat_start_x
+    adrp    x0, fnt_flat_start_x
+    add     x0, x0, :lo12:fnt_flat_start_x
     ldr     w11, [x0]
-    ldr     x0, =fnt_flat_start_y
+    adrp    x0, fnt_flat_start_y
+    add     x0, x0, :lo12:fnt_flat_start_y
     ldr     w12, [x0]
     cbz     w24, 4f
     mov     w0, w25
@@ -1580,17 +1695,20 @@ fnt_rasterize:
     stp     x23, x24, [sp, #32]
     stp     x25, x26, [sp, #48]
     str     x30, [sp, #64]
-    ldr     x0, =fnt_nedges
+    adrp    x0, fnt_nedges
+    add     x0, x0, :lo12:fnt_nedges
     ldr     w0, [x0]
     cbz     w0, frz_empty
     // caixa envolvente das arestas
-    ldr     x19, =fnt_edges
+    adrp    x19, fnt_edges
+    add     x19, x19, :lo12:fnt_edges
     ldr     w20, [x19]              // minx
     ldr     w21, [x19, #4]          // miny
     mov     w22, w20                // maxx
     mov     w23, w21                // maxy
     mov     w9, #0
-1:  ldr     x0, =fnt_nedges
+1:  adrp    x0, fnt_nedges
+    add     x0, x0, :lo12:fnt_nedges
     ldr     w0, [x0]
     cmp     w9, w0
     b.ge    2f
@@ -1635,16 +1753,21 @@ fnt_rasterize:
 3:  cmp     w25, #160
     b.le    4f
     mov     w25, #160
-4:  ldr     x0, =fnt_bmp_w
+4:  adrp    x0, fnt_bmp_w
+    add     x0, x0, :lo12:fnt_bmp_w
     str     w24, [x0]
-    ldr     x0, =fnt_bmp_h
+    adrp    x0, fnt_bmp_h
+    add     x0, x0, :lo12:fnt_bmp_h
     str     w25, [x0]
-    ldr     x0, =fnt_bmp_xoff
+    adrp    x0, fnt_bmp_xoff
+    add     x0, x0, :lo12:fnt_bmp_xoff
     str     w20, [x0]
-    ldr     x0, =fnt_bmp_ytop
+    adrp    x0, fnt_bmp_ytop
+    add     x0, x0, :lo12:fnt_bmp_ytop
     str     w21, [x0]
     // limpar scratch
-    ldr     x26, =fnt_bmp_scratch
+    adrp    x26, fnt_bmp_scratch
+    add     x26, x26, :lo12:fnt_bmp_scratch
     mul     w9, w24, w25
     mov     w10, #0
 5:  cmp     w10, w9
@@ -1674,7 +1797,8 @@ frz_sub:
     str     wzr, [sp, #84]          // n inter
     mov     w12, #0                 // i aresta
 frz_edge:
-    ldr     x0, =fnt_nedges
+    adrp    x0, fnt_nedges
+    add     x0, x0, :lo12:fnt_nedges
     ldr     w0, [x0]
     cmp     w12, w0
     b.ge    frz_sort
@@ -1711,7 +1835,8 @@ frz_edge:
     ldr     w17, [sp, #84]
     cmp     w17, #256
     b.ge    frz_edge_next
-    ldr     x18, =fnt_inter
+    adrp    x18, fnt_inter
+    add     x18, x18, :lo12:fnt_inter
     add     x18, x18, w17, uxtw #3
     str     w11, [x18]
     str     w16, [x18, #4]
@@ -1726,14 +1851,16 @@ frz_sort:
 1:  ldr     w0, [sp, #84]
     cmp     w12, w0
     b.ge    frz_spans
-    ldr     x13, =fnt_inter
+    adrp    x13, fnt_inter
+    add     x13, x13, :lo12:fnt_inter
     add     x13, x13, w12, uxtw #3
     ldr     w14, [x13]              // x chave
     ldr     w15, [x13, #4]          // delta chave
     sub     w16, w12, #1
 2:  cmp     w16, #0
     b.lt    3f
-    ldr     x13, =fnt_inter
+    adrp    x13, fnt_inter
+    add     x13, x13, :lo12:fnt_inter
     add     x13, x13, w16, uxtw #3
     ldr     w17, [x13]
     cmp     w17, w14
@@ -1744,7 +1871,8 @@ frz_sort:
     sub     w16, w16, #1
     b       2b
 3:  add     w16, w16, #1
-    ldr     x13, =fnt_inter
+    adrp    x13, fnt_inter
+    add     x13, x13, :lo12:fnt_inter
     add     x13, x13, w16, uxtw #3
     str     w14, [x13]
     str     w15, [x13, #4]
@@ -1759,7 +1887,8 @@ frz_span_loop:
     sub     w0, w0, #1
     cmp     w12, w0
     b.ge    frz_sub_next
-    ldr     x14, =fnt_inter
+    adrp    x14, fnt_inter
+    add     x14, x14, :lo12:fnt_inter
     add     x14, x14, w12, uxtw #3
     ldr     w15, [x14, #4]
     add     w13, w13, w15           // winding apos i
@@ -1828,7 +1957,8 @@ frz_row_next:
     str     w9, [sp, #72]
     b       frz_row
 frz_bold:
-    ldr     x0, =fnt_fake_bold
+    adrp    x0, fnt_fake_bold
+    add     x0, x0, :lo12:fnt_fake_bold
     ldr     w0, [x0]
     cbz     w0, frz_done
     // dilatacao horizontal de 1px (negrito sintetizado)
@@ -1851,13 +1981,17 @@ frz_bold:
 3:  add     w9, w9, #1
     b       1b
 frz_empty:
-    ldr     x0, =fnt_bmp_w
+    adrp    x0, fnt_bmp_w
+    add     x0, x0, :lo12:fnt_bmp_w
     str     wzr, [x0]
-    ldr     x0, =fnt_bmp_h
+    adrp    x0, fnt_bmp_h
+    add     x0, x0, :lo12:fnt_bmp_h
     str     wzr, [x0]
-    ldr     x0, =fnt_bmp_xoff
+    adrp    x0, fnt_bmp_xoff
+    add     x0, x0, :lo12:fnt_bmp_xoff
     str     wzr, [x0]
-    ldr     x0, =fnt_bmp_ytop
+    adrp    x0, fnt_bmp_ytop
+    add     x0, x0, :lo12:fnt_bmp_ytop
     str     wzr, [x0]
 frz_done:
     ldr     x30, [sp, #64]
@@ -1871,7 +2005,8 @@ frz_done:
 // Posicao (32B): +0 chave(id<<16|tam<<8|estilo) +4 codepoint
 // +8 w +12 h +16 xoff +20 ytop +24 avanco*256 +28 arena_off
 font_cache_clear:
-    ldr     x0, =fnt_cache
+    adrp    x0, fnt_cache
+    add     x0, x0, :lo12:fnt_cache
     mov     w1, #0
 1:  cmp     w1, #FONT_CACHE_SLOTS
     b.ge    2f
@@ -1881,21 +2016,26 @@ font_cache_clear:
     str     w3, [x2]
     add     w1, w1, #1
     b       1b
-2:  ldr     x0, =fnt_arena_used
+2:  adrp    x0, fnt_arena_used
+    add     x0, x0, :lo12:fnt_arena_used
     str     wzr, [x0]
-    ldr     x0, =fnt_cache_next
+    adrp    x0, fnt_cache_next
+    add     x0, x0, :lo12:fnt_cache_next
     str     wzr, [x0]
     ret
 
 // font_cache_stats: x0=out (hits, misses, arena_usada, slots)
 font_cache_stats:
-    ldr     x1, =fnt_cache_hits
+    adrp    x1, fnt_cache_hits
+    add     x1, x1, :lo12:fnt_cache_hits
     ldr     w1, [x1]
     str     w1, [x0]
-    ldr     x1, =fnt_cache_misses
+    adrp    x1, fnt_cache_misses
+    add     x1, x1, :lo12:fnt_cache_misses
     ldr     w1, [x1]
     str     w1, [x0, #4]
-    ldr     x1, =fnt_arena_used
+    adrp    x1, fnt_arena_used
+    add     x1, x1, :lo12:fnt_arena_used
     ldr     w1, [x1]
     str     w1, [x0, #8]
     mov     w1, #FONT_CACHE_SLOTS
@@ -1922,7 +2062,8 @@ fnt_glyph_slot:
     orr     w9, w9, w20, lsl #8
     orr     w9, w9, w21
     str     w9, [sp, #40]           // chave
-    ldr     x10, =fnt_cache
+    adrp    x10, fnt_cache
+    add     x10, x10, :lo12:fnt_cache
     mov     w11, #0
 3:  cmp     w11, #FONT_CACHE_SLOTS
     b.ge    fgs_miss
@@ -1937,14 +2078,16 @@ fnt_glyph_slot:
 4:  add     w11, w11, #1
     b       3b
 fgs_hit:
-    ldr     x0, =fnt_cache_hits
+    adrp    x0, fnt_cache_hits
+    add     x0, x0, :lo12:fnt_cache_hits
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
     mov     x0, x12
     b       fgs_ret
 fgs_miss:
-    ldr     x0, =fnt_cache_misses
+    adrp    x0, fnt_cache_misses
+    add     x0, x0, :lo12:fnt_cache_misses
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -1960,9 +2103,11 @@ fgs_miss:
     bl      fnt_scale256
     str     w0, [sp, #48]           // avanco*256
     // descodificar + achatar + rasterizar
-    ldr     x0, =fnt_npts
+    adrp    x0, fnt_npts
+    add     x0, x0, :lo12:fnt_npts
     str     wzr, [x0]
-    ldr     x0, =fnt_ncont
+    adrp    x0, fnt_ncont
+    add     x0, x0, :lo12:fnt_ncont
     str     wzr, [x0]
     ldr     w0, [sp, #44]
     mov     w1, #16384
@@ -1977,12 +2122,15 @@ fgs_miss:
     bl      fnt_flatten
     bl      fnt_rasterize
     // copiar p/ arena (reinicia se nao couber)
-    ldr     x0, =fnt_bmp_w
+    adrp    x0, fnt_bmp_w
+    add     x0, x0, :lo12:fnt_bmp_w
     ldr     w9, [x0]
-    ldr     x0, =fnt_bmp_h
+    adrp    x0, fnt_bmp_h
+    add     x0, x0, :lo12:fnt_bmp_h
     ldr     w10, [x0]
     mul     w11, w9, w10            // bytes
-    ldr     x0, =fnt_arena_used
+    adrp    x0, fnt_arena_used
+    add     x0, x0, :lo12:fnt_arena_used
     ldr     w12, [x0]
     add     w13, w12, w11
     cmp     w13, #FONT_ARENA_SIZE
@@ -1990,9 +2138,11 @@ fgs_miss:
     bl      font_cache_clear
     mov     w12, #0
     add     w13, w12, w11
-5:  ldr     x14, =fnt_arena
+5:  adrp    x14, fnt_arena
+    add     x14, x14, :lo12:fnt_arena
     add     x14, x14, w12, uxtw
-    ldr     x15, =fnt_bmp_scratch
+    adrp    x15, fnt_bmp_scratch
+    add     x15, x15, :lo12:fnt_bmp_scratch
     mov     w16, #0
 6:  cmp     w16, w11
     b.ge    7f
@@ -2000,37 +2150,45 @@ fgs_miss:
     strb    w17, [x14, x16]
     add     w16, w16, #1
     b       6b
-7:  ldr     x0, =fnt_arena_used
+7:  adrp    x0, fnt_arena_used
+    add     x0, x0, :lo12:fnt_arena_used
     str     w13, [x0]
     // posicao vitima (round-robin)
-    ldr     x0, =fnt_cache_next
+    adrp    x0, fnt_cache_next
+    add     x0, x0, :lo12:fnt_cache_next
     ldr     w16, [x0]
     add     w17, w16, #1
     cmp     w17, #FONT_CACHE_SLOTS
     b.lt    8f
     mov     w17, #0
 8:  str     w17, [x0]
-    ldr     x10, =fnt_cache
+    adrp    x10, fnt_cache
+    add     x10, x10, :lo12:fnt_cache
     lsl     w16, w16, #5
     add     x12, x10, w16, uxtw
     ldr     w9, [sp, #40]
     str     w9, [x12]
     str     w22, [x12, #4]
-    ldr     x0, =fnt_bmp_w
+    adrp    x0, fnt_bmp_w
+    add     x0, x0, :lo12:fnt_bmp_w
     ldr     w0, [x0]
     str     w0, [x12, #8]
-    ldr     x0, =fnt_bmp_h
+    adrp    x0, fnt_bmp_h
+    add     x0, x0, :lo12:fnt_bmp_h
     ldr     w0, [x0]
     str     w0, [x12, #12]
-    ldr     x0, =fnt_bmp_xoff
+    adrp    x0, fnt_bmp_xoff
+    add     x0, x0, :lo12:fnt_bmp_xoff
     ldr     w0, [x0]
     str     w0, [x12, #16]
-    ldr     x0, =fnt_bmp_ytop
+    adrp    x0, fnt_bmp_ytop
+    add     x0, x0, :lo12:fnt_bmp_ytop
     ldr     w0, [x0]
     str     w0, [x12, #20]
     ldr     w0, [sp, #48]
     str     w0, [x12, #24]
-    ldr     x0, =fnt_arena_used
+    adrp    x0, fnt_arena_used
+    add     x0, x0, :lo12:fnt_arena_used
     ldr     w0, [x0]
     sub     w0, w0, w11
     str     w0, [x12, #28]
@@ -2046,7 +2204,8 @@ fgs_ret:
 
 // ---------- API publica: enumeracao e metricas ----------
 font_count:
-    ldr     x0, =font_installed_n
+    adrp    x0, font_installed_n
+    add     x0, x0, :lo12:font_installed_n
     ldr     w0, [x0]
     add     w0, w0, #FONT_BUILTIN_N
     ret
@@ -2060,7 +2219,8 @@ font_name:                          // w0=id -> x0 nome
     ldr     x0, [x0]
     ldp     x19, x30, [sp], #16
     ret
-2:  ldr     x0, =str_font_unknown
+2:  adrp    x0, str_font_unknown
+    add     x0, x0, :lo12:str_font_unknown
     ldp     x19, x30, [sp], #16
     ret
 1:  stp     x19, x30, [sp, #-16]!
@@ -2079,12 +2239,15 @@ font_style_name:                    // w0=id -> x0 estilo
     ldr     w0, [x0, #16]           // flags
     tst     w0, #4
     b.eq    3f
-    ldr     x0, =str_font_styles4
+    adrp    x0, str_font_styles4
+    add     x0, x0, :lo12:str_font_styles4
     b       4f
-3:  ldr     x0, =str_font_styles_synth
+3:  adrp    x0, str_font_styles_synth
+    add     x0, x0, :lo12:str_font_styles_synth
 4:  ldp     x19, x30, [sp], #16
     ret
-2:  ldr     x0, =str_font_unknown
+2:  adrp    x0, str_font_unknown
+    add     x0, x0, :lo12:str_font_unknown
     ldp     x19, x30, [sp], #16
     ret
 1:  stp     x19, x30, [sp, #-16]!
@@ -2103,10 +2266,12 @@ font_licence_name:                  // w0=id -> x0 licenca
     ldr     x0, [x0, #8]
     ldp     x19, x30, [sp], #16
     ret
-2:  ldr     x0, =str_font_unknown
+2:  adrp    x0, str_font_unknown
+    add     x0, x0, :lo12:str_font_unknown
     ldp     x19, x30, [sp], #16
     ret
-1:  ldr     x0, =str_font_installed_lic
+1:  adrp    x0, str_font_installed_lic
+    add     x0, x0, :lo12:str_font_installed_lic
     ret
 
 font_is_installed:
@@ -2280,7 +2445,8 @@ font_ascent:
     mov     w0, w19
     bl      fnt_clamp_size
     mov     w19, w0
-    ldr     x0, =fnt_asc
+    adrp    x0, fnt_asc
+    add     x0, x0, :lo12:fnt_asc
     ldr     w0, [x0]
     mov     w1, w19
     bl      fnt_scale256
@@ -2302,9 +2468,11 @@ font_line_height:
     mov     w0, w19
     bl      fnt_clamp_size
     mov     w19, w0
-    ldr     x0, =fnt_asc
+    adrp    x0, fnt_asc
+    add     x0, x0, :lo12:fnt_asc
     ldr     w0, [x0]
-    ldr     x1, =fnt_desc
+    adrp    x1, fnt_desc
+    add     x1, x1, :lo12:fnt_desc
     ldr     w1, [x1]
     sub     w0, w0, w1              // asc - desc
     mov     w1, w19
@@ -2380,7 +2548,8 @@ font_render_glyph:
     b.le    1f
     mov     w11, w20
 1:  ldr     w12, [x21, #28]
-    ldr     x13, =fnt_arena
+    adrp    x13, fnt_arena
+    add     x13, x13, :lo12:fnt_arena
     add     x13, x13, w12, uxtw
     mov     w14, #0
 2:  cmp     w14, w11
@@ -2416,19 +2585,22 @@ fnt_blit_glyph:
     mov     x19, x0
     ldr     w20, [x19, #16]
     add     w20, w20, w1            // x do bitmap
-    ldr     x0, =draw_off_x
+    adrp    x0, draw_off_x
+    add     x0, x0, :lo12:draw_off_x
     ldr     w0, [x0]
     add     w20, w20, w0
     ldr     w21, [x19, #20]
     add     w21, w21, w2            // y do bitmap
-    ldr     x0, =draw_off_y
+    adrp    x0, draw_off_y
+    add     x0, x0, :lo12:draw_off_y
     ldr     w0, [x0]
     add     w21, w21, w0
     mov     w22, w3                 // cor
     ldr     w23, [x19, #8]          // w
     ldr     w24, [x19, #12]         // h
     ldr     w9, [x19, #28]
-    ldr     x10, =fnt_arena
+    adrp    x10, fnt_arena
+    add     x10, x10, :lo12:fnt_arena
     add     x10, x10, w9, uxtw
     str     x10, [sp, #56]          // alfa
     mov     w11, #0                 // gy
@@ -2438,18 +2610,22 @@ fbg_row:
     add     w12, w21, w11           // y ecra
     cmp     w12, #0
     b.lt    fbg_row_next
-    ldr     x10, =fb_height
+    adrp    x10, fb_height
+    add     x10, x10, :lo12:fb_height
     ldr     w10, [x10]
     cmp     w12, w10
     b.ge    fbg_row_next
-    ldr     x0, =clip_on
+    adrp    x0, clip_on
+    add     x0, x0, :lo12:clip_on
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =clip_y0
+    adrp    x0, clip_y0
+    add     x0, x0, :lo12:clip_y0
     ldr     w0, [x0]
     cmp     w12, w0
     b.lt    fbg_row_next
-    ldr     x0, =clip_y1
+    adrp    x0, clip_y1
+    add     x0, x0, :lo12:clip_y1
     ldr     w0, [x0]
     cmp     w12, w0
     b.ge    fbg_row_next
@@ -2465,25 +2641,31 @@ fbg_col:
     add     w15, w20, w13           // x ecra
     cmp     w15, #0
     b.lt    fbg_col_next
-    ldr     x10, =fb_width
+    adrp    x10, fb_width
+    add     x10, x10, :lo12:fb_width
     ldr     w10, [x10]
     cmp     w15, w10
     b.ge    fbg_col_next
-    ldr     x0, =clip_on
+    adrp    x0, clip_on
+    add     x0, x0, :lo12:clip_on
     ldr     w0, [x0]
     cbz     w0, 2f
-    ldr     x0, =clip_x0
+    adrp    x0, clip_x0
+    add     x0, x0, :lo12:clip_x0
     ldr     w0, [x0]
     cmp     w15, w0
     b.lt    fbg_col_next
-    ldr     x0, =clip_x1
+    adrp    x0, clip_x1
+    add     x0, x0, :lo12:clip_x1
     ldr     w0, [x0]
     cmp     w15, w0
     b.ge    fbg_col_next
-2:  ldr     x0, =fb_ptr
+2:  adrp    x0, fb_ptr
+    add     x0, x0, :lo12:fb_ptr
     ldr     x0, [x0]
     cbz     x0, fbg_done
-    ldr     x1, =fb_pitch
+    adrp    x1, fb_pitch
+    add     x1, x1, :lo12:fb_pitch
     ldr     w1, [x1]
     mul     w16, w12, w1
     add     x0, x0, w16, uxtw
@@ -2659,7 +2841,8 @@ font_draw_fit:
     b       fdf_ret
 fdf_cut:
     // largura das reticencias
-    ldr     x0, =str_font_ellipsis
+    adrp    x0, str_font_ellipsis
+    add     x0, x0, :lo12:str_font_ellipsis
     mov     w1, w23
     mov     w2, w24
     mov     w3, w25
@@ -2671,11 +2854,13 @@ fdf_cut:
     b.ge    1f
     mov     w26, #0
 1:  // copiar prefixo que cabe p/ fnt_fit_buf
-    ldr     x9, =fnt_fit_buf
+    adrp    x9, fnt_fit_buf
+    add     x9, x9, :lo12:fnt_fit_buf
     mov     x10, x21                // src
     mov     w11, #0                 // bytes copiados
     str     wzr, [sp, #76]          // largura do prefixo
-    ldr     x9, =fnt_fit_len
+    adrp    x9, fnt_fit_len
+    add     x9, x9, :lo12:fnt_fit_len
     str     wzr, [x9]
 fdf_copy:
     cmp     w11, #240
@@ -2688,7 +2873,8 @@ fdf_copy:
     mov     w12, w0                 // cp
     mov     w13, w1                 // bytes
     // medir este caractere sozinho via buffer temporario
-    ldr     x14, =fnt_cp_buf
+    adrp    x14, fnt_cp_buf
+    add     x14, x14, :lo12:fnt_cp_buf
     ldr     x10, [sp, #80]
     mov     w15, #0
 2:  cmp     w15, w13
@@ -2712,7 +2898,8 @@ fdf_copy:
     ldr     x10, [sp, #80]
     ldr     w11, [sp, #88]
     ldr     w13, [sp, #92]
-    ldr     x9, =fnt_fit_buf
+    adrp    x9, fnt_fit_buf
+    add     x9, x9, :lo12:fnt_fit_buf
     mov     w15, #0
 4:  cmp     w15, w13
     b.ge    5f
@@ -2722,14 +2909,17 @@ fdf_copy:
     add     w15, w15, #1
     b       4b
 5:  add     w11, w11, w13
-    ldr     x9, =fnt_fit_len
+    adrp    x9, fnt_fit_len
+    add     x9, x9, :lo12:fnt_fit_len
     str     w11, [x9]
     add     x10, x10, w13, uxtw
     b       fdf_copy
 fdf_copy_done:
-    ldr     x9, =fnt_fit_len
+    adrp    x9, fnt_fit_len
+    add     x9, x9, :lo12:fnt_fit_len
     ldr     w11, [x9]
-    ldr     x9, =fnt_fit_buf
+    adrp    x9, fnt_fit_buf
+    add     x9, x9, :lo12:fnt_fit_buf
     // juntar reticencias UTF-8 E2 80 A6 + NUL
     mov     w12, #0xE2
     strb    w12, [x9, x11]
@@ -2743,7 +2933,8 @@ fdf_copy_done:
     strb    wzr, [x9, x11]
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =fnt_fit_buf
+    adrp    x2, fnt_fit_buf
+    add     x2, x2, :lo12:fnt_fit_buf
     mov     w3, w22
     mov     w4, w23
     mov     w5, w24
@@ -2762,7 +2953,8 @@ font_draw_preview:
     mov     w4, w2
     mov     w5, #15
     mov     w6, #0
-    ldr     x2, =str_font_preview
+    adrp    x2, str_font_preview
+    add     x2, x2, :lo12:str_font_preview
     b       font_draw
 
 // font_draw_selector: w0=x w1=y w2=largura w3=id selecionado
@@ -2799,7 +2991,8 @@ fds_loop:
     mov     w1, w9
     mov     w2, w21
     mov     w3, #32
-    ldr     w4, =0x00E88B3A         // ambar do tema
+    movz    w4, #35642         // ambar do tema
+    movk    w4, #232, lsl #16
     bl      fill_rect
 1:  // nome na propria fonte, cortado a largura util
     mov     w0, w26
@@ -2810,9 +3003,11 @@ fds_loop:
     add     w1, w1, #7
     cmp     w26, w22
     b.eq    2f
-    ldr     w3, =0x00101E24
+    movz    w3, #7716
+    movk    w3, #16, lsl #16
     b       3f
-2:  ldr     w3, =0x00FFFFFF
+2:  movz    w3, #65535
+    movk    w3, #255, lsl #16
 3:  mov     w4, w26
     mov     w5, #15
     mov     w6, #0
@@ -2823,12 +3018,15 @@ fds_loop:
     sub     w0, w0, #110
     ldr     w1, [sp, #72]
     add     w1, w1, #7
-    ldr     x2, =str_font_preview_short
+    adrp    x2, str_font_preview_short
+    add     x2, x2, :lo12:str_font_preview_short
     cmp     w26, w22
     b.eq    4f
-    ldr     w3, =0x005A6B70
+    movz    w3, #27504
+    movk    w3, #90, lsl #16
     b       5f
-4:  ldr     w3, =0x00FFFFFF
+4:  movz    w3, #65535
+    movk    w3, #255, lsl #16
 5:  mov     w4, w26
     mov     w5, #15
     mov     w6, #0
@@ -2851,11 +3049,13 @@ fds_done:
 // preferencias pelo NOME + tamanho: fonte_ui=<nome>,
 // fonte_ui_tamanho=<n> em settings.cfg.
 font_ui_get:
-    ldr     x0, =font_ui_id
+    adrp    x0, font_ui_id
+    add     x0, x0, :lo12:font_ui_id
     ldr     w0, [x0]
     ret
 font_ui_size_get:
-    ldr     x0, =font_ui_size
+    adrp    x0, font_ui_size
+    add     x0, x0, :lo12:font_ui_size
     ldr     w0, [x0]
     ret
 font_ui_set:                        // w0=id
@@ -2868,12 +3068,14 @@ font_ui_set:                        // w0=id
 1:  cmp     w19, #0
     b.ge    2f
     mov     w19, #0
-2:  ldr     x0, =font_ui_id
+2:  adrp    x0, font_ui_id
+    add     x0, x0, :lo12:font_ui_id
     str     w19, [x0]
     mov     w0, w19
     bl      font_name
     mov     x1, x0
-    ldr     x0, =font_ui_name_buf
+    adrp    x0, font_ui_name_buf
+    add     x0, x0, :lo12:font_ui_name_buf
     mov     w2, #63
     bl      fnt_strcpy_lim
     bl      font_cache_clear
@@ -2886,11 +3088,13 @@ font_ui_set_size:                   // w0=12..18
 1:  cmp     w0, #18
     b.le    2f
     mov     w0, #18
-2:  ldr     x1, =font_ui_size
+2:  adrp    x1, font_ui_size
+    add     x1, x1, :lo12:font_ui_size
     str     w0, [x1]
     ret
 font_ui_name:
-    ldr     x0, =font_ui_name_buf
+    adrp    x0, font_ui_name_buf
+    add     x0, x0, :lo12:font_ui_name_buf
     ret
 
 // font_ui_set_by_name: x0=nome -> w0=id ou -1 (fica padrao)
@@ -2930,7 +3134,8 @@ font_ui_set_by_name:
 
 // papeis: 0 pequeno, 1 corpo, 2 titulo -> tamanho/estilo
 fnt_ui_role:                        // w0=papel -> w0 tam w1 estilo
-    ldr     x1, =font_ui_size
+    adrp    x1, font_ui_size
+    add     x1, x1, :lo12:font_ui_size
     ldr     w1, [x1]
     cmp     w0, #0
     b.eq    1f
@@ -2951,7 +3156,8 @@ font_ui_line_height:                // w0=papel -> w0 px
     bl      fnt_ui_role
     mov     w2, w1
     mov     w1, w0
-    ldr     x0, =font_ui_id
+    adrp    x0, font_ui_id
+    add     x0, x0, :lo12:font_ui_id
     ldr     w0, [x0]
     bl      font_line_height
     ldp     x19, x30, [sp], #16
@@ -2983,7 +3189,8 @@ fnt_draw_ui:
     mov     w1, w20
     mov     x2, x21
     mov     w3, w22
-    ldr     x4, =font_ui_id
+    adrp    x4, font_ui_id
+    add     x4, x4, :lo12:font_ui_id
     ldr     w4, [x4]
     ldr     w5, [sp, #40]
     ldr     w6, [sp, #44]
@@ -3010,7 +3217,8 @@ fnt_width_ui:                       // x0=str w1=papel
     mov     w2, w0
     mov     w3, w1
     ldr     x0, [sp, #16]
-    ldr     x1, =font_ui_id
+    adrp    x1, font_ui_id
+    add     x1, x1, :lo12:font_ui_id
     ldr     w1, [x1]
     bl      font_measure
     ldp     x19, x30, [sp], #32
@@ -3032,7 +3240,8 @@ fnt_name_str:
     mov     w21, w2                 // nameID
     mov     x22, x3                 // dst
     mov     w23, w4                 // max
-    ldr     w2, =0x6E616D65         // name
+    movz    w2, #28005         // name
+    movk    w2, #28257, lsl #16
     bl      fnt_find_table
     cbz     x0, fns_no
     mov     x24, x0                 // tabela name
@@ -3186,16 +3395,20 @@ font_parse_info:
     bl      fnt_face_parse
     str     w0, [x21, #112]
     cbnz    w0, fpi_ret
-    ldr     x0, =fnt_upem
+    adrp    x0, fnt_upem
+    add     x0, x0, :lo12:fnt_upem
     ldr     w0, [x0]
     str     w0, [x21, #92]
-    ldr     x0, =fnt_num_glyphs
+    adrp    x0, fnt_num_glyphs
+    add     x0, x0, :lo12:fnt_num_glyphs
     ldr     w0, [x0]
     str     w0, [x21, #96]
-    ldr     x0, =fnt_asc
+    adrp    x0, fnt_asc
+    add     x0, x0, :lo12:fnt_asc
     ldr     w0, [x0]
     str     w0, [x21, #100]
-    ldr     x0, =fnt_desc
+    adrp    x0, fnt_desc
+    add     x0, x0, :lo12:fnt_desc
     ldr     w0, [x0]
     str     w0, [x21, #104]
     // familia: nameID 16 (tipografica) ou 1
@@ -3229,7 +3442,8 @@ font_parse_info:
 4:  // OS/2: peso@4, fsSelection@62 (bit0 italico, bit5 negrito)
     mov     x0, x19
     mov     w1, w20
-    ldr     w2, =0x4F532F32         // OS/2
+    movz    w2, #12082         // OS/2
+    movk    w2, #20307, lsl #16
     bl      fnt_find_table
     cbz     x0, fpi_macstyle
     mov     x22, x0
@@ -3246,7 +3460,8 @@ font_parse_info:
     str     w1, [x21, #88]
 fpi_macstyle:
     // head.macStyle como reserva (bit0 negrito, bit1 italico)
-    ldr     x0, =fnt_mac_style
+    adrp    x0, fnt_mac_style
+    add     x0, x0, :lo12:fnt_mac_style
     ldr     w0, [x0]
     tst     w0, #1
     b.eq    5f
@@ -3265,7 +3480,8 @@ fpi_macstyle:
 7:  // post.isFixedPitch@12 -> mono
     mov     x0, x19
     mov     w1, w20
-    ldr     w2, =0x706F7374         // post
+    movz    w2, #29556         // post
+    movk    w2, #28783, lsl #16
     bl      fnt_find_table
     cbz     x0, fpi_done
     add     x0, x0, #12
@@ -3298,23 +3514,32 @@ font_error_str:                     // w0=codigo -> x0 mensagem
     b.eq    7f
     cmp     w0, #9
     b.eq    9f
-    ldr     x0, =str_font_err0
+    adrp    x0, str_font_err0
+    add     x0, x0, :lo12:str_font_err0
     ret
-1:  ldr     x0, =str_font_err1
+1:  adrp    x0, str_font_err1
+    add     x0, x0, :lo12:str_font_err1
     ret
-2:  ldr     x0, =str_font_err2
+2:  adrp    x0, str_font_err2
+    add     x0, x0, :lo12:str_font_err2
     ret
-3:  ldr     x0, =str_font_err3
+3:  adrp    x0, str_font_err3
+    add     x0, x0, :lo12:str_font_err3
     ret
-4:  ldr     x0, =str_font_err4
+4:  adrp    x0, str_font_err4
+    add     x0, x0, :lo12:str_font_err4
     ret
-5:  ldr     x0, =str_font_err5
+5:  adrp    x0, str_font_err5
+    add     x0, x0, :lo12:str_font_err5
     ret
-6:  ldr     x0, =str_font_err6
+6:  adrp    x0, str_font_err6
+    add     x0, x0, :lo12:str_font_err6
     ret
-7:  ldr     x0, =str_font_err7
+7:  adrp    x0, str_font_err7
+    add     x0, x0, :lo12:str_font_err7
     ret
-9:  ldr     x0, =str_font_err9
+9:  adrp    x0, str_font_err9
+    add     x0, x0, :lo12:str_font_err9
     ret
 
 // ---------- instalacao em /Sistema/Fontes ----------
@@ -3325,13 +3550,15 @@ font_install_info:
     str     x30, [sp, #16]
     mov     x19, x0
     mov     x20, x1
-    ldr     x1, =font_stage
+    adrp    x1, font_stage
+    add     x1, x1, :lo12:font_stage
     mov     w2, #FONT_FILE_MAX
     bl      fs_read_path
     cmp     w0, #0
     b.le    7f
     mov     w1, w0
-    ldr     x0, =font_stage
+    adrp    x0, font_stage
+    add     x0, x0, :lo12:font_stage
     mov     x2, x20
     bl      font_parse_info
     b       8f
@@ -3398,7 +3625,8 @@ font_install_file:
     str     x30, [sp, #32]
     mov     x19, x0                 // caminho origem
     // ler + analisar primeiro (nada fica instalado se falhar)
-    ldr     x1, =font_stage
+    adrp    x1, font_stage
+    add     x1, x1, :lo12:font_stage
     mov     w2, #FONT_FILE_MAX
     bl      fs_read_path
     cmp     w0, #0
@@ -3406,29 +3634,36 @@ font_install_file:
     cmp     w0, #FONT_FILE_MAX
     b.ge    fif_big
     mov     w20, w0                 // tamanho
-    ldr     x0, =font_stage
+    adrp    x0, font_stage
+    add     x0, x0, :lo12:font_stage
     mov     w1, w20
-    ldr     x2, =fnt_info_scratch
+    adrp    x2, fnt_info_scratch
+    add     x2, x2, :lo12:fnt_info_scratch
     bl      font_parse_info
     cbnz    w0, fif_neg
     // destino /Sistema/Fontes/<base>
     mov     x0, x19
     bl      fnt_basename
     mov     x21, x0
-    ldr     x0, =fnt_dest_path
-    ldr     x1, =str_font_dir_slash
+    adrp    x0, fnt_dest_path
+    add     x0, x0, :lo12:fnt_dest_path
+    adrp    x1, str_font_dir_slash
+    add     x1, x1, :lo12:str_font_dir_slash
     mov     w2, #100
     bl      fnt_strcpy_lim
-    ldr     x0, =fnt_dest_path
+    adrp    x0, fnt_dest_path
+    add     x0, x0, :lo12:fnt_dest_path
     bl      fnt_strlen
-    ldr     x1, =fnt_dest_path
+    adrp    x1, fnt_dest_path
+    add     x1, x1, :lo12:fnt_dest_path
     add     x0, x1, w0, uxtw
     mov     x1, x21
     mov     w2, #55
     bl      fnt_strcpy_lim
     // ja esta em /Sistema/Fontes? entao so registar
     mov     x0, x19
-    ldr     x1, =fnt_dest_path
+    adrp    x1, fnt_dest_path
+    add     x1, x1, :lo12:fnt_dest_path
     mov     w2, #0
 1:  ldrb    w3, [x0, x2]
     ldrb    w4, [x1, x2]
@@ -3438,12 +3673,16 @@ font_install_file:
     add     w2, w2, #1
     b       1b
 fif_copy:
-    ldr     x0, =str_font_sistema
+    adrp    x0, str_font_sistema
+    add     x0, x0, :lo12:str_font_sistema
     bl      fs_mkdir                // pode ja existir: ignorar
-    ldr     x0, =str_font_dir
+    adrp    x0, str_font_dir
+    add     x0, x0, :lo12:str_font_dir
     bl      fs_mkdir
-    ldr     x0, =fnt_dest_path
-    ldr     x1, =font_stage
+    adrp    x0, fnt_dest_path
+    add     x0, x0, :lo12:fnt_dest_path
+    adrp    x1, font_stage
+    add     x1, x1, :lo12:font_stage
     mov     w2, w20
     bl      fs_write_path
     cbnz    w0, fif_fs_err
@@ -3458,7 +3697,8 @@ fif_scan:
     bl      font_installed_path
     cbz     x0, 2f
     mov     x22, x0
-    ldr     x1, =fnt_dest_path
+    adrp    x1, fnt_dest_path
+    add     x1, x1, :lo12:fnt_dest_path
     mov     w2, #0
 3:  ldrb    w3, [x22, x2]
     ldrb    w4, [x1, x2]
@@ -3524,10 +3764,12 @@ font_remove_installed:
     add     x0, x0, #104            // caminho
     // copiar caminho (a re-varredura apaga o registro)
     mov     x1, x0
-    ldr     x0, =fnt_dest_path
+    adrp    x0, fnt_dest_path
+    add     x0, x0, :lo12:fnt_dest_path
     mov     w2, #100
     bl      fnt_strcpy_lim
-    ldr     x0, =fnt_dest_path
+    adrp    x0, fnt_dest_path
+    add     x0, x0, :lo12:fnt_dest_path
     bl      fs_delete_tree
     cbnz    w0, 7f
     bl      font_scan_installed
@@ -3550,16 +3792,22 @@ font_scan_installed:
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
     // guardar nome da fonte da interface p/ restaurar
-    ldr     x0, =fnt_ui_saved_name
-    ldr     x1, =font_ui_name_buf
+    adrp    x0, fnt_ui_saved_name
+    add     x0, x0, :lo12:fnt_ui_saved_name
+    adrp    x1, font_ui_name_buf
+    add     x1, x1, :lo12:font_ui_name_buf
     mov     w2, #63
     bl      fnt_strcpy_lim
-    ldr     x0, =font_installed_n
+    adrp    x0, font_installed_n
+    add     x0, x0, :lo12:font_installed_n
     str     wzr, [x0]
-    ldr     x0, =fnt_pool_used
+    adrp    x0, fnt_pool_used
+    add     x0, x0, :lo12:fnt_pool_used
     str     wzr, [x0]
-    ldr     x0, =str_font_dir
-    ldr     x1, =fnt_dirents
+    adrp    x0, str_font_dir
+    add     x0, x0, :lo12:str_font_dir
+    adrp    x1, fnt_dirents
+    add     x1, x1, :lo12:fnt_dirents
     mov     w2, #32
     bl      fs_list_path
     cmp     w0, #0
@@ -3569,13 +3817,15 @@ font_scan_installed:
 fsi_loop:
     cmp     w20, w19
     b.ge    fsi_done
-    ldr     x0, =font_installed_n
+    adrp    x0, font_installed_n
+    add     x0, x0, :lo12:font_installed_n
     ldr     w0, [x0]
     cmp     w0, #FONT_MAX_INSTALLED
     b.ge    fsi_done
     mov     w9, #288
     mul     w9, w20, w9
-    ldr     x21, =fnt_dirents
+    adrp    x21, fnt_dirents
+    add     x21, x21, :lo12:fnt_dirents
     add     x21, x21, w9, uxtw      // dirent v4: nome[256] tam@256 tipo@268
     ldr     w9, [x21, #268]
     cbnz    w9, fsi_next            // pasta: ignorar
@@ -3583,11 +3833,13 @@ fsi_loop:
     bl      fnt_has_font_ext
     cbz     w0, fsi_next
     // entrada do registro
-    ldr     x0, =font_installed_n
+    adrp    x0, font_installed_n
+    add     x0, x0, :lo12:font_installed_n
     ldr     w22, [x0]               // indice
     mov     w9, #160
     mul     w9, w22, w9
-    ldr     x23, =font_installed
+    adrp    x23, font_installed
+    add     x23, x23, :lo12:font_installed
     add     x23, x23, w9, uxtw
     mov     w9, #0
 1:  cmp     w9, #160
@@ -3597,7 +3849,8 @@ fsi_loop:
     b       1b
 2:  // caminho completo na entrada (+104)
     add     x0, x23, #104
-    ldr     x1, =str_font_dir_slash
+    adrp    x1, str_font_dir_slash
+    add     x1, x1, :lo12:str_font_dir_slash
     mov     w2, #20
     bl      fnt_strcpy_lim
     add     x0, x23, #104
@@ -3615,17 +3868,19 @@ fsi_loop:
     bl      fnt_strcpy_lim
     // tamanho e espaco no pool
     ldr     x24, [x21, #256]        // tamanho u64
-    ldr     x9, =FONT_FILE_MAX
+    mov     x9, #1048576
     cmp     x24, x9
     b.gt    fsi_too_big
     mov     w24, w24
-    ldr     x0, =fnt_pool_used
+    adrp    x0, fnt_pool_used
+    add     x0, x0, :lo12:fnt_pool_used
     ldr     w9, [x0]
     add     w10, w9, w24
     cmp     w10, #FONT_POOL_SIZE
     b.gt    fsi_full
     str     w9, [sp, #56]           // offset no pool
-    ldr     x0, =font_pool
+    adrp    x0, font_pool
+    add     x0, x0, :lo12:font_pool
     add     x0, x0, w9, uxtw
     str     x0, [x23]               // dados residentes
     // ler arquivo p/ o pool
@@ -3639,21 +3894,25 @@ fsi_loop:
     mov     w24, w0
     ldr     x0, [x23]
     mov     w1, w24
-    ldr     x2, =fnt_info_scratch
+    adrp    x2, fnt_info_scratch
+    add     x2, x2, :lo12:fnt_info_scratch
     bl      font_parse_info
     cbnz    w0, fsi_parse_err
     // preencher registro a partir do info
-    ldr     x9, =fnt_info_scratch
+    adrp    x9, fnt_info_scratch
+    add     x9, x9, :lo12:fnt_info_scratch
     add     x0, x23, #24
     mov     x1, x9
     mov     w2, #47
     bl      fnt_strcpy_lim
-    ldr     x9, =fnt_info_scratch
+    adrp    x9, fnt_info_scratch
+    add     x9, x9, :lo12:fnt_info_scratch
     add     x0, x23, #72
     add     x1, x9, #48
     mov     w2, #31
     bl      fnt_strcpy_lim
-    ldr     x9, =fnt_info_scratch
+    adrp    x9, fnt_info_scratch
+    add     x9, x9, :lo12:fnt_info_scratch
     ldr     w0, [x9, #80]
     str     w0, [x23, #20]          // peso
     mov     w10, #1                 // residente
@@ -3673,7 +3932,8 @@ fsi_loop:
     add     w9, w9, w24
     add     w9, w9, #3
     and     w9, w9, #~3
-    ldr     x0, =fnt_pool_used
+    adrp    x0, fnt_pool_used
+    add     x0, x0, :lo12:fnt_pool_used
     str     w9, [x0]
     b       fsi_register
 fsi_too_big:
@@ -3694,17 +3954,20 @@ fsi_parse_err:
     str     wzr, [x23, #8]
     // pool nao consumido (offset nao confirmado)
 fsi_register:
-    ldr     x0, =font_installed_n
+    adrp    x0, font_installed_n
+    add     x0, x0, :lo12:font_installed_n
     ldr     w0, [x0]
     add     w0, w0, #1
-    ldr     x1, =font_installed_n
+    adrp    x1, font_installed_n
+    add     x1, x1, :lo12:font_installed_n
     str     w0, [x1]
 fsi_next:
     add     w20, w20, #1
     b       fsi_loop
 fsi_done:
     bl      font_cache_clear
-    ldr     x0, =fnt_ui_saved_name
+    adrp    x0, fnt_ui_saved_name
+    add     x0, x0, :lo12:fnt_ui_saved_name
     bl      font_ui_set_by_name
     bl      font_count
     ldr     x30, [sp, #48]

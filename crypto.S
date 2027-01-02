@@ -69,13 +69,17 @@
 // estado em [sp..63], copia inicial em [sp+64..127]
 crypto_chacha20_block:
     sub     sp, sp, #128
-    ldr     w9, =0x61707865
+    movz    w9, #30821
+    movk    w9, #24944, lsl #16
     str     w9, [sp]
-    ldr     w9, =0x3320646e
+    movz    w9, #25710
+    movk    w9, #13088, lsl #16
     str     w9, [sp, #4]
-    ldr     w9, =0x79622d32
+    movz    w9, #11570
+    movk    w9, #31074, lsl #16
     str     w9, [sp, #8]
-    ldr     w9, =0x6b206574
+    movz    w9, #25972
+    movk    w9, #27424, lsl #16
     str     w9, [sp, #12]
     mov     w9, #0
 1:  ldr     w10, [x0, x9]
@@ -177,29 +181,34 @@ poly_init:                          // x0=estado x1=chave32
     ldr     w3, [x1, #4]            // t1
     ldr     w4, [x1, #8]            // t2
     ldr     w5, [x1, #12]           // t3
-    ldr     w6, =0x3ffffff
+    movz    w6, #65535
+    movk    w6, #1023, lsl #16
     and     w7, w2, w6
     str     x7, [x0, #40]           // r0
     lsr     w7, w2, #26
     lsl     w8, w3, #6
     orr     w7, w7, w8
-    ldr     w8, =0x3ffff03
+    movz    w8, #65283
+    movk    w8, #1023, lsl #16
     and     w7, w7, w8
     str     x7, [x0, #48]           // r1
     lsr     w7, w3, #20
     lsl     w8, w4, #12
     orr     w7, w7, w8
-    ldr     w8, =0x3ffc0ff
+    movz    w8, #49407
+    movk    w8, #1023, lsl #16
     and     w7, w7, w8
     str     x7, [x0, #56]           // r2
     lsr     w7, w4, #14
     lsl     w8, w5, #18
     orr     w7, w7, w8
-    ldr     w8, =0x3f03fff
+    movz    w8, #16383
+    movk    w8, #1008, lsl #16
     and     w7, w7, w8
     str     x7, [x0, #64]           // r3
     lsr     w7, w5, #8
-    ldr     w8, =0x00fffff
+    movz    w8, #65535
+    movk    w8, #15, lsl #16
     and     w7, w7, w8
     str     x7, [x0, #72]           // r4
     mov     w2, #1                  // s_i = 5*r_i (i>=1)
@@ -245,7 +254,8 @@ poly_block:
     ldr     w4, [sp, #8]
     ldr     w5, [sp, #12]
     ldr     x0, [sp, #24]
-    ldr     w6, =0x3ffffff
+    movz    w6, #65535
+    movk    w6, #1023, lsl #16
     ldr     x7, [x0]
     and     w8, w2, w6
     add     x7, x7, x8
@@ -337,7 +347,8 @@ poly_block:
     ldr     x14, [x0, #40]
     madd    x13, x18, x14, x13
     // cadeia de carries
-    ldr     x14, =0x3ffffff
+    movz    x14, #65535
+    movk    x14, #1023, lsl #16
     lsr     x15, x9, #26
     and     x9, x9, x14
     add     x10, x10, x15
@@ -426,7 +437,8 @@ poly_final:                         // x0=estado x1=tag16
 1:  ldp     x9, x10, [x19]          // h0 h1
     ldp     x11, x12, [x19, #16]    // h2 h3
     ldr     x13, [x19, #32]         // h4
-    ldr     x14, =0x3ffffff
+    movz    x14, #65535
+    movk    x14, #1023, lsl #16
     lsr     x15, x10, #26
     and     x10, x10, x14
     add     x11, x11, x15
@@ -575,7 +587,8 @@ aead_common:                        // w8=0 selar, 1 abrir -> w0
     mov     x3, #16
     sub     x2, x3, x2
     add     x0, sp, #64
-    ldr     x1, =crypto_zeros
+    adrp    x1, crypto_zeros
+    add     x1, x1, :lo12:crypto_zeros
     bl      poly_update
 3:  add     x0, sp, #64
     ldr     w8, [sp, #56]
@@ -590,7 +603,8 @@ aead_common:                        // w8=0 selar, 1 abrir -> w0
     mov     x3, #16
     sub     x2, x3, x2
     add     x0, sp, #64
-    ldr     x1, =crypto_zeros
+    adrp    x1, crypto_zeros
+    add     x1, x1, :lo12:crypto_zeros
     bl      poly_update
 6:  str     x20, [sp, #256]         // aad_len u64 LE
     str     x22, [sp, #264]         // len u64 LE
@@ -712,7 +726,8 @@ sha512_block:                       // x0=estado x1=bloco128
     orr     x10, x10, x11           // ch
     add     x9, x9, x10
     add     x9, x9, x28             // + h
-    ldr     x10, =sha512_k
+    adrp    x10, sha512_k
+    add     x10, x10, :lo12:sha512_k
     ldr     x10, [x10, w20, uxtw #3]
     add     x9, x9, x10
     add     x10, sp, #80
@@ -770,7 +785,8 @@ crypto_sha512:                      // x0=buf x1=len x2=out64
     mov     x19, x0
     mov     x20, x1
     mov     x21, x2
-    ldr     x9, =sha512_h0
+    adrp    x9, sha512_h0
+    add     x9, x9, :lo12:sha512_h0
     mov     w10, #0
 1:  ldr     x11, [x9, x10]
     add     x12, sp, #48
@@ -1001,7 +1017,8 @@ crypto_hkdf_sha256:
     cmp     x22, #1024
     b.hi    9f
     cbnz    x20, 1f
-    ldr     x19, =crypto_zeros      // salt omitido: 32 zeros
+    adrp    x19, crypto_zeros
+    add     x19, x19, :lo12:crypto_zeros      // salt omitido: 32 zeros
     mov     x20, #32
     // crypto_zeros tem 16 B; usar buffer proprio zerado
     add     x19, sp, #1168
@@ -1111,14 +1128,20 @@ fe_add:                             // x0=dst x1=a x2=b
     b.lt    1b
     ret
 fe_sub:                             // x0=dst x1=a x2=b (a+2p-b)
-    ldr     x9, =0x000FFFFFFFFFFFFF  // 2^52-1
+    movz    x9, #65535  // 2^52-1
+    movk    x9, #65535, lsl #16
+    movk    x9, #65535, lsl #32
+    movk    x9, #15, lsl #48
     sub     x9, x9, #37             // 2p0 = 2^52-38
     ldr     x10, [x1]
     ldr     x11, [x2]
     add     x10, x10, x9
     sub     x10, x10, x11
     str     x10, [x0]
-    ldr     x9, =0x000FFFFFFFFFFFFF
+    movz    x9, #65535
+    movk    x9, #65535, lsl #16
+    movk    x9, #65535, lsl #32
+    movk    x9, #15, lsl #48
     sub     x9, x9, #1              // 2p_i = 2^52-2 (i>=1)
     mov     w12, #8
 1:  ldr     x10, [x1, x12]
@@ -1202,7 +1225,10 @@ fe_mul:
     lsr     x14, x11, #51
     lsl     x15, x12, #13
     orr     x14, x14, x15           // carry = s >> 51
-    ldr     x15, =0x0007FFFFFFFFFFFF
+    movz    x15, #65535
+    movk    x15, #65535, lsl #16
+    movk    x15, #65535, lsl #32
+    movk    x15, #7, lsl #48
     and     x11, x11, x15
     stp     x11, xzr, [x13]
     add     w21, w20, #1
@@ -1244,7 +1270,10 @@ fe_sq:                              // x0=dst x1=a
 fe_frombytes:                       // x0=dst x1=src32
     ldp     x9, x10, [x1]           // w0 w1
     ldp     x11, x12, [x1, #16]     // w2 w3
-    ldr     x13, =0x0007FFFFFFFFFFFF
+    movz    x13, #65535
+    movk    x13, #65535, lsl #16
+    movk    x13, #65535, lsl #32
+    movk    x13, #7, lsl #48
     and     x14, x9, x13
     str     x14, [x0]
     lsr     x14, x9, #51
@@ -1271,7 +1300,10 @@ fe_tobytes:                         // x0=dst32 x1=src
     ldp     x9, x10, [x1]           // h0 h1
     ldp     x11, x12, [x1, #16]     // h2 h3
     ldr     x13, [x1, #32]          // h4
-    ldr     x14, =0x0007FFFFFFFFFFFF
+    movz    x14, #65535
+    movk    x14, #65535, lsl #16
+    movk    x14, #65535, lsl #32
+    movk    x14, #7, lsl #48
     mov     w15, #2
 1:  lsr     x16, x9, #51
     and     x9, x9, x14
@@ -1293,7 +1325,10 @@ fe_tobytes:                         // x0=dst32 x1=src
     b.ne    1b
     // t = h - p (sbcs encadeado); escolher t se C=1
     sub     sp, sp, #48
-    ldr     x16, =0x0007FFFFFFFFFFED // 2^51-19
+    movz    x16, #65517 // 2^51-19
+    movk    x16, #65535, lsl #16
+    movk    x16, #65535, lsl #32
+    movk    x16, #7, lsl #48
     subs    x16, x9, x16
     str     x16, [sp]
     sbcs    x16, x10, x14
@@ -1412,7 +1447,8 @@ crypto_x25519:
     add     x0, sp, #600
     bl      fe_0
     add     x9, sp, #600
-    ldr     x10, =121665            // a24 = (486662-2)/4
+    movz    x10, #56129            // a24 = (486662-2)/4
+    movk    x10, #1, lsl #16
     str     x10, [x9]
     mov     w22, #0                 // swap
     mov     w23, #254               // t

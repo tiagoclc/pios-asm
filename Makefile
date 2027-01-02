@@ -16,10 +16,10 @@ CLANG ?= clang
 LLD   ?= ld.lld
 
 SRC = boot.S hal.S gui.S topbar_draw.S apps.S topbar_state.S topbar_menu.S files.S sd.S fs.S fs4.S users.S \
-      fonts.S fonts_data.inc usb.S usbgadget.S net.S mail.S html.S sound.S \
+      fonts.S fonts_data.inc usb.S usbgadget.S net.S web_css.S mail.S html.S js.S sound.S \
       media.S mp3.S mp3_tables.inc aac.S aac_tables.inc \
       settings.S crypto.S tls_crypto.S wifi.S wifi_wpa.S tls_x509.S tls_roots.inc tls.S \
-      ssh.S session.S pia.S \
+      browser_net.S ssh.S session.S pia.S zip.S zipfile.S pish.S browser.S terminal.S \
       font.inc font_prop.inc \
       $(wildcard h264*.S h264_tables.inc) \
       $(wildcard tools/examples/embed/*) linker.ld

@@ -8,10 +8,13 @@
 //  4 Relogio 5 Campo Minado 6 Monitor 7 MIDI 8 Imagens
 //  9 Musica 10 Email 11 Video 12 Planilha 13 Apresentacoes
 //  14 3D 15 Gerenciador 16 Lixeira 17 Configuracoes
-//  APP_COUNT=18. 18-21 = janelas genericas .pia (ate 4
+//  18 Navegador (browser.S, v0.13)
+//  APP_COUNT=19. 19-22 = janelas genericas .pia (ate 4
 //  instancias; pia.S). Na gaveta aparecem so as instaladas
 //  (pia_list): fabrica por ID, depois as do utilizador.
-//  Fixar no dock fixa esse slot generico (dock.cfg ID 20,
+//  Fixar no dock fixa esse slot generico (dock.cfg ID 19;
+//  dock.cfg antigo sem marcador "#v13" tinha 18 = generico
+//  e e migrado 18->19 ao ler, ver dock_load_config),
 //  ignorado por versoes antigas), nao um app especifico:
 //  o tile mostra o app .pia aberto ou o icone generico.
 //
@@ -81,7 +84,7 @@
 //   quando a janela cresce, recortadas quando encolhe.
 // ============================================================
 
-.equ APP_COUNT, 18
+.equ APP_COUNT, 19
 .equ APP_TERM, 0
 .equ APP_EDITOR, 1
 .equ APP_CAL, 2
@@ -100,8 +103,9 @@
 .equ APP_FILES, 15
 .equ APP_TRASH, 16
 .equ APP_SETTINGS, 17
-.equ APP_PIA, 18
-.equ WIN_COUNT, 22   // slots: 18 fabrica + 4 genericos .pia
+.equ APP_BROWSER, 18
+.equ APP_PIA, 19
+.equ WIN_COUNT, 23   // slots: 19 fabrica + 4 genericos .pia
 .equ PIA_WM_MAX, 40  // instaladas listadas na gaveta
 .equ KEY_UP, 256
 .equ KEY_DOWN, 257
@@ -210,7 +214,8 @@ fmt_size_kb:
     str     x30, [sp, #32]
     mov     x19, x0                 // KB u64
     mov     x20, x1                 // buffer
-    ldr     x0, =1048576
+    movz    x0, #0
+    movk    x0, #16, lsl #16
     cmp     x19, x0
     b.ge    1f
     // MB: decimos = KB*10/1024
@@ -380,13 +385,15 @@ in_rect:
 // win_cur/win_saved: 16 bytes por app (x,y,w,h). win_min/
 // win_max: byte por app. app_geoms = posicao/tamanho inicial.
 app_def_geom:                       // w0=id -> x y w h (inicial)
-    ldr     x4, =app_geoms
+    adrp    x4, app_geoms
+    add     x4, x4, :lo12:app_geoms
     add     x4, x4, w0, uxtw #4
     ldp     w0, w1, [x4]
     ldp     w2, w3, [x4, #8]
     ret
 app_geom:                           // w0=id -> x y w h (atual)
-    ldr     x4, =win_cur
+    adrp    x4, win_cur
+    add     x4, x4, :lo12:win_cur
     add     x4, x4, w0, uxtw #4
     ldp     w0, w1, [x4]
     ldp     w2, w3, [x4, #8]
@@ -414,12 +421,15 @@ app_set_geom:
     bl      pia_slot_for_window
     cmp     w0, #0
     b.lt    2f
-1:  ldr     x5, =pia_wm_min_w_arr
+1:  adrp    x5, pia_wm_min_w_arr
+    add     x5, x5, :lo12:pia_wm_min_w_arr
     ldr     w6, [x5, x19, lsl #2]
-    ldr     x5, =pia_wm_min_h_arr
+    adrp    x5, pia_wm_min_h_arr
+    add     x5, x5, :lo12:pia_wm_min_h_arr
     ldr     w7, [x5, x19, lsl #2]
     cbnz    w6, 3f
-2:  ldr     x5, =app_mins
+2:  adrp    x5, app_mins
+    add     x5, x5, :lo12:app_mins
     add     x5, x5, w19, uxtw #3
     ldp     w6, w7, [x5]
 3:  cmp     w22, w6
@@ -448,7 +458,8 @@ app_set_geom:
 1:  cmp     w21, #640
     b.le    1f
     mov     w21, #640
-1:  ldr     x5, =win_cur
+1:  adrp    x5, win_cur
+    add     x5, x5, :lo12:win_cur
     add     x5, x5, w19, uxtw #4
     stp     w20, w21, [x5]
     stp     w22, w23, [x5, #8]
@@ -460,22 +471,28 @@ app_set_geom:
     bl      pia_slot_for_window
     cmp     w0, #0
     b.lt    9f
-4:  ldr     x5, =pia_wm_resize_w_arr
+4:  adrp    x5, pia_wm_resize_w_arr
+    add     x5, x5, :lo12:pia_wm_resize_w_arr
     sub     w6, w22, #16
     str     w6, [x5, x19, lsl #2]
-    ldr     x5, =pia_wm_resize_h_arr
+    adrp    x5, pia_wm_resize_h_arr
+    add     x5, x5, :lo12:pia_wm_resize_h_arr
     sub     w6, w23, #44
     str     w6, [x5, x19, lsl #2]
-    ldr     x5, =pia_wm_resize_pending_arr
+    adrp    x5, pia_wm_resize_pending_arr
+    add     x5, x5, :lo12:pia_wm_resize_pending_arr
     mov     w6, #1
     str     w6, [x5, x19, lsl #2]
-    ldr     x5, =pia_wm_resize_w
+    adrp    x5, pia_wm_resize_w
+    add     x5, x5, :lo12:pia_wm_resize_w
     sub     w6, w22, #16
     str     w6, [x5]
-    ldr     x5, =pia_wm_resize_h
+    adrp    x5, pia_wm_resize_h
+    add     x5, x5, :lo12:pia_wm_resize_h
     sub     w6, w23, #44
     str     w6, [x5]
-    ldr     x5, =pia_wm_resize_pending
+    adrp    x5, pia_wm_resize_pending
+    add     x5, x5, :lo12:pia_wm_resize_pending
     mov     w6, #1
     str     w6, [x5]
 9:  ldp     x22, x23, [sp, #32]
@@ -483,23 +500,28 @@ app_set_geom:
     ldp     x19, x30, [sp], #48
     ret
 app_is_open:                        // w0=id -> w0=0/1
-    ldr     x1, =app_open
+    adrp    x1, app_open
+    add     x1, x1, :lo12:app_open
     ldrb    w0, [x1, x0]
     ret
 app_is_min:                         // w0=id -> w0=0/1
-    ldr     x1, =win_min
+    adrp    x1, win_min
+    add     x1, x1, :lo12:win_min
     ldrb    w0, [x1, x0]
     ret
 app_topmost:                        // -> id visivel do topo ou -1
-    ldr     x0, =app_order
+    adrp    x0, app_order
+    add     x0, x0, :lo12:app_order
     mov     w1, #WIN_COUNT
 1:  cbz     w1, 2f
     sub     w1, w1, #1
     ldrb    w2, [x0, x1]
-    ldr     x3, =app_open
+    adrp    x3, app_open
+    add     x3, x3, :lo12:app_open
     ldrb    w4, [x3, x2]
     cbz     w4, 1b
-    ldr     x3, =win_min
+    adrp    x3, win_min
+    add     x3, x3, :lo12:win_min
     ldrb    w4, [x3, x2]
     cbnz    w4, 1b
     mov     w0, w2
@@ -527,7 +549,8 @@ app_raise:
     mov     w0, w19
     bl      pia_wm_factory_installed
     cbnz    w0, 1f
-    ldr     x0, =str_pia_nao_instalado
+    adrp    x0, str_pia_nao_instalado
+    add     x0, x0, :lo12:str_pia_nao_instalado
     bl      pia_wm_toast
     b       9f
 1:  mov     w0, w19
@@ -551,16 +574,20 @@ app_raise:
 app_raise_raw:
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
-    ldr     x1, =app_open
+    adrp    x1, app_open
+    add     x1, x1, :lo12:app_open
     ldrb    w2, [x1, x0]
-    ldr     x1, =win_min
+    adrp    x1, win_min
+    add     x1, x1, :lo12:win_min
     ldrb    w3, [x1, x0]
     orr     w2, w2, w3              // w2=1 se ja visivel? (min=1)
     // animar se estava fechada (open=0) ou minimizada (min=1)
-    ldr     x1, =app_open
+    adrp    x1, app_open
+    add     x1, x1, :lo12:app_open
     ldrb    w2, [x1, x19]
     cbz     w2, 1f
-    ldr     x1, =win_min
+    adrp    x1, win_min
+    add     x1, x1, :lo12:win_min
     ldrb    w2, [x1, x19]
     cbz     w2, 2f
 1:  mov     w2, #1
@@ -568,14 +595,18 @@ app_raise_raw:
 2:  mov     w2, #0
 3:  str     w2, [sp, #-16]!
     mov     w0, w19
-    ldr     x1, =app_open
+    adrp    x1, app_open
+    add     x1, x1, :lo12:app_open
     mov     w2, #1
     strb    w2, [x1, x0]
-    ldr     x1, =win_min
+    adrp    x1, win_min
+    add     x1, x1, :lo12:win_min
     strb    wzr, [x1, x0]
-    ldr     x1, =gui_focus
+    adrp    x1, gui_focus
+    add     x1, x1, :lo12:gui_focus
     str     w0, [x1]
-    ldr     x1, =app_order
+    adrp    x1, app_order
+    add     x1, x1, :lo12:app_order
     mov     w2, #0
     mov     w3, #0
 1:  cmp     w2, #WIN_COUNT
@@ -590,10 +621,12 @@ app_raise_raw:
 2:  strb    w0, [x1, x3]
     ldr     w2, [sp], #16
     cbz     w2, 9f
-    ldr     x1, =gui_ready
+    adrp    x1, gui_ready
+    add     x1, x1, :lo12:gui_ready
     ldr     w1, [x1]
     cbz     w1, 9f
-    ldr     x1, =launchpad_open
+    adrp    x1, launchpad_open
+    add     x1, x1, :lo12:launchpad_open
     ldr     w1, [x1]
     cbnz    w1, 9f
     mov     w0, w19
@@ -604,14 +637,18 @@ app_raise_raw:
 // app_close: w0=id
 app_close:
     stp     x29, x30, [sp, #-16]!
-    ldr     x1, =app_open
+    adrp    x1, app_open
+    add     x1, x1, :lo12:app_open
     strb    wzr, [x1, x0]
-    ldr     x1, =win_min
+    adrp    x1, win_min
+    add     x1, x1, :lo12:win_min
     strb    wzr, [x1, x0]
-    ldr     x1, =win_max
+    adrp    x1, win_max
+    add     x1, x1, :lo12:win_max
     strb    wzr, [x1, x0]
     bl      app_topmost
-    ldr     x1, =gui_focus
+    adrp    x1, gui_focus
+    add     x1, x1, :lo12:gui_focus
     str     w0, [x1]
     ldp     x29, x30, [sp], #16
     ret
@@ -619,17 +656,20 @@ app_close:
 app_minimize:
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
-    ldr     x1, =gui_ready
+    adrp    x1, gui_ready
+    add     x1, x1, :lo12:gui_ready
     ldr     w1, [x1]
     cbz     w1, 1f
     mov     w0, w19
     mov     w1, #1                  // minimizar: desce
     bl      wm_animate
-1:  ldr     x1, =win_min
+1:  adrp    x1, win_min
+    add     x1, x1, :lo12:win_min
     mov     w2, #1
     strb    w2, [x1, x19]
     bl      app_topmost
-    ldr     x1, =gui_focus
+    adrp    x1, gui_focus
+    add     x1, x1, :lo12:gui_focus
     str     w0, [x1]
     ldp     x19, x30, [sp], #16
     ret
@@ -639,16 +679,19 @@ app_toggle_max:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     mov     w19, w0
-    ldr     x1, =win_max
+    adrp    x1, win_max
+    add     x1, x1, :lo12:win_max
     ldrb    w2, [x1, x0]
     cbnz    w2, 1f
     // maximizar: guardar atual, ocupar area util
     bl      app_geom
-    ldr     x5, =win_saved
+    adrp    x5, win_saved
+    add     x5, x5, :lo12:win_saved
     add     x5, x5, w19, uxtw #4
     stp     w0, w1, [x5]
     stp     w2, w3, [x5, #8]
-    ldr     x1, =win_max
+    adrp    x1, win_max
+    add     x1, x1, :lo12:win_max
     mov     w2, #1
     strb    w2, [x1, x19]
     mov     w0, w19
@@ -659,9 +702,11 @@ app_toggle_max:
     bl      app_set_geom
     b       9f
 1:  // restaurar guardada
-    ldr     x1, =win_max
+    adrp    x1, win_max
+    add     x1, x1, :lo12:win_max
     strb    wzr, [x1, x19]
-    ldr     x5, =win_saved
+    adrp    x5, win_saved
+    add     x5, x5, :lo12:win_saved
     add     x5, x5, w19, uxtw #4
     ldp     w1, w2, [x5]
     ldp     w3, w4, [x5, #8]
@@ -683,9 +728,11 @@ app_restore_default:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     mov     w19, w0
-    ldr     x1, =win_max
+    adrp    x1, win_max
+    add     x1, x1, :lo12:win_max
     strb    wzr, [x1, x19]
-    ldr     x1, =win_min
+    adrp    x1, win_min
+    add     x1, x1, :lo12:win_min
     strb    wzr, [x1, x19]
     mov     w0, w19
     bl      app_def_geom            // w0=x w1=y w2=w w3=h
@@ -713,13 +760,17 @@ apps_init_state:
     mov     w19, #0
 1:  cmp     w19, #WIN_COUNT
     b.ge    2f
-    ldr     x0, =app_order
+    adrp    x0, app_order
+    add     x0, x0, :lo12:app_order
     strb    w19, [x0, x19]
-    ldr     x0, =app_open
+    adrp    x0, app_open
+    add     x0, x0, :lo12:app_open
     strb    wzr, [x0, x19]
-    ldr     x0, =win_min
+    adrp    x0, win_min
+    add     x0, x0, :lo12:win_min
     strb    wzr, [x0, x19]
-    ldr     x0, =win_max
+    adrp    x0, win_max
+    add     x0, x0, :lo12:win_max
     strb    wzr, [x0, x19]
     // geometria inicial tambem clampada (barra superior
     // incluida): app_geoms futuras nao nascem sob a barra
@@ -733,15 +784,18 @@ apps_init_state:
     bl      app_set_geom            // escreve win_cur clampado
     mov     w0, w19
     bl      app_geom                // reler ja clampado
-    ldr     x5, =win_saved
+    adrp    x5, win_saved
+    add     x5, x5, :lo12:win_saved
     add     x5, x5, w19, uxtw #4
     stp     w0, w1, [x5]
     stp     w2, w3, [x5, #8]
     // app_set_geom marca resize pendente nas genericas .pia;
     // no arranque nenhuma esta aberta, limpar o aviso
-    ldr     x5, =pia_wm_resize_pending_arr
+    adrp    x5, pia_wm_resize_pending_arr
+    add     x5, x5, :lo12:pia_wm_resize_pending_arr
     str     wzr, [x5, x19, lsl #2]
-    ldr     x5, =pia_wm_resize_pending
+    adrp    x5, pia_wm_resize_pending
+    add     x5, x5, :lo12:pia_wm_resize_pending
     str     wzr, [x5]
     add     w19, w19, #1
     b       1b
@@ -749,26 +803,34 @@ apps_init_state:
     // lista instalada antes do dock/gaveta.
     bl      pia_factory_ensure
     bl      pia_wm_refresh
-    ldr     x0, =pia_wm_ready
+    adrp    x0, pia_wm_ready
+    add     x0, x0, :lo12:pia_wm_ready
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =gui_focus
+    adrp    x0, gui_focus
+    add     x0, x0, :lo12:gui_focus
     mov     w1, #-1
     str     w1, [x0]
     bl      dock_load_config
     bl      trash_refresh        // contagem p/ icone da lixeira
-    ldr     x0, =launchpad_open
+    adrp    x0, launchpad_open
+    add     x0, x0, :lo12:launchpad_open
     str     wzr, [x0]
-    ldr     x0, =launchpad_page
+    adrp    x0, launchpad_page
+    add     x0, x0, :lo12:launchpad_page
     str     wzr, [x0]
-    ldr     x0, =dock_hover
+    adrp    x0, dock_hover
+    add     x0, x0, :lo12:dock_hover
     mov     w1, #-1
     str     w1, [x0]
-    ldr     x0, =wm_mode
+    adrp    x0, wm_mode
+    add     x0, x0, :lo12:wm_mode
     str     wzr, [x0]
-    ldr     x0, =drag_active
+    adrp    x0, drag_active
+    add     x0, x0, :lo12:drag_active
     str     wzr, [x0]
-    ldr     x0, =alttab_active
+    adrp    x0, alttab_active
+    add     x0, x0, :lo12:alttab_active
     str     wzr, [x0]
     bl      dock_rebuild
     ldp     x19, x30, [sp], #16
@@ -798,12 +860,14 @@ pia_wm_refresh:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =pia_wm_list
+    adrp    x0, pia_wm_list
+    add     x0, x0, :lo12:pia_wm_list
     mov     w1, #(PIA_WM_MAX*96/8)
 1:  str     xzr, [x0], #8
     subs    w1, w1, #1
     b.ne    1b
-    ldr     x0, =pia_wm_list
+    adrp    x0, pia_wm_list
+    add     x0, x0, :lo12:pia_wm_list
     mov     w1, #PIA_WM_MAX
     bl      pia_list
     cmp     w0, #0
@@ -821,34 +885,39 @@ pia_wm_refresh:
     b.ge    2f
     mov     w0, #96
     mul     w0, w20, w0
-    ldr     x1, =pia_wm_list
+    adrp    x1, pia_wm_list
+    add     x1, x1, :lo12:pia_wm_list
     ldrb    w0, [x1, w0, uxtw]
     cbz     w0, 2f
     add     w20, w20, #1
     b       1b
 2:  mov     w19, w20
-    ldr     x0, =pia_wm_count
+    adrp    x0, pia_wm_count
+    add     x0, x0, :lo12:pia_wm_count
     str     w19, [x0]
     mov     w20, #0
 1:  cmp     w20, w19
     b.ge    9f
     mov     w0, #96
     mul     w0, w20, w0
-    ldr     x21, =pia_wm_list
+    adrp    x21, pia_wm_list
+    add     x21, x21, :lo12:pia_wm_list
     add     x21, x21, w0, uxtw
     ldr     w0, [x21, #56]          // icone_w
     cbz     w0, 2f
     mov     x0, x21
     mov     w1, #16384
     mul     w1, w20, w1
-    ldr     x22, =pia_wm_icons
+    adrp    x22, pia_wm_icons
+    add     x22, x22, :lo12:pia_wm_icons
     add     x1, x22, w1, uxtw
     mov     w2, #16384
     bl      pia_read_icon
     cmp     w0, #0
     b.gt    3f
 2:  mov     w0, #0
-3:  ldr     x1, =pia_wm_icon_dims
+3:  adrp    x1, pia_wm_icon_dims
+    add     x1, x1, :lo12:pia_wm_icon_dims
     str     w0, [x1, x20, lsl #2]
     add     w20, w20, #1
     b       1b
@@ -859,7 +928,8 @@ pia_wm_refresh:
 
 // pia_wm_total: entradas da gaveta (instaladas)
 pia_wm_total:
-    ldr     x0, =pia_wm_count
+    adrp    x0, pia_wm_count
+    add     x0, x0, :lo12:pia_wm_count
     ldr     w0, [x0]
     ret
 // pia_wm_pages: paginas da gaveta (4x2 por pagina)
@@ -878,13 +948,15 @@ pia_wm_pages:
 pia_wm_entry:
     cmp     w0, #0
     b.lt    9f
-    ldr     x1, =pia_wm_count
+    adrp    x1, pia_wm_count
+    add     x1, x1, :lo12:pia_wm_count
     ldr     w1, [x1]
     cmp     w0, w1
     b.ge    9f
     mov     w1, #96
     mul     w0, w0, w1
-    ldr     x1, =pia_wm_list
+    adrp    x1, pia_wm_list
+    add     x1, x1, :lo12:pia_wm_list
     add     x0, x1, w0, uxtw
     ret
 9:  mov     x0, #0
@@ -896,7 +968,8 @@ pia_wm_factory_entry:
     str     x30, [sp, #16]
     mov     w19, w0
     mov     w20, #0
-1:  ldr     x0, =pia_wm_count
+1:  adrp    x0, pia_wm_count
+    add     x0, x0, :lo12:pia_wm_count
     ldr     w0, [x0]
     cmp     w20, w0
     b.ge    9f
@@ -919,7 +992,8 @@ pia_wm_factory_entry:
 // Antes do arranque da GUI (pia_wm_ready=0) nao bloqueia.
 pia_wm_factory_installed:
     stp     x29, x30, [sp, #-16]!
-    ldr     x1, =pia_wm_ready
+    adrp    x1, pia_wm_ready
+    add     x1, x1, :lo12:pia_wm_ready
     ldr     w1, [x1]
     cbz     w1, 8f
     bl      pia_wm_factory_entry
@@ -977,12 +1051,15 @@ pia_wm_label:
     stp     x29, x30, [sp, #-16]!
     bl      pia_wm_entry
     cbz     x0, 9f
-    ldr     x1, =pia_wm_label_buf
+    adrp    x1, pia_wm_label_buf
+    add     x1, x1, :lo12:pia_wm_label_buf
     mov     w2, #64
     bl      pia_utf8_para_latin1
-    ldr     x0, =pia_wm_label_buf
+    adrp    x0, pia_wm_label_buf
+    add     x0, x0, :lo12:pia_wm_label_buf
     b       8f
-9:  ldr     x0, =str_app_pia
+9:  adrp    x0, str_app_pia
+    add     x0, x0, :lo12:str_app_pia
 8:  ldp     x29, x30, [sp], #16
     ret
 
@@ -1013,27 +1090,32 @@ pia_wm_title_ptr_win:
     b.lt    9f
     cmp     w0, #WIN_COUNT
     b.ge    9f
-    ldr     x1, =pia_wm_titles
+    adrp    x1, pia_wm_titles
+    add     x1, x1, :lo12:pia_wm_titles
     mov     w2, #64
     mul     w0, w0, w2
     add     x0, x1, w0, uxtw
     ldrb    w1, [x0]
     cbnz    w1, 8f
-9:  ldr     x0, =str_app_pia
+9:  adrp    x0, str_app_pia
+    add     x0, x0, :lo12:str_app_pia
 8:  ret
 // pia_wm_title_ptr: titulo do app .pia selecionado
 pia_wm_title_ptr:
-    ldr     x0, =pia_wm_title
+    adrp    x0, pia_wm_title
+    add     x0, x0, :lo12:pia_wm_title
     ldrb    w1, [x0]
     cbnz    w1, 1f
-    ldr     x0, =str_app_pia
+    adrp    x0, str_app_pia
+    add     x0, x0, :lo12:str_app_pia
 1:  ret
 
 // ---- toast simples (notificacoes e erros) ----
 pia_wm_toast:
     stp     x19, x30, [sp, #-16]!
     mov     x19, x0
-    ldr     x1, =pia_wm_toast_buf
+    adrp    x1, pia_wm_toast_buf
+    add     x1, x1, :lo12:pia_wm_toast_buf
     mov     w2, #0
 1:  cmp     w2, #127
     b.ge    2f
@@ -1045,9 +1127,11 @@ pia_wm_toast:
 2:  strb    wzr, [x1, #127]
 3:  bl      uptime_seconds
     add     x0, x0, #4
-    ldr     x1, =pia_wm_toast_until
+    adrp    x1, pia_wm_toast_until
+    add     x1, x1, :lo12:pia_wm_toast_until
     str     x0, [x1]
-    ldr     x1, =pia_wm_toast_shown
+    adrp    x1, pia_wm_toast_shown
+    add     x1, x1, :lo12:pia_wm_toast_shown
     str     wzr, [x1]
     ldp     x19, x30, [sp], #16
     ret
@@ -1059,18 +1143,22 @@ pia_wm_toast_error:
     ret
 pia_wm_check_notification:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =pia_notification_pending
+    adrp    x0, pia_notification_pending
+    add     x0, x0, :lo12:pia_notification_pending
     ldr     w0, [x0]
     cbz     w0, 9f
-    ldr     x0, =pia_wm_toast_buf
+    adrp    x0, pia_wm_toast_buf
+    add     x0, x0, :lo12:pia_wm_toast_buf
     mov     w1, #128
     bl      pia_notification_take
     cbz     w0, 9f
     bl      uptime_seconds
     add     x0, x0, #4
-    ldr     x1, =pia_wm_toast_until
+    adrp    x1, pia_wm_toast_until
+    add     x1, x1, :lo12:pia_wm_toast_until
     str     x0, [x1]
-    ldr     x1, =pia_wm_toast_shown
+    adrp    x1, pia_wm_toast_shown
+    add     x1, x1, :lo12:pia_wm_toast_shown
     str     wzr, [x1]
     mov     w0, #1
     b       8f
@@ -1081,19 +1169,23 @@ pia_wm_draw_toast:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =pia_wm_toast_buf
+    adrp    x0, pia_wm_toast_buf
+    add     x0, x0, :lo12:pia_wm_toast_buf
     ldrb    w1, [x0]
     cbz     w1, 9f
     bl      uptime_seconds
-    ldr     x1, =pia_wm_toast_until
+    adrp    x1, pia_wm_toast_until
+    add     x1, x1, :lo12:pia_wm_toast_until
     ldr     x1, [x1]
     cmp     x0, x1
     b.ge    9f
-    ldr     x0, =pia_wm_toast_shown
+    adrp    x0, pia_wm_toast_shown
+    add     x0, x0, :lo12:pia_wm_toast_shown
     mov     w1, #1
     str     w1, [x0]
     bl      clip_set_full
-    ldr     x0, =pia_wm_toast_buf
+    adrp    x0, pia_wm_toast_buf
+    add     x0, x0, :lo12:pia_wm_toast_buf
     bl      text_width
     mov     w19, w0
     add     w20, w19, #40
@@ -1108,7 +1200,8 @@ pia_wm_draw_toast:
     mov     w2, w20
     mov     w3, #36
     mov     w4, #18
-    ldr     w5, =GUI_WIN_SHADOW
+    movz    w5, #8235
+    movk    w5, #4, lsl #16
     mov     w6, #110
     bl      blend_rounded_rect
     mov     w0, w21
@@ -1116,16 +1209,20 @@ pia_wm_draw_toast:
     mov     w2, w20
     mov     w3, #36
     mov     w4, #18
-    ldr     w5, =0x002E8A9E
-    ldr     w6, =0x000A2E3A
+    movz    w5, #35486
+    movk    w5, #46, lsl #16
+    movz    w6, #11834
+    movk    w6, #10, lsl #16
     bl      gradient_rounded_rect
     add     w0, w21, #1
     mov     w1, #15
     sub     w2, w20, #2
     mov     w3, #34
     mov     w4, #17
-    ldr     w5, =0x00113644
-    ldr     w6, =0x00072631
+    movz    w5, #13892
+    movk    w5, #17, lsl #16
+    movz    w6, #9777
+    movk    w6, #7, lsl #16
     bl      gradient_rounded_rect
     add     w0, w21, #12
     mov     w1, #14
@@ -1137,8 +1234,10 @@ pia_wm_draw_toast:
     mov     w1, #512
     sub     w0, w1, w0
     mov     w1, #22
-    ldr     x2, =pia_wm_toast_buf
-    ldr     w3, =GUI_WHITE
+    adrp    x2, pia_wm_toast_buf
+    add     x2, x2, :lo12:pia_wm_toast_buf
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      draw_text_t
     bl      clip_set_full
 9:  ldr     x30, [sp, #32]
@@ -1206,7 +1305,8 @@ pia_wm_draw_win_icon:
     b.lt    9f
     cmp     w19, #WIN_COUNT
     b.ge    9f
-    ldr     x0, =pia_wm_win_icon_dims
+    adrp    x0, pia_wm_win_icon_dims
+    add     x0, x0, :lo12:pia_wm_win_icon_dims
     ldr     w0, [x0, x19, lsl #2]
     cbz     w0, 9f
     lsr     w1, w0, #16
@@ -1214,7 +1314,8 @@ pia_wm_draw_win_icon:
     sub     w0, w19, #APP_PIA
     mov     w3, #16384
     mul     w0, w0, w3
-    ldr     x3, =pia_wm_win_icons
+    adrp    x3, pia_wm_win_icons
+    add     x3, x3, :lo12:pia_wm_win_icons
     add     x0, x3, w0, uxtw
     mov     w3, w20
     mov     w4, w21
@@ -1231,12 +1332,14 @@ pia_wm_draw_cur_icon:
     mov     w19, w0
     mov     w20, w1
     str     w2, [sp, #24]
-    ldr     x0, =pia_wm_cur_icon_dims
+    adrp    x0, pia_wm_cur_icon_dims
+    add     x0, x0, :lo12:pia_wm_cur_icon_dims
     ldr     w0, [x0]
     cbz     w0, 9f
     lsr     w1, w0, #16
     and     w2, w0, #0xFFFF
-    ldr     x0, =pia_wm_cur_icon
+    adrp    x0, pia_wm_cur_icon
+    add     x0, x0, :lo12:pia_wm_cur_icon
     mov     w3, w19
     mov     w4, w20
     ldr     w5, [sp, #24]
@@ -1253,14 +1356,16 @@ pia_wm_draw_list_icon:
     mov     w20, w1
     mov     w21, w2
     mov     w22, w3
-    ldr     x0, =pia_wm_icon_dims
+    adrp    x0, pia_wm_icon_dims
+    add     x0, x0, :lo12:pia_wm_icon_dims
     ldr     w0, [x0, x19, lsl #2]
     cbz     w0, 9f
     lsr     w1, w0, #16
     and     w2, w0, #0xFFFF
     mov     w3, #16384
     mul     w3, w19, w3
-    ldr     x0, =pia_wm_icons
+    adrp    x0, pia_wm_icons
+    add     x0, x0, :lo12:pia_wm_icons
     add     x0, x0, w3, uxtw
     mov     w3, w20
     mov     w4, w21
@@ -1295,7 +1400,8 @@ pia_wm_open_by_name:
 1:  // entrada na lista (fabrica/utilizador, tipo, id)
     mov     x20, #0                 // entrada
     mov     w21, #0                 // i
-2:  ldr     x0, =pia_wm_count
+2:  adrp    x0, pia_wm_count
+    add     x0, x0, :lo12:pia_wm_count
     ldr     w0, [x0]
     cmp     w21, w0
     b.ge    3f
@@ -1352,44 +1458,56 @@ pia_wm_open_by_name:
     mov     w1, w23
     bl      pia_set_window_id
     // titulo Latin-1 (janela + espelho)
-    ldr     x0, =pia_current_info
-    ldr     x1, =pia_wm_titles
+    adrp    x0, pia_current_info
+    add     x0, x0, :lo12:pia_current_info
+    adrp    x1, pia_wm_titles
+    add     x1, x1, :lo12:pia_wm_titles
     mov     w2, #64
     mul     w2, w23, w2
     add     x1, x1, w2, uxtw
     mov     w2, #64
     bl      pia_utf8_para_latin1
-    ldr     x0, =pia_current_info
-    ldr     x1, =pia_wm_title
+    adrp    x0, pia_current_info
+    add     x0, x0, :lo12:pia_current_info
+    adrp    x1, pia_wm_title
+    add     x1, x1, :lo12:pia_wm_title
     mov     w2, #64
     bl      pia_utf8_para_latin1
     // icone (generica: cache por janela; espelho sempre)
-    ldr     x0, =pia_wm_win_icon_dims
+    adrp    x0, pia_wm_win_icon_dims
+    add     x0, x0, :lo12:pia_wm_win_icon_dims
     str     wzr, [x0, x23, lsl #2]
-    ldr     x0, =pia_wm_cur_icon_dims
+    adrp    x0, pia_wm_cur_icon_dims
+    add     x0, x0, :lo12:pia_wm_cur_icon_dims
     str     wzr, [x0]
     mov     x0, x19
-    ldr     x1, =pia_wm_cur_icon
+    adrp    x1, pia_wm_cur_icon
+    add     x1, x1, :lo12:pia_wm_cur_icon
     mov     w2, #16384
     bl      pia_read_icon
     cmp     w0, #0
     b.le    61f
-    ldr     x1, =pia_wm_cur_icon_dims
+    adrp    x1, pia_wm_cur_icon_dims
+    add     x1, x1, :lo12:pia_wm_cur_icon_dims
     str     w0, [x1]
     cmp     w23, #APP_PIA
     b.lt    61f
-    ldr     x1, =pia_wm_win_icon_dims
+    adrp    x1, pia_wm_win_icon_dims
+    add     x1, x1, :lo12:pia_wm_win_icon_dims
     str     w0, [x1, x23, lsl #2]
     sub     w0, w23, #APP_PIA
     mov     w1, #16384
     mul     w0, w0, w1
-    ldr     x1, =pia_wm_win_icons
+    adrp    x1, pia_wm_win_icons
+    add     x1, x1, :lo12:pia_wm_win_icons
     add     x0, x1, w0, uxtw
-    ldr     x1, =pia_wm_cur_icon
+    adrp    x1, pia_wm_cur_icon
+    add     x1, x1, :lo12:pia_wm_cur_icon
     mov     x2, #16384
     bl      pia_memcpy
 61: // tamanho/minimos do desc (conteudo -> janela +16/+44)
-    ldr     x24, =pia_current_desc
+    adrp    x24, pia_current_desc
+    add     x24, x24, :lo12:pia_current_desc
     ldr     w21, [x24, #4]
     add     w21, w21, #16           // largura janela
     str     w21, [sp, #56]
@@ -1404,9 +1522,11 @@ pia_wm_open_by_name:
     cmp     w0, #1000
     b.le    62f
     mov     w0, #1000
-62: ldr     x1, =pia_wm_min_w_arr
+62: adrp    x1, pia_wm_min_w_arr
+    add     x1, x1, :lo12:pia_wm_min_w_arr
     str     w0, [x1, x23, lsl #2]
-    ldr     x1, =pia_wm_min_w
+    adrp    x1, pia_wm_min_w
+    add     x1, x1, :lo12:pia_wm_min_w
     str     w0, [x1]
     ldr     w0, [x24, #16]
     cmp     w0, #80
@@ -1416,9 +1536,11 @@ pia_wm_open_by_name:
     cmp     w0, #672-TOPBAR_H      // min_h cabe sob a barra
     b.le    62f
     mov     w0, #672-TOPBAR_H
-62: ldr     x1, =pia_wm_min_h_arr
+62: adrp    x1, pia_wm_min_h_arr
+    add     x1, x1, :lo12:pia_wm_min_h_arr
     str     w0, [x1, x23, lsl #2]
-    ldr     x1, =pia_wm_min_h
+    adrp    x1, pia_wm_min_h
+    add     x1, x1, :lo12:pia_wm_min_h
     str     w0, [x1]
     // posicao: fabrica na geometria inicial do id;
     // generica centrada com cascata por slot
@@ -1447,21 +1569,27 @@ pia_wm_open_by_name:
     cmp     w2, #TOPBAR_H
     b.ge    64f
     mov     w2, #TOPBAR_H
-64: ldr     x0, =win_max
+64: adrp    x0, win_max
+    add     x0, x0, :lo12:win_max
     strb    wzr, [x0, x23]
-    ldr     x0, =win_min
+    adrp    x0, win_min
+    add     x0, x0, :lo12:win_min
     strb    wzr, [x0, x23]
     mov     w0, w23
     ldr     w3, [sp, #56]
     ldr     w4, [sp, #60]
     bl      app_set_geom
-    ldr     x0, =pia_wm_resize_pending_arr
+    adrp    x0, pia_wm_resize_pending_arr
+    add     x0, x0, :lo12:pia_wm_resize_pending_arr
     str     wzr, [x0, x23, lsl #2]
-    ldr     x0, =pia_wm_resize_pending
+    adrp    x0, pia_wm_resize_pending
+    add     x0, x0, :lo12:pia_wm_resize_pending
     str     wzr, [x0]
-    ldr     x0, =pia_wm_last_tick_arr
+    adrp    x0, pia_wm_last_tick_arr
+    add     x0, x0, :lo12:pia_wm_last_tick_arr
     str     xzr, [x0, x22, lsl #3]
-    ldr     x0, =pia_wm_last_tick
+    adrp    x0, pia_wm_last_tick
+    add     x0, x0, :lo12:pia_wm_last_tick
     str     xzr, [x0]
     mov     w0, w23
     bl      app_raise_raw
@@ -1501,23 +1629,28 @@ pia_wm_close_window:
     bl      pia_dispatch_fechar
     cbnz    w20, 1f
     cbnz    w0, 1f
-    ldr     x0, =pia_close_requested
+    adrp    x0, pia_close_requested
+    add     x0, x0, :lo12:pia_close_requested
     ldr     w0, [x0]
     cbnz    w0, 1f
-    ldr     x0, =str_pia_veto
+    adrp    x0, str_pia_veto
+    add     x0, x0, :lo12:str_pia_veto
     bl      pia_wm_toast
     mov     w0, #0
     b       9f
 1:  bl      pia_unload
 2:  mov     w0, w19
     bl      app_close
-    ldr     x0, =pia_wm_titles
+    adrp    x0, pia_wm_titles
+    add     x0, x0, :lo12:pia_wm_titles
     mov     w1, #64
     mul     w1, w19, w1
     strb    wzr, [x0, w1, uxtw]
-    ldr     x0, =pia_wm_win_icon_dims
+    adrp    x0, pia_wm_win_icon_dims
+    add     x0, x0, :lo12:pia_wm_win_icon_dims
     str     wzr, [x0, x19, lsl #2]
-    ldr     x0, =pia_wm_resize_pending_arr
+    adrp    x0, pia_wm_resize_pending_arr
+    add     x0, x0, :lo12:pia_wm_resize_pending_arr
     str     wzr, [x0, x19, lsl #2]
     bl      dock_rebuild
     bl      pia_wm_check_notification
@@ -1553,7 +1686,8 @@ pia_wm_after_event_window:
     bl      pia_wm_select_window
     cmp     w0, #0
     b.lt    9f
-    ldr     x0, =pia_close_requested
+    adrp    x0, pia_close_requested
+    add     x0, x0, :lo12:pia_close_requested
     ldr     w0, [x0]
     cbz     w0, 9f
 1:  mov     w0, w19
@@ -1583,18 +1717,22 @@ pia_wm_flush_resize_window:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     w19, w0
-    ldr     x0, =pia_wm_resize_pending_arr
+    adrp    x0, pia_wm_resize_pending_arr
+    add     x0, x0, :lo12:pia_wm_resize_pending_arr
     ldr     w0, [x0, x19, lsl #2]
     cbz     w0, 9f
-    ldr     x0, =pia_wm_resize_pending_arr
+    adrp    x0, pia_wm_resize_pending_arr
+    add     x0, x0, :lo12:pia_wm_resize_pending_arr
     str     wzr, [x0, x19, lsl #2]
     mov     w0, w19
     bl      pia_wm_select_window
     cmp     w0, #0
     b.lt    9f
-    ldr     x0, =pia_wm_resize_w_arr
+    adrp    x0, pia_wm_resize_w_arr
+    add     x0, x0, :lo12:pia_wm_resize_w_arr
     ldr     w0, [x0, x19, lsl #2]
-    ldr     x1, =pia_wm_resize_h_arr
+    adrp    x1, pia_wm_resize_h_arr
+    add     x1, x1, :lo12:pia_wm_resize_h_arr
     ldr     w1, [x1, x19, lsl #2]
     bl      pia_dispatch_redimensionar
     mov     w20, w0
@@ -1634,9 +1772,11 @@ pia_wm_flush_resize:
 
 pia_wm_sync_mouse:
     mov     w2, w0
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w0, [x0]
-    ldr     x1, =mouse_y
+    adrp    x1, mouse_y
+    add     x1, x1, :lo12:mouse_y
     ldr     w1, [x1]
     b       pia_mouse_set
 
@@ -1678,7 +1818,8 @@ pia_wm_click_content:
     mov     w19, w0
     mov     w20, w1
     mov     w21, w2
-    ldr     x0, =gui_focus
+    adrp    x0, gui_focus
+    add     x0, x0, :lo12:gui_focus
     ldr     w0, [x0]
     mov     w1, w19
     mov     w2, w20
@@ -1736,7 +1877,8 @@ pia_wm_mouse_release:
     mov     w21, w1                 // y
     str     w2, [sp, #40]           // w
     str     w3, [sp, #44]           // h
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w0, [x0]
     sub     w0, w0, w20
     sub     w0, w0, #8
@@ -1747,7 +1889,8 @@ pia_wm_mouse_release:
     cmp     w0, w1
     b.ge    9f
     str     w0, [sp, #48]
-    ldr     x0, =mouse_y
+    adrp    x0, mouse_y
+    add     x0, x0, :lo12:mouse_y
     ldr     w0, [x0]
     sub     w0, w0, w21
     sub     w0, w0, #36
@@ -1782,7 +1925,8 @@ pia_wm_dispatch_key_window:
     bl      pia_wm_select_window
     cmp     w0, #0
     b.lt    9f
-    ldr     x0, =pia_current_desc
+    adrp    x0, pia_current_desc
+    add     x0, x0, :lo12:pia_current_desc
     ldr     x0, [x0, #48]
     cbnz    x0, 1f
     mov     w0, w20
@@ -1808,7 +1952,8 @@ pia_wm_dispatch_key_window:
 pia_wm_dispatch_key:
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
-    ldr     x0, =gui_focus
+    adrp    x0, gui_focus
+    add     x0, x0, :lo12:gui_focus
     ldr     w0, [x0]
     mov     w1, w19
     bl      pia_wm_dispatch_key_window
@@ -1825,20 +1970,25 @@ pia_wm_periodic:
     bl      pia_wm_check_notification
     cbz     w0, 1f
     mov     w19, #2
-1:  ldr     x0, =pia_wm_toast_buf
+1:  adrp    x0, pia_wm_toast_buf
+    add     x0, x0, :lo12:pia_wm_toast_buf
     ldrb    w0, [x0]
     cbz     w0, 2f
     bl      uptime_seconds
-    ldr     x1, =pia_wm_toast_until
+    adrp    x1, pia_wm_toast_until
+    add     x1, x1, :lo12:pia_wm_toast_until
     ldr     x1, [x1]
     cmp     x0, x1
     b.lt    2f
-    ldr     x0, =pia_wm_toast_shown
+    adrp    x0, pia_wm_toast_shown
+    add     x0, x0, :lo12:pia_wm_toast_shown
     ldr     w0, [x0]
     cbz     w0, 2f
-    ldr     x0, =pia_wm_toast_buf
+    adrp    x0, pia_wm_toast_buf
+    add     x0, x0, :lo12:pia_wm_toast_buf
     strb    wzr, [x0]
-    ldr     x0, =pia_wm_toast_shown
+    adrp    x0, pia_wm_toast_shown
+    add     x0, x0, :lo12:pia_wm_toast_shown
     str     wzr, [x0]
     mov     w19, #2
 2:  mov     w20, #0                 // slot
@@ -1864,7 +2014,8 @@ pia_wm_per_loop:
     cmp     w0, #0
     b.lt    pia_wm_per_next
     mrs     x0, cntpct_el0
-    ldr     x1, =pia_wm_last_tick_arr
+    adrp    x1, pia_wm_last_tick_arr
+    add     x1, x1, :lo12:pia_wm_last_tick_arr
     ldr     x2, [x1, x20, lsl #3]
     str     x0, [x1, x20, lsl #3]
     cbz     x2, 4f
@@ -1891,7 +2042,8 @@ pia_wm_per_loop:
     bl      pia_wm_select_window
     cmp     w0, #0
     b.lt    pia_wm_per_next
-    ldr     x0, =pia_redraw_requested
+    adrp    x0, pia_redraw_requested
+    add     x0, x0, :lo12:pia_redraw_requested
     ldr     w0, [x0]
     cbz     w0, pia_wm_per_next
     cmp     w19, #0
@@ -1967,7 +2119,8 @@ apps_draw_all:
     mov     w19, #0
 1:  cmp     w19, #WIN_COUNT
     b.ge    2f
-    ldr     x0, =app_order
+    adrp    x0, app_order
+    add     x0, x0, :lo12:app_order
     ldrb    w20, [x0, x19]
     mov     w0, w20
     bl      app_is_open
@@ -1979,28 +2132,33 @@ apps_draw_all:
     bl      app_draw_window
 3:  add     w19, w19, #1
     b       1b
-2:  ldr     x0, =launchpad_open
+2:  adrp    x0, launchpad_open
+    add     x0, x0, :lo12:launchpad_open
     ldr     w0, [x0]
     cbz     w0, 4f
     bl      draw_launchpad
     b       5f
 4:  bl      draw_dock
 5:  bl      clip_set_full
-    ldr     x0, =alttab_active
+    adrp    x0, alttab_active
+    add     x0, x0, :lo12:alttab_active
     ldr     w0, [x0]
     cbz     w0, 6f
     bl      draw_alttab
-6:  ldr     x0, =wm_mode
+6:  adrp    x0, wm_mode
+    add     x0, x0, :lo12:wm_mode
     ldr     w0, [x0]
     cbz     w0, 7f
     bl      draw_wm_banner
 7:  // app .pia pediu fechar dentro de desenhar: fechar ja
     // com a cena desenhada e redesenhar uma vez sem ele
-    ldr     x0, =pia_wm_close_pending_win
+    adrp    x0, pia_wm_close_pending_win
+    add     x0, x0, :lo12:pia_wm_close_pending_win
     ldr     w0, [x0]
     cbz     w0, 8f
     sub     w0, w0, #1
-    ldr     x1, =pia_wm_close_pending_win
+    adrp    x1, pia_wm_close_pending_win
+    add     x1, x1, :lo12:pia_wm_close_pending_win
     str     wzr, [x1]
     mov     w1, #1
     bl      pia_wm_close_window
@@ -2022,12 +2180,15 @@ dock_rebuild:
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
-    ldr     x19, =dock_ids
+    adrp    x19, dock_ids
+    add     x19, x19, :lo12:dock_ids
     mov     w0, #-1
     strb    w0, [x19]
     mov     w20, #1                 // n
-    ldr     x21, =dock_favorites
-    ldr     x0, =dock_fav_count
+    adrp    x21, dock_favorites
+    add     x21, x21, :lo12:dock_favorites
+    adrp    x0, dock_fav_count
+    add     x0, x0, :lo12:dock_fav_count
     ldr     w22, [x0]
     mov     w23, #0
 1:  cmp     w23, w22
@@ -2072,7 +2233,8 @@ dock_rebuild:
     mov     w0, #APP_TRASH
     strb    w0, [x19, x20]
     add     w20, w20, #1
-    ldr     x0, =dock_n
+    adrp    x0, dock_n
+    add     x0, x0, :lo12:dock_n
     str     w20, [x0]
     // espacamento: slots de icone (esquerda + lixeira) cabem
     // em 776 px; o resto e separadores + relogio + margens
@@ -2084,7 +2246,8 @@ dock_rebuild:
 1:  cmp     w0, #34
     b.ge    1f
     mov     w0, #34
-1:  ldr     x1, =dock_spacing
+1:  adrp    x1, dock_spacing
+    add     x1, x1, :lo12:dock_spacing
     str     w0, [x1]
     mov     w23, w0                 // spacing
     sub     w21, w20, #1
@@ -2096,33 +2259,40 @@ dock_rebuild:
     cmp     w24, #980
     b.le    1f
     mov     w24, #980
-1:  ldr     x1, =dock_w
+1:  adrp    x1, dock_w
+    add     x1, x1, :lo12:dock_w
     str     w24, [x1]
     mov     w0, #1024
     sub     w0, w0, w24
     lsr     w0, w0, #1              // dock_x centrado
-    ldr     x1, =dock_x
+    adrp    x1, dock_x
+    add     x1, x1, :lo12:dock_x
     str     w0, [x1]
     add     w2, w0, #12
     lsr     w1, w23, #1
     add     w2, w2, w1              // centro do item 0
-    ldr     x1, =dock_start_cx
+    adrp    x1, dock_start_cx
+    add     x1, x1, :lo12:dock_start_cx
     str     w2, [x1]
     add     w2, w0, #12
     add     w2, w2, w21
     add     w2, w2, #10             // separador x
-    ldr     x1, =dock_sep_x
+    adrp    x1, dock_sep_x
+    add     x1, x1, :lo12:dock_sep_x
     str     w2, [x1]
     add     w2, w2, #16             // relogio x
-    ldr     x1, =dock_clock_x
+    adrp    x1, dock_clock_x
+    add     x1, x1, :lo12:dock_clock_x
     str     w2, [x1]
     add     w2, w2, #(DOCK_CLOCK_W + 10) // separador 2 x
-    ldr     x1, =dock_sep2_x
+    adrp    x1, dock_sep2_x
+    add     x1, x1, :lo12:dock_sep2_x
     str     w2, [x1]
     add     w2, w2, #16             // slot da lixeira x
     lsr     w1, w23, #1
     add     w2, w2, w1              // centro da lixeira
-    ldr     x1, =dock_trash_cx
+    adrp    x1, dock_trash_cx
+    add     x1, x1, :lo12:dock_trash_cx
     str     w2, [x1]
     ldr     x30, [sp, #48]
     ldp     x23, x24, [sp, #32]
@@ -2133,9 +2303,11 @@ dock_rebuild:
 // ---------- dock personalizavel: fixar/desafixar ----------
 // dock_is_pinned: w0=id -> w0=1 se fixado
 dock_is_pinned:
-    ldr     x1, =dock_fav_count
+    adrp    x1, dock_fav_count
+    add     x1, x1, :lo12:dock_fav_count
     ldr     w1, [x1]
-    ldr     x2, =dock_favorites
+    adrp    x2, dock_favorites
+    add     x2, x2, :lo12:dock_favorites
     mov     w3, #0
 1:  cmp     w3, w1
     b.ge    2f
@@ -2161,8 +2333,10 @@ dock_toggle_pin:
     b.ge    9f
     cmp     w19, #APP_TRASH
     b.eq    9f                      // lixeira: posicao fixa
-    ldr     x20, =dock_favorites
-    ldr     x0, =dock_fav_count
+    adrp    x20, dock_favorites
+    add     x20, x20, :lo12:dock_favorites
+    adrp    x0, dock_fav_count
+    add     x0, x0, :lo12:dock_fav_count
     ldr     w1, [x0]                // count
     mov     w2, #0                  // i
 1:  cmp     w2, w1
@@ -2181,7 +2355,8 @@ dock_toggle_pin:
     add     w2, w2, #1
     b       2b
 4:  sub     w1, w1, #1
-    ldr     x0, =dock_fav_count
+    adrp    x0, dock_fav_count
+    add     x0, x0, :lo12:dock_fav_count
     str     w1, [x0]
     b       5f
 3:  // fixar no fim (se houver espaco)
@@ -2189,7 +2364,8 @@ dock_toggle_pin:
     b.ge    9f
     strb    w19, [x20, x1]
     add     w1, w1, #1
-    ldr     x0, =dock_fav_count
+    adrp    x0, dock_fav_count
+    add     x0, x0, :lo12:dock_fav_count
     str     w1, [x0]
 5:  bl      dock_save_config
     bl      dock_rebuild
@@ -2206,44 +2382,84 @@ dock_load_config:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =dock_cfg_loaded
+    adrp    x0, dock_cfg_loaded
+    add     x0, x0, :lo12:dock_cfg_loaded
     ldr     w1, [x0]
     cbnz    w1, 9f
     mov     w1, #1
     str     w1, [x0]
-    // padrao sem dock.cfg: Calendario, Calculadora, Terminal
-    // (gaveta, relogio e Lixeira a direita sao sempre do dock)
-    ldr     x0, =dock_favorites
-    mov     w1, #APP_CAL
+    // padrao sem dock.cfg: Navegador, Calendario,
+    // Calculadora, Terminal (gaveta, relogio e Lixeira a
+    // direita sao sempre do dock)
+    adrp    x0, dock_favorites
+    add     x0, x0, :lo12:dock_favorites
+    mov     w1, #APP_BROWSER
     strb    w1, [x0]
-    mov     w1, #APP_CALC
+    mov     w1, #APP_CAL
     strb    w1, [x0, #1]
-    mov     w1, #APP_TERM
+    mov     w1, #APP_CALC
     strb    w1, [x0, #2]
-    ldr     x0, =dock_fav_count
-    mov     w1, #3
+    mov     w1, #APP_TERM
+    strb    w1, [x0, #3]
+    adrp    x0, dock_fav_count
+    add     x0, x0, :lo12:dock_fav_count
+    mov     w1, #4
     str     w1, [x0]
-    ldr     x0, =str_dock_cfg
-    ldr     x1, =dock_cfg_buf
+    adrp    x0, str_dock_cfg
+    add     x0, x0, :lo12:str_dock_cfg
+    adrp    x1, dock_cfg_buf
+    add     x1, x1, :lo12:dock_cfg_buf
     mov     w2, #255
     bl      fs_read_file            // w0=bytes ou -1
     cmp     w0, #0
     b.ge    1f
-    ldr     x0, =str_dock_legado     // compat: raiz antiga
-    ldr     x1, =dock_cfg_buf
+    adrp    x0, str_dock_legado
+    add     x0, x0, :lo12:str_dock_legado     // compat: raiz antiga
+    adrp    x1, dock_cfg_buf
+    add     x1, x1, :lo12:dock_cfg_buf
     mov     w2, #255
     bl      fs_read_file
     cmp     w0, #0
     b.lt    9f                      // sem config: fica o padrao
 1:
     // config existe (mesmo vazia): substitui o padrao
-    ldr     x1, =dock_fav_count
+    adrp    x1, dock_fav_count
+    add     x1, x1, :lo12:dock_fav_count
     str     wzr, [x1]
     cbz     w0, 9f
     mov     w19, w0                 // comprimento
-    ldr     x20, =dock_cfg_buf
-    mov     w21, #0                 // pos
+    adrp    x20, dock_cfg_buf
+    add     x20, x20, :lo12:dock_cfg_buf
+    // migracao v0.13: "#v13" = ids atuais (18=Navegador,
+    // 19=generico .pia). Sem marcador, 18 era o generico.
+    adrp    x1, dock_cfg_v13
+    add     x1, x1, :lo12:dock_cfg_v13
+    str     wzr, [x1]
+    cmp     w19, #4
+    b.lt    7f
+    ldrb    w1, [x20]
+    cmp     w1, #'#'
+    b.ne    7f
+    ldrb    w1, [x20, #1]
+    cmp     w1, #'v'
+    b.ne    7f
+    ldrb    w1, [x20, #2]
+    cmp     w1, #'1'
+    b.ne    7f
+    ldrb    w1, [x20, #3]
+    cmp     w1, #'3'
+    b.ne    7f
+    adrp    x1, dock_cfg_v13
+    add     x1, x1, :lo12:dock_cfg_v13
+    mov     w2, #1
+    str     w2, [x1]
+7:  mov     w21, #0                 // pos
     mov     w22, #-1                // numero em curso (-1=nenhum)
+    adrp    x1, dock_cfg_v13
+    add     x1, x1, :lo12:dock_cfg_v13
+    ldr     w1, [x1]
+    cbz     w1, 1f
+    mov     w21, #4                 // saltar "#v13"
 1:  cmp     w21, w19
     b.ge    6f
     ldrb    w0, [x20, x21]
@@ -2281,7 +2497,15 @@ dock_load_config:
 
 // dock_pin_from_cfg: w0=id; acrescenta se valido e nao repetido
 dock_pin_from_cfg:
-    cmp     w0, #0
+    // migracao: cfg antigo (sem #v13) 18 = generico .pia
+    adrp    x1, dock_cfg_v13
+    add     x1, x1, :lo12:dock_cfg_v13
+    ldr     w1, [x1]
+    cbnz    w1, 1f
+    cmp     w0, #18
+    b.ne    1f
+    mov     w0, #APP_PIA
+1:  cmp     w0, #0
     b.lt    9f
     cmp     w0, #WIN_COUNT
     b.ge    9f
@@ -2291,11 +2515,13 @@ dock_pin_from_cfg:
     mov     w19, w0
     bl      dock_is_pinned
     cbnz    w0, 8f
-    ldr     x0, =dock_fav_count
+    adrp    x0, dock_fav_count
+    add     x0, x0, :lo12:dock_fav_count
     ldr     w1, [x0]
     cmp     w1, #WIN_COUNT
     b.ge    8f
-    ldr     x2, =dock_favorites
+    adrp    x2, dock_favorites
+    add     x2, x2, :lo12:dock_favorites
     strb    w19, [x2, x1]
     add     w1, w1, #1
     str     w1, [x0]
@@ -2308,14 +2534,33 @@ dock_save_config:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x19, =dock_cfg_buf
+    adrp    x19, dock_cfg_buf
+    add     x19, x19, :lo12:dock_cfg_buf
     mov     w20, #0                 // pos no buffer
-    ldr     x0, =dock_fav_count
+    // marcador de versao dos ids (migracao v0.13)
+    mov     w0, #'#'
+    strb    w0, [x19, x20]
+    add     w20, w20, #1
+    mov     w0, #'v'
+    strb    w0, [x19, x20]
+    add     w20, w20, #1
+    mov     w0, #'1'
+    strb    w0, [x19, x20]
+    add     w20, w20, #1
+    mov     w0, #'3'
+    strb    w0, [x19, x20]
+    add     w20, w20, #1
+    mov     w0, #10
+    strb    w0, [x19, x20]
+    add     w20, w20, #1
+    adrp    x0, dock_fav_count
+    add     x0, x0, :lo12:dock_fav_count
     ldr     w21, [x0]
     mov     w22, #0                 // i
 1:  cmp     w22, w21
     b.ge    4f
-    ldr     x0, =dock_favorites
+    adrp    x0, dock_favorites
+    add     x0, x0, :lo12:dock_favorites
     ldrb    w0, [x0, x22]
     cmp     w0, #10
     b.lt    2f
@@ -2340,14 +2585,17 @@ dock_save_config:
 4:  mov     w0, #10
     strb    w0, [x19, x20]
     add     w20, w20, #1
-    ldr     x0, =users_internal     // sistema guarda o dock
+    adrp    x0, users_internal
+    add     x0, x0, :lo12:users_internal     // sistema guarda o dock
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =str_dock_cfg
+    adrp    x0, str_dock_cfg
+    add     x0, x0, :lo12:str_dock_cfg
     mov     x1, x19
     mov     w2, w20
     bl      fs_write_file           // resultado ignorado
-    ldr     x0, =users_internal
+    adrp    x0, users_internal
+    add     x0, x0, :lo12:users_internal
     str     wzr, [x0]
     ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -2359,12 +2607,15 @@ launchpad_icon_at:
     stp     x19, x30, [sp, #-16]!
     bl      pia_wm_total
     mov     w19, w0                 // total de entradas
-    ldr     x0, =launchpad_page
+    adrp    x0, launchpad_page
+    add     x0, x0, :lo12:launchpad_page
     ldr     w1, [x0]
     lsl     w1, w1, #3              // primeira entrada da pagina
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w2, [x0]
-    ldr     x0, =mouse_y
+    adrp    x0, mouse_y
+    add     x0, x0, :lo12:mouse_y
     ldr     w3, [x0]
     mov     w4, #0                  // indice na pagina
 1:  cmp     w4, #8
@@ -2402,43 +2653,52 @@ launchpad_icon_at:
 // dock_center_x: w0=item -> w0=centro x. O ultimo item e a
 // Lixeira, sozinha a direita do relogio (dock_trash_cx).
 dock_center_x:
-    ldr     x1, =dock_n
+    adrp    x1, dock_n
+    add     x1, x1, :lo12:dock_n
     ldr     w1, [x1]
     sub     w1, w1, #1
     cmp     w0, w1
     b.ne    1f
-    ldr     x1, =dock_trash_cx
+    adrp    x1, dock_trash_cx
+    add     x1, x1, :lo12:dock_trash_cx
     ldr     w0, [x1]
     ret
-1:  ldr     x1, =dock_spacing
+1:  adrp    x1, dock_spacing
+    add     x1, x1, :lo12:dock_spacing
     ldr     w1, [x1]
     mul     w0, w0, w1
-    ldr     x1, =dock_start_cx
+    adrp    x1, dock_start_cx
+    add     x1, x1, :lo12:dock_start_cx
     ldr     w1, [x1]
     add     w0, w0, w1
     ret
 // dock_item_id: w0=item -> w0=id ou -1 (gaveta)
 dock_item_id:
-    ldr     x1, =dock_ids
+    adrp    x1, dock_ids
+    add     x1, x1, :lo12:dock_ids
     ldrsb   w0, [x1, x0]
     ret
 // dock_hover_at: -> w0=item sob o cursor ou -1
 dock_hover_at:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =launchpad_open
+    adrp    x0, launchpad_open
+    add     x0, x0, :lo12:launchpad_open
     ldr     w0, [x0]
     cbnz    w0, 9f
-    ldr     x0, =mouse_y
+    adrp    x0, mouse_y
+    add     x0, x0, :lo12:mouse_y
     ldr     w0, [x0]
     cmp     w0, #DOCK_Y
     b.lt    9f
     cmp     w0, #(DOCK_Y + DOCK_H)
     b.ge    9f
     bl      dock_rebuild
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w19, [x0]
-    ldr     x0, =dock_n
+    adrp    x0, dock_n
+    add     x0, x0, :lo12:dock_n
     ldr     w20, [x0]
     mov     w21, #0
 1:  cmp     w21, w20
@@ -2449,7 +2709,8 @@ dock_hover_at:
     cmp     w0, #0
     b.ge    2f
     neg     w0, w0
-2:  ldr     x1, =dock_spacing
+2:  adrp    x1, dock_spacing
+    add     x1, x1, :lo12:dock_spacing
     ldr     w1, [x1]
     lsr     w1, w1, #1
     cmp     w0, w1
@@ -2469,7 +2730,8 @@ dock_hover_at:
 dock_hover_update:
     stp     x29, x30, [sp, #-16]!
     bl      dock_hover_at
-    ldr     x1, =dock_hover
+    adrp    x1, dock_hover
+    add     x1, x1, :lo12:dock_hover
     ldr     w2, [x1]
     cmp     w0, w2
     b.eq    1f
@@ -2514,14 +2776,16 @@ draw_dock_tile:
     bl      draw_app_icon_ex
     b       dock_tile_done
 dock_tile_launchpad:
-    ldr     x0, =icon_req_tile
+    adrp    x0, icon_req_tile
+    add     x0, x0, :lo12:icon_req_tile
     str     w20, [x0]
     sub     sp, sp, #64
     str     w22, [sp]
     str     w23, [sp, #4]
     str     w20, [sp, #8]
     str     w20, [sp, #12]
-    ldr     x0, =dock_launchpad_cb
+    adrp    x0, dock_launchpad_cb
+    add     x0, x0, :lo12:dock_launchpad_cb
     str     x0, [sp, #16]
     str     wzr, [sp, #24]
     str     w20, [sp, #28]
@@ -2548,15 +2812,18 @@ dock_launchpad_cb:
     str     x30, [sp, #64]
     lsr     w19, w1, #8             // SS
     mov     w20, w2                 // origem
-    ldr     x0, =icon_req_tile
+    adrp    x0, icon_req_tile
+    add     x0, x0, :lo12:icon_req_tile
     ldr     w21, [x0]
     mul     w21, w21, w19           // tamanho hi-res
     mov     w0, w20
     mov     w1, w20
     mov     w2, w21
     mov     w3, #0
-    ldr     w4, =COL_TEAL_L
-    ldr     w5, =COL_TEAL
+    movz    w4, #28810
+    movk    w4, #23, lsl #16
+    movz    w5, #19034
+    movk    w5, #14, lsl #16
     bl      icon_tile
     // grelha 3x3 em caixa logica 56, quadrados squircle
     mov     w22, #0
@@ -2590,11 +2857,15 @@ dock_launchpad_cb:
     lsr     w4, w2, #2
     cmp     w22, #4
     b.eq    2f
-    ldr     w5, =GUI_WHITE
-    ldr     w6, =0x00C9D4D8
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
+    movz    w6, #54488
+    movk    w6, #201, lsl #16
     b       3f
-2:  ldr     w5, =COL_AMBER_L
-    ldr     w6, =COL_AMBER
+2:  movz    w5, #50780
+    movk    w5, #255, lsl #16
+    movz    w6, #35642
+    movk    w6, #232, lsl #16
 3:  bl      gradient_squircle_rect
     add     w22, w22, #1
     b       1b
@@ -2632,7 +2903,8 @@ dock_launchpad_cb:
     GY      w1, \dy
     GS      w2, \w
     GS      w3, \h
-    ldr     w4, =\cor
+    movz    w4, #(\cor & 0xFFFF)
+    movk    w4, #((\cor >> 16) & 0xFFFF), lsl #16
     bl      fill_rect
 .endm
 .macro GRRECT dx, dy, w, h, r, cor
@@ -2641,7 +2913,8 @@ dock_launchpad_cb:
     GS      w2, \w
     GS      w3, \h
     GS      w4, \r
-    ldr     w5, =\cor
+    movz    w5, #(\cor & 0xFFFF)
+    movk    w5, #((\cor >> 16) & 0xFFFF), lsl #16
     bl      fill_rounded_rect
 .endm
 .macro GGRAD dx, dy, w, h, r, topo, fundo
@@ -2650,8 +2923,10 @@ dock_launchpad_cb:
     GS      w2, \w
     GS      w3, \h
     GS      w4, \r
-    ldr     w5, =\topo
-    ldr     w6, =\fundo
+    movz    w5, #(\topo & 0xFFFF)
+    movk    w5, #((\topo >> 16) & 0xFFFF), lsl #16
+    movz    w6, #(\fundo & 0xFFFF)
+    movk    w6, #((\fundo >> 16) & 0xFFFF), lsl #16
     bl      gradient_rounded_rect
 .endm
 .macro GBLEND dx, dy, w, h, r, cor, alfa
@@ -2660,7 +2935,8 @@ dock_launchpad_cb:
     GS      w2, \w
     GS      w3, \h
     GS      w4, \r
-    ldr     w5, =\cor
+    movz    w5, #(\cor & 0xFFFF)
+    movk    w5, #((\cor >> 16) & 0xFFFF), lsl #16
     mov     w6, #\alfa
     bl      blend_rounded_rect
 .endm
@@ -2668,7 +2944,8 @@ dock_launchpad_cb:
     GX      w0, \cx
     GY      w1, \cy
     GS      w2, \r
-    ldr     w3, =\cor
+    movz    w3, #(\cor & 0xFFFF)
+    movk    w3, #((\cor >> 16) & 0xFFFF), lsl #16
     bl      fill_circle
 .endm
 .macro GLINE x0, y0, x1, y1, cor
@@ -2676,7 +2953,8 @@ dock_launchpad_cb:
     GY      w1, \y0
     GX      w2, \x1
     GY      w3, \y1
-    ldr     w4, =\cor
+    movz    w4, #(\cor & 0xFFFF)
+    movk    w4, #((\cor >> 16) & 0xFFFF), lsl #16
     bl      draw_line
 .endm
 .macro GTRI_R dx, cy, meia, comp, cor
@@ -2684,7 +2962,8 @@ dock_launchpad_cb:
     GY      w1, \cy
     GS      w2, \meia
     GS      w3, \comp
-    ldr     w4, =\cor
+    movz    w4, #(\cor & 0xFFFF)
+    movk    w4, #((\cor >> 16) & 0xFFFF), lsl #16
     bl      fill_tri_right
 .endm
 .macro GTRI_U cx, ytopo, meia, alt, cor
@@ -2692,7 +2971,8 @@ dock_launchpad_cb:
     GY      w1, \ytopo
     GS      w2, \meia
     GS      w3, \alt
-    ldr     w4, =\cor
+    movz    w4, #(\cor & 0xFFFF)
+    movk    w4, #((\cor >> 16) & 0xFFFF), lsl #16
     bl      fill_tri_up
 .endm
 .macro GTRI_D cx, ybase, meia, alt, cor
@@ -2700,7 +2980,8 @@ dock_launchpad_cb:
     GY      w1, \ybase
     GS      w2, \meia
     GS      w3, \alt
-    ldr     w4, =\cor
+    movz    w4, #(\cor & 0xFFFF)
+    movk    w4, #((\cor >> 16) & 0xFFFF), lsl #16
     bl      fill_tri_down
 .endm
 .macro GTEXT dx, dy, str, cor
@@ -2708,13 +2989,16 @@ dock_launchpad_cb:
     // hi-res o texto e suprimido (icon_suppress_text) e
     // desenhado depois da reducao por draw_app_icon, ja com
     // anti-aliasing da fonte proporcional.
-    ldr     x0, =icon_suppress_text
+    adrp    x0, icon_suppress_text
+    add     x0, x0, :lo12:icon_suppress_text
     ldr     w0, [x0]
     cbnz    w0, 2f
     GX      w0, \dx
     GY      w1, \dy
-    ldr     x2, =\str
-    ldr     w3, =\cor
+    adrp    x2, \str
+    add     x2, x2, :lo12:\str
+    movz    w3, #(\cor & 0xFFFF)
+    movk    w3, #((\cor >> 16) & 0xFFFF), lsl #16
     mov     w4, #1
     cmp     w28, #340
     b.le    1f
@@ -2732,7 +3016,8 @@ draw_app_icon_glyph:
     mov     w19, w0                 // id
     mov     w20, w1                 // x
     mov     w21, w2                 // y
-    ldr     x0, =icon_sc256
+    adrp    x0, icon_sc256
+    add     x0, x0, :lo12:icon_sc256
     ldr     w28, [x0]               // escala
     cmp     w19, #APP_TERM
     b.eq    glyph_term
@@ -2768,6 +3053,8 @@ draw_app_icon_glyph:
     b.eq    glyph_trash
     cmp     w19, #APP_SETTINGS
     b.eq    glyph_settings
+    cmp     w19, #APP_BROWSER
+    b.eq    glyph_browser
     cmp     w19, #APP_PIA
     b.ge    glyph_pia
 glyph_mines:    // bomba com espigoes, brilho e rastilho
@@ -2978,6 +3265,20 @@ glyph_settings: // engrenagem (8 dentes, cubo e furo)
     GCIRC   28, 28, 7, 0x00334A52
     GCIRC   28, 28, 4, COL_AMBER_L
     b       glyph_done
+glyph_browser:  // globo com meridianos/paralelos e agulha
+    GCIRC   28, 28, 20, 0x0035A4BC
+    GCIRC   28, 28, 17, 0x00BFE3F2
+    GBLEND  16, 11, 24, 10, 5, GUI_WHITE, 55
+    GLINE   11, 28, 45, 28, COL_TEAL_L
+    GLINE   14, 19, 42, 19, COL_TEAL_L
+    GLINE   14, 37, 42, 37, COL_TEAL_L
+    GLINE   28, 11, 28, 45, COL_TEAL_L
+    GLINE   20, 14, 20, 42, COL_TEAL_L
+    GLINE   36, 14, 36, 42, COL_TEAL_L
+    GTRI_R  28, 28, 5, 13, COL_AMBER
+    GTRI_U  28, 15, 5, 13, COL_RED
+    GCIRC   28, 28, 3, GUI_WHITE
+    b       glyph_done
 glyph_pia:      // pacote .pia: caixa branca, faixa ambar, play
     GGRAD 8, 10, 40, 38, 7, GUI_WHITE, COL_LIGHT
     GGRAD 8, 10, 40, 11, 5, COL_AMBER_L, COL_AMBER
@@ -3035,23 +3336,31 @@ draw_app_icon_ex:
     cbz     w26, 1f
     ldr     w0, [sp, #64]
     cbnz    w0, 2f
-1:  ldr     x0, =app_colors_light
+1:  adrp    x0, app_colors_light
+    add     x0, x0, :lo12:app_colors_light
     ldr     w26, [x0, w19, uxtw #2]
-    ldr     x0, =app_colors
+    adrp    x0, app_colors
+    add     x0, x0, :lo12:app_colors
     ldr     w0, [x0, w19, uxtw #2]
     str     w0, [sp, #64]
 2:  // pedido para o callback (sem reentrancia)
-    ldr     x0, =icon_req_tile
+    adrp    x0, icon_req_tile
+    add     x0, x0, :lo12:icon_req_tile
     str     w22, [x0]
-    ldr     x0, =icon_req_glyph
+    adrp    x0, icon_req_glyph
+    add     x0, x0, :lo12:icon_req_glyph
     str     w23, [x0]
-    ldr     x0, =icon_req_dx
+    adrp    x0, icon_req_dx
+    add     x0, x0, :lo12:icon_req_dx
     str     w24, [x0]
-    ldr     x0, =icon_req_dy
+    adrp    x0, icon_req_dy
+    add     x0, x0, :lo12:icon_req_dy
     str     w25, [x0]
-    ldr     x0, =icon_req_top
+    adrp    x0, icon_req_top
+    add     x0, x0, :lo12:icon_req_top
     str     w26, [x0]
-    ldr     x0, =icon_req_bottom
+    adrp    x0, icon_req_bottom
+    add     x0, x0, :lo12:icon_req_bottom
     ldr     w1, [sp, #64]
     str     w1, [x0]
     // descritor SSAA na pilha
@@ -3064,7 +3373,8 @@ draw_app_icon_ex:
     b       2f
 1:  str     w23, [sp, #8]
     str     w23, [sp, #12]
-2:  ldr     x0, =app_icon_ssaa_cb
+2:  adrp    x0, app_icon_ssaa_cb
+    add     x0, x0, :lo12:app_icon_ssaa_cb
     str     x0, [sp, #16]
     str     w19, [sp, #24]
     // key0: azulejo|glifo|dx|dy empacotados
@@ -3108,27 +3418,34 @@ draw_app_icon_ex:
     b       9f
 1:  mov     w24, #12
     mov     w25, #24
-    ldr     x26, =str_glyph_term
-    ldr     w0, =COL_PANEL_TX
+    adrp    x26, str_glyph_term
+    add     x26, x26, :lo12:str_glyph_term
+    movz    w0, #58312
+    movk    w0, #191, lsl #16
     str     w0, [sp, #68]
     b       4f
 2:  mov     w24, #27
     mov     w25, #12
-    ldr     x26, =str_glyph_eq
-    ldr     w0, =COL_INK
+    adrp    x26, str_glyph_eq
+    add     x26, x26, :lo12:str_glyph_eq
+    movz    w0, #12859
+    movk    w0, #23, lsl #16
     str     w0, [sp, #68]
     b       4f
 3:  mov     w24, #13
     mov     w25, #8
-    ldr     x26, =str_glyph_fx
-    ldr     w0, =GUI_WHITE
+    adrp    x26, str_glyph_fx
+    add     x26, x26, :lo12:str_glyph_fx
+    movz    w0, #65535
+    movk    w0, #255, lsl #16
     str     w0, [sp, #68]
 4:  mul     w0, w24, w23
     mov     w1, #56
     udiv    w0, w0, w1
     add     w0, w0, w20
     cbz     w22, 1f
-    ldr     x1, =icon_req_dx
+    adrp    x1, icon_req_dx
+    add     x1, x1, :lo12:icon_req_dx
     ldr     w1, [x1]
     add     w0, w0, w1
 1:  str     w0, [sp, #72]
@@ -3137,7 +3454,8 @@ draw_app_icon_ex:
     udiv    w0, w0, w1
     add     w0, w0, w21
     cbz     w22, 1f
-    ldr     x1, =icon_req_dy
+    adrp    x1, icon_req_dy
+    add     x1, x1, :lo12:icon_req_dy
     ldr     w1, [x1]
     add     w0, w0, w1
 1:  mov     w1, w0
@@ -3151,10 +3469,12 @@ draw_app_icon_ex:
 1:  bl      draw_text_p
 9:  cmp     w19, #APP_PIA
     b.lt    8f
-    ldr     x0, =pia_wm_suppress_cur_icon
+    adrp    x0, pia_wm_suppress_cur_icon
+    add     x0, x0, :lo12:pia_wm_suppress_cur_icon
     ldr     w0, [x0]
     cbnz    w0, 8f
-    ldr     x0, =pia_wm_win_icon_dims
+    adrp    x0, pia_wm_win_icon_dims
+    add     x0, x0, :lo12:pia_wm_win_icon_dims
     ldr     w0, [x0, x19, lsl #2]
     cbz     w0, 8f
     // icone real centrado a 76% do azulejo (dock/gaveta/alt+tab)
@@ -3197,52 +3517,64 @@ app_icon_ssaa_cb:
     mov     w19, w0                 // id
     lsr     w20, w1, #8             // SS
     mov     w21, w2                 // origem
-    ldr     x0, =icon_req_tile
+    adrp    x0, icon_req_tile
+    add     x0, x0, :lo12:icon_req_tile
     ldr     w22, [x0]
     cbz     w22, 1f
     mov     w0, w21
     mov     w1, w21
     mul     w2, w22, w20
     mov     w3, #0                  // raio 22,4% automatico
-    ldr     x4, =icon_req_top
+    adrp    x4, icon_req_top
+    add     x4, x4, :lo12:icon_req_top
     ldr     w4, [x4]
-    ldr     x5, =icon_req_bottom
+    adrp    x5, icon_req_bottom
+    add     x5, x5, :lo12:icon_req_bottom
     ldr     w5, [x5]
     bl      icon_tile
-1:  ldr     x0, =icon_req_glyph
+1:  adrp    x0, icon_req_glyph
+    add     x0, x0, :lo12:icon_req_glyph
     ldr     w0, [x0]
     mov     w1, #256
     mul     w0, w0, w1
     mov     w1, #56
     udiv    w0, w0, w1
     mul     w0, w0, w20             // icon_sc256 hi-res
-    ldr     x1, =icon_sc256
+    adrp    x1, icon_sc256
+    add     x1, x1, :lo12:icon_sc256
     str     w0, [x1]
     lsr     w0, w0, #7              // espessura de linha
     cmp     w0, #2
     b.ge    1f
     mov     w0, #2
-1:  ldr     x1, =line_thickness
+1:  adrp    x1, line_thickness
+    add     x1, x1, :lo12:line_thickness
     str     w0, [x1]
-    ldr     x1, =icon_suppress_text
+    adrp    x1, icon_suppress_text
+    add     x1, x1, :lo12:icon_suppress_text
     mov     w0, #1
     str     w0, [x1]
     mov     w0, w19
-    ldr     x1, =icon_req_dx
+    adrp    x1, icon_req_dx
+    add     x1, x1, :lo12:icon_req_dx
     ldr     w1, [x1]
     mul     w1, w1, w20
     add     w1, w1, w21
-    ldr     x2, =icon_req_dy
+    adrp    x2, icon_req_dy
+    add     x2, x2, :lo12:icon_req_dy
     ldr     w2, [x2]
     mul     w2, w2, w20
     add     w2, w2, w21
     bl      draw_app_icon_glyph
-    ldr     x0, =icon_sc256
+    adrp    x0, icon_sc256
+    add     x0, x0, :lo12:icon_sc256
     mov     w1, #256
     str     w1, [x0]
-    ldr     x0, =line_thickness
+    adrp    x0, line_thickness
+    add     x0, x0, :lo12:line_thickness
     str     wzr, [x0]
-    ldr     x0, =icon_suppress_text
+    adrp    x0, icon_suppress_text
+    add     x0, x0, :lo12:icon_suppress_text
     str     wzr, [x0]
     ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -3261,16 +3593,19 @@ draw_dock:
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
     bl      dock_rebuild
-    ldr     x0, =dock_x
+    adrp    x0, dock_x
+    add     x0, x0, :lo12:dock_x
     ldr     w19, [x0]               // x da capsula (temporario)
-    ldr     x0, =dock_w
+    adrp    x0, dock_w
+    add     x0, x0, :lo12:dock_w
     ldr     w20, [x0]               // largura da capsula
     add     w0, w19, #2
     mov     w1, #(DOCK_Y + 6)
     mov     w2, w20
     mov     w3, #DOCK_H
     mov     w4, #24
-    ldr     w5, =GUI_WIN_SHADOW
+    movz    w5, #8235
+    movk    w5, #4, lsl #16
     mov     w6, #90
     bl      blend_rounded_rect
     mov     w0, w19
@@ -3278,16 +3613,20 @@ draw_dock:
     mov     w2, w20
     mov     w3, #DOCK_H
     mov     w4, #24
-    ldr     w5, =0x002E8A9E
-    ldr     w6, =0x000E4A5A
+    movz    w5, #35486
+    movk    w5, #46, lsl #16
+    movz    w6, #19034
+    movk    w6, #14, lsl #16
     bl      gradient_rounded_rect
     add     w0, w19, #1
     mov     w1, #(DOCK_Y + 1)
     sub     w2, w20, #2
     mov     w3, #(DOCK_H - 2)
     mov     w4, #23
-    ldr     w5, =0x00113644
-    ldr     w6, =0x00072631
+    movz    w5, #13892
+    movk    w5, #17, lsl #16
+    movz    w6, #9777
+    movk    w6, #7, lsl #16
     bl      gradient_rounded_rect
     // brilho superior em rampa
     add     w0, w19, #16
@@ -3295,7 +3634,8 @@ draw_dock:
     sub     w2, w20, #32
     mov     w3, #8
     mov     w4, #4
-    ldr     w5, =0x00FFFFFF
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     mov     w6, #34
     bl      blend_rounded_rect
     add     w0, w19, #16
@@ -3303,32 +3643,41 @@ draw_dock:
     sub     w2, w20, #32
     mov     w3, #8
     mov     w4, #4
-    ldr     w5, =0x00FFFFFF
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     mov     w6, #16
     bl      blend_rounded_rect
-    ldr     x0, =dock_sep_x
+    adrp    x0, dock_sep_x
+    add     x0, x0, :lo12:dock_sep_x
     ldr     w0, [x0]
     mov     w1, #(DOCK_Y + 18)
     mov     w2, #2
     mov     w3, #44
-    ldr     w4, =GUI_TEAL_L
+    movz    w4, #28810
+    movk    w4, #23, lsl #16
     bl      fill_rect
-    ldr     x0, =dock_sep2_x
+    adrp    x0, dock_sep2_x
+    add     x0, x0, :lo12:dock_sep2_x
     ldr     w0, [x0]
     mov     w1, #(DOCK_Y + 18)
     mov     w2, #2
     mov     w3, #44
-    ldr     w4, =GUI_TEAL_L
+    movz    w4, #28810
+    movk    w4, #23, lsl #16
     bl      fill_rect
-    ldr     x0, =dock_hover
+    adrp    x0, dock_hover
+    add     x0, x0, :lo12:dock_hover
     ldr     w21, [x0]
-    ldr     x0, =cfg_dock_mag
+    adrp    x0, cfg_dock_mag
+    add     x0, x0, :lo12:cfg_dock_mag
     ldr     w0, [x0]
     cbnz    w0, 1f
     mov     w21, #-1
-1:  ldr     x0, =dock_n
+1:  adrp    x0, dock_n
+    add     x0, x0, :lo12:dock_n
     ldr     w24, [x0]
-    ldr     x0, =dock_spacing
+    adrp    x0, dock_spacing
+    add     x0, x0, :lo12:dock_spacing
     ldr     w23, [x0]
     sub     w23, w23, #8            // tamanho base
     cmp     w23, #54
@@ -3389,10 +3738,12 @@ draw_dock:
     ldr     w0, [sp], #16
     cbz     w22, 4f
     mov     w2, #2
-    ldr     w3, =COL_GREY
+    movz    w3, #45236
+    movk    w3, #159, lsl #16
     b       5f
 4:  mov     w2, #3
-    ldr     w3, =GUI_ACCENT_L
+    movz    w3, #45916
+    movk    w3, #255, lsl #16
 5:  bl      fill_circle
 3:  add     w19, w19, #1
     b       1b
@@ -3412,8 +3763,10 @@ draw_dock:
 3:  bl      app_short_ptr
     mov     x22, x0
     b       2f
-1:  ldr     x22, =str_launchpad
-2:  ldr     x0, =cfg_dock_labels
+1:  adrp    x22, str_launchpad
+    add     x22, x22, :lo12:str_launchpad
+2:  adrp    x0, cfg_dock_labels
+    add     x0, x0, :lo12:cfg_dock_labels
     ldr     w0, [x0]
     cbz     w0, dock_done
     mov     x0, x22
@@ -3429,7 +3782,8 @@ draw_dock:
     mov     w2, w23
     mov     w3, #24
     mov     w4, #12
-    ldr     w5, =GUI_WIN_SHADOW
+    movz    w5, #8235
+    movk    w5, #4, lsl #16
     mov     w6, #110
     bl      blend_rounded_rect
     mov     w0, w24
@@ -3437,21 +3791,26 @@ draw_dock:
     mov     w2, w23
     mov     w3, #24
     mov     w4, #12
-    ldr     w5, =0x002E8A9E
-    ldr     w6, =0x000A2E3A
+    movz    w5, #35486
+    movk    w5, #46, lsl #16
+    movz    w6, #11834
+    movk    w6, #10, lsl #16
     bl      gradient_rounded_rect
     add     w0, w24, #1
     mov     w1, #(DOCK_Y - 37)
     sub     w2, w23, #2
     mov     w3, #22
     mov     w4, #11
-    ldr     w5, =0x00113644
-    ldr     w6, =0x000A2E3A
+    movz    w5, #13892
+    movk    w5, #17, lsl #16
+    movz    w6, #11834
+    movk    w6, #10, lsl #16
     bl      gradient_rounded_rect
     add     w0, w24, #12
     mov     w1, #(DOCK_Y - 35)
     mov     x2, x22
-    ldr     w3, =GUI_WHITE
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      draw_text_t
 dock_done:
     ldr     x30, [sp, #48]
@@ -3473,58 +3832,72 @@ draw_launchpad:
     mov     w1, #0
     SCR_W     w2
     SCR_H     w3
-    ldr     w4, =0x000A3542
-    ldr     w5, =0x00041C26
+    movz    w4, #13634
+    movk    w4, #10, lsl #16
+    movz    w5, #7206
+    movk    w5, #4, lsl #16
     bl      gradient_rect
     mov     w0, #900
     mov     w1, #110
     mov     w2, #190
-    ldr     w3, =0x000E3D4C
+    movz    w3, #15692
+    movk    w3, #14, lsl #16
     bl      fill_circle
     mov     w0, #900
     mov     w1, #110
     mov     w2, #184
-    ldr     w3, =0x0008303E
+    movz    w3, #12350
+    movk    w3, #8, lsl #16
     bl      fill_circle
     mov     w0, #60
     mov     w1, #700
     mov     w2, #150
-    ldr     w3, =0x000E3D4C
+    movz    w3, #15692
+    movk    w3, #14, lsl #16
     bl      fill_circle
     mov     w0, #60
     mov     w1, #700
     mov     w2, #144
-    ldr     w3, =0x0008303E
+    movz    w3, #12350
+    movk    w3, #8, lsl #16
     bl      fill_circle
     mov     w0, #480
     mov     w1, #54
-    ldr     x2, =str_launchpad_title
-    ldr     w3, =GUI_WHITE
+    adrp    x2, str_launchpad_title
+    add     x2, x2, :lo12:str_launchpad_title
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     mov     w4, #2
     bl      draw_text_s
     mov     w0, #292
     mov     w1, #96
-    ldr     x0, =str_launchpad_hint
-    ldr     x1, =str_launchpad_hint_en
+    adrp    x0, str_launchpad_hint
+    add     x0, x0, :lo12:str_launchpad_hint
+    adrp    x1, str_launchpad_hint_en
+    add     x1, x1, :lo12:str_launchpad_hint_en
     bl      tr_pick
     mov     x2, x0
-    ldr     w3, =GUI_MUTED
+    movz    w3, #47294
+    movk    w3, #159, lsl #16
     bl      draw_text_t
     bl      pia_wm_pages
     str     w0, [sp, #76]           // paginas (sistema+instaladas)
-    ldr     x0, =launchpad_page
+    adrp    x0, launchpad_page
+    add     x0, x0, :lo12:launchpad_page
     ldr     w25, [x0]
     ldr     w0, [sp, #76]
     sub     w0, w0, #1
     cmp     w25, w0
     b.le    1f
     mov     w25, w0                 // total encolheu: clamp
-    ldr     x0, =launchpad_page
+    adrp    x0, launchpad_page
+    add     x0, x0, :lo12:launchpad_page
     str     w25, [x0]
 1:  cmp     w25, #0
     b.ge    lp_page_ok
     mov     w25, #0
-    ldr     x0, =launchpad_page
+    adrp    x0, launchpad_page
+    add     x0, x0, :lo12:launchpad_page
     str     w25, [x0]
 lp_page_ok:
     mov     w19, #0                 // indice na pagina 0..7
@@ -3557,7 +3930,8 @@ lp_entry_loop:
     b       2f
 1:  mov     w0, #-1
     str     w0, [sp, #72]
-    ldr     x0, =pia_wm_suppress_cur_icon
+    adrp    x0, pia_wm_suppress_cur_icon
+    add     x0, x0, :lo12:pia_wm_suppress_cur_icon
     mov     w1, #1
     str     w1, [x0]
     mov     w0, #APP_PIA
@@ -3570,7 +3944,8 @@ lp_entry_loop:
     mov     w7, #0
     mov     w8, #0
     bl      draw_app_icon_ex
-    ldr     x0, =pia_wm_suppress_cur_icon
+    adrp    x0, pia_wm_suppress_cur_icon
+    add     x0, x0, :lo12:pia_wm_suppress_cur_icon
     str     wzr, [x0]
     ldr     w0, [sp, #72]
     cmp     w0, #0
@@ -3603,7 +3978,8 @@ lp_label_ok:
     sub     w0, w22, w0
     add     w1, w23, #55
     mov     x2, x24
-    ldr     w3, =GUI_WIN_SHADOW
+    movz    w3, #8235
+    movk    w3, #4, lsl #16
     bl      draw_text_t
     mov     x0, x24
     bl      text_width
@@ -3611,7 +3987,8 @@ lp_label_ok:
     sub     w0, w22, w0
     add     w1, w23, #54
     mov     x2, x24
-    ldr     w3, =GUI_WHITE
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      draw_text_t
     mov     w0, w26
     bl      pia_wm_is_running_idx
@@ -3619,7 +3996,8 @@ lp_label_ok:
     mov     w0, w22
     add     w1, w23, #80
     mov     w2, #3
-    ldr     w3, =GUI_ACCENT_L
+    movz    w3, #45916
+    movk    w3, #255, lsl #16
     bl      fill_circle
 4:  ldr     w0, [sp, #72]
     cmp     w0, #APP_TRASH
@@ -3636,24 +4014,29 @@ lp_label_ok:
     add     w0, w22, #40
     sub     w1, w23, #49
     mov     w2, #12
-    ldr     w3, =GUI_WIN_SHADOW
+    movz    w3, #8235
+    movk    w3, #4, lsl #16
     bl      fill_circle
     add     w0, w22, #40
     sub     w1, w23, #50
     mov     w2, #12
-    ldr     w3, =GUI_TEAL_L
+    movz    w3, #28810
+    movk    w3, #23, lsl #16
     bl      fill_circle
     add     w0, w22, #40
     sub     w1, w23, #51
     mov     w2, #11
     cbz     w24, 5f
-    ldr     w3, =COL_AMBER
+    movz    w3, #35642
+    movk    w3, #232, lsl #16
     b       6f
-5:  ldr     w3, =0x00113644
+5:  movz    w3, #13892
+    movk    w3, #17, lsl #16
 6:  bl      fill_circle
     add     w0, w22, #40
     sub     w1, w23, #50
-    ldr     w2, =GUI_WHITE
+    movz    w2, #65535
+    movk    w2, #255, lsl #16
     cbz     w24, 5f
     mov     w3, #13                  // certo = fixada
     b       6f
@@ -3711,7 +4094,8 @@ lp_label_ok:
     ldr     w0, [sp, #72]
     mov     w1, #690
     mov     w2, #4
-    ldr     w3, =COL_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      fill_circle
     b       4f
 3:  ldr     w0, [sp, #72]
@@ -3720,8 +4104,10 @@ lp_label_ok:
     mov     w2, #18
     mov     w3, #8
     mov     w4, #4
-    ldr     w5, =COL_AMBER_L
-    ldr     w6, =COL_AMBER
+    movz    w5, #50780
+    movk    w5, #255, lsl #16
+    movz    w6, #35642
+    movk    w6, #232, lsl #16
     bl      gradient_rounded_rect
 4:  add     w19, w19, #1
     b       1b
@@ -3747,62 +4133,82 @@ app_draw_window:
     mov     w22, w2
     mov     w23, w3
     // variaveis expostas p/ media.S/mail.S/monitor/3D
-    ldr     x0, =win_cur_id
+    adrp    x0, win_cur_id
+    add     x0, x0, :lo12:win_cur_id
     str     w19, [x0]
-    ldr     x0, =win_cur_x
+    adrp    x0, win_cur_x
+    add     x0, x0, :lo12:win_cur_x
     str     w20, [x0]
-    ldr     x0, =win_cur_y
+    adrp    x0, win_cur_y
+    add     x0, x0, :lo12:win_cur_y
     str     w21, [x0]
-    ldr     x0, =win_cur_w
+    adrp    x0, win_cur_w
+    add     x0, x0, :lo12:win_cur_w
     str     w22, [x0]
-    ldr     x0, =win_cur_h
+    adrp    x0, win_cur_h
+    add     x0, x0, :lo12:win_cur_h
     str     w23, [x0]
     add     w0, w20, #8
-    ldr     x1, =win_content_x
+    adrp    x1, win_content_x
+    add     x1, x1, :lo12:win_content_x
     str     w0, [x1]
     add     w0, w21, #36
-    ldr     x1, =win_content_y
+    adrp    x1, win_content_y
+    add     x1, x1, :lo12:win_content_y
     str     w0, [x1]
     sub     w0, w22, #16
-    ldr     x1, =win_content_w
+    adrp    x1, win_content_w
+    add     x1, x1, :lo12:win_content_w
     str     w0, [x1]
     sub     w0, w23, #44
-    ldr     x1, =win_content_h
+    adrp    x1, win_content_h
+    add     x1, x1, :lo12:win_content_h
     str     w0, [x1]
-    ldr     x0, =gui_focus
+    adrp    x0, gui_focus
+    add     x0, x0, :lo12:gui_focus
     ldr     w0, [x0]
     cmp     w0, w19
     cset    w24, eq
-    ldr     x0, =win_focused
+    adrp    x0, win_focused
+    add     x0, x0, :lo12:win_focused
     str     w24, [x0]
-    ldr     x0, =win_max
+    adrp    x0, win_max
+    add     x0, x0, :lo12:win_max
     ldrb    w0, [x0, x19]
-    ldr     x1, =win_draw_max
+    adrp    x1, win_draw_max
+    add     x1, x1, :lo12:win_draw_max
     str     w0, [x1]
     mov     w0, w19
     bl      app_title_ptr
     mov     x4, x0
-    ldr     x0, =win_title_dx
+    adrp    x0, win_title_dx
+    add     x0, x0, :lo12:win_title_dx
     str     wzr, [x0]
     cmp     w19, #APP_PIA
     b.lt    3f
     mov     w0, w19
     bl      pia_wm_title_ptr_win
     mov     x4, x0
-    ldr     x0, =pia_wm_win_icon_dims
+    adrp    x0, pia_wm_win_icon_dims
+    add     x0, x0, :lo12:pia_wm_win_icon_dims
     ldr     w0, [x0, x19, lsl #2]
     cbz     w0, 3f
-    ldr     x0, =win_title_dx       // titulo depois do icone
+    adrp    x0, win_title_dx
+    add     x0, x0, :lo12:win_title_dx       // titulo depois do icone
     mov     w1, #28
     str     w1, [x0]
 3:  cbz     w24, 1f
-    ldr     x5, =app_colors
+    adrp    x5, app_colors
+    add     x5, x5, :lo12:app_colors
     ldr     w5, [x5, w19, uxtw #2]
-    ldr     x6, =app_colors_light
+    adrp    x6, app_colors_light
+    add     x6, x6, :lo12:app_colors_light
     ldr     w6, [x6, w19, uxtw #2]
     b       2f
-1:  ldr     w5, =GUI_WIN_TITLE2
-    ldr     w6, =GUI_WIN_TITLE2L
+1:  movz    w5, #27504
+    movk    w5, #90, lsl #16
+    movz    w6, #37526
+    movk    w6, #126, lsl #16
 2:  mov     w0, w20
     mov     w1, w21
     mov     w2, w22
@@ -3880,7 +4286,8 @@ gui_mouse_wheel:
     mov     w19, #-5
 4:  bl      menu_ctx_is_open
     cbnz    w0, wheel_done          // menu aberto: nao rola atras
-    ldr     x0, =alttab_active
+    adrp    x0, alttab_active
+    add     x0, x0, :lo12:alttab_active
     ldr     w0, [x0]
     cbz     w0, wheel_no_alttab
     cmp     w19, #0
@@ -3892,12 +4299,14 @@ gui_mouse_wheel:
     bl      gui_redraw_all
     b       wheel_done
 wheel_no_alttab:
-    ldr     x0, =launchpad_open
+    adrp    x0, launchpad_open
+    add     x0, x0, :lo12:launchpad_open
     ldr     w0, [x0]
     cbz     w0, wheel_windows
     bl      pia_wm_pages
     mov     w20, w0                 // paginas
-    ldr     x0, =launchpad_page
+    adrp    x0, launchpad_page
+    add     x0, x0, :lo12:launchpad_page
     ldr     w1, [x0]
     cmp     w19, #0
     b.gt    1f
@@ -3908,20 +4317,24 @@ wheel_no_alttab:
     b.lt    wheel_done
     cmp     w1, w20
     b.ge    wheel_done
-    ldr     x0, =launchpad_page
+    adrp    x0, launchpad_page
+    add     x0, x0, :lo12:launchpad_page
     str     w1, [x0]
     bl      gui_redraw_all
     b       wheel_done
 wheel_windows:
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w21, [x0]               // px
-    ldr     x0, =mouse_y
+    adrp    x0, mouse_y
+    add     x0, x0, :lo12:mouse_y
     ldr     w22, [x0]               // py
     mov     w20, #WIN_COUNT
 wheel_win_loop:
     cbz     w20, wheel_done
     sub     w20, w20, #1
-    ldr     x0, =app_order
+    adrp    x0, app_order
+    add     x0, x0, :lo12:app_order
     ldrb    w23, [x0, x20]          // id (topo primeiro)
     mov     w0, w23
     bl      app_is_open
@@ -3971,6 +4384,10 @@ wheel_internal:
     b.eq    wheel_settings
     cmp     w23, #APP_CAL
     b.eq    wheel_cal
+    cmp     w23, #APP_BROWSER
+    b.eq    wheel_browser
+    cmp     w23, #APP_TERM
+    b.eq    wheel_term
 wheel_repeat:
     cbz     w22, wheel_redraw
     sub     w22, w22, #1
@@ -4004,6 +4421,14 @@ wheel_repeat:
 4:  mov     w0, w21
     bl      clock_key
     b       wheel_repeat
+wheel_browser:
+    mov     w0, w19
+    bl      browser_wheel
+    b       wheel_redraw
+wheel_term:
+    mov     w0, w19
+    bl      term_wheel
+    b       wheel_redraw
 wheel_cal:
     // calendario: roda muda o mes (baixo=seguinte)
     cmp     w19, #0
@@ -4016,24 +4441,26 @@ wheel_cal:
 wheel_settings:
     cmp     w24, #238               // barra lateral (conteudo+8)
     b.ge    1f
-    // lateral: seccao seguinte/anterior (11 seccoes, com volta)
-    ldr     x0, =set_section
+    // lateral: seccao seguinte/anterior (14 seccoes, com volta)
+    adrp    x0, set_section
+    add     x0, x0, :lo12:set_section
     ldr     w1, [x0]
     cmp     w19, #0
     b.gt    2f
     add     w1, w1, #1
-    cmp     w1, #11
+    cmp     w1, #14
     b.lt    3f
     mov     w1, #0
     b       3f
 2:  sub     w1, w1, #1
     cmp     w1, #0
     b.ge    3f
-    mov     w1, #10
+    mov     w1, #13
 3:  str     w1, [x0]
     b       wheel_redraw
 1:  // conteudo: Aplicativos pagina, Fontes lista; resto: setas
-    ldr     x0, =set_section
+    adrp    x0, set_section
+    add     x0, x0, :lo12:set_section
     ldr     w0, [x0]
     cmp     w0, #1                  // Wi-Fi: rola a lista
     b.eq    8f
@@ -4042,7 +4469,8 @@ wheel_settings:
     cmp     w0, #8                  // Fontes
     b.eq    5f
     b       wheel_repeat
-4:  ldr     x0, =set_apps_page
+4:  adrp    x0, set_apps_page
+    add     x0, x0, :lo12:set_apps_page
     ldr     w1, [x0]
     cmp     w19, #0
     b.gt    6f
@@ -4057,7 +4485,8 @@ wheel_settings:
     mov     w1, #0
 7:  str     w1, [x0]
     b       wheel_redraw
-5:  ldr     x0, =set_font_first
+5:  adrp    x0, set_font_first
+    add     x0, x0, :lo12:set_font_first
     ldr     w1, [x0]
     cmp     w19, #0
     b.gt    6f
@@ -4071,7 +4500,8 @@ wheel_settings:
     b.ge    7f
     mov     w1, #0
 7:  str     w1, [x0]
-8:  ldr     x0, =wifi_list_first
+8:  adrp    x0, wifi_list_first
+    add     x0, x0, :lo12:wifi_list_first
     ldr     w1, [x0]
     cmp     w19, #0
     b.gt    6f
@@ -4081,7 +4511,8 @@ wheel_settings:
 7:  cmp     w1, #0
     b.ge    6f
     mov     w1, #0
-6:  ldr     x0, =wifi_scan_n
+6:  adrp    x0, wifi_scan_n
+    add     x0, x0, :lo12:wifi_scan_n
     ldr     w2, [x0]
     sub     w2, w2, #5
     cmp     w2, #0
@@ -4090,7 +4521,8 @@ wheel_settings:
 6:  cmp     w1, w2
     b.le    6f
     mov     w1, w2
-6:  ldr     x0, =wifi_list_first
+6:  adrp    x0, wifi_list_first
+    add     x0, x0, :lo12:wifi_list_first
     str     w1, [x0]
     b       wheel_redraw
 wheel_redraw:
@@ -4109,35 +4541,41 @@ wheel_done:
 // gui_click_right: botao direito (bandeira Minesweeper).
 gui_click:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =cfg_click_snd
+    adrp    x0, cfg_click_snd
+    add     x0, x0, :lo12:cfg_click_snd
     ldr     w0, [x0]
     cbz     w0, 1f
     bl      sound_click
 1:
     ldp     x29, x30, [sp], #16
-    ldr     x0, =mouse_is_down
+    adrp    x0, mouse_is_down
+    add     x0, x0, :lo12:mouse_is_down
     str     wzr, [x0]
     mov     w0, #0
     b       gui_click_common
 gui_mouse_down:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =cfg_click_snd
+    adrp    x0, cfg_click_snd
+    add     x0, x0, :lo12:cfg_click_snd
     ldr     w0, [x0]
     cbz     w0, 1f
     bl      sound_click
 1:
     ldp     x29, x30, [sp], #16
-    ldr     x0, =mouse_is_down
+    adrp    x0, mouse_is_down
+    add     x0, x0, :lo12:mouse_is_down
     mov     w1, #1
     str     w1, [x0]
     mov     w0, #0
     b       gui_click_common
 gui_mouse_up:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =mouse_is_down
+    adrp    x0, mouse_is_down
+    add     x0, x0, :lo12:mouse_is_down
     ldr     w1, [x0]
     str     wzr, [x0]
-    ldr     x0, =drag_active
+    adrp    x0, drag_active
+    add     x0, x0, :lo12:drag_active
     ldr     w2, [x0]
     str     wzr, [x0]
     cbnz    w2, 2f                  // fim de arrasto: sem clique
@@ -4150,7 +4588,8 @@ gui_mouse_up:
     ret
 gui_click_right:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =cfg_click_snd
+    adrp    x0, cfg_click_snd
+    add     x0, x0, :lo12:cfg_click_snd
     ldr     w0, [x0]
     cbz     w0, 1f
     bl      sound_click
@@ -4166,11 +4605,14 @@ gui_click_common:                   // w0=1 se botao direito
     stp     x25, x26, [sp, #48]
     str     x30, [sp, #64]
     mov     w23, w0                 // direito?
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w19, [x0]               // px
-    ldr     x0, =mouse_y
+    adrp    x0, mouse_y
+    add     x0, x0, :lo12:mouse_y
     ldr     w20, [x0]               // py
-    ldr     x0, =login_active
+    adrp    x0, login_active
+    add     x0, x0, :lo12:login_active
     ldr     w0, [x0]
     cbz     w0, 1f
     mov     w0, w19
@@ -4180,12 +4622,14 @@ gui_click_common:                   // w0=1 se botao direito
     b       click_done2
 1:
     // alt+tab aberto: clique escolhe pelo icone
-    ldr     x0, =alttab_active
+    adrp    x0, alttab_active
+    add     x0, x0, :lo12:alttab_active
     ldr     w0, [x0]
     cbz     w0, click_no_alttab
     bl      alttab_click            // w0=1 se consumiu
     cbnz    w0, click_done2
-    ldr     x0, =alttab_active
+    adrp    x0, alttab_active
+    add     x0, x0, :lo12:alttab_active
     str     wzr, [x0]
     b       click_redraw_all
 click_no_alttab:
@@ -4216,7 +4660,8 @@ click_no_alttab:
     bl      menu_ctx_dispatch        // w0=id escolhido
     b       click_redraw_all
 click_no_menu:
-    ldr     x0, =launchpad_open
+    adrp    x0, launchpad_open
+    add     x0, x0, :lo12:launchpad_open
     ldr     w0, [x0]
     cbz     w0, click_dock
     // pontos de pagina / setas
@@ -4246,7 +4691,8 @@ click_no_menu:
     udiv    w0, w0, w1
     cmp     w0, w25
     b.ge    click_redraw_all
-    ldr     x1, =launchpad_page
+    adrp    x1, launchpad_page
+    add     x1, x1, :lo12:launchpad_page
     str     w0, [x1]
     b       click_redraw_all
 1:  cmp     w19, #96
@@ -4255,7 +4701,8 @@ click_no_menu:
     b.lt    click_launchpad_icons
     cmp     w20, #400
     b.ge    click_launchpad_icons
-    ldr     x0, =launchpad_page
+    adrp    x0, launchpad_page
+    add     x0, x0, :lo12:launchpad_page
     ldr     w1, [x0]
     cbz     w1, click_redraw_all
     sub     w1, w1, #1
@@ -4269,12 +4716,14 @@ click_no_menu:
     b.ge    click_launchpad_icons
     bl      pia_wm_pages
     sub     w0, w0, #1
-    ldr     x1, =launchpad_page
+    adrp    x1, launchpad_page
+    add     x1, x1, :lo12:launchpad_page
     ldr     w1, [x1]
     cmp     w1, w0
     b.ge    click_redraw_all
     add     w1, w1, #1
-    ldr     x0, =launchpad_page
+    adrp    x0, launchpad_page
+    add     x0, x0, :lo12:launchpad_page
     str     w1, [x0]
     b       click_redraw_all
 click_launchpad_icons:
@@ -4289,7 +4738,8 @@ click_launchpad_icons:
     // clique no distintivo (canto sup. direito do icone)?
     and     w1, w22, #3
     // coluna/linha dentro da pagina: id - pagina*8
-    ldr     x0, =launchpad_page
+    adrp    x0, launchpad_page
+    add     x0, x0, :lo12:launchpad_page
     ldr     w0, [x0]
     lsl     w0, w0, #3
     sub     w21, w22, w0            // indice na pagina
@@ -4316,7 +4766,8 @@ click_launchpad_icons:
     b       click_redraw_all
 8:  bl      launchpad_icon_at       // entrada sob o cursor
     mov     w22, w0
-    ldr     x0, =launchpad_open
+    adrp    x0, launchpad_open
+    add     x0, x0, :lo12:launchpad_open
     str     wzr, [x0]
     cmp     w22, #0
     b.lt    click_redraw_all
@@ -4353,7 +4804,8 @@ click_dock:
     mov     w0, w21
     bl      app_is_open
     cbz     w0, 2f
-    ldr     x0, =gui_focus
+    adrp    x0, gui_focus
+    add     x0, x0, :lo12:gui_focus
     ldr     w0, [x0]
     cmp     w0, w21
     b.ne    2f
@@ -4372,7 +4824,8 @@ click_windows:
 click_win_loop:
     cbz     w21, click_desktop
     sub     w21, w21, #1
-    ldr     x0, =app_order
+    adrp    x0, app_order
+    add     x0, x0, :lo12:app_order
     ldrb    w22, [x0, x21]          // id
     mov     w0, w22
     bl      app_is_open
@@ -4440,10 +4893,12 @@ click_title_drag:
     mov     w0, w22
     bl      app_raise
     // arrastar se rato premido e nao maximizada
-    ldr     x0, =mouse_is_down
+    adrp    x0, mouse_is_down
+    add     x0, x0, :lo12:mouse_is_down
     ldr     w0, [x0]
     cbz     w0, click_redraw_all
-    ldr     x0, =win_max
+    adrp    x0, win_max
+    add     x0, x0, :lo12:win_max
     ldrb    w0, [x0, x22]
     cbnz    w0, click_redraw_all
     mov     w0, w22
@@ -4476,10 +4931,12 @@ click_resize_xy:
 click_resize_start:
     mov     w0, w22
     bl      app_raise
-    ldr     x0, =mouse_is_down
+    adrp    x0, mouse_is_down
+    add     x0, x0, :lo12:mouse_is_down
     ldr     w0, [x0]
     cbz     w0, click_redraw_all
-    ldr     x0, =win_max
+    adrp    x0, win_max
+    add     x0, x0, :lo12:win_max
     ldrb    w0, [x0, x22]
     cbnz    w0, click_redraw_all
     mov     w0, w22
@@ -4501,13 +4958,15 @@ click_desktop:
     cbz     w23, 1f
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =menu_desktop_items
+    adrp    x2, menu_desktop_items
+    add     x2, x2, :lo12:menu_desktop_items
     mov     w3, #3
     mov     w4, #2
     mov     w5, #0
     bl      menu_ctx_open
     b       click_redraw_all
-1:  ldr     x0, =gui_focus
+1:  adrp    x0, gui_focus
+    add     x0, x0, :lo12:gui_focus
     mov     w1, #-1
     str     w1, [x0]
 click_redraw_all:
@@ -4532,9 +4991,16 @@ app_on_open:
     bl      trash_refresh
     b       1f
 3:  cmp     w0, #APP_SETTINGS
-    b.ne    3f
+    b.ne    4f
     bl      settings_on_open
     b       1f
+4:  cmp     w0, #APP_BROWSER
+    b.ne    5f
+    bl      browser_on_open
+    b       1f
+5:  cmp     w0, #APP_TERM
+    b.ne    1f
+    bl      term_on_open
 1:  ldp     x29, x30, [sp], #16
     ret
 
@@ -4549,14 +5015,16 @@ gui_key:
     mov     w19, w0
     cmp     w19, #17                // Ctrl-Q sai sempre
     b.eq    key_exit
-    ldr     x0, =login_active
+    adrp    x0, login_active
+    add     x0, x0, :lo12:login_active
     ldr     w0, [x0]
     cbz     w0, 1f
     mov     w0, w19
     bl      login_key
     b       key_done
 1:
-    ldr     x0, =alttab_active
+    adrp    x0, alttab_active
+    add     x0, x0, :lo12:alttab_active
     ldr     w0, [x0]
     cbz     w0, key_no_alttab
     // alt+tab serie: Tab/espaco avanca, Enter confirma, Esc cancela
@@ -4590,7 +5058,8 @@ key_alttab_confirm:
     bl      gui_redraw_all
     b       key_done
 key_alttab_cancel:
-    ldr     x0, =alttab_active
+    adrp    x0, alttab_active
+    add     x0, x0, :lo12:alttab_active
     str     wzr, [x0]
     bl      gui_redraw_all
     b       key_done
@@ -4607,12 +5076,46 @@ key_no_alttab:
     bl      menu_ctx_close
     bl      gui_redraw_all
     b       key_done
+    // Navegador/Terminal com foco recebem as teclas primeiro
+    // (Ctrl-T novo separador, Ctrl-C/D/Z/R no pish, texto sem
+    // o gestor roubar f/m/r/z/x/q). Ctrl-Q e Alt+Tab USB
+    // continuam globais; combos Ctrl-G/B/N/P do gestor nao
+    // atuam nestas duas apps (documentado no browser/term).
+    adrp    x0, launchpad_open
+    add     x0, x0, :lo12:launchpad_open
+    ldr     w0, [x0]
+    cbnz    w0, 1f
+    adrp    x0, wm_mode
+    add     x0, x0, :lo12:wm_mode
+    ldr     w0, [x0]
+    cbnz    w0, 1f
+    adrp    x0, gui_focus
+    add     x0, x0, :lo12:gui_focus
+    ldr     w0, [x0]
+    cmp     w0, #APP_BROWSER
+    b.eq    key_browser
+    cmp     w0, #APP_TERM
+    b.ne    1f
+    mov     w0, w19
+    bl      term_key
+    cbz     w0, 1f
+    mov     w0, #APP_TERM
+    bl      app_redraw_content
+    b       key_done
+key_browser:
+    mov     w0, w19
+    bl      browser_key
+    cbz     w0, 1f
+    mov     w0, #APP_BROWSER
+    bl      app_redraw_content
+    b       key_done
 1:  cmp     w19, #20                // Ctrl-T: alt+tab serie
     b.eq    key_alttab_open
     cmp     w19, #'`'
     b.eq    key_alttab_open
     // modos mover (1) / redimensionar (2)
-    ldr     x0, =wm_mode
+    adrp    x0, wm_mode
+    add     x0, x0, :lo12:wm_mode
     ldr     w0, [x0]
     cbz     w0, key_no_mode
     cmp     w19, #13
@@ -4630,7 +5133,8 @@ key_no_alttab:
     bl      gui_redraw_all
     b       key_done
 key_mode_end:
-    ldr     x0, =wm_mode
+    adrp    x0, wm_mode
+    add     x0, x0, :lo12:wm_mode
     str     wzr, [x0]
     bl      pia_wm_flush_resize
     bl      gui_redraw_all
@@ -4653,7 +5157,8 @@ key_no_mode:
     b.eq    key_ctrl_min
     cmp     w19, #16
     b.eq    key_ctrl_max
-    ldr     x0, =launchpad_open
+    adrp    x0, launchpad_open
+    add     x0, x0, :lo12:launchpad_open
     ldr     w0, [x0]
     cbz     w0, key_no_launchpad
     cmp     w19, #27
@@ -4690,7 +5195,8 @@ key_launchpad_pin:
     bl      gui_redraw_all
     b       key_done
 key_page_prev:
-    ldr     x0, =launchpad_page
+    adrp    x0, launchpad_page
+    add     x0, x0, :lo12:launchpad_page
     ldr     w1, [x0]
     cbz     w1, key_done
     sub     w1, w1, #1
@@ -4700,22 +5206,26 @@ key_page_prev:
 key_page_next:
     bl      pia_wm_pages
     sub     w0, w0, #1
-    ldr     x1, =launchpad_page
+    adrp    x1, launchpad_page
+    add     x1, x1, :lo12:launchpad_page
     ldr     w1, [x1]
     cmp     w1, w0
     b.ge    key_done
     add     w1, w1, #1
-    ldr     x0, =launchpad_page
+    adrp    x0, launchpad_page
+    add     x0, x0, :lo12:launchpad_page
     str     w1, [x0]
     bl      gui_redraw_all
     b       key_done
 key_launchpad_close:
-    ldr     x0, =launchpad_open
+    adrp    x0, launchpad_open
+    add     x0, x0, :lo12:launchpad_open
     str     wzr, [x0]
     bl      gui_redraw_all
     b       key_done
 key_no_launchpad:
-    ldr     x0, =gui_focus
+    adrp    x0, gui_focus
+    add     x0, x0, :lo12:gui_focus
     ldr     w20, [x0]               // foco
     cmp     w20, #0
     b.lt    1f
@@ -4846,25 +5356,29 @@ key_desktop:
     b.eq    key_right_fast
     b       key_done
 key_ctrl_move:
-    ldr     x0, =gui_focus
+    adrp    x0, gui_focus
+    add     x0, x0, :lo12:gui_focus
     ldr     w20, [x0]
     cmp     w20, #0
     b.lt    key_done
     b       key_mode_move
 key_ctrl_resize:
-    ldr     x0, =gui_focus
+    adrp    x0, gui_focus
+    add     x0, x0, :lo12:gui_focus
     ldr     w20, [x0]
     cmp     w20, #0
     b.lt    key_done
     b       key_mode_resize
 key_ctrl_min:
-    ldr     x0, =gui_focus
+    adrp    x0, gui_focus
+    add     x0, x0, :lo12:gui_focus
     ldr     w20, [x0]
     cmp     w20, #0
     b.lt    key_done
     b       key_minimize
 key_ctrl_max:
-    ldr     x0, =gui_focus
+    adrp    x0, gui_focus
+    add     x0, x0, :lo12:gui_focus
     ldr     w20, [x0]
     cmp     w20, #0
     b.lt    key_done
@@ -4878,7 +5392,8 @@ key_files:
     b.eq    key_launchpad_open
     mov     w0, w19
     bl      files_key
-    ldr     x0, =gui_focus
+    adrp    x0, gui_focus
+    add     x0, x0, :lo12:gui_focus
     ldr     w0, [x0]
     cmp     w0, #APP_FILES
     b.ne    key_done
@@ -4906,7 +5421,8 @@ key_settings:
     b.eq    key_launchpad_open
     mov     w0, w19
     bl      settings_key
-    ldr     x0, =gui_focus
+    adrp    x0, gui_focus
+    add     x0, x0, :lo12:gui_focus
     ldr     w0, [x0]
     cmp     w0, #APP_SETTINGS
     b.ne    key_done
@@ -4924,13 +5440,16 @@ key_pia:
     cbz     w0, key_unfocus
 2:  cmp     w0, #1
     b.eq    3f
-    ldr     x0, =gui_focus
+    adrp    x0, gui_focus
+    add     x0, x0, :lo12:gui_focus
     ldr     w0, [x0]
     bl      pia_wm_select_window
-    ldr     x0, =pia_redraw_requested
+    adrp    x0, pia_redraw_requested
+    add     x0, x0, :lo12:pia_redraw_requested
     ldr     w0, [x0]
     cbz     w0, key_done
-3:  ldr     x0, =gui_focus
+3:  adrp    x0, gui_focus
+    add     x0, x0, :lo12:gui_focus
     ldr     w0, [x0]
     bl      app_redraw
     b       key_done
@@ -4952,13 +5471,15 @@ key_mail:
     bl      app_redraw
     b       key_done
 key_mode_move:
-    ldr     x0, =wm_mode
+    adrp    x0, wm_mode
+    add     x0, x0, :lo12:wm_mode
     mov     w1, #1
     str     w1, [x0]
     bl      gui_redraw_all
     b       key_done
 key_mode_resize:
-    ldr     x0, =wm_mode
+    adrp    x0, wm_mode
+    add     x0, x0, :lo12:wm_mode
     mov     w1, #2
     str     w1, [x0]
     bl      gui_redraw_all
@@ -4977,7 +5498,8 @@ key_launchpad_open:
     bl      launchpad_open_animate
     b       key_done
 key_unfocus:
-    ldr     x0, =gui_focus
+    adrp    x0, gui_focus
+    add     x0, x0, :lo12:gui_focus
     mov     w1, #-1
     str     w1, [x0]
     bl      gui_redraw_all
@@ -5040,10 +5562,12 @@ key_done:
 // relogio/monitor (atualizacao periodica)
 apps_tick:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =launchpad_open
+    adrp    x0, launchpad_open
+    add     x0, x0, :lo12:launchpad_open
     ldr     w0, [x0]
     cbnz    w0, 2f
-    ldr     x0, =alttab_active
+    adrp    x0, alttab_active
+    add     x0, x0, :lo12:alttab_active
     ldr     w0, [x0]
     cbnz    w0, 2f
     bl      monitor_sample          // CPU% + historico (1x/s)
@@ -5070,42 +5594,57 @@ app_redraw_content:
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
     bl      app_geom
-    ldr     x4, =win_cur_id
+    adrp    x4, win_cur_id
+    add     x4, x4, :lo12:win_cur_id
     str     w19, [x4]
-    ldr     x4, =win_cur_x
+    adrp    x4, win_cur_x
+    add     x4, x4, :lo12:win_cur_x
     str     w0, [x4]
-    ldr     x4, =win_cur_y
+    adrp    x4, win_cur_y
+    add     x4, x4, :lo12:win_cur_y
     str     w1, [x4]
-    ldr     x4, =win_cur_w
+    adrp    x4, win_cur_w
+    add     x4, x4, :lo12:win_cur_w
     str     w2, [x4]
-    ldr     x4, =win_cur_h
+    adrp    x4, win_cur_h
+    add     x4, x4, :lo12:win_cur_h
     str     w3, [x4]
     add     w0, w0, #8
     add     w1, w1, #36
     sub     w2, w2, #16
     sub     w3, w3, #44
-    ldr     x4, =win_content_x
+    adrp    x4, win_content_x
+    add     x4, x4, :lo12:win_content_x
     str     w0, [x4]
-    ldr     x4, =win_content_y
+    adrp    x4, win_content_y
+    add     x4, x4, :lo12:win_content_y
     str     w1, [x4]
-    ldr     x4, =win_content_w
+    adrp    x4, win_content_w
+    add     x4, x4, :lo12:win_content_w
     str     w2, [x4]
-    ldr     x4, =win_content_h
+    adrp    x4, win_content_h
+    add     x4, x4, :lo12:win_content_h
     str     w3, [x4]
-    ldr     x4, =gui_focus
+    adrp    x4, gui_focus
+    add     x4, x4, :lo12:gui_focus
     ldr     w0, [x4]
     cmp     w0, w19
     cset    w0, eq
-    ldr     x4, =win_focused
+    adrp    x4, win_focused
+    add     x4, x4, :lo12:win_focused
     str     w0, [x4]
-    ldr     w0, =win_content_x
+    adrp    x0, win_content_x
+    add     x0, x0, :lo12:win_content_x
     ldr     w0, [x0]
-    ldr     x1, =win_content_y
+    adrp    x1, win_content_y
+    add     x1, x1, :lo12:win_content_y
     ldr     w1, [x1]
-    ldr     x2, =win_content_w
+    adrp    x2, win_content_w
+    add     x2, x2, :lo12:win_content_w
     ldr     w2, [x2]
     add     w2, w2, w0
-    ldr     x3, =win_content_h
+    adrp    x3, win_content_h
+    add     x3, x3, :lo12:win_content_h
     ldr     w3, [x3]
     add     w3, w3, w1
     bl      clip_set
@@ -5123,6 +5662,8 @@ app_draw_content:                   // w0=id
     mov     w19, w0
     bl      pia_wm_is_pia_window
     cbnz    w0, content_new
+    cmp     w19, #APP_TERM
+    b.eq    content_new             // Terminal pish (v0.13)
     cmp     w19, #7
     b.ge    content_new
     // apps internas 0-6: offset centrado, clip
@@ -5158,8 +5699,6 @@ app_draw_content:                   // w0=id
     add     w3, w21, w23
     sub     w3, w3, #2
     bl      clip_set
-    cmp     w19, #APP_TERM
-    b.eq    draw_term
     cmp     w19, #APP_CAL
     b.eq    draw_cal
     cmp     w19, #APP_CLOCK
@@ -5173,9 +5712,6 @@ draw_monitor_legacy:
     bl      draw_offset_set
     bl      monitor_draw
     b       content_done
-draw_term:
-    bl      term_draw
-    b       content_done
 draw_cal:
     bl      cal_draw
     b       content_done
@@ -5187,21 +5723,27 @@ content_new:
     mov     w0, #0
     mov     w1, #0
     bl      draw_offset_set
-    ldr     x0, =win_content_x
+    adrp    x0, win_content_x
+    add     x0, x0, :lo12:win_content_x
     ldr     w0, [x0]
     sub     w0, w0, #6
-    ldr     x1, =win_content_y
+    adrp    x1, win_content_y
+    add     x1, x1, :lo12:win_content_y
     ldr     w1, [x1]
     sub     w1, w1, #8
-    ldr     x2, =win_cur_x
+    adrp    x2, win_cur_x
+    add     x2, x2, :lo12:win_cur_x
     ldr     w2, [x2]
-    ldr     x3, =win_cur_w
+    adrp    x3, win_cur_w
+    add     x3, x3, :lo12:win_cur_w
     ldr     w3, [x3]
     add     w2, w2, w3
     sub     w2, w2, #2
-    ldr     x3, =win_cur_y
+    adrp    x3, win_cur_y
+    add     x3, x3, :lo12:win_cur_y
     ldr     w3, [x3]
-    ldr     x4, =win_cur_h
+    adrp    x4, win_cur_h
+    add     x4, x4, :lo12:win_cur_h
     ldr     w4, [x4]
     add     w3, w3, w4
     sub     w3, w3, #2
@@ -5219,6 +5761,10 @@ content_new:
     b.eq    draw_monitor
     cmp     w19, #APP_EMAIL
     b.eq    draw_mail
+    cmp     w19, #APP_BROWSER
+    b.eq    draw_browser
+    cmp     w19, #APP_TERM
+    b.eq    draw_term
     mov     w0, w19
     bl      media_id_traduz
     bl      media_draw_app
@@ -5228,32 +5774,42 @@ draw_pia:
     bl      pia_wm_select_window
     cmp     w0, #0
     b.lt    1f
-    ldr     x0, =win_content_x
+    adrp    x0, win_content_x
+    add     x0, x0, :lo12:win_content_x
     ldr     w0, [x0]
-    ldr     x1, =win_content_y
+    adrp    x1, win_content_y
+    add     x1, x1, :lo12:win_content_y
     ldr     w1, [x1]
-    ldr     x2, =win_content_w
+    adrp    x2, win_content_w
+    add     x2, x2, :lo12:win_content_w
     ldr     w2, [x2]
-    ldr     x3, =win_content_h
+    adrp    x3, win_content_h
+    add     x3, x3, :lo12:win_content_h
     ldr     w3, [x3]
     bl      pia_dispatch_draw        // offset+clip do conteudo
     cmp     w0, #2
     b.eq    2f
-    ldr     x0, =pia_close_requested
+    adrp    x0, pia_close_requested
+    add     x0, x0, :lo12:pia_close_requested
     ldr     w0, [x0]
     cbz     w0, content_done
-2:  ldr     x0, =pia_wm_close_pending_win
+2:  adrp    x0, pia_wm_close_pending_win
+    add     x0, x0, :lo12:pia_wm_close_pending_win
     add     w1, w19, #1
     str     w1, [x0]                // apps_draw_all fecha a seguir
     b       content_done
-1:  ldr     x0, =win_content_x
+1:  adrp    x0, win_content_x
+    add     x0, x0, :lo12:win_content_x
     ldr     w0, [x0]
     add     w0, w0, #16
-    ldr     x1, =win_content_y
+    adrp    x1, win_content_y
+    add     x1, x1, :lo12:win_content_y
     ldr     w1, [x1]
     add     w1, w1, #16
-    ldr     x2, =str_pia_none
-    ldr     w3, =COL_MUTED
+    adrp    x2, str_pia_none
+    add     x2, x2, :lo12:str_pia_none
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     b       content_done
 draw_files:
@@ -5271,6 +5827,12 @@ draw_monitor:
 draw_mail:
     mov     w0, #11
     bl      mail_draw_app
+    b       content_done
+draw_browser:
+    bl      browser_draw
+    b       content_done
+draw_term:
+    bl      term_draw
 content_done:
     bl      clip_set_full
     ldr     x30, [sp, #48]
@@ -5291,6 +5853,8 @@ app_content_click:                  // w0=id w1=lx w2=ly w3=direito
     mov     w0, w19
     bl      pia_wm_is_pia_window
     cbnz    w0, click_new
+    cmp     w19, #APP_TERM
+    b.eq    click_new
     cmp     w19, #7
     b.ge    click_new
     // descontar centragem do conteudo (ver app_draw_content)
@@ -5341,6 +5905,10 @@ click_new:
     b.eq    content_click_done
     cmp     w19, #APP_EMAIL
     b.eq    click_mail
+    cmp     w19, #APP_BROWSER
+    b.eq    click_browser
+    cmp     w19, #APP_TERM
+    b.eq    click_term
     mov     w0, w19
     bl      media_id_traduz
     mov     w1, w20
@@ -5379,6 +5947,18 @@ click_mail:
     mov     w3, w22                 // direito: menu contextual
     bl      mail_click
     b       content_click_done
+click_browser:
+    mov     w0, w20
+    mov     w1, w21
+    mov     w2, w22
+    bl      browser_click
+    b       content_click_done
+click_term:
+    mov     w0, w20
+    mov     w1, w21
+    mov     w2, w22
+    bl      term_click
+    b       content_click_done
 content_click_done:
     ldr     x30, [sp, #48]
     ldp     x23, x24, [sp, #32]
@@ -5412,42 +5992,6 @@ draw_lines:
     ldp     x19, x20, [sp], #64
     ret
 
-term_draw:
-    stp     x29, x30, [sp, #-16]!
-    // painel escuro tipo terminal (janela 60,60 460x300)
-    mov     w0, #78
-    mov     w1, #104
-    mov     w2, #424
-    mov     w3, #220
-    mov     w4, #10
-    ldr     w5, =COL_BTN_SHADOW
-    bl      fill_rounded_rect
-    mov     w0, #76
-    mov     w1, #102
-    mov     w2, #428
-    mov     w3, #220
-    mov     w4, #10
-    ldr     w5, =COL_PANEL
-    bl      fill_rounded_rect
-    mov     w0, #76
-    mov     w1, #102
-    mov     w2, #428
-    mov     w3, #6
-    mov     w4, #3
-    ldr     w5, =COL_TEAL_L
-    bl      fill_rounded_rect
-    ldr     x0, =term_lines
-    mov     w1, #92
-    mov     w2, #122
-    ldr     w3, =COL_PANEL_TX
-    bl      draw_lines
-    mov     w0, #92
-    mov     w1, #282
-    ldr     x2, =str_term_prompt
-    ldr     w3, =COL_AMBER_L
-    bl      draw_text_t
-    ldp     x29, x30, [sp], #16
-    ret
 
 // ============================================================
 // CALENDARIO
@@ -5489,7 +6033,8 @@ days_in_month:
     bl      is_leap
     add     w0, w0, #28
     b       9f
-1:  ldr     x0, =month_days
+1:  adrp    x0, month_days
+    add     x0, x0, :lo12:month_days
     sub     w1, w20, #1
     ldrb    w0, [x0, x1]
 9:  ldr     x30, [sp, #16]
@@ -5537,13 +6082,17 @@ cal_today:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #48]
     bl      uptime_seconds
-    ldr     x1, =86400
+    movz    x1, #20864
+    movk    x1, #1, lsl #16
     udiv    x19, x0, x1             // dias extra
-    ldr     x0, =cal_base_year
+    adrp    x0, cal_base_year
+    add     x0, x0, :lo12:cal_base_year
     ldr     w20, [x0]
-    ldr     x0, =cal_base_month
+    adrp    x0, cal_base_month
+    add     x0, x0, :lo12:cal_base_month
     ldr     w21, [x0]
-    ldr     x0, =cal_base_day
+    adrp    x0, cal_base_day
+    add     x0, x0, :lo12:cal_base_day
     ldr     w22, [x0]
 1:  cbz     x19, 9f
     mov     w0, w20
@@ -5581,7 +6130,8 @@ cal_draw:
     mov     w1, #(CAL_Y+34)
     mov     w2, #48
     mov     w3, #30
-    ldr     x4, =str_cal_pp
+    adrp    x4, str_cal_pp
+    add     x4, x4, :lo12:str_cal_pp
     mov     w5, #BTN_SECONDARY
     mov     w6, #BTN_AUTO
     mov     w7, #-1
@@ -5608,17 +6158,21 @@ cal_draw:
     mov     w1, #(CAL_Y+34)
     mov     w2, #48
     mov     w3, #30
-    ldr     x4, =str_cal_nn
+    adrp    x4, str_cal_nn
+    add     x4, x4, :lo12:str_cal_nn
     mov     w5, #BTN_SECONDARY
     mov     w6, #BTN_AUTO
     mov     w7, #-1
     bl      draw_button2
     // titulo "Mes Ano" centrado, negrito por dupla passagem
-    ldr     x0, =cal_view_month
+    adrp    x0, cal_view_month
+    add     x0, x0, :lo12:cal_view_month
     ldr     w19, [x0]               // mes vista
-    ldr     x0, =cal_view_year
+    adrp    x0, cal_view_year
+    add     x0, x0, :lo12:cal_view_year
     ldr     w20, [x0]               // ano vista
-    ldr     x21, =month_names
+    adrp    x21, month_names
+    add     x21, x21, :lo12:month_names
     sub     w0, w19, #1
     ldr     x21, [x21, w0, uxtw #3] // nome do mes
     mov     x0, x21
@@ -5631,19 +6185,22 @@ cal_draw:
     mov     w0, w25
     mov     w1, #(CAL_Y+41)
     mov     x2, x21
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     add     w0, w25, w24
     add     w0, w0, #8
     mov     w1, #(CAL_Y+41)
     mov     w2, w20
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_dec_t
     mov     w0, #(CAL_X+240)
     mov     w1, #(CAL_Y+60)
     mov     w2, #80
     mov     w3, #3
-    ldr     w4, =COL_AMBER
+    movz    w4, #35642
+    movk    w4, #232, lsl #16
     bl      fill_rect
     // cabecalho dos dias da semana em faixa
     mov     w0, #(CAL_X+16)
@@ -5651,7 +6208,8 @@ cal_draw:
     mov     w2, #512
     mov     w3, #24
     mov     w4, #12
-    ldr     w5, =COL_LIGHT
+    movz    w5, #59866
+    movk    w5, #239, lsl #16
     bl      fill_rounded_rect
     mov     w21, #0
 1:  cmp     w21, #7
@@ -5660,14 +6218,17 @@ cal_draw:
     mul     w0, w21, w0
     add     w0, w0, #(CAL_X+40)
     mov     w1, #(CAL_Y+74)
-    ldr     x2, =weekday_names
+    adrp    x2, weekday_names
+    add     x2, x2, :lo12:weekday_names
     ldr     x2, [x2, w21, uxtw #3]
     cbz     w21, 3f
     cmp     w21, #6
     b.eq    3f
-    ldr     w3, =COL_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     b       4f
-3:  ldr     w3, =COL_RED
+3:  movz    w3, #20285
+    movk    w3, #217, lsl #16
 4:  bl      draw_text_t
     add     w21, w21, #1
     b       1b
@@ -5710,7 +6271,8 @@ cal_day_loop:
     mov     w2, #68
     mov     w3, #40
     mov     w4, #10
-    ldr     w5, =COL_BTN_EDGE
+    movz    w5, #43144
+    movk    w5, #180, lsl #16
     bl      fill_squircle_rect
     ldr     w0, [sp, #72]
     add     w0, w0, #1
@@ -5721,11 +6283,15 @@ cal_day_loop:
     mov     w4, #9
     cmp     w24, w23
     b.ne    4f
-    ldr     w5, =COL_AMBER_L
-    ldr     w6, =COL_AMBER
+    movz    w5, #50780
+    movk    w5, #255, lsl #16
+    movz    w6, #35642
+    movk    w6, #232, lsl #16
     b       5f
-4:  ldr     w5, =GUI_WHITE
-    ldr     w6, =0x00F2EEE2
+4:  movz    w5, #65535
+    movk    w5, #255, lsl #16
+    movz    w6, #61154
+    movk    w6, #242, lsl #16
 5:  bl      gradient_squircle_rect
     // numero centrado; fim de semana a coral
     ldr     w0, [sp, #72]
@@ -5740,9 +6306,11 @@ cal_day_loop:
     cbz     w26, 8f
     cmp     w26, #6
     b.eq    8f
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     b       9f
-8:  ldr     w3, =COL_RED
+8:  movz    w3, #20285
+    movk    w3, #217, lsl #16
 9:  bl      draw_dec_t
     cmp     w24, w23
     b.ne    10f
@@ -5756,14 +6324,16 @@ cal_day_loop:
 12: ldr     w1, [sp, #76]
     add     w1, w1, #12
     mov     w2, w24
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_dec_t
     ldr     w0, [sp, #72]
     add     w0, w0, #34
     ldr     w1, [sp, #76]
     add     w1, w1, #33
     mov     w2, #3
-    ldr     w3, =COL_RED
+    movz    w3, #20285
+    movk    w3, #217, lsl #16
     bl      fill_circle
 10: add     w24, w24, #1
     b       cal_day_loop
@@ -5773,7 +6343,8 @@ cal_grid_done:
     mov     w1, #(CAL_Y+390)
     mov     w2, #90
     mov     w3, #30
-    ldr     x4, =str_cal_hoje
+    adrp    x4, str_cal_hoje
+    add     x4, x4, :lo12:str_cal_hoje
     mov     w5, #BTN_ACCENT
     mov     w6, #BTN_AUTO
     mov     w7, #-1
@@ -5782,7 +6353,8 @@ cal_grid_done:
     mov     w1, #(CAL_Y+390)
     mov     w2, #90
     mov     w3, #30
-    ldr     x4, =str_cal_d1
+    adrp    x4, str_cal_d1
+    add     x4, x4, :lo12:str_cal_d1
     mov     w5, #BTN_SECONDARY
     mov     w6, #BTN_AUTO
     mov     w7, #-1
@@ -5791,7 +6363,8 @@ cal_grid_done:
     mov     w1, #(CAL_Y+390)
     mov     w2, #90
     mov     w3, #30
-    ldr     x4, =str_cal_m1
+    adrp    x4, str_cal_m1
+    add     x4, x4, :lo12:str_cal_m1
     mov     w5, #BTN_SECONDARY
     mov     w6, #BTN_AUTO
     mov     w7, #-1
@@ -5800,15 +6373,18 @@ cal_grid_done:
     mov     w1, #(CAL_Y+390)
     mov     w2, #90
     mov     w3, #30
-    ldr     x4, =str_cal_a1
+    adrp    x4, str_cal_a1
+    add     x4, x4, :lo12:str_cal_a1
     mov     w5, #BTN_SECONDARY
     mov     w6, #BTN_AUTO
     mov     w7, #-1
     bl      draw_button2
     mov     w0, #(CAL_X+16)
     mov     w1, #(CAL_Y+430)
-    ldr     x2, =str_cal_nota
-    ldr     w3, =COL_MUTED
+    adrp    x2, str_cal_nota
+    add     x2, x2, :lo12:str_cal_nota
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     ldr     x30, [sp, #64]
     ldp     x25, x26, [sp, #48]
@@ -5819,9 +6395,11 @@ cal_grid_done:
 
 // cal_shift_view: w0=meses com sinal
 cal_shift_view:
-    ldr     x1, =cal_view_month
+    adrp    x1, cal_view_month
+    add     x1, x1, :lo12:cal_view_month
     ldr     w2, [x1]
-    ldr     x3, =cal_view_year
+    adrp    x3, cal_view_year
+    add     x3, x3, :lo12:cal_view_year
     ldr     w4, [x3]
     add     w2, w2, w0
 1:  cmp     w2, #1
@@ -5861,30 +6439,36 @@ cal_click:                          // w0=lx w1=ly
     cmp     w19, #406
     b.ge    cal_click_done
     // +1 ano base
-    ldr     x0, =cal_base_year
+    adrp    x0, cal_base_year
+    add     x0, x0, :lo12:cal_base_year
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
     b       cal_click_done
 cal_btn_hoje:
     bl      cal_today
-    ldr     x3, =cal_view_year
+    adrp    x3, cal_view_year
+    add     x3, x3, :lo12:cal_view_year
     str     w0, [x3]
-    ldr     x3, =cal_view_month
+    adrp    x3, cal_view_month
+    add     x3, x3, :lo12:cal_view_month
     str     w1, [x3]
     b       cal_click_done
 cal_btn_d1:
     // base +1 dia (com transbordo de mes/ano via cal_today inverso:
     // avancar base diretamente)
     stp     x21, x22, [sp, #-16]!
-    ldr     x0, =cal_base_year
+    adrp    x0, cal_base_year
+    add     x0, x0, :lo12:cal_base_year
     ldr     w21, [x0]
-    ldr     x0, =cal_base_month
+    adrp    x0, cal_base_month
+    add     x0, x0, :lo12:cal_base_month
     ldr     w22, [x0]
     mov     w0, w21
     mov     w1, w22
     bl      days_in_month
-    ldr     x1, =cal_base_day
+    adrp    x1, cal_base_day
+    add     x1, x1, :lo12:cal_base_day
     ldr     w2, [x1]
     add     w2, w2, #1
     cmp     w2, w0
@@ -5895,22 +6479,27 @@ cal_btn_d1:
     b.le    2f
     mov     w22, #1
     add     w21, w21, #1
-2:  ldr     x1, =cal_base_month
+2:  adrp    x1, cal_base_month
+    add     x1, x1, :lo12:cal_base_month
     str     w22, [x1]
-    ldr     x1, =cal_base_year
+    adrp    x1, cal_base_year
+    add     x1, x1, :lo12:cal_base_year
     str     w21, [x1]
-    ldr     x1, =cal_base_day
+    adrp    x1, cal_base_day
+    add     x1, x1, :lo12:cal_base_day
 1:  str     w2, [x1]
     ldp     x21, x22, [sp], #16
     b       cal_click_done
 cal_btn_m1:
-    ldr     x0, =cal_base_month
+    adrp    x0, cal_base_month
+    add     x0, x0, :lo12:cal_base_month
     ldr     w1, [x0]
     add     w1, w1, #1
     cmp     w1, #12
     b.le    1f
     mov     w1, #1
-    ldr     x2, =cal_base_year
+    adrp    x2, cal_base_year
+    add     x2, x2, :lo12:cal_base_year
     ldr     w3, [x2]
     add     w3, w3, #1
     str     w3, [x2]
@@ -5987,10 +6576,12 @@ clock_now:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     bl      uptime_seconds
-    ldr     x1, =clock_offset
+    adrp    x1, clock_offset
+    add     x1, x1, :lo12:clock_offset
     ldr     x1, [x1]
     add     x0, x0, x1
-    ldr     x1, =86400
+    movz    x1, #20864
+    movk    x1, #1, lsl #16
     udiv    x2, x0, x1
     msub    x0, x2, x1, x0          // segundos do dia
     mov     x1, #3600
@@ -6059,7 +6650,8 @@ line_loop:
     add     w1, w20, w1             // y em w1, guardar:
     str     w1, [sp, #88]
     // espessura global (0=2): escala no SSAA dos icones
-    ldr     x0, =line_thickness
+    adrp    x0, line_thickness
+    add     x0, x0, :lo12:line_thickness
     ldr     w0, [x0]
     cmp     w0, #2
     b.ge    3f
@@ -6108,7 +6700,8 @@ line_loop:
 
 // hand_endpoint: w0=passo 0..59, w1=comprimento -> w0=x w1=y
 hand_endpoint:
-    ldr     x2, =trig60
+    adrp    x2, trig60
+    add     x2, x2, :lo12:trig60
     add     x2, x2, w0, uxtw #2
     ldrsh   w3, [x2]                // sin*256
     ldrsh   w4, [x2, #2]            // cos*256
@@ -6132,27 +6725,32 @@ clockapp_draw:
     mov     w0, #(CLK_CX+4)
     mov     w1, #(CLK_CY+6)
     mov     w2, #152
-    ldr     w3, =COL_BTN_SHADOW
+    movz    w3, #50868
+    movk    w3, #207, lsl #16
     bl      fill_circle
     mov     w0, #CLK_CX
     mov     w1, #CLK_CY
     mov     w2, #152
-    ldr     w3, =COL_TEAL
+    movz    w3, #19034
+    movk    w3, #14, lsl #16
     bl      fill_circle
     mov     w0, #CLK_CX
     mov     w1, #CLK_CY
     mov     w2, #144
-    ldr     w3, =COL_PAPER
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      fill_circle
     mov     w0, #CLK_CX
     mov     w1, #CLK_CY
     mov     w2, #138
-    ldr     w3, =COL_LIGHT
+    movz    w3, #59866
+    movk    w3, #239, lsl #16
     bl      fill_circle
     mov     w0, #CLK_CX
     mov     w1, #CLK_CY
     mov     w2, #134
-    ldr     w3, =COL_PAPER
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      fill_circle
     // marcas dos minutos/horas
     mov     w19, #0
@@ -6169,34 +6767,41 @@ clockapp_draw:
     mov     w3, #8
     sub     w0, w0, #2
     sub     w1, w1, #2
-    ldr     w4, =COL_INK
+    movz    w4, #12859
+    movk    w4, #23, lsl #16
     b       4f
 3:  mov     w2, #3
     mov     w3, #3
-    ldr     w4, =COL_GREY
+    movz    w4, #45236
+    movk    w4, #159, lsl #16
 4:  bl      fill_rect
     add     w19, w19, #1
     b       1b
 2:  // numeros 12/3/6/9
     mov     w0, #(CLK_CX-8)
     mov     w1, #(CLK_CY-124)
-    ldr     x2, =str_clk_12
-    ldr     w3, =COL_MUTED
+    adrp    x2, str_clk_12
+    add     x2, x2, :lo12:str_clk_12
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     mov     w0, #(CLK_CX+112)
     mov     w1, #(CLK_CY-8)
     mov     w2, #'3'
-    ldr     w3, =COL_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_char_t
     mov     w0, #(CLK_CX-4)
     mov     w1, #(CLK_CY+108)
     mov     w2, #'6'
-    ldr     w3, =COL_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_char_t
     mov     w0, #(CLK_CX-120)
     mov     w1, #(CLK_CY-8)
     mov     w2, #'9'
-    ldr     w3, =COL_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_char_t
     bl      clock_now               // w0 h w1 m w2 s
     mov     w19, w0
@@ -6217,7 +6822,8 @@ clockapp_draw:
     mov     w3, w1
     mov     w0, #CLK_CX
     mov     w1, #CLK_CY
-    ldr     w4, =COL_INK
+    movz    w4, #12859
+    movk    w4, #23, lsl #16
     bl      draw_line
     // minutos
     mov     w0, w20
@@ -6227,7 +6833,8 @@ clockapp_draw:
     mov     w3, w1
     mov     w0, #CLK_CX
     mov     w1, #CLK_CY
-    ldr     w4, =COL_TEAL_L
+    movz    w4, #28810
+    movk    w4, #23, lsl #16
     bl      draw_line
     // segundos com contrapeso
     add     w0, w21, #30
@@ -6240,7 +6847,8 @@ clockapp_draw:
     mov     w3, w1
     mov     w0, #CLK_CX
     mov     w1, #CLK_CY
-    ldr     w4, =COL_RED
+    movz    w4, #20285
+    movk    w4, #217, lsl #16
     bl      draw_line
     mov     w0, w21
     mov     w1, #130
@@ -6249,18 +6857,21 @@ clockapp_draw:
     mov     w3, w1
     mov     w0, #CLK_CX
     mov     w1, #CLK_CY
-    ldr     w4, =COL_RED
+    movz    w4, #20285
+    movk    w4, #217, lsl #16
     bl      draw_line
     // centro ambar
     mov     w0, #CLK_CX
     mov     w1, #CLK_CY
     mov     w2, #8
-    ldr     w3, =COL_AMBER
+    movz    w3, #35642
+    movk    w3, #232, lsl #16
     bl      fill_circle
     mov     w0, #CLK_CX
     mov     w1, #CLK_CY
     mov     w2, #3
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      fill_circle
     // digital HH:MM:SS em capsula escura, escala 2
     mov     x22, sp
@@ -6283,14 +6894,16 @@ clockapp_draw:
     mov     w2, #160
     mov     w3, #32
     mov     w4, #16
-    ldr     w5, =COL_BTN_SHADOW
+    movz    w5, #50868
+    movk    w5, #207, lsl #16
     bl      fill_rounded_rect
     mov     w0, #(CLK_CX-80)
     mov     w1, #(CLK_Y+358)
     mov     w2, #160
     mov     w3, #32
     mov     w4, #16
-    ldr     w5, =COL_PANEL
+    movz    w5, #9775
+    movk    w5, #16, lsl #16
     bl      fill_rounded_rect
     // digital centrado ao pixel na pilula (medido na fonte)
     mov     x0, x22
@@ -6301,7 +6914,8 @@ clockapp_draw:
     sub     w0, w1, w0
     mov     w1, #(CLK_Y+363)
     mov     x2, x22
-    ldr     w3, =GUI_WHITE
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     mov     w4, #2
     bl      draw_text_s
     // botoes +1h +1m
@@ -6309,7 +6923,8 @@ clockapp_draw:
     mov     w1, #(CLK_Y+398)
     mov     w2, #108
     mov     w3, #34
-    ldr     x4, =str_clk_h
+    adrp    x4, str_clk_h
+    add     x4, x4, :lo12:str_clk_h
     mov     w5, #BTN_PRIMARY
     mov     w6, #BTN_AUTO
     mov     w7, #11
@@ -6318,7 +6933,8 @@ clockapp_draw:
     mov     w1, #(CLK_Y+398)
     mov     w2, #108
     mov     w3, #34
-    ldr     x4, =str_clk_m
+    adrp    x4, str_clk_m
+    add     x4, x4, :lo12:str_clk_m
     mov     w5, #BTN_ACCENT
     mov     w6, #BTN_AUTO
     mov     w7, #11
@@ -6368,7 +6984,8 @@ clock_click_old:
     mov     x0, #60
     b       2f
 1:  mov     x0, #3600
-2:  ldr     x1, =clock_offset
+2:  adrp    x1, clock_offset
+    add     x1, x1, :lo12:clock_offset
     ldr     x2, [x1]
     add     x2, x2, x0
     str     x2, [x1]
@@ -6390,7 +7007,8 @@ clock_key:                          // w0=tecla -> w0=1 consumiu
 1:  mov     x0, #3600
     b       3f
 2:  mov     x0, #60
-3:  ldr     x1, =clock_offset
+3:  adrp    x1, clock_offset
+    add     x1, x1, :lo12:clock_offset
     ldr     x2, [x1]
     add     x2, x2, x0
     str     x2, [x1]
@@ -6467,26 +7085,33 @@ trig60:  // (sin,cos)*256 para 0..59 passos de 6 graus
 .section .text,"ax",@progbits
 // tr_pick: x0=pt-BR x1=English -> x0 conforme cfg_idioma
 tr_pick:
-    ldr     x2, =cfg_idioma
+    adrp    x2, cfg_idioma
+    add     x2, x2, :lo12:cfg_idioma
     ldr     w2, [x2]
     cbz     w2, 1f
     mov     x0, x1
 1:  ret
 // app_title_ptr/app_short_ptr: w0=app -> x0 nome no idioma
 app_title_ptr:
-    ldr     x1, =cfg_idioma
+    adrp    x1, cfg_idioma
+    add     x1, x1, :lo12:cfg_idioma
     ldr     w1, [x1]
-    ldr     x2, =app_titles
+    adrp    x2, app_titles
+    add     x2, x2, :lo12:app_titles
     cbz     w1, 1f
-    ldr     x2, =app_titles_en
+    adrp    x2, app_titles_en
+    add     x2, x2, :lo12:app_titles_en
 1:  ldr     x0, [x2, w0, uxtw #3]
     ret
 app_short_ptr:
-    ldr     x1, =cfg_idioma
+    adrp    x1, cfg_idioma
+    add     x1, x1, :lo12:cfg_idioma
     ldr     w1, [x1]
-    ldr     x2, =app_short
+    adrp    x2, app_short
+    add     x2, x2, :lo12:app_short
     cbz     w1, 1f
-    ldr     x2, =app_short_en
+    adrp    x2, app_short_en
+    add     x2, x2, :lo12:app_short_en
 1:  ldr     x0, [x2, w0, uxtw #3]
     ret
 // ---------- dados das apps ----------
@@ -6510,11 +7135,12 @@ app_geoms:      // x,y,w,h iniciais
     .word 300, 80, 440, 460         // 16 3D
     .word 150, 60, 720, 520         // 17 Ficheiros
     .word 260, 90, 560, 460         // 18 Lixeira
-    .word 130, 50, 760, 540         // 19 Configuracoes
-    .word 260, 90, 496, 424         // 20 .pia (desc manda ao abrir)
-    .word 288, 112, 496, 424        // 21 .pia
-    .word 316, 134, 496, 424        // 22 .pia
-    .word 344, 156, 496, 424        // 23 .pia
+    .word 130, 50, 760, 540         // 17 Configuracoes
+    .word 110, 40, 820, 560         // 18 Navegador
+    .word 260, 90, 496, 424         // 19 .pia (desc manda ao abrir)
+    .word 288, 112, 496, 424        // 20 .pia
+    .word 316, 134, 496, 424        // 21 .pia
+    .word 344, 156, 496, 424        // 22 .pia
 app_mins:       // largura,altura minimas por app
     .word 340, 240                  // Terminal
     .word 480, 360                  // Editor
@@ -6534,6 +7160,7 @@ app_mins:       // largura,altura minimas por app
     .word 480, 360                  // Ficheiros
     .word 420, 320                  // Lixeira
     .word 620, 440                  // Configuracoes
+    .word 560, 420                  // Navegador
     .word 256, 204                  // .pia (desc manda ao abrir)
     .word 256, 204
     .word 256, 204
@@ -6543,15 +7170,15 @@ app_colors:
     .word 0x0020508A, 0x00A93424, 0x00145A5E, 0x005A2E7A
     .word 0x001E6E7A, 0x00A32E5E, 0x0020508A, 0x001E7A4F
     .word 0x00C05A1E, 0x001E7A4F, 0x00B96A1E, 0x002E3A7A
-    .word 0x002E6E8E, 0x005A5A5A, 0x00334A52, 0x007A3E1E
-    .word 0x007A3E1E, 0x007A3E1E, 0x007A3E1E
+    .word 0x002E6E8E, 0x005A5A5A, 0x00334A52, 0x000E5A7A
+    .word 0x007A3E1E, 0x007A3E1E, 0x007A3E1E, 0x007A3E1E
 app_colors_light:
     .word 0x001B7A8C, 0x0035A468, 0x00A35C93, 0x00E88B3A
     .word 0x003A74B8, 0x00D94F3D, 0x002E8A8E, 0x008E5AA3
     .word 0x0035A4BC, 0x00D95E8E, 0x003A74B8, 0x0035A468
     .word 0x00E88B3A, 0x0035A468, 0x00E8A83A, 0x005E6EA3
-    .word 0x005E9EB8, 0x008A8A8A, 0x005F7A8A, 0x00E88B3A
-    .word 0x00E88B3A, 0x00E88B3A, 0x00E88B3A
+    .word 0x005E9EB8, 0x008A8A8A, 0x005F7A8A, 0x0035A4BC
+    .word 0x00E88B3A, 0x00E88B3A, 0x00E88B3A, 0x00E88B3A
 app_titles:
     .quad gui_str_win1, str_app_editor, str_app_cal
     .quad str_app_calc, str_app_clock, str_app_mines
@@ -6560,6 +7187,7 @@ app_titles:
     .quad str_app_video, str_app_sheet
     .quad str_app_slides, str_app_3d
     .quad str_app_files, str_app_trash, str_app_settings
+    .quad str_app_browser
     .quad str_app_pia, str_app_pia, str_app_pia, str_app_pia
 app_short:
     .quad str_short_term, str_short_editor
@@ -6569,6 +7197,7 @@ app_short:
     .quad str_short_video
     .quad str_short_sheet, str_short_slides, str_short_3d
     .quad str_short_files, str_short_trash, str_short_settings
+    .quad str_short_browser
     .quad str_short_pia, str_short_pia, str_short_pia, str_short_pia
 app_titles_en:
     .quad str_en_term, str_en_editor, str_en_cal
@@ -6578,6 +7207,7 @@ app_titles_en:
     .quad str_en_video, str_en_sheet
     .quad str_en_slides, str_app_3d
     .quad str_en_files, str_en_trash, str_en_settings
+    .quad str_en_browser
     .quad str_en_pia, str_en_pia, str_en_pia, str_en_pia
 app_short_en:
     .quad str_en_term, str_short_editor
@@ -6587,6 +7217,7 @@ app_short_en:
     .quad str_en_video
     .quad str_en_sheet, str_short_slides, str_app_3d
     .quad str_en_files_s, str_en_trash, str_en_settings
+    .quad str_en_browser
     .quad str_short_pia, str_short_pia, str_short_pia, str_short_pia
 str_en_term:    .asciz "Terminal"
 str_en_editor:  .asciz "Text Editor"
@@ -6603,6 +7234,7 @@ str_en_slides:  .asciz "Presentations"
 str_en_files:   .asciz "File Manager"
 str_en_trash:   .asciz "Trash"
 str_en_settings:.asciz "Settings"
+str_en_browser: .asciz "Browser"
 str_en_pia:     .asciz ".pia App"
 str_en_cal_s:   .asciz "Calendar"
 str_en_calc_s:  .asciz "Calc."
@@ -6627,6 +7259,7 @@ str_app_3d:     .asciz "3D"
 str_app_files:  .asciz "Gerenciador de arquivos"
 str_app_trash:  .asciz "Lixeira"
 str_app_settings: .asciz "Configura\347\365es"
+str_app_browser: .asciz "Navegador"
 str_app_pia:    .asciz "Aplicativo .pia"
 str_short_term:   .asciz "Terminal"
 str_short_about:  .asciz "Sobre"
@@ -6648,6 +7281,7 @@ str_short_3d:     .asciz "3D"
 str_short_files:  .asciz "Arquivos"
 str_short_trash:  .asciz "Lixeira"
 str_short_settings: .asciz "Configura\347\365es"
+str_short_browser: .asciz "Navegador"
 str_short_pia:  .asciz "App .pia"
 str_glyph_eq: .asciz "="
 str_glyph_fx: .asciz "fx"
@@ -6665,7 +7299,7 @@ str_page_next: .asciz ">"
 
 term_lines:
     .quad tl1, tl2, tl3, tl4, tl5, 0
-tl1: .asciz "PiOS-ASM v0.12 - GUI em assembly"
+tl1: .asciz "PiOS-ASM v0.13 - GUI em assembly"
 tl2: .asciz "Dock: dir./f fixa apps. l: gaveta de apps."
 tl3: .asciz "m mover - r tamanho - z min - x max"
 tl4: .asciz "Ctrl-T alt+tab - espaco: clique - Esc foco"
@@ -6743,6 +7377,7 @@ dock_sep2_x:    .word 0
 dock_trash_cx:  .word 0
 dock_fav_count: .word 0
 dock_cfg_loaded: .word 0
+dock_cfg_v13:    .word 0
 dock_ids:       .space 32
 dock_favorites: .space 32
 dock_cfg_buf:   .space 256
@@ -6818,14 +7453,16 @@ wm_animate:
     mov     w22, #0                 // passo 0..5
 1:  cmp     w22, #6
     b.ge    9f
-    ldr     x0, =wm_ease
+    adrp    x0, wm_ease
+    add     x0, x0, :lo12:wm_ease
     ldrb    w23, [x0, x22]          // deslocamento ease-out
     cmp     w20, #0
     b.lt    2f
     mov     w0, #28
     sub     w23, w0, w23            // minimizar: inverso
 2:  add     w0, w21, w23
-    ldr     x1, =win_cur
+    adrp    x1, win_cur
+    add     x1, x1, :lo12:win_cur
     add     x1, x1, w19, uxtw #4
     str     w0, [x1, #4]
     bl      gui_draw_desktop
@@ -6839,16 +7476,19 @@ wm_animate:
     mov     w4, #14
     cmp     w20, #0
     b.lt    4f
-    ldr     w5, =0x00041C26
+    movz    w5, #7206
+    movk    w5, #4, lsl #16
     b       5f
-4:  ldr     w5, =0x00FFFFFF
+4:  movz    w5, #65535
+    movk    w5, #255, lsl #16
 5:  mov     w6, w24
     bl      blend_rounded_rect
 3:  mov     w0, #18
     bl      wm_delay_ms
     add     w22, w22, #1
     b       1b
-9:  ldr     x1, =win_cur
+9:  adrp    x1, win_cur
+    add     x1, x1, :lo12:win_cur
     add     x1, x1, w19, uxtw #4
     str     w21, [x1, #4]
     ldr     x30, [sp, #64]
@@ -6861,21 +7501,24 @@ wm_animate:
 launchpad_open_animate:
     stp     x19, x30, [sp, #-16]!
     bl      pia_wm_refresh          // instaladas + icones atuais
-    ldr     x0, =launchpad_open
+    adrp    x0, launchpad_open
+    add     x0, x0, :lo12:launchpad_open
     mov     w1, #1
     str     w1, [x0]
     mov     w19, #0
 1:  cmp     w19, #3
     b.ge    9f
     bl      gui_draw_desktop
-    ldr     x0, =wm_fade
+    adrp    x0, wm_fade
+    add     x0, x0, :lo12:wm_fade
     ldrb    w5, [x0, x19]
     cbz     w5, 2f
     mov     w0, #0
     mov     w1, #0
     SCR_W     w2
     SCR_H     w3
-    ldr     w4, =0x00041C26
+    movz    w4, #7206
+    movk    w4, #4, lsl #16
     bl      blend_rect
 2:  mov     w0, #22
     bl      wm_delay_ms
@@ -6888,21 +7531,28 @@ launchpad_open_animate:
 // drag_start: w0=id w1=modo(1 mover,2 alt,3 larg,4 ambos)
 //             w2/w3 = deslocamento (mover) ou px/py (resize)
 drag_start:
-    ldr     x4, =drag_id
+    adrp    x4, drag_id
+    add     x4, x4, :lo12:drag_id
     str     w0, [x4]
-    ldr     x4, =drag_mode
+    adrp    x4, drag_mode
+    add     x4, x4, :lo12:drag_mode
     str     w1, [x4]
-    ldr     x4, =drag_dx
+    adrp    x4, drag_dx
+    add     x4, x4, :lo12:drag_dx
     str     w2, [x4]
-    ldr     x4, =drag_dy
+    adrp    x4, drag_dy
+    add     x4, x4, :lo12:drag_dy
     str     w3, [x4]
     stp     x29, x30, [sp, #-16]!
     bl      app_geom
-    ldr     x4, =drag_start_w
+    adrp    x4, drag_start_w
+    add     x4, x4, :lo12:drag_start_w
     str     w2, [x4]
-    ldr     x4, =drag_start_h
+    adrp    x4, drag_start_h
+    add     x4, x4, :lo12:drag_start_h
     str     w3, [x4]
-    ldr     x4, =drag_active
+    adrp    x4, drag_active
+    add     x4, x4, :lo12:drag_active
     mov     w0, #1
     str     w0, [x4]
     ldp     x29, x30, [sp], #16
@@ -6914,22 +7564,29 @@ wm_mouse_move:
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
-    ldr     x0, =drag_active
+    adrp    x0, drag_active
+    add     x0, x0, :lo12:drag_active
     ldr     w0, [x0]
     cbz     w0, 9f
-    ldr     x0, =mouse_is_down
+    adrp    x0, mouse_is_down
+    add     x0, x0, :lo12:mouse_is_down
     ldr     w0, [x0]
     cbnz    w0, 1f
-    ldr     x0, =drag_active
+    adrp    x0, drag_active
+    add     x0, x0, :lo12:drag_active
     str     wzr, [x0]
     b       9f
-1:  ldr     x0, =drag_id
+1:  adrp    x0, drag_id
+    add     x0, x0, :lo12:drag_id
     ldr     w19, [x0]
-    ldr     x0, =drag_mode
+    adrp    x0, drag_mode
+    add     x0, x0, :lo12:drag_mode
     ldr     w20, [x0]
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w21, [x0]
-    ldr     x0, =mouse_y
+    adrp    x0, mouse_y
+    add     x0, x0, :lo12:mouse_y
     ldr     w22, [x0]
     mov     w0, w19
     bl      app_geom
@@ -6938,10 +7595,12 @@ wm_mouse_move:
     str     w2, [sp, #56]           // w
     cmp     w20, #1
     b.ne    2f
-    ldr     x0, =drag_dx
+    adrp    x0, drag_dx
+    add     x0, x0, :lo12:drag_dx
     ldr     w0, [x0]
     sub     w23, w21, w0
-    ldr     x0, =drag_dy
+    adrp    x0, drag_dy
+    add     x0, x0, :lo12:drag_dy
     ldr     w0, [x0]
     sub     w24, w22, w0
     ldr     w3, [sp, #56]
@@ -6957,19 +7616,23 @@ wm_mouse_move:
     bl      app_set_geom
     b       8f
 2:  // redimensionar a partir do tamanho inicial
-    ldr     x0, =drag_start_w
+    adrp    x0, drag_start_w
+    add     x0, x0, :lo12:drag_start_w
     ldr     w3, [x0]
-    ldr     x0, =drag_start_h
+    adrp    x0, drag_start_h
+    add     x0, x0, :lo12:drag_start_h
     ldr     w4, [x0]
     cmp     w20, #2
     b.eq    3f
-    ldr     x0, =drag_dx
+    adrp    x0, drag_dx
+    add     x0, x0, :lo12:drag_dx
     ldr     w0, [x0]
     sub     w0, w21, w0
     add     w3, w3, w0
 3:  cmp     w20, #3
     b.eq    4f
-    ldr     x0, =drag_dy
+    adrp    x0, drag_dy
+    add     x0, x0, :lo12:drag_dy
     ldr     w0, [x0]
     sub     w0, w22, w0
     add     w4, w4, w0
@@ -6995,7 +7658,8 @@ wm_mode_key:
     stp     x25, x26, [sp, #48]
     str     x30, [sp, #64]
     mov     w19, w0
-    ldr     x0, =gui_focus
+    adrp    x0, gui_focus
+    add     x0, x0, :lo12:gui_focus
     ldr     w20, [x0]
     cmp     w20, #0
     b.lt    9f
@@ -7037,7 +7701,8 @@ wm_mode_key:
     mov     w25, w1                 // y
     mov     w26, w2                 // w
     str     w3, [sp, #72]           // h
-    ldr     x0, =wm_mode
+    adrp    x0, wm_mode
+    add     x0, x0, :lo12:wm_mode
     ldr     w0, [x0]
     cmp     w0, #1
     b.ne    7f
@@ -7069,7 +7734,8 @@ draw_wm_banner:
     mov     w2, #360
     mov     w3, #30
     mov     w4, #15
-    ldr     w5, =GUI_WIN_SHADOW
+    movz    w5, #8235
+    movk    w5, #4, lsl #16
     mov     w6, #110
     bl      blend_rounded_rect
     mov     w0, #332
@@ -7077,27 +7743,35 @@ draw_wm_banner:
     mov     w2, #360
     mov     w3, #30
     mov     w4, #15
-    ldr     w5, =0x002E8A9E
-    ldr     w6, =0x000A2E3A
+    movz    w5, #35486
+    movk    w5, #46, lsl #16
+    movz    w6, #11834
+    movk    w6, #10, lsl #16
     bl      gradient_rounded_rect
     mov     w0, #333
     mov     w1, #TOPBAR_H+13
     mov     w2, #358
     mov     w3, #28
     mov     w4, #14
-    ldr     w5, =0x00113644
-    ldr     w6, =0x000A2E3A
+    movz    w5, #13892
+    movk    w5, #17, lsl #16
+    movz    w6, #11834
+    movk    w6, #10, lsl #16
     bl      gradient_rounded_rect
-    ldr     x0, =wm_mode
+    adrp    x0, wm_mode
+    add     x0, x0, :lo12:wm_mode
     ldr     w0, [x0]
     cmp     w0, #1
     b.ne    1f
-    ldr     x2, =str_wm_move
+    adrp    x2, str_wm_move
+    add     x2, x2, :lo12:str_wm_move
     b       2f
-1:  ldr     x2, =str_wm_resize
+1:  adrp    x2, str_wm_resize
+    add     x2, x2, :lo12:str_wm_resize
 2:  mov     w0, #356
     mov     w1, #TOPBAR_H+19
-    ldr     w3, =GUI_WHITE
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      draw_text_t
     ldp     x19, x30, [sp], #16
     ret
@@ -7105,39 +7779,48 @@ draw_wm_banner:
 // ---------- alt+tab ----------
 // alttab_open: w0=1 se USB (confirmar ao largar Alt)
 alttab_open:
-    ldr     x1, =alttab_usb
+    adrp    x1, alttab_usb
+    add     x1, x1, :lo12:alttab_usb
     str     w0, [x1]
-    ldr     x1, =alttab_ids
+    adrp    x1, alttab_ids
+    add     x1, x1, :lo12:alttab_ids
     mov     w2, #0                  // n
     mov     w3, #WIN_COUNT
 1:  cbz     w3, 2f
     sub     w3, w3, #1
-    ldr     x4, =app_order
+    adrp    x4, app_order
+    add     x4, x4, :lo12:app_order
     ldrb    w5, [x4, x3]
-    ldr     x4, =app_open
+    adrp    x4, app_open
+    add     x4, x4, :lo12:app_open
     ldrb    w6, [x4, x5]
     cbz     w6, 1b
     strb    w5, [x1, x2]
     add     w2, w2, #1
     b       1b
-2:  ldr     x1, =alttab_n
+2:  adrp    x1, alttab_n
+    add     x1, x1, :lo12:alttab_n
     str     w2, [x1]
     cbz     w2, 9f
     mov     w0, #0
     cmp     w2, #1
     b.le    3f
     mov     w0, #1                  // comecar na anterior
-3:  ldr     x1, =alttab_sel
+3:  adrp    x1, alttab_sel
+    add     x1, x1, :lo12:alttab_sel
     str     w0, [x1]
-    ldr     x1, =alttab_active
+    adrp    x1, alttab_active
+    add     x1, x1, :lo12:alttab_active
     mov     w0, #1
     str     w0, [x1]
 9:  ret
 alttab_step:                        // w0=+1/-1
-    ldr     x1, =alttab_n
+    adrp    x1, alttab_n
+    add     x1, x1, :lo12:alttab_n
     ldr     w1, [x1]
     cbz     w1, 9f
-    ldr     x2, =alttab_sel
+    adrp    x2, alttab_sel
+    add     x2, x2, :lo12:alttab_sel
     ldr     w3, [x2]
     add     w3, w3, w0
     cmp     w3, #0
@@ -7150,14 +7833,18 @@ alttab_step:                        // w0=+1/-1
 9:  ret
 alttab_confirm:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =alttab_active
+    adrp    x0, alttab_active
+    add     x0, x0, :lo12:alttab_active
     str     wzr, [x0]
-    ldr     x0, =alttab_n
+    adrp    x0, alttab_n
+    add     x0, x0, :lo12:alttab_n
     ldr     w0, [x0]
     cbz     w0, 9f
-    ldr     x0, =alttab_sel
+    adrp    x0, alttab_sel
+    add     x0, x0, :lo12:alttab_sel
     ldr     w0, [x0]
-    ldr     x1, =alttab_ids
+    adrp    x1, alttab_ids
+    add     x1, x1, :lo12:alttab_ids
     ldrb    w19, [x1, x0]
     mov     w0, w19
     bl      app_raise
@@ -7168,7 +7855,8 @@ alttab_confirm:
 // chamados por usb.S (Alt+Tab HID)
 gui_alttab_usb_tab:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =alttab_active
+    adrp    x0, alttab_active
+    add     x0, x0, :lo12:alttab_active
     ldr     w0, [x0]
     cbnz    w0, 1f
     mov     w0, #1
@@ -7181,10 +7869,12 @@ gui_alttab_usb_tab:
     ret
 gui_alttab_usb_release:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =alttab_active
+    adrp    x0, alttab_active
+    add     x0, x0, :lo12:alttab_active
     ldr     w0, [x0]
     cbz     w0, 9f
-    ldr     x0, =alttab_usb
+    adrp    x0, alttab_usb
+    add     x0, x0, :lo12:alttab_usb
     ldr     w0, [x0]
     cbz     w0, 9f
     bl      alttab_confirm
@@ -7193,7 +7883,8 @@ gui_alttab_usb_release:
     ret
 // alttab_panel_geom: -> w0=px w1=py w2=cols w3=rows
 alttab_panel_geom:
-    ldr     x0, =alttab_n
+    adrp    x0, alttab_n
+    add     x0, x0, :lo12:alttab_n
     ldr     w0, [x0]
     cmp     w0, #7
     b.le    1f
@@ -7242,7 +7933,8 @@ draw_alttab:
     mov     w2, w23
     mov     w3, w24
     mov     w4, #20
-    ldr     w5, =GUI_WIN_SHADOW
+    movz    w5, #8235
+    movk    w5, #4, lsl #16
     mov     w6, #120
     bl      blend_squircle_rect
     mov     w0, w19
@@ -7250,18 +7942,23 @@ draw_alttab:
     mov     w2, w23
     mov     w3, w24
     mov     w4, #20
-    ldr     w5, =0x002E8A9E
-    ldr     w6, =0x000E4A5A
+    movz    w5, #35486
+    movk    w5, #46, lsl #16
+    movz    w6, #19034
+    movk    w6, #14, lsl #16
     bl      gradient_squircle_rect
     add     w0, w19, #1
     add     w1, w20, #1
     sub     w2, w23, #2
     sub     w3, w24, #2
     mov     w4, #19
-    ldr     w5, =0x00113644
-    ldr     w6, =0x00072631
+    movz    w5, #13892
+    movk    w5, #17, lsl #16
+    movz    w6, #9777
+    movk    w6, #7, lsl #16
     bl      gradient_squircle_rect
-    ldr     x0, =alttab_n
+    adrp    x0, alttab_n
+    add     x0, x0, :lo12:alttab_n
     ldr     w25, [x0]
     mov     w26, #0                 // i
 1:  cmp     w26, w25
@@ -7284,7 +7981,8 @@ draw_alttab:
     add     w0, w0, w20
     add     w0, w0, #16             // ty
     str     w0, [sp, #76]
-    ldr     x0, =alttab_sel
+    adrp    x0, alttab_sel
+    add     x0, x0, :lo12:alttab_sel
     ldr     w0, [x0]
     cmp     w0, w26
     b.ne    2f
@@ -7295,10 +7993,13 @@ draw_alttab:
     mov     w2, #96
     mov     w3, #96
     mov     w4, #21
-    ldr     w5, =COL_AMBER_L
-    ldr     w6, =COL_AMBER
+    movz    w5, #50780
+    movk    w5, #255, lsl #16
+    movz    w6, #35642
+    movk    w6, #232, lsl #16
     bl      gradient_squircle_rect
-2:  ldr     x0, =alttab_ids
+2:  adrp    x0, alttab_ids
+    add     x0, x0, :lo12:alttab_ids
     ldrb    w0, [x0, x26]           // id
     str     w0, [sp, #80]
     // icone SSAA 88 squircle raio 19 (22,4%), glifo 70
@@ -7332,13 +8033,15 @@ draw_alttab:
     ldr     w1, [sp, #76]
     add     w1, w1, #92
     ldr     x2, [sp, #56]
-    ldr     w3, =GUI_WHITE
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     mov     w4, #0
     bl      draw_text_p
     add     w26, w26, #1
     b       1b
 9:  // ajuda centrada na faixa inferior propria
-    ldr     x0, =str_alttab_hint
+    adrp    x0, str_alttab_hint
+    add     x0, x0, :lo12:str_alttab_hint
     bl      text_width
     mov     w2, w0
     lsr     w1, w23, #1
@@ -7347,8 +8050,10 @@ draw_alttab:
     sub     w0, w0, w2
     add     w1, w20, w24
     sub     w1, w1, #34
-    ldr     x2, =str_alttab_hint
-    ldr     w3, =GUI_MUTED
+    adrp    x2, str_alttab_hint
+    add     x2, x2, :lo12:str_alttab_hint
+    movz    w3, #47294
+    movk    w3, #159, lsl #16
     bl      draw_text_t
     ldr     x30, [sp, #64]
     ldp     x25, x26, [sp, #48]
@@ -7366,11 +8071,14 @@ alttab_click:
     mov     w19, w0
     mov     w20, w1
     mov     w21, w2
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w22, [x0]
-    ldr     x0, =mouse_y
+    adrp    x0, mouse_y
+    add     x0, x0, :lo12:mouse_y
     ldr     w23, [x0]
-    ldr     x0, =alttab_n
+    adrp    x0, alttab_n
+    add     x0, x0, :lo12:alttab_n
     ldr     w24, [x0]
     mov     w0, #0                  // i (guardar em pilha)
     str     w0, [sp, #56]
@@ -7408,7 +8116,8 @@ alttab_click:
     cmp     w3, #104
     b.ge    2f
     ldr     w0, [sp, #56]
-    ldr     x1, =alttab_sel
+    adrp    x1, alttab_sel
+    add     x1, x1, :lo12:alttab_sel
     str     w0, [x1]
     bl      alttab_confirm
     bl      gui_redraw_all
@@ -7435,7 +8144,8 @@ wm_periodic_tick:
     bl      media_tick
     mov     w19, w0
     mrs     x0, cntpct_el0
-    ldr     x1, =wm_last_tick
+    adrp    x1, wm_last_tick
+    add     x1, x1, :lo12:wm_last_tick
     ldr     x2, [x1]
     mrs     x3, cntfrq_el0
     mov     x4, #20
@@ -7446,22 +8156,29 @@ wm_periodic_tick:
     str     x0, [x1]
     bl      mail_tick               // mail: ~50 ms (nao a cada iteracao)
     orr     w19, w19, w0
+    bl      browser_tick            // timers JS/cursor (v0.13)
+    orr     w19, w19, w0
+    bl      term_tick               // jobs pish/cursor (v0.13)
+    orr     w19, w19, w0
     bl      pia_wm_periodic         // tick/resize/toast do .pia
     str     w0, [sp, #28]           // 0 nada 1 conteudo 2 total
     mov     w20, #1                 // janela do tick 50ms
     b       7f
 8:  mov     w20, #0
     str     wzr, [sp, #28]
-7:  ldr     x0, =drag_active
+7:  adrp    x0, drag_active
+    add     x0, x0, :lo12:drag_active
     ldr     w0, [x0]
     cbnz    w0, 9f
     ldr     w0, [sp, #28]
     cmp     w0, #2
     b.eq    6f                      // toast/fechou: redesenho total
-    ldr     x0, =launchpad_open
+    adrp    x0, launchpad_open
+    add     x0, x0, :lo12:launchpad_open
     ldr     w0, [x0]
     cbnz    w0, 9f
-    ldr     x0, =alttab_active
+    adrp    x0, alttab_active
+    add     x0, x0, :lo12:alttab_active
     ldr     w0, [x0]
     cbnz    w0, 9f
     bl      app_topmost
@@ -7481,11 +8198,13 @@ wm_periodic_tick:
     // transicao de toggle nas Configuracoes: redesenhar
     cmp     w0, #APP_SETTINGS
     b.ne    3f
-    ldr     x0, =switch_anim_active
+    adrp    x0, switch_anim_active
+    add     x0, x0, :lo12:switch_anim_active
     ldr     w0, [x0]
     cbz     w0, 9f
     cbz     w20, 9f
-    ldr     x0, =switch_anim_active
+    adrp    x0, switch_anim_active
+    add     x0, x0, :lo12:switch_anim_active
     str     wzr, [x0]
     b       2f
 3:  // media/mail (apps 8..16): so se tick pediu e 50ms.
@@ -7535,15 +8254,19 @@ wm_last_tick:   .quad 0
 monitor_sample:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =gui_total_iters
+    adrp    x0, gui_total_iters
+    add     x0, x0, :lo12:gui_total_iters
     ldr     x19, [x0]
-    ldr     x0, =gui_idle_iters
+    adrp    x0, gui_idle_iters
+    add     x0, x0, :lo12:gui_idle_iters
     ldr     x20, [x0]
-    ldr     x0, =mon_last_total
+    adrp    x0, mon_last_total
+    add     x0, x0, :lo12:mon_last_total
     ldr     x1, [x0]
     str     x19, [x0]
     sub     x19, x19, x1            // total no segundo
-    ldr     x0, =mon_last_idle
+    adrp    x0, mon_last_idle
+    add     x0, x0, :lo12:mon_last_idle
     ldr     x1, [x0]
     str     x20, [x0]
     sub     x20, x20, x1            // idle no segundo
@@ -7555,10 +8278,12 @@ monitor_sample:
     cmp     x1, #100
     b.le    2f
     mov     x1, #100
-2:  ldr     x0, =mon_cpu_pct
+2:  adrp    x0, mon_cpu_pct
+    add     x0, x0, :lo12:mon_cpu_pct
     str     w1, [x0]
     // historico: deslocar e acrescentar
-    ldr     x0, =mon_hist
+    adrp    x0, mon_hist
+    add     x0, x0, :lo12:mon_hist
     mov     w2, #0
 3:  cmp     w2, #59
     b.ge    4f
@@ -7573,7 +8298,8 @@ monitor_sample:
     bl      app_is_open
     cbz     w0, 9f
     bl      soc_temp_milli
-    ldr     x1, =mon_temp_milli
+    adrp    x1, mon_temp_milli
+    add     x1, x1, :lo12:mon_temp_milli
     str     w0, [x1]
 9:  ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
@@ -7582,11 +8308,13 @@ monitor_sample:
 // soc_temp_milli: -> w0=mili-C ou -1
 soc_temp_milli:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =mon_mbox_msg
+    adrp    x0, mon_mbox_msg
+    add     x0, x0, :lo12:mon_mbox_msg
     mov     w1, #36
     str     w1, [x0]
     str     wzr, [x0, #4]
-    ldr     w1, =0x00030006
+    movz    w1, #6
+    movk    w1, #3, lsl #16
     str     w1, [x0, #8]
     mov     w1, #8
     str     w1, [x0, #12]
@@ -7597,11 +8325,13 @@ soc_temp_milli:
     str     wzr, [x0, #32]
     bl      net_mbox_call
     cbnz    w0, 1f
-    ldr     x0, =mon_mbox_msg
+    adrp    x0, mon_mbox_msg
+    add     x0, x0, :lo12:mon_mbox_msg
     ldr     w0, [x0, #24]
     cmp     w0, #0
     b.le    1f
-    ldr     w1, =150000
+    movz    w1, #18928
+    movk    w1, #2, lsl #16
     cmp     w0, w1
     b.gt    1f
     b       9f
@@ -7626,7 +8356,8 @@ mon_draw_bar:                       // w0=x w1=y w2=w w3=pct w4=cor
     mov     w2, w21
     mov     w3, #18
     mov     w4, #9
-    ldr     w5, =0x00E3DCC8
+    movz    w5, #56520
+    movk    w5, #227, lsl #16
     bl      fill_rounded_rect
     cmp     w22, #100
     b.le    1f
@@ -7662,37 +8393,47 @@ monitor_draw:
     stp     x23, x24, [sp, #32]
     stp     x25, x26, [sp, #48]
     str     x30, [sp, #64]
-    ldr     x0, =win_content_x
+    adrp    x0, win_content_x
+    add     x0, x0, :lo12:win_content_x
     ldr     w19, [x0]               // cx
-    ldr     x0, =win_content_y
+    adrp    x0, win_content_y
+    add     x0, x0, :lo12:win_content_y
     ldr     w20, [x0]               // cy
-    ldr     x0, =win_content_w
+    adrp    x0, win_content_w
+    add     x0, x0, :lo12:win_content_w
     ldr     w21, [x0]               // cw
     add     w22, w19, #8            // x texto
     sub     w23, w21, #16           // largura util
     // --- CPU ---
     mov     w0, w22
     mov     w1, w20
-    ldr     x2, =str_mon_cpu
-    ldr     w3, =COL_INK
+    adrp    x2, str_mon_cpu
+    add     x2, x2, :lo12:str_mon_cpu
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
-    ldr     x0, =mon_cpu_pct
+    adrp    x0, mon_cpu_pct
+    add     x0, x0, :lo12:mon_cpu_pct
     ldr     w24, [x0]
     add     w0, w22, #40
     mov     w1, w20
     mov     w2, w24
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_dec_t
     add     w0, w0, w22
     add     w0, w0, #40
     mov     w1, w20
     mov     w2, #'%'
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_char_t
     add     w0, w22, #120
     mov     w1, w20
-    ldr     x2, =str_mon_cpu_note
-    ldr     w3, =COL_MUTED
+    adrp    x2, str_mon_cpu_note
+    add     x2, x2, :lo12:str_mon_cpu_note
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     add     w1, w20, #20
     mov     w0, w22
@@ -7700,9 +8441,11 @@ monitor_draw:
     mov     w3, w24
     cmp     w24, #70
     b.ge    1f
-    ldr     w4, =COL_GREEN
+    movz    w4, #31311
+    movk    w4, #30, lsl #16
     b       2f
-1:  ldr     w4, =COL_RED
+1:  movz    w4, #20285
+    movk    w4, #217, lsl #16
 2:  bl      mon_draw_bar
     // --- grafico historico CPU 60s ---
     add     w24, w20, #48           // gy
@@ -7711,7 +8454,8 @@ monitor_draw:
     mov     w2, w23
     mov     w3, #104
     mov     w4, #10
-    ldr     w5, =COL_PANEL
+    movz    w5, #9775
+    movk    w5, #16, lsl #16
     bl      fill_rounded_rect
     // linhas de grelha 25/50/75%
     mov     w25, #1
@@ -7723,7 +8467,8 @@ monitor_draw:
     add     w0, w22, #6
     sub     w2, w23, #12
     mov     w3, #1
-    ldr     w4, =COL_TEAL_L
+    movz    w4, #28810
+    movk    w4, #23, lsl #16
     bl      fill_rect
     add     w25, w25, #1
     b       1b
@@ -7736,7 +8481,8 @@ monitor_draw:
 1:  mov     w26, #0                 // i
 1:  cmp     w26, #60
     b.ge    2f
-    ldr     x0, =mon_hist
+    adrp    x0, mon_hist
+    add     x0, x0, :lo12:mon_hist
     ldrb    w0, [x0, x26]           // pct
     mov     w1, #96
     mul     w0, w0, w1
@@ -7755,24 +8501,30 @@ monitor_draw:
     mov     w1, w2
     sub     w2, w25, #1
     ldr     w3, [sp, #72]
-    ldr     w4, =COL_AMBER
+    movz    w4, #35642
+    movk    w4, #232, lsl #16
     bl      fill_rect
     add     w26, w26, #1
     b       1b
 2:  add     w0, w22, #8
     add     w1, w24, #86
-    ldr     x2, =str_mon_hist
-    ldr     w3, =COL_PANEL_TX
+    adrp    x2, str_mon_hist
+    add     x2, x2, :lo12:str_mon_hist
+    movz    w3, #58312
+    movk    w3, #191, lsl #16
     bl      draw_text_t
     // --- linhas de texto ---
     add     w24, w20, #168          // y linhas
     // Memoria
     mov     w0, w22
     mov     w1, w24
-    ldr     x2, =str_mon_mem
-    ldr     w3, =COL_INK
+    adrp    x2, str_mon_mem
+    add     x2, x2, :lo12:str_mon_mem
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
-    ldr     x0, =__bss_end
+    adrp    x0, __bss_end
+    add     x0, x0, :lo12:__bss_end
     mov     x1, #0x80000
     sub     x0, x0, x1
     lsr     x0, x0, #10             // kernel KB
@@ -7781,13 +8533,16 @@ monitor_draw:
     add     w0, w22, #88
     mov     w1, w24
     mov     w2, w25
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_dec_t
     add     w0, w0, w22
     add     w0, w0, #88
     mov     w1, w24
-    ldr     x2, =str_mon_mem2
-    ldr     w3, =COL_MUTED
+    adrp    x2, str_mon_mem2
+    add     x2, x2, :lo12:str_mon_mem2
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     add     w24, w24, #22
     mov     w0, w22
@@ -7798,14 +8553,17 @@ monitor_draw:
     mov     w0, w22
     mov     w1, w24
     mov     w2, w23
-    ldr     w4, =COL_TEAL_L
+    movz    w4, #28810
+    movk    w4, #23, lsl #16
     bl      mon_draw_bar
     add     w24, w24, #30
     // Uptime
     mov     w0, w22
     mov     w1, w24
-    ldr     x2, =str_mon_up
-    ldr     w3, =COL_INK
+    adrp    x2, str_mon_up
+    add     x2, x2, :lo12:str_mon_up
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     bl      uptime_seconds
     mov     x25, x0
@@ -7815,14 +8573,16 @@ monitor_draw:
     add     w0, w22, #88
     mov     w1, w24
     mov     x2, x26
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_dec_t
     add     w0, w0, w22
     add     w0, w0, #88
     str     w0, [sp, #72]
     mov     w1, w24
     mov     w2, #'h'
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_char_t
     ldr     w0, [sp, #72]
     add     w0, w0, #16
@@ -7833,36 +8593,43 @@ monitor_draw:
     ldr     w0, [sp, #72]
     mov     w1, w24
     mov     x2, x26
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_dec_t
     ldr     w1, [sp, #72]
     add     w0, w0, w1
     str     w0, [sp, #72]
     mov     w1, w24
     mov     w2, #'m'
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_char_t
     ldr     w0, [sp, #72]
     add     w0, w0, #16
     str     w0, [sp, #72]
     mov     w1, w24
     mov     x2, x25
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_dec_t
     ldr     w1, [sp, #72]
     add     w0, w0, w1
     mov     w1, w24
     mov     w2, #'s'
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_char_t
     add     w24, w24, #26
     // Temperatura
     mov     w0, w22
     mov     w1, w24
-    ldr     x2, =str_mon_temp
-    ldr     w3, =COL_INK
+    adrp    x2, str_mon_temp
+    add     x2, x2, :lo12:str_mon_temp
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
-    ldr     x0, =mon_temp_milli
+    adrp    x0, mon_temp_milli
+    add     x0, x0, :lo12:mon_temp_milli
     ldr     w25, [x0]
     cmp     w25, #0
     b.lt    1f
@@ -7872,14 +8639,16 @@ monitor_draw:
     add     w0, w22, #88
     mov     w1, w24
     mov     w2, w26
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_dec_t
     add     w0, w0, w22
     add     w0, w0, #88
     str     w0, [sp, #72]
     mov     w1, w24
     mov     w2, #'.'
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_char_t
     ldr     w0, [sp, #72]
     add     w0, w0, #8
@@ -7887,38 +8656,49 @@ monitor_draw:
     udiv    w2, w25, w1
     add     w2, w2, #'0'
     mov     w1, w24
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_char_t
     ldr     w0, [sp, #72]
     add     w0, w0, #16
     mov     w1, w24
-    ldr     x2, =str_mon_celsius
-    ldr     w3, =COL_INK
+    adrp    x2, str_mon_celsius
+    add     x2, x2, :lo12:str_mon_celsius
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     b       2f
 1:  add     w0, w22, #88
     mov     w1, w24
-    ldr     x2, =str_mon_nd
-    ldr     w3, =COL_MUTED
+    adrp    x2, str_mon_nd
+    add     x2, x2, :lo12:str_mon_nd
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
 2:  add     w24, w24, #26
     // SD / USB / Rede
     mov     w0, w22
     mov     w1, w24
-    ldr     x2, =str_mon_sd
-    ldr     w3, =COL_INK
+    adrp    x2, str_mon_sd
+    add     x2, x2, :lo12:str_mon_sd
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
-    ldr     x0, =sd_ready
+    adrp    x0, sd_ready
+    add     x0, x0, :lo12:sd_ready
     ldr     w0, [x0]
     add     w1, w22, #88
     mov     w2, w24
     bl      mon_state_dot
     add     w0, w22, #200
     mov     w1, w24
-    ldr     x2, =str_mon_usb
-    ldr     w3, =COL_INK
+    adrp    x2, str_mon_usb
+    add     x2, x2, :lo12:str_mon_usb
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
-    ldr     x0, =usb_ready
+    adrp    x0, usb_ready
+    add     x0, x0, :lo12:usb_ready
     ldr     w0, [x0]
     add     w1, w22, #248
     mov     w2, w24
@@ -7926,10 +8706,13 @@ monitor_draw:
     add     w24, w24, #26
     mov     w0, w22
     mov     w1, w24
-    ldr     x2, =str_mon_net
-    ldr     w3, =COL_INK
+    adrp    x2, str_mon_net
+    add     x2, x2, :lo12:str_mon_net
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
-    ldr     x0, =net_ready
+    adrp    x0, net_ready
+    add     x0, x0, :lo12:net_ready
     ldr     w25, [x0]
     mov     w0, w25
     add     w1, w22, #88
@@ -7941,11 +8724,13 @@ monitor_draw:
     mov     w25, #0
 1:  cmp     w25, #4
     b.ge    9f
-    ldr     x0, =net_ip
+    adrp    x0, net_ip
+    add     x0, x0, :lo12:net_ip
     ldrb    w2, [x0, x25]
     mov     w0, w26
     mov     w1, w24
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_dec_t
     add     w26, w26, w0
     cmp     w25, #3
@@ -7953,7 +8738,8 @@ monitor_draw:
     mov     w0, w26
     mov     w1, w24
     mov     w2, #'.'
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_char_t
     add     w26, w26, #8
 2:  add     w25, w25, #1
@@ -7979,18 +8765,24 @@ mon_state_dot:
     add     w1, w21, #8
     mov     w2, #6
     cbz     w19, 1f
-    ldr     w3, =COL_GREEN
+    movz    w3, #31311
+    movk    w3, #30, lsl #16
     b       2f
-1:  ldr     w3, =COL_GREY
+1:  movz    w3, #45236
+    movk    w3, #159, lsl #16
 2:  bl      fill_circle
     add     w0, w20, #18
     mov     w1, w21
     cbz     w19, 1f
-    ldr     x2, =str_mon_ok
-    ldr     w3, =COL_INK
+    adrp    x2, str_mon_ok
+    add     x2, x2, :lo12:str_mon_ok
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     b       2f
-1:  ldr     x2, =str_mon_off
-    ldr     w3, =COL_MUTED
+1:  adrp    x2, str_mon_off
+    add     x2, x2, :lo12:str_mon_off
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
 2:  bl      draw_text_t
     ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -8033,8 +8825,10 @@ menu_open_app:
     mov     w19, w0
     mov     w20, w1
     mov     w21, w2
-    ldr     x22, =menu_dyn_items
-    ldr     x0, =menu_str_abrir
+    adrp    x22, menu_dyn_items
+    add     x22, x22, :lo12:menu_dyn_items
+    adrp    x0, menu_str_abrir
+    add     x0, x0, :lo12:menu_str_abrir
     str     x0, [x22]
     mov     w0, #1
     str     w0, [x22, #8]
@@ -8042,14 +8836,17 @@ menu_open_app:
     mov     w0, w21
     bl      dock_is_pinned
     cbz     w0, 1f
-    ldr     x0, =menu_str_desafixar
+    adrp    x0, menu_str_desafixar
+    add     x0, x0, :lo12:menu_str_desafixar
     b       2f
-1:  ldr     x0, =menu_str_fixar
+1:  adrp    x0, menu_str_fixar
+    add     x0, x0, :lo12:menu_str_fixar
 2:  str     x0, [x22, #16]
     mov     w0, #2
     str     w0, [x22, #24]
     str     wzr, [x22, #28]
-    ldr     x0, =menu_str_desinstalar
+    adrp    x0, menu_str_desinstalar
+    add     x0, x0, :lo12:menu_str_desinstalar
     str     x0, [x22, #32]
     mov     w0, #3
     str     w0, [x22, #40]
@@ -8078,9 +8875,11 @@ menu_ctx_dispatch:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     mov     w19, w0
-    ldr     x0, =menu_ctx_ctx
+    adrp    x0, menu_ctx_ctx
+    add     x0, x0, :lo12:menu_ctx_ctx
     ldr     w20, [x0]
-    ldr     x0, =menu_ctx_arg
+    adrp    x0, menu_ctx_arg
+    add     x0, x0, :lo12:menu_ctx_arg
     ldr     w21, [x0]
     cmp     w20, #1
     b.ne    1f
@@ -8132,7 +8931,8 @@ menu_ctx_dispatch:
     mov     w0, w21
     mov     w1, #1
     bl      pia_wm_close_window
-    ldr     x0, =app_titles
+    adrp    x0, app_titles
+    add     x0, x0, :lo12:app_titles
     ldr     x0, [x0, x21, lsl #3]
     bl      pia_uninstall
     bl      pia_wm_refresh
@@ -8166,11 +8966,13 @@ menu_dyn_items: .space 4*16
 // para o Editor .pia via pedido em /Sistema/Dados.
 editor_load:
     stp     x19, x30, [sp, #-16]!
-    ldr     x19, =ed_filename
+    adrp    x19, ed_filename
+    add     x19, x19, :lo12:ed_filename
     mov     x0, x19
     bl      fm_strlen
     mov     w2, w0
-    ldr     x0, =str_editor_pedido_apps
+    adrp    x0, str_editor_pedido_apps
+    add     x0, x0, :lo12:str_editor_pedido_apps
     mov     x1, x19
     bl      fs_write_path
     ldp     x19, x30, [sp], #16
@@ -8206,9 +9008,11 @@ clock_tabs_draw:
     sub     w1, w1, #20
     mov     w2, #108
     mov     w3, #34
-    ldr     x4, =clock_tab_names
+    adrp    x4, clock_tab_names
+    add     x4, x4, :lo12:clock_tab_names
     ldr     x4, [x4, w19, uxtw #3]
-    ldr     x0, =clock_tab
+    adrp    x0, clock_tab
+    add     x0, x0, :lo12:clock_tab
     ldr     w0, [x0]
     cmp     w0, w19
     mov     w5, #BTN_SECONDARY
@@ -8226,7 +9030,8 @@ clock_tabs_draw:
     bl      draw_button2
     add     w19, w19, #1
     b       1b
-2:  ldr     x0, =clock_tab
+2:  adrp    x0, clock_tab
+    add     x0, x0, :lo12:clock_tab
     ldr     w0, [x0]
     cbz     w0, clock_tab_relogio
     cmp     w0, #1
@@ -8241,8 +9046,10 @@ clock_tab_relogio:
     add     w1, w0, #0
     mov     w0, #(CLK_X)
     mov     w1, #(CLK_Y+452)
-    ldr     x2, =str_clk_estilo
-    ldr     w3, =COL_INK
+    adrp    x2, str_clk_estilo
+    add     x2, x2, :lo12:str_clk_estilo
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     mov     w19, #0
 1:  cmp     w19, #3
@@ -8253,9 +9060,11 @@ clock_tab_relogio:
     mov     w1, #(CLK_Y+446)
     mov     w2, #108
     mov     w3, #32
-    ldr     x4, =clock_style_names
+    adrp    x4, clock_style_names
+    add     x4, x4, :lo12:clock_style_names
     ldr     x4, [x4, w19, uxtw #3]
-    ldr     x0, =clock_style
+    adrp    x0, clock_style
+    add     x0, x0, :lo12:clock_style
     ldr     w0, [x0]
     cmp     w0, w19
     mov     w5, #BTN_SECONDARY
@@ -8273,7 +9082,8 @@ clock_tab_relogio:
     add     w19, w19, #1
     b       1b
 2:  // digital grande se estilo digital (cobre analogico)
-    ldr     x0, =clock_style
+    adrp    x0, clock_style
+    add     x0, x0, :lo12:clock_style
     ldr     w0, [x0]
     cmp     w0, #2
     b.ne    3f
@@ -8282,7 +9092,8 @@ clock_tab_relogio:
     mov     w2, #340
     mov     w3, #180
     mov     w4, #24
-    ldr     w5, =COL_PANEL
+    movz    w5, #9775
+    movk    w5, #16, lsl #16
     bl      fill_rounded_rect
     bl      clock_now
     sub     sp, sp, #32
@@ -8296,25 +9107,31 @@ clock_tab_relogio:
     sub     w0, w1, w0
     mov     w1, #(CLK_Y+185)
     mov     x2, x22
-    ldr     w3, =GUI_WHITE
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     mov     w4, #2
     bl      draw_text_s
     add     sp, sp, #32
 3:  // NTP: toggle + atualizar agora + estado
     mov     w0, #CLK_X
     mov     w1, #(CLK_Y+488)
-    ldr     x2, =str_clk_ntp
-    ldr     w3, =COL_INK
+    adrp    x2, str_clk_ntp
+    add     x2, x2, :lo12:str_clk_ntp
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     mov     w0, #CLK_X
     mov     w1, #(CLK_Y+514)
     mov     w2, #108
     mov     w3, #32
-    ldr     x0, =clock_ntp_on
+    adrp    x0, clock_ntp_on
+    add     x0, x0, :lo12:clock_ntp_on
     ldr     w0, [x0]
-    ldr     x4, =str_off
+    adrp    x4, str_off
+    add     x4, x4, :lo12:str_off
     cbz     w0, 4f
-    ldr     x4, =str_on
+    adrp    x4, str_on
+    add     x4, x4, :lo12:str_on
 4:  mov     w0, #CLK_X
     mov     w1, #(CLK_Y+514)
     mov     w5, #BTN_SECONDARY
@@ -8325,15 +9142,18 @@ clock_tab_relogio:
     mov     w1, #(CLK_Y+514)
     mov     w2, #224
     mov     w3, #32
-    ldr     x4, =str_clk_ntp_now
+    adrp    x4, str_clk_ntp_now
+    add     x4, x4, :lo12:str_clk_ntp_now
     mov     w5, #BTN_PRIMARY
     mov     w6, #BTN_AUTO
     mov     w7, #-1               // sem icone: texto centrado
     bl      draw_button2
     mov     w0, #CLK_X
     mov     w1, #(CLK_Y+558)
-    ldr     x2, =clock_ntp_status
-    ldr     w3, =COL_MUTED
+    adrp    x2, clock_ntp_status
+    add     x2, x2, :lo12:clock_ntp_status
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_small
     b       clock_tabs_done
 
@@ -8344,7 +9164,8 @@ clock_tab_alarme:
     mov     w2, #440
     mov     w3, #532
     mov     w4, #18
-    ldr     w5, =COL_PAPER
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     bl      fill_rounded_rect
     mov     w19, #0
 1:  cmp     w19, #3
@@ -8356,19 +9177,23 @@ clock_tab_alarme:
     add     w21, w21, #(CLK_Y+44)   // y linha
     mov     w0, #(CLK_X+8)
     mov     w1, w21
-    ldr     x2, =str_clk_alarme
-    ldr     w3, =COL_INK
+    adrp    x2, str_clk_alarme
+    add     x2, x2, :lo12:str_clk_alarme
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     // hora:minuto grandes + botoes -/+
     sub     sp, sp, #32
-    ldr     x0, =clock_alarms
+    adrp    x0, clock_alarms
+    add     x0, x0, :lo12:clock_alarms
     add     x0, x0, w20, uxtw
     ldr     w0, [x0]                // hora
     mov     x1, sp
     bl      fmt_2digit
     mov     w0, #':'
     strb    w0, [sp, #2]
-    ldr     x0, =clock_alarms
+    adrp    x0, clock_alarms
+    add     x0, x0, :lo12:clock_alarms
     add     x0, x0, w20, uxtw
     ldr     w0, [x0, #4]
     add     x1, sp, #3
@@ -8377,7 +9202,8 @@ clock_tab_alarme:
     mov     w0, #(CLK_X+110)
     mov     w1, w21
     mov     x2, sp
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     mov     w4, #2
     bl      draw_text_s
     add     sp, sp, #32
@@ -8391,7 +9217,8 @@ clock_tab_alarme:
     mov     w1, w21
     mov     w2, #44
     mov     w3, #32
-    ldr     x4, =clock_pm_names
+    adrp    x4, clock_pm_names
+    add     x4, x4, :lo12:clock_pm_names
     ldr     x4, [x4, w22, uxtw #3]
     mov     w5, #BTN_SECONDARY
     mov     w6, #BTN_AUTO
@@ -8412,9 +9239,11 @@ clock_tab_alarme:
     add     w1, w21, #48
     mov     w2, #36
     mov     w3, #30
-    ldr     x4, =clock_day_names
+    adrp    x4, clock_day_names
+    add     x4, x4, :lo12:clock_day_names
     ldr     x4, [x4, w22, uxtw #3]
-    ldr     x0, =clock_alarms
+    adrp    x0, clock_alarms
+    add     x0, x0, :lo12:clock_alarms
     add     x0, x0, w20, uxtw
     ldr     w0, [x0, #8]            // mascara dias
     mov     w5, #1
@@ -8438,12 +9267,15 @@ clock_tab_alarme:
     add     w1, w21, #92
     mov     w2, #130
     mov     w3, #32
-    ldr     x0, =clock_alarms
+    adrp    x0, clock_alarms
+    add     x0, x0, :lo12:clock_alarms
     add     x0, x0, w20, uxtw
     ldr     w0, [x0, #12]
-    ldr     x4, =str_off
+    adrp    x4, str_off
+    add     x4, x4, :lo12:str_off
     cbz     w0, 4f
-    ldr     x4, =str_on
+    adrp    x4, str_on
+    add     x4, x4, :lo12:str_on
 4:  mov     w0, #(CLK_X+8)
     add     w1, w21, #92
     mov     w5, #BTN_ACCENT
@@ -8452,8 +9284,10 @@ clock_tab_alarme:
     bl      draw_button2
     mov     w0, #(CLK_X+150)
     add     w1, w21, #92
-    ldr     x2, =str_clk_som
-    ldr     w3, =COL_MUTED
+    adrp    x2, str_clk_som
+    add     x2, x2, :lo12:str_clk_som
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_small
     add     w19, w19, #1
     b       1b
@@ -8464,7 +9298,8 @@ clock_tab_crono:
     mov     w2, #440
     mov     w3, #532
     mov     w4, #18
-    ldr     w5, =COL_PAPER
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     bl      fill_rounded_rect
     bl      clock_crono_ms
     sub     sp, sp, #48
@@ -8473,7 +9308,8 @@ clock_tab_crono:
     mov     w0, #(CLK_X+70)
     mov     w1, #(CLK_Y+108)
     mov     x2, sp
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     mov     w4, #2
     bl      draw_text_s
     add     sp, sp, #48
@@ -8486,7 +9322,8 @@ clock_tab_crono:
     mov     w1, #(CLK_Y+178)
     mov     w2, #128
     mov     w3, #36
-    ldr     x4, =clock_crono_names
+    adrp    x4, clock_crono_names
+    add     x4, x4, :lo12:clock_crono_names
     ldr     x4, [x4, w19, uxtw #3]
     mov     w5, #BTN_PRIMARY
     mov     w6, #BTN_AUTO
@@ -8499,17 +9336,21 @@ clock_tab_crono:
     b       1b
 2:  mov     w0, #CLK_X
     mov     w1, #(CLK_Y+238)
-    ldr     x2, =str_clk_voltas
-    ldr     w3, =COL_INK
+    adrp    x2, str_clk_voltas
+    add     x2, x2, :lo12:str_clk_voltas
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     mov     w19, #0
-1:  ldr     x0, =clock_laps_n
+1:  adrp    x0, clock_laps_n
+    add     x0, x0, :lo12:clock_laps_n
     ldr     w0, [x0]
     cmp     w19, w0
     b.ge    clock_tabs_done
     cmp     w19, #8
     b.ge    clock_tabs_done
-    ldr     x0, =clock_laps
+    adrp    x0, clock_laps
+    add     x0, x0, :lo12:clock_laps
     ldr     w0, [x0, w19, uxtw #2]
     sub     sp, sp, #48
     mov     x1, sp
@@ -8519,7 +9360,8 @@ clock_tab_crono:
     mul     w1, w19, w1
     add     w1, w1, #(CLK_Y+272)
     mov     x2, sp
-    ldr     w3, =COL_MUTED
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     add     sp, sp, #48
     add     w19, w19, #1
@@ -8531,9 +9373,11 @@ clock_tab_timer:
     mov     w2, #440
     mov     w3, #532
     mov     w4, #18
-    ldr     w5, =COL_PAPER
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     bl      fill_rounded_rect
-    ldr     x0, =clock_timer_left
+    adrp    x0, clock_timer_left
+    add     x0, x0, :lo12:clock_timer_left
     ldr     w0, [x0]
     sub     sp, sp, #48
     mov     x1, sp
@@ -8541,7 +9385,8 @@ clock_tab_timer:
     mov     w0, #(CLK_X+70)
     mov     w1, #(CLK_Y+108)
     mov     x2, sp
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     mov     w4, #2
     bl      draw_text_s
     add     sp, sp, #48
@@ -8554,7 +9399,8 @@ clock_tab_timer:
     mov     w1, #(CLK_Y+178)
     mov     w2, #108
     mov     w3, #36
-    ldr     x4, =clock_timer_names
+    adrp    x4, clock_timer_names
+    add     x4, x4, :lo12:clock_timer_names
     ldr     x4, [x4, w19, uxtw #3]
     mov     w5, #BTN_PRIMARY
     mov     w6, #BTN_AUTO
@@ -8567,8 +9413,10 @@ clock_tab_timer:
     b       1b
 2:  mov     w0, #CLK_X
     mov     w1, #(CLK_Y+248)
-    ldr     x2, =str_clk_timer_nota
-    ldr     w3, =COL_MUTED
+    adrp    x2, str_clk_timer_nota
+    add     x2, x2, :lo12:str_clk_timer_nota
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_small
     b       clock_tabs_done
 
@@ -8585,7 +9433,8 @@ fmt_hora_buf:
     mov     w19, w0
     mov     w20, w1
     str     w2, [sp, #24]
-    ldr     x0, =cfg_hora12
+    adrp    x0, cfg_hora12
+    add     x0, x0, :lo12:cfg_hora12
     ldr     w0, [x0]
     cbz     w0, 1f
     cmp     w19, #12
@@ -8648,15 +9497,18 @@ fmt_ms_buf:
     ret
 
 clock_crono_ms:
-    ldr     x0, =clock_crono_acc
+    adrp    x0, clock_crono_acc
+    add     x0, x0, :lo12:clock_crono_acc
     ldr     w0, [x0]
-    ldr     x1, =clock_crono_run
+    adrp    x1, clock_crono_run
+    add     x1, x1, :lo12:clock_crono_run
     ldr     w1, [x1]
     cbz     w1, 9f
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
     bl      uptime_ms
-    ldr     x1, =clock_crono_start
+    adrp    x1, clock_crono_start
+    add     x1, x1, :lo12:clock_crono_start
     ldr     w1, [x1]
     sub     w0, w0, w1
     add     w0, w0, w19
@@ -8670,22 +9522,27 @@ clock_service_tick:
     str     x30, [sp, #32]
     bl      clock_load_once
     // timer
-    ldr     x0, =clock_timer_run
+    adrp    x0, clock_timer_run
+    add     x0, x0, :lo12:clock_timer_run
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =clock_timer_left
+    adrp    x0, clock_timer_left
+    add     x0, x0, :lo12:clock_timer_left
     ldr     w0, [x0]
     sub     w0, w0, #1000
     cmp     w0, #0
     b.gt    2f
     mov     w0, #0
-    ldr     x1, =clock_timer_left
+    adrp    x1, clock_timer_left
+    add     x1, x1, :lo12:clock_timer_left
     str     w0, [x1]
-    ldr     x1, =clock_timer_run
+    adrp    x1, clock_timer_run
+    add     x1, x1, :lo12:clock_timer_run
     str     wzr, [x1]
     bl      clock_alarm_fire
     b       1f
-2:  ldr     x1, =clock_timer_left
+2:  adrp    x1, clock_timer_left
+    add     x1, x1, :lo12:clock_timer_left
     str     w0, [x1]
 1:  // alarmes: hora:minuto atuais, dias, 1x por minuto
     bl      clock_now
@@ -8712,7 +9569,8 @@ clock_service_tick:
     b.ge    9f
     mov     w0, #64
     mul     w0, w22, w0
-    ldr     x1, =clock_alarms
+    adrp    x1, clock_alarms
+    add     x1, x1, :lo12:clock_alarms
     add     x1, x1, w0, uxtw
     ldr     w0, [x1, #12]
     cbz     w0, 8f
@@ -8728,14 +9586,16 @@ clock_service_tick:
     tst     w0, w2
     b.eq    8f
     // nao repetir no mesmo minuto
-    ldr     x0, =clock_alarm_last
+    adrp    x0, clock_alarm_last
+    add     x0, x0, :lo12:clock_alarm_last
     ldr     w0, [x0, w22, uxtw #2]
     mov     w2, #60
     mul     w2, w19, w2
     add     w2, w2, w20
     cmp     w0, w2
     b.eq    8f
-    ldr     x0, =clock_alarm_last
+    adrp    x0, clock_alarm_last
+    add     x0, x0, :lo12:clock_alarm_last
     str     w2, [x0, w22, uxtw #2]
     bl      clock_alarm_fire
 8:  add     w22, w22, #1
@@ -8747,17 +9607,20 @@ clock_service_tick:
 
 clock_alarm_fire:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =clock_alarm_ringing
+    adrp    x0, clock_alarm_ringing
+    add     x0, x0, :lo12:clock_alarm_ringing
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =md_play_loaded
+    ldr     x0, =md_play_loaded  // fraco: 0 se ausente
     cbz     x0, 1f
-    ldr     x0, =str_alarme_som
+    adrp    x0, str_alarme_som
+    add     x0, x0, :lo12:str_alarme_som
     bl      md_load_name
     cbnz    w0, 1f
     bl      md_play_loaded
     b       9f
-1:  ldr     x0, =snd_ready
+1:  adrp    x0, snd_ready
+    add     x0, x0, :lo12:snd_ready
     ldr     w0, [x0]
     cbz     w0, 9f
     mov     w0, #880
@@ -8765,32 +9628,41 @@ clock_alarm_fire:
     bl      sound_beep
 9:  ldp     x19, x30, [sp], #16
     ret
+    .ltorg
 
 clock_load_once:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =clock_loaded
+    adrp    x0, clock_loaded
+    add     x0, x0, :lo12:clock_loaded
     ldr     w0, [x0]
     cbnz    w0, 9f
     mov     w0, #1
-    ldr     x1, =clock_loaded
+    adrp    x1, clock_loaded
+    add     x1, x1, :lo12:clock_loaded
     str     w0, [x1]
-    ldr     x1, =clock_timer_left
+    adrp    x1, clock_timer_left
+    add     x1, x1, :lo12:clock_timer_left
     ldr     w0, [x1]
     cbnz    w0, 1f
-    ldr     w0, =300000
+    movz    w0, #37856
+    movk    w0, #4, lsl #16
     str     w0, [x1]
 1:
-    ldr     x0, =str_relogio_cfg
-    ldr     x1, =clock_cfg_buf
+    adrp    x0, str_relogio_cfg
+    add     x0, x0, :lo12:str_relogio_cfg
+    adrp    x1, clock_cfg_buf
+    add     x1, x1, :lo12:clock_cfg_buf
     mov     w2, #500
     bl      fs_read_path
     cmp     w0, #0
     b.le    9f
-    ldr     x19, =clock_cfg_buf
+    adrp    x19, clock_cfg_buf
+    add     x19, x19, :lo12:clock_cfg_buf
     strb    wzr, [x19, w0, uxtw]
     // formato: estilo ntp a1h a1m dias on a2... (numeros)
     mov     x0, x19
-    ldr     x1, =clock_cfg_vals
+    adrp    x1, clock_cfg_vals
+    add     x1, x1, :lo12:clock_cfg_vals
     mov     w2, #0
 1:  cmp     w2, #14
     b.ge    2f
@@ -8798,12 +9670,15 @@ clock_load_once:
     str     w0, [x1, w2, uxtw #2]
     add     w2, w2, #1
     b       1b
-2:  ldr     x1, =clock_cfg_vals
+2:  adrp    x1, clock_cfg_vals
+    add     x1, x1, :lo12:clock_cfg_vals
     ldr     w0, [x1]
-    ldr     x2, =clock_style
+    adrp    x2, clock_style
+    add     x2, x2, :lo12:clock_style
     str     w0, [x2]
     ldr     w0, [x1, #4]
-    ldr     x2, =clock_ntp_on
+    adrp    x2, clock_ntp_on
+    add     x2, x2, :lo12:clock_ntp_on
     str     w0, [x2]
     mov     w2, #0
 3:  cmp     w2, #3
@@ -8814,7 +9689,8 @@ clock_load_once:
     add     x0, x0, #8
     mov     w3, #64
     mul     w3, w2, w3
-    ldr     x4, =clock_alarms
+    adrp    x4, clock_alarms
+    add     x4, x4, :lo12:clock_alarms
     add     x4, x4, w3, uxtw
     ldp     w5, w6, [x0]
     stp     w5, w6, [x4]
@@ -8827,7 +9703,8 @@ clock_load_once:
 
 // clock_parse_num: x0=ptr (avanca global) -> w0 valor
 clock_parse_num:
-    ldr     x1, =clock_parse_ptr
+    adrp    x1, clock_parse_ptr
+    add     x1, x1, :lo12:clock_parse_ptr
     ldr     x2, [x1]
     cbnz    x2, 1f
     mov     x2, x0
@@ -8851,7 +9728,8 @@ clock_parse_num:
     add     w0, w0, w3
     add     x2, x2, #1
     b       4b
-5:  ldr     x1, =clock_parse_ptr
+5:  adrp    x1, clock_parse_ptr
+    add     x1, x1, :lo12:clock_parse_ptr
     str     x2, [x1]
     ret
 9:  mov     w0, #0
@@ -8860,12 +9738,15 @@ clock_parse_num:
 clock_save:
     stp     x19, x20, [sp, #-48]!
     str     x30, [sp, #16]
-    ldr     x19, =clock_cfg_buf
+    adrp    x19, clock_cfg_buf
+    add     x19, x19, :lo12:clock_cfg_buf
     mov     x20, x19
-    ldr     x0, =clock_style
+    adrp    x0, clock_style
+    add     x0, x0, :lo12:clock_style
     ldr     w0, [x0]
     bl      clock_cat_num
-    ldr     x0, =clock_ntp_on
+    adrp    x0, clock_ntp_on
+    add     x0, x0, :lo12:clock_ntp_on
     ldr     w0, [x0]
     bl      clock_cat_num
     mov     w19, #0
@@ -8873,7 +9754,8 @@ clock_save:
     b.ge    2f
     mov     w0, #64
     mul     w0, w19, w0
-    ldr     x1, =clock_alarms
+    adrp    x1, clock_alarms
+    add     x1, x1, :lo12:clock_alarms
     add     x1, x1, w0, uxtw
     str     x1, [sp, #24]
     mov     w20, #0
@@ -8888,8 +9770,10 @@ clock_save:
     b       3b
 4:  add     w19, w19, #1
     b       1b
-2:  ldr     x0, =str_relogio_cfg
-    ldr     x1, =clock_cfg_buf
+2:  adrp    x0, str_relogio_cfg
+    add     x0, x0, :lo12:str_relogio_cfg
+    adrp    x1, clock_cfg_buf
+    add     x1, x1, :lo12:clock_cfg_buf
     sub     x2, x20, x1
     bl      fs_write_path
     ldr     x30, [sp, #16]
@@ -9028,10 +9912,12 @@ clock_click_new:
     udiv    w0, w0, w1
     cmp     w0, #4
     b.ge    9f
-    ldr     x1, =clock_tab
+    adrp    x1, clock_tab
+    add     x1, x1, :lo12:clock_tab
     str     w0, [x1]
     b       8f
-1:  ldr     x0, =clock_tab
+1:  adrp    x0, clock_tab
+    add     x0, x0, :lo12:clock_tab
     ldr     w21, [x0]
     cbz     w21, clock_click_relogio
     cmp     w21, #1
@@ -9056,28 +9942,36 @@ clock_click_new:
     b.eq    4f
     cmp     w0, #3
     b.ne    9f
-    ldr     x0, =clock_timer_run
+    adrp    x0, clock_timer_run
+    add     x0, x0, :lo12:clock_timer_run
     str     wzr, [x0]
-    ldr     x0, =clock_timer_left
-    ldr     w1, =300000
+    adrp    x0, clock_timer_left
+    add     x0, x0, :lo12:clock_timer_left
+    movz    w1, #37856
+    movk    w1, #4, lsl #16
     str     w1, [x0]
     b       8f
-2:  ldr     x0, =clock_timer_left
+2:  adrp    x0, clock_timer_left
+    add     x0, x0, :lo12:clock_timer_left
     ldr     w1, [x0]
-    ldr     w2, =300000
+    movz    w2, #37856
+    movk    w2, #4, lsl #16
     sub     w1, w1, w2
     cmp     w1, #0
     b.ge    5f
     mov     w1, #0
 5:  str     w1, [x0]
     b       8f
-3:  ldr     x0, =clock_timer_left
+3:  adrp    x0, clock_timer_left
+    add     x0, x0, :lo12:clock_timer_left
     ldr     w1, [x0]
-    ldr     w2, =300000
+    movz    w2, #37856
+    movk    w2, #4, lsl #16
     add     w1, w1, w2
     str     w1, [x0]
     b       8f
-4:  ldr     x0, =clock_timer_run
+4:  adrp    x0, clock_timer_run
+    add     x0, x0, :lo12:clock_timer_run
     ldr     w1, [x0]
     eor     w1, w1, #1
     str     w1, [x0]
@@ -9098,38 +9992,49 @@ clock_click_crono:
     b.eq    3f
     cmp     w0, #2
     b.ne    9f
-    ldr     x0, =clock_crono_run
+    adrp    x0, clock_crono_run
+    add     x0, x0, :lo12:clock_crono_run
     str     wzr, [x0]
-    ldr     x0, =clock_crono_acc
+    adrp    x0, clock_crono_acc
+    add     x0, x0, :lo12:clock_crono_acc
     str     wzr, [x0]
-    ldr     x0, =clock_laps_n
+    adrp    x0, clock_laps_n
+    add     x0, x0, :lo12:clock_laps_n
     str     wzr, [x0]
     b       8f
-2:  ldr     x0, =clock_crono_run
+2:  adrp    x0, clock_crono_run
+    add     x0, x0, :lo12:clock_crono_run
     ldr     w1, [x0]
     cbz     w1, 4f
     bl      clock_crono_ms
-    ldr     x1, =clock_crono_acc
+    adrp    x1, clock_crono_acc
+    add     x1, x1, :lo12:clock_crono_acc
     str     w0, [x1]
-    ldr     x0, =clock_crono_run
+    adrp    x0, clock_crono_run
+    add     x0, x0, :lo12:clock_crono_run
     str     wzr, [x0]
     b       8f
 4:  bl      uptime_ms
-    ldr     x1, =clock_crono_start
+    adrp    x1, clock_crono_start
+    add     x1, x1, :lo12:clock_crono_start
     str     w0, [x1]
-    ldr     x0, =clock_crono_run
+    adrp    x0, clock_crono_run
+    add     x0, x0, :lo12:clock_crono_run
     mov     w1, #1
     str     w1, [x0]
     b       8f
 3:  bl      clock_crono_ms
-    ldr     x1, =clock_laps_n
+    adrp    x1, clock_laps_n
+    add     x1, x1, :lo12:clock_laps_n
     ldr     w2, [x1]
     cmp     w2, #8
     b.ge    8f
-    ldr     x1, =clock_laps
+    adrp    x1, clock_laps
+    add     x1, x1, :lo12:clock_laps
     str     w0, [x1, w2, uxtw #2]
     add     w2, w2, #1
-    ldr     x1, =clock_laps_n
+    adrp    x1, clock_laps_n
+    add     x1, x1, :lo12:clock_laps_n
     str     w2, [x1]
     b       8f
 clock_click_relogio:
@@ -9145,7 +10050,8 @@ clock_click_relogio:
     udiv    w0, w0, w1
     cmp     w0, #3
     b.ge    9f
-    ldr     x1, =clock_style
+    adrp    x1, clock_style
+    add     x1, x1, :lo12:clock_style
     str     w0, [x1]
     bl      clock_save
     b       8f
@@ -9159,16 +10065,18 @@ clock_click_relogio:
     b.ge    9f
     cmp     w19, #168
     b.ge    2f
-    ldr     x0, =clock_ntp_on
+    adrp    x0, clock_ntp_on
+    add     x0, x0, :lo12:clock_ntp_on
     ldr     w1, [x0]
     eor     w1, w1, #1
     str     w1, [x0]
     bl      clock_save
     b       8f
-2:  ldr     x0, =ntp_start_query
+2:  ldr     x0, =ntp_start_query  // fraco: 0 se ausente
     cbz     x0, 8f
     bl      ntp_start_query
     b       8f
+    .ltorg
 clock_click_alarme:
     // linhas y 106.. cada 150; botoes hora/min, dias, on
     sub     w0, w20, #76
@@ -9181,7 +10089,8 @@ clock_click_alarme:
     msub    w22, w21, w1, w0        // dy na linha
     mov     w0, #64
     mul     w0, w21, w0
-    ldr     x1, =clock_alarms
+    adrp    x1, clock_alarms
+    add     x1, x1, :lo12:clock_alarms
     add     x1, x1, w0, uxtw
     str     x1, [sp, #40]
     cmp     w22, #44
@@ -9296,14 +10205,18 @@ monitor_extra_draw:
     mov     w20, w1
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =str_mon_cores
-    ldr     w3, =COL_INK
+    adrp    x2, str_mon_cores
+    add     x2, x2, :lo12:str_mon_cores
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     add     w20, w20, #26
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =str_mon_store
-    ldr     w3, =COL_INK
+    adrp    x2, str_mon_store
+    add     x2, x2, :lo12:str_mon_store
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     add     x0, sp, #48
     bl      fs_stats
@@ -9312,25 +10225,31 @@ monitor_extra_draw:
     add     w0, w19, #150
     mov     w1, w20
     mov     w2, w21
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_dec_t
     add     w0, w0, w19
     add     w0, w0, #150
     mov     w1, w20
-    ldr     x2, =str_mon_files
-    ldr     w3, =COL_MUTED
+    adrp    x2, str_mon_files
+    add     x2, x2, :lo12:str_mon_files
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     bl      draw_text_t
     add     w20, w20, #26
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =str_mon_apps
-    ldr     w3, =COL_INK
+    adrp    x2, str_mon_apps
+    add     x2, x2, :lo12:str_mon_apps
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_text_t
     mov     w21, #0
     mov     w22, #0
 1:  cmp     w22, #22
     b.ge    2f
-    ldr     x0, =app_open
+    adrp    x0, app_open
+    add     x0, x0, :lo12:app_open
     ldrb    w0, [x0, x22]
     cbz     w0, 3f
     add     w21, w21, #1
@@ -9339,7 +10258,8 @@ monitor_extra_draw:
 2:  add     w0, w19, #150
     mov     w1, w20
     mov     w2, w21
-    ldr     w3, =COL_INK
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     bl      draw_dec_t
     ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
