@@ -50,7 +50,7 @@
 .ifdef PIA_BASE_ASM
 .equ PIA_BASE,        PIA_BASE_ASM // vem do boot.S por placa
 .else
-.equ PIA_BASE,        0x08000000   // testes isolados: Pi3
+.equ PIA_BASE,        0x10000000   // testes isolados
 .endif
 .equ PIA_AREA_SIZE,   0x400000     // 4 MiB codigo+dados+pilha
 .equ PIA_STACK_TOP,   PIA_BASE + PIA_AREA_SIZE
@@ -78,7 +78,7 @@
 .equ PIA_INST_EXIT,   44
 .equ PIA_INST_INFO,   48
 .equ PIA_INST_DESC,   176
-.equ PIA_FACTORY_COUNT, 18
+.equ PIA_FACTORY_COUNT, 19
 .equ PIA_LIST_MAX,    64
 
 // Codigos de erro (negativos; pia_error_text da o texto):
@@ -207,11 +207,13 @@ pia_validate_nome:
 
 // pia_is_common: w0=1 se sessao de utilizador comum
 pia_is_common:
-    ldr     x0, =session_uid
+    adrp    x0, session_uid
+    add     x0, x0, :lo12:session_uid
     ldr     w0, [x0]
     cmp     w0, #0
     b.lt    9f
-    ldr     x0, =session_role
+    adrp    x0, session_role
+    add     x0, x0, :lo12:session_role
     ldr     w0, [x0]
     cmp     w0, #0
     cset    w0, eq
@@ -228,7 +230,8 @@ pia_own_prefix:
     mov     x0, x19
     bl      pia_strlen
     add     x0, x19, x0
-    ldr     x1, =pia_str_apps_suffix
+    adrp    x1, pia_str_apps_suffix
+    add     x1, x1, :lo12:pia_str_apps_suffix
     bl      pia_append
     strb    wzr, [x0]
     ldp     x19, x30, [sp], #16
@@ -261,30 +264,37 @@ pia_build_path:
     bl      pia_append
     strb    wzr, [x0]
     mov     x0, x21
-    ldr     x1, =pia_stat_buf
+    adrp    x1, pia_stat_buf
+    add     x1, x1, :lo12:pia_stat_buf
     bl      fs_stat_path
     cbz     w0, pbp_ok              // dele existe: e esse
     // sistema existe?
-    ldr     x0, =pia_sys_path_buf
-    ldr     x1, =pia_str_dir_slash
+    adrp    x0, pia_sys_path_buf
+    add     x0, x0, :lo12:pia_sys_path_buf
+    adrp    x1, pia_str_dir_slash
+    add     x1, x1, :lo12:pia_str_dir_slash
     bl      pia_append
     mov     x1, x19
     bl      pia_append
     mov     x1, x20
     bl      pia_append
     strb    wzr, [x0]
-    ldr     x0, =pia_sys_path_buf
-    ldr     x1, =pia_stat_buf
+    adrp    x0, pia_sys_path_buf
+    add     x0, x0, :lo12:pia_sys_path_buf
+    adrp    x1, pia_stat_buf
+    add     x1, x1, :lo12:pia_stat_buf
     bl      fs_stat_path
     cbnz    w0, pbp_ok              // nao: alvo e o dele
     mov     x0, x21                 // sim: caminho do sistema
-    ldr     x1, =pia_sys_path_buf
+    adrp    x1, pia_sys_path_buf
+    add     x1, x1, :lo12:pia_sys_path_buf
     bl      pia_append
     strb    wzr, [x0]
     b       pbp_ok
 pbp_system:
     mov     x0, x21
-    ldr     x1, =pia_str_dir_slash
+    adrp    x1, pia_str_dir_slash
+    add     x1, x1, :lo12:pia_str_dir_slash
     bl      pia_append
     mov     x1, x19
     bl      pia_append
@@ -300,7 +310,8 @@ pbp_ok:
 
 // pia_set_error: w0=codigo -> w0 (grava pia_last_error)
 pia_set_error:
-    ldr     x1, =pia_last_error
+    adrp    x1, pia_last_error
+    add     x1, x1, :lo12:pia_last_error
     str     w0, [x1]
     ret
 
@@ -336,7 +347,8 @@ pia_parse_impl:
     cmp     w20, #PIA_HDR_SIZE
     b.lt    pia_parse_e2
     ldr     x0, [x19]
-    ldr     x1, =0x0000000031414950  // "PIA1" + zeros
+    movz    x1, #18768  // "PIA1" + zeros
+    movk    x1, #12609, lsl #16
     cmp     x0, x1
     b.ne    pia_parse_e1
     ldr     w0, [x19, #8]           // header_size
@@ -348,7 +360,8 @@ pia_parse_impl:
     ldr     w0, [x19, #16]          // flags
     cbnz    w0, pia_parse_e6
     ldr     w23, [x19, #32]         // total_size
-    ldr     w0, =PIA_MAX_TOTAL
+    movz    w0, #16640
+    movk    w0, #16, lsl #16
     cmp     w23, w0
     b.gt    pia_parse_e2
     cmp     w23, #PIA_HDR_SIZE
@@ -360,7 +373,7 @@ pia_parse_impl:
     ldr     w25, [x19, #28]         // code_size
     cmp     w25, #4
     b.lt    pia_parse_e6
-    ldr     w0, =PIA_MAX_CODE
+    mov     w0, #1048576
     cmp     w25, w0
     b.gt    pia_parse_e6
     tst     w25, #3
@@ -450,7 +463,8 @@ pia_parse_nome:
     b       5f
 4:  mov     w2, #0
 5:  eor     w0, w0, w2
-    ldr     w2, =16777619           // FNV prime
+    movz    w2, #403           // FNV prime
+    movk    w2, #256, lsl #16
     mul     w0, w0, w2
     add     w1, w1, #1
     b       1b
@@ -560,23 +574,29 @@ pia_inspect_path:
     stp     x21, x30, [sp, #16]
     mov     x19, x0
     mov     x20, x1
-    ldr     x1, =pia_stat_buf
+    adrp    x1, pia_stat_buf
+    add     x1, x1, :lo12:pia_stat_buf
     bl      fs_stat_path
     cbnz    w0, pia_inspect_nf
-    ldr     x0, =pia_stat_buf
+    adrp    x0, pia_stat_buf
+    add     x0, x0, :lo12:pia_stat_buf
     ldr     x21, [x0, #256]         // tamanho u64
     ldr     w0, [x0, #268]          // tipo
     cbnz    w0, pia_inspect_e8      // e pasta
-    ldr     x0, =PIA_MAX_TOTAL
+    movz    x0, #16640
+    movk    x0, #16, lsl #16
     cmp     x21, x0
     b.gt    pia_inspect_e2
     mov     x0, x19
-    ldr     x1, =pia_buf
-    ldr     w2, =PIA_MAX_TOTAL
+    adrp    x1, pia_buf
+    add     x1, x1, :lo12:pia_buf
+    movz    w2, #16640
+    movk    w2, #16, lsl #16
     bl      fs_read_path
     cmp     w0, w21
     b.ne    pia_inspect_e8
-    ldr     x0, =pia_buf
+    adrp    x0, pia_buf
+    add     x0, x0, :lo12:pia_buf
     mov     w1, w21
     mov     x2, x20
     bl      pia_parse
@@ -601,18 +621,23 @@ pia_ensure_dir:
     stp     x29, x30, [sp, #-16]!
     bl      pia_is_common
     cbz     w0, 5f
-    ldr     x0, =pia_sys_path_buf
+    adrp    x0, pia_sys_path_buf
+    add     x0, x0, :lo12:pia_sys_path_buf
     bl      pia_own_prefix
-    ldr     x0, =pia_sys_path_buf
+    adrp    x0, pia_sys_path_buf
+    add     x0, x0, :lo12:pia_sys_path_buf
     bl      pia_strlen
     sub     x0, x0, #1              // tirar '/' final
-    ldr     x1, =pia_sys_path_buf
+    adrp    x1, pia_sys_path_buf
+    add     x1, x1, :lo12:pia_sys_path_buf
     strb    wzr, [x1, x0]
-    ldr     x0, =pia_sys_path_buf
+    adrp    x0, pia_sys_path_buf
+    add     x0, x0, :lo12:pia_sys_path_buf
     bl      fs_resolve_path
     cmp     w0, #0
     b.gt    6f
-    ldr     x0, =pia_sys_path_buf
+    adrp    x0, pia_sys_path_buf
+    add     x0, x0, :lo12:pia_sys_path_buf
     bl      fs_mkdir
     cmp     w0, #0
     b.lt    7f
@@ -620,17 +645,21 @@ pia_ensure_dir:
     b       3f
 7:  mov     w0, #-8
     b       3f
-5:  ldr     x0, =pia_str_sistema
+5:  adrp    x0, pia_str_sistema
+    add     x0, x0, :lo12:pia_str_sistema
     bl      fs_resolve_path
     cmp     w0, #0
     b.gt    0f
-    ldr     x0, =pia_str_sistema
+    adrp    x0, pia_str_sistema
+    add     x0, x0, :lo12:pia_str_sistema
     bl      fs_mkdir
-0:  ldr     x0, =pia_str_dir
+0:  adrp    x0, pia_str_dir
+    add     x0, x0, :lo12:pia_str_dir
     bl      fs_resolve_path
     cmp     w0, #0
     b.gt    1f                      // ja existe (id>0)
-    ldr     x0, =pia_str_dir
+    adrp    x0, pia_str_dir
+    add     x0, x0, :lo12:pia_str_dir
     bl      fs_mkdir
     cmp     w0, #0
     b.lt    2f
@@ -650,42 +679,54 @@ pia_install:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     mov     x19, x0
-    ldr     x1, =pia_info_tmp
+    adrp    x1, pia_info_tmp
+    add     x1, x1, :lo12:pia_info_tmp
     bl      pia_inspect_path
     cbnz    w0, pia_install_ret
     bl      pia_ensure_dir
     cbnz    w0, pia_install_ret
-    ldr     x0, =pia_info_tmp       // nome
-    ldr     x1, =pia_str_ext_pia
-    ldr     x2, =pia_path_buf
+    adrp    x0, pia_info_tmp
+    add     x0, x0, :lo12:pia_info_tmp       // nome
+    adrp    x1, pia_str_ext_pia
+    add     x1, x1, :lo12:pia_str_ext_pia
+    adrp    x2, pia_path_buf
+    add     x2, x2, :lo12:pia_path_buf
     bl      pia_build_path
     cbnz    w0, pia_install_ret
     bl      pia_is_common
     cbz     w0, 1f
-    ldr     x0, =pia_path_buf       // comum: alvo tem de ser dele
+    adrp    x0, pia_path_buf
+    add     x0, x0, :lo12:pia_path_buf       // comum: alvo tem de ser dele
     ldrb    w0, [x0, #1]
     cmp     w0, #'S'                // "/Sistema/..." = fabrica
     b.eq    pia_install_e13
 1:
     // ja existia?
-    ldr     x0, =pia_path_buf
-    ldr     x1, =pia_stat_buf
+    adrp    x0, pia_path_buf
+    add     x0, x0, :lo12:pia_path_buf
+    adrp    x1, pia_stat_buf
+    add     x1, x1, :lo12:pia_stat_buf
     bl      fs_stat_path
     cmp     w0, #0
     cset    w20, eq                 // 1 = atualizado
-    ldr     x0, =pia_info_tmp
+    adrp    x0, pia_info_tmp
+    add     x0, x0, :lo12:pia_info_tmp
     ldr     w21, [x0, #96]          // total
-    ldr     x0, =pia_path_buf
-    ldr     x1, =pia_buf
+    adrp    x0, pia_path_buf
+    add     x0, x0, :lo12:pia_path_buf
+    adrp    x1, pia_buf
+    add     x1, x1, :lo12:pia_buf
     mov     w2, w21
     bl      fs_write_path
     cbnz    w0, pia_install_e8
     // registo .reg (com campos de fabrica se o pacote
     // for exatamente o de fabrica, ex. vindo da recuperacao)
-    ldr     x0, =pia_info_tmp
+    adrp    x0, pia_info_tmp
+    add     x0, x0, :lo12:pia_info_tmp
     bl      pia_factory_match_info
     mov     w1, w0
-    ldr     x0, =pia_info_tmp
+    adrp    x0, pia_info_tmp
+    add     x0, x0, :lo12:pia_info_tmp
     bl      pia_write_reg
     cbnz    w0, pia_install_e8
     mov     w0, w20
@@ -720,34 +761,47 @@ pia_list:
     mov     x19, x0                 // out
     mov     w20, w1                 // max
     mov     w21, #0                 // recolhidos
-    ldr     x0, =pia_scan_pass
+    adrp    x0, pia_scan_pass
+    add     x0, x0, :lo12:pia_scan_pass
     str     wzr, [x0]
 pia_list_scan:
-    ldr     x0, =pia_scan_pass
+    adrp    x0, pia_scan_pass
+    add     x0, x0, :lo12:pia_scan_pass
     ldr     w0, [x0]
     cbnz    w0, 1f
-    ldr     x0, =pia_str_dir
-    ldr     x1, =pia_scan_prefix
-    ldr     x2, =pia_str_dir_slash
+    adrp    x0, pia_str_dir
+    add     x0, x0, :lo12:pia_str_dir
+    adrp    x1, pia_scan_prefix
+    add     x1, x1, :lo12:pia_scan_prefix
+    adrp    x2, pia_str_dir_slash
+    add     x2, x2, :lo12:pia_str_dir_slash
     str     x2, [x1]
     b       2f
-1:  ldr     x0, =pia_own_dir_buf
+1:  adrp    x0, pia_own_dir_buf
+    add     x0, x0, :lo12:pia_own_dir_buf
     bl      pia_own_prefix
-    ldr     x0, =pia_own_dir_buf
+    adrp    x0, pia_own_dir_buf
+    add     x0, x0, :lo12:pia_own_dir_buf
     bl      pia_strlen
     sub     x0, x0, #1
-    ldr     x1, =pia_own_dir_buf
+    adrp    x1, pia_own_dir_buf
+    add     x1, x1, :lo12:pia_own_dir_buf
     strb    wzr, [x1, x0]
-    ldr     x0, =pia_scan_prefix
-    ldr     x1, =pia_own_prefix_buf
+    adrp    x0, pia_scan_prefix
+    add     x0, x0, :lo12:pia_scan_prefix
+    adrp    x1, pia_own_prefix_buf
+    add     x1, x1, :lo12:pia_own_prefix_buf
     str     x1, [x0]
-    ldr     x0, =pia_own_prefix_buf
+    adrp    x0, pia_own_prefix_buf
+    add     x0, x0, :lo12:pia_own_prefix_buf
     bl      pia_own_prefix
-    ldr     x0, =pia_own_dir_buf
+    adrp    x0, pia_own_dir_buf
+    add     x0, x0, :lo12:pia_own_dir_buf
 2:  bl      fs_resolve_path
     cmp     w0, #0
     b.le    pia_list_next_pass      // sem pasta: proxima/fim
-    ldr     x1, =pia_dirents
+    adrp    x1, pia_dirents
+    add     x1, x1, :lo12:pia_dirents
     mov     w2, #128
     bl      fs_list_dir
     cmp     w0, #0
@@ -759,7 +813,8 @@ pia_list_loop:
     b.ge    pia_list_next_pass
     cmp     w21, #PIA_LIST_MAX
     b.ge    pia_list_next_pass
-    ldr     x24, =pia_dirents
+    adrp    x24, pia_dirents
+    add     x24, x24, :lo12:pia_dirents
     mov     w0, #288
     mul     w0, w23, w0
     add     x24, x24, w0, uxtw      // dirent v4
@@ -771,48 +826,59 @@ pia_list_loop:
     b.lt    pia_list_next
     add     x1, x24, x0
     sub     x1, x1, #4
-    ldr     x2, =pia_str_ext_pia
+    adrp    x2, pia_str_ext_pia
+    add     x2, x2, :lo12:pia_str_ext_pia
     mov     x0, x1
     mov     x1, x2
     bl      strcmp
     cbnz    w0, pia_list_next
-    ldr     x0, =pia_path_buf
-    ldr     x1, =pia_scan_prefix
+    adrp    x0, pia_path_buf
+    add     x0, x0, :lo12:pia_path_buf
+    adrp    x1, pia_scan_prefix
+    add     x1, x1, :lo12:pia_scan_prefix
     ldr     x1, [x1]
     bl      pia_append
     mov     x1, x24
     bl      pia_append
     strb    wzr, [x0]
-    ldr     x0, =pia_path_buf
-    ldr     x1, =pia_hdr_buf
+    adrp    x0, pia_path_buf
+    add     x0, x0, :lo12:pia_path_buf
+    adrp    x1, pia_hdr_buf
+    add     x1, x1, :lo12:pia_hdr_buf
     mov     w2, #PIA_HDR_SIZE
     mov     w3, #0
     bl      fs_read_at
     cmp     w0, #PIA_HDR_SIZE
     b.ne    pia_list_next
-    ldr     x0, =pia_hdr_buf
+    adrp    x0, pia_hdr_buf
+    add     x0, x0, :lo12:pia_hdr_buf
     mov     w1, #PIA_HDR_SIZE
-    ldr     x2, =pia_info_tmp
+    adrp    x2, pia_info_tmp
+    add     x2, x2, :lo12:pia_info_tmp
     bl      pia_parse_header
     cbnz    w0, pia_list_next
-    ldr     x0, =pia_info_tmp
+    adrp    x0, pia_info_tmp
+    add     x0, x0, :lo12:pia_info_tmp
     ldr     w0, [x0, #96]           // total do cabecalho
     ldr     x1, [x24, #256]         // tamanho no PiOSFS u64
     cmp     x0, x1
     b.ne    pia_list_next
     mov     w0, #PIA_LIST_ENT
     mul     w0, w21, w0
-    ldr     x25, =pia_list_buf
+    adrp    x25, pia_list_buf
+    add     x25, x25, :lo12:pia_list_buf
     add     x25, x25, w0, uxtw      // entrada recolhida
     mov     x0, x25
     mov     w1, #0
     mov     x2, #PIA_LIST_ENT
     bl      pia_memset
     mov     x0, x25
-    ldr     x1, =pia_info_tmp
+    adrp    x1, pia_info_tmp
+    add     x1, x1, :lo12:pia_info_tmp
     mov     x2, #48                 // nome+versao
     bl      pia_memcpy
-    ldr     x0, =pia_info_tmp
+    adrp    x0, pia_info_tmp
+    add     x0, x0, :lo12:pia_info_tmp
     ldr     w1, [x0, #96]
     str     w1, [x25, #48]
     ldr     w1, [x0, #92]
@@ -827,10 +893,12 @@ pia_list_loop:
     str     w1, [x25, #68]
     mov     w1, #-1
     str     w1, [x25, #76]          // id_sistema
-    ldr     x0, =pia_scan_pass
+    adrp    x0, pia_scan_pass
+    add     x0, x0, :lo12:pia_scan_pass
     ldr     w0, [x0]
     cbnz    w0, pia_list_count      // dele: sempre do utilizador
-    ldr     x0, =pia_info_tmp
+    adrp    x0, pia_info_tmp
+    add     x0, x0, :lo12:pia_info_tmp
     bl      pia_factory_match_info
     cmp     w0, #0
     b.lt    pia_list_count
@@ -851,12 +919,14 @@ pia_list_next:
     add     w23, w23, #1
     b       pia_list_loop
 pia_list_next_pass:
-    ldr     x0, =pia_scan_pass
+    adrp    x0, pia_scan_pass
+    add     x0, x0, :lo12:pia_scan_pass
     ldr     w0, [x0]
     cbnz    w0, pia_list_sort
     bl      pia_is_common
     cbz     w0, pia_list_sort
-    ldr     x0, =pia_scan_pass
+    adrp    x0, pia_scan_pass
+    add     x0, x0, :lo12:pia_scan_pass
     mov     w1, #1
     str     w1, [x0]
     b       pia_list_scan
@@ -868,10 +938,12 @@ pia_list_sort:
     b.ge    pia_list_copy
     mov     w0, #PIA_LIST_ENT
     mul     w0, w22, w0
-    ldr     x24, =pia_list_buf
+    adrp    x24, pia_list_buf
+    add     x24, x24, :lo12:pia_list_buf
     add     x24, x24, w0, uxtw      // &a[i]
     // guardar a[i] em pia_name_buf+... usar pia_reg_buf
-    ldr     x0, =pia_reg_buf
+    adrp    x0, pia_reg_buf
+    add     x0, x0, :lo12:pia_reg_buf
     mov     x1, x24
     mov     x2, #PIA_LIST_ENT
     bl      pia_memcpy
@@ -880,9 +952,11 @@ pia_list_sort:
     b.lt    3f
     mov     w0, #PIA_LIST_ENT
     mul     w0, w23, w0
-    ldr     x24, =pia_list_buf
+    adrp    x24, pia_list_buf
+    add     x24, x24, :lo12:pia_list_buf
     add     x24, x24, w0, uxtw      // &a[j]
-    ldr     x25, =pia_reg_buf       // chave
+    adrp    x25, pia_reg_buf
+    add     x25, x25, :lo12:pia_reg_buf       // chave
     // chave deve vir antes de a[j]?
     ldr     w0, [x25, #72]
     ldr     w1, [x24, #72]
@@ -904,9 +978,11 @@ pia_list_sort:
 3:  add     w23, w23, #1
     mov     w0, #PIA_LIST_ENT
     mul     w0, w23, w0
-    ldr     x1, =pia_list_buf
+    adrp    x1, pia_list_buf
+    add     x1, x1, :lo12:pia_list_buf
     add     x0, x1, w0, uxtw
-    ldr     x1, =pia_reg_buf
+    adrp    x1, pia_reg_buf
+    add     x1, x1, :lo12:pia_reg_buf
     mov     x2, #PIA_LIST_ENT
     bl      pia_memcpy
     add     w22, w22, #1
@@ -919,7 +995,8 @@ pia_list_copy:
     b.le    1f
     mov     w20, w21
 1:  mov     x0, x19
-    ldr     x1, =pia_list_buf
+    adrp    x1, pia_list_buf
+    add     x1, x1, :lo12:pia_list_buf
     mov     w2, #PIA_LIST_ENT
     mul     x2, x20, x2
     bl      pia_memcpy
@@ -962,28 +1039,37 @@ pia_uninstall:
                                     // ninguem (nem guard/admin),
                                     // mesmo pacote substituido
 1:  mov     x0, x19
-    ldr     x1, =pia_str_ext_pia
-    ldr     x2, =pia_path_buf
+    adrp    x1, pia_str_ext_pia
+    add     x1, x1, :lo12:pia_str_ext_pia
+    adrp    x2, pia_path_buf
+    add     x2, x2, :lo12:pia_path_buf
     bl      pia_build_path
     cbnz    w0, pia_uninstall_ret
-    ldr     x0, =pia_path_buf
-    ldr     x1, =pia_stat_buf
+    adrp    x0, pia_path_buf
+    add     x0, x0, :lo12:pia_path_buf
+    adrp    x1, pia_stat_buf
+    add     x1, x1, :lo12:pia_stat_buf
     bl      fs_stat_path
     cbnz    w0, pia_uninstall_nf
     bl      pia_is_common
     cbz     w0, 2f
-    ldr     x0, =pia_path_buf
+    adrp    x0, pia_path_buf
+    add     x0, x0, :lo12:pia_path_buf
     ldrb    w0, [x0, #1]
     cmp     w0, #'S'
     b.eq    pia_uninstall_e13       // fabrica/sistema: nao
-2:  ldr     x0, =pia_path_buf
+2:  adrp    x0, pia_path_buf
+    add     x0, x0, :lo12:pia_path_buf
     bl      fs_delete_tree
     cbnz    w0, pia_uninstall_e8
     mov     x0, x19
-    ldr     x1, =pia_str_ext_reg
-    ldr     x2, =pia_path_buf
+    adrp    x1, pia_str_ext_reg
+    add     x1, x1, :lo12:pia_str_ext_reg
+    adrp    x2, pia_path_buf
+    add     x2, x2, :lo12:pia_path_buf
     bl      pia_build_path
-    ldr     x0, =pia_path_buf
+    adrp    x0, pia_path_buf
+    add     x0, x0, :lo12:pia_path_buf
     bl      fs_delete_tree          // .reg pode nao existir
     mov     w0, #0
     b       pia_uninstall_ret
@@ -1013,15 +1099,20 @@ pia_read_icon:
     str     x30, [sp, #32]
     mov     x19, x1
     mov     w20, w2
-    ldr     x1, =pia_str_ext_pia
-    ldr     x2, =pia_path_buf
+    adrp    x1, pia_str_ext_pia
+    add     x1, x1, :lo12:pia_str_ext_pia
+    adrp    x2, pia_path_buf
+    add     x2, x2, :lo12:pia_path_buf
     bl      pia_build_path
     cbnz    w0, pia_icon_ret
-    ldr     x0, =pia_path_buf
-    ldr     x1, =pia_info_tmp
+    adrp    x0, pia_path_buf
+    add     x0, x0, :lo12:pia_path_buf
+    adrp    x1, pia_info_tmp
+    add     x1, x1, :lo12:pia_info_tmp
     bl      pia_inspect_path
     cbnz    w0, pia_icon_ret
-    ldr     x21, =pia_info_tmp
+    adrp    x21, pia_info_tmp
+    add     x21, x21, :lo12:pia_info_tmp
     ldr     w0, [x21, #100]          // icone_w
     cbz     w0, pia_icon_none
     mov     w22, w0
@@ -1031,7 +1122,8 @@ pia_read_icon:
     cmp     w2, w20
     b.gt    pia_icon_e2
     mov     x0, x19
-    ldr     x1, =pia_buf
+    adrp    x1, pia_buf
+    add     x1, x1, :lo12:pia_buf
     ldr     w3, [x21, #108]
     add     x1, x1, w3, uxtw
     uxtw    x2, w2
@@ -1056,20 +1148,30 @@ pia_icon_ret:
 // pia_init_hooks: registar nos ponteiros de gui.S. Chamar
 // uma vez no arranque (depois dos .include).
 pia_init_hooks:
-    ldr     x0, =pia_install_hook
-    ldr     x1, =pia_hook_install
+    adrp    x0, pia_install_hook
+    add     x0, x0, :lo12:pia_install_hook
+    adrp    x1, pia_hook_install
+    add     x1, x1, :lo12:pia_hook_install
     str     x1, [x0]
-    ldr     x0, =pia_uninstall_hook
-    ldr     x1, =pia_hook_uninstall
+    adrp    x0, pia_uninstall_hook
+    add     x0, x0, :lo12:pia_uninstall_hook
+    adrp    x1, pia_hook_uninstall
+    add     x1, x1, :lo12:pia_hook_uninstall
     str     x1, [x0]
-    ldr     x0, =pia_info_hook
-    ldr     x1, =pia_hook_info
+    adrp    x0, pia_info_hook
+    add     x0, x0, :lo12:pia_info_hook
+    adrp    x1, pia_hook_info
+    add     x1, x1, :lo12:pia_hook_info
     str     x1, [x0]
-    ldr     x0, =pia_app_count_hook
-    ldr     x1, =pia_hook_count
+    adrp    x0, pia_app_count_hook
+    add     x0, x0, :lo12:pia_app_count_hook
+    adrp    x1, pia_hook_count
+    add     x1, x1, :lo12:pia_hook_count
     str     x1, [x0]
-    ldr     x0, =pia_app_open_hook
-    ldr     x1, =pia_hook_open
+    adrp    x0, pia_app_open_hook
+    add     x0, x0, :lo12:pia_app_open_hook
+    adrp    x1, pia_hook_open
+    add     x1, x1, :lo12:pia_hook_open
     str     x1, [x0]
     ret
 
@@ -1090,15 +1192,18 @@ pia_hook_info:
     stp     x21, x30, [sp, #16]
     mov     x19, x1
     mov     x20, x2
-    ldr     x1, =pia_info_tmp
+    adrp    x1, pia_info_tmp
+    add     x1, x1, :lo12:pia_info_tmp
     bl      pia_inspect_path
     cbnz    w0, 9f
-    ldr     x0, =pia_info_tmp
+    adrp    x0, pia_info_tmp
+    add     x0, x0, :lo12:pia_info_tmp
     mov     x1, x19
     mov     w2, #64
     bl      pia_utf8_para_latin1
     mov     x0, x20
-    ldr     x1, =pia_info_tmp
+    adrp    x1, pia_info_tmp
+    add     x1, x1, :lo12:pia_info_tmp
     add     x1, x1, #32
     mov     x2, #16
     bl      pia_memcpy
@@ -1121,7 +1226,8 @@ pia_hook_uninstall:
     sub     x0, x0, #18             // nome = total-14-4
     cmp     x0, #27
     b.gt    9f
-    ldr     x1, =pia_name_buf
+    adrp    x1, pia_name_buf
+    add     x1, x1, :lo12:pia_name_buf
     add     x2, x19, #14
     mov     x3, #0
 1:  cmp     x3, x0
@@ -1131,7 +1237,8 @@ pia_hook_uninstall:
     add     x3, x3, #1
     b       1b
 2:  strb    wzr, [x1, x3]
-    ldr     x0, =pia_name_buf
+    adrp    x0, pia_name_buf
+    add     x0, x0, :lo12:pia_name_buf
     bl      pia_uninstall
     cmp     w0, #0
     cset    w0, ne
@@ -1165,14 +1272,16 @@ pia_hook_open:
     b.lt    9f
     cmp     w19, #16
     b.ge    9f
-    ldr     x0, =pia_list_buf
+    adrp    x0, pia_list_buf
+    add     x0, x0, :lo12:pia_list_buf
     mov     w1, #16
     bl      pia_list
     cmp     w19, w0
     b.ge    9f
     mov     w0, #PIA_LIST_ENT
     mul     w0, w19, w0
-    ldr     x1, =pia_list_buf
+    adrp    x1, pia_list_buf
+    add     x1, x1, :lo12:pia_list_buf
     add     x0, x1, w0, uxtw        // nome da entrada
     bl      pia_launch
     b       8f
@@ -1199,29 +1308,38 @@ pia_call_app:
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     stp     x29, x30, [sp, #80]
-    ldr     x10, =pia_saved_sp
+    adrp    x10, pia_saved_sp
+    add     x10, x10, :lo12:pia_saved_sp
     mov     x11, sp
     str     x11, [x10]
-    ldr     x10, =pia_in_callback
+    adrp    x10, pia_in_callback
+    add     x10, x10, :lo12:pia_in_callback
     mov     w11, #1
     str     w11, [x10]
-    ldr     x10, =pia_current_slot
+    adrp    x10, pia_current_slot
+    add     x10, x10, :lo12:pia_current_slot
     ldr     w11, [x10]
-    ldr     x10, =pia_callback_slot
+    adrp    x10, pia_callback_slot
+    add     x10, x10, :lo12:pia_callback_slot
     str     w11, [x10]
-    ldr     x10, =PIA_BASE
+    movz    x10, #(PIA_BASE & 0xFFFF)
+    movk    x10, #((PIA_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x10, #((PIA_BASE >> 32) & 0xFFFF), lsl #32
     mov     w11, #PIA_AREA_SIZE
-    ldr     x12, =pia_current_slot
+    adrp    x12, pia_current_slot
+    add     x12, x12, :lo12:pia_current_slot
     ldr     w12, [x12]
     mul     w11, w12, w11
     add     x10, x10, w11, uxtw
     add     x10, x10, #PIA_AREA_SIZE
     mov     sp, x10
     blr     x9
-    ldr     x10, =pia_saved_sp
+    adrp    x10, pia_saved_sp
+    add     x10, x10, :lo12:pia_saved_sp
     ldr     x10, [x10]
     mov     sp, x10
-    ldr     x10, =pia_in_callback
+    adrp    x10, pia_in_callback
+    add     x10, x10, :lo12:pia_in_callback
     str     wzr, [x10]
     ldp     x21, x22, [sp, #16]
     ldp     x23, x24, [sp, #32]
@@ -1253,12 +1371,16 @@ pia_launch:
     mov     w23, w0                 // slot
     bl      pia_select_slot
     mov     x0, x19
-    ldr     x1, =pia_str_ext_pia
-    ldr     x2, =pia_path_buf
+    adrp    x1, pia_str_ext_pia
+    add     x1, x1, :lo12:pia_str_ext_pia
+    adrp    x2, pia_path_buf
+    add     x2, x2, :lo12:pia_path_buf
     bl      pia_build_path
     cbnz    w0, pia_launch_ret
-    ldr     x0, =pia_path_buf
-    ldr     x1, =pia_current_info
+    adrp    x0, pia_path_buf
+    add     x0, x0, :lo12:pia_path_buf
+    adrp    x1, pia_current_info
+    add     x1, x1, :lo12:pia_current_info
     bl      pia_inspect_path        // valida + pia_buf
     cbnz    w0, pia_launch_ret
     // base da instancia
@@ -1272,9 +1394,11 @@ pia_launch:
     b.ge    2f
     str     xzr, [x0], #8
     b       1b
-2:  ldr     x20, =pia_current_info
+2:  adrp    x20, pia_current_info
+    add     x20, x20, :lo12:pia_current_info
     mov     x0, x22
-    ldr     x1, =pia_buf
+    adrp    x1, pia_buf
+    add     x1, x1, :lo12:pia_buf
     ldr     w2, [x20, #88]          // codigo_off
     add     x1, x1, w2, uxtw
     ldr     w2, [x20, #92]          // codigo_tam
@@ -1291,21 +1415,28 @@ pia_launch:
     b       1b
 2:  dsb     ish
     isb
-    ldr     x0, =pia_current_desc
+    adrp    x0, pia_current_desc
+    add     x0, x0, :lo12:pia_current_desc
     mov     w1, #0
     mov     x2, #PIA_DESC_SIZE
     bl      pia_memset
-    ldr     x0, =pia_close_requested
+    adrp    x0, pia_close_requested
+    add     x0, x0, :lo12:pia_close_requested
     str     wzr, [x0]
-    ldr     x0, =pia_redraw_requested
+    adrp    x0, pia_redraw_requested
+    add     x0, x0, :lo12:pia_redraw_requested
     str     wzr, [x0]
-    ldr     x0, =pia_content_w
+    adrp    x0, pia_content_w
+    add     x0, x0, :lo12:pia_content_w
     str     wzr, [x0]
-    ldr     x0, =pia_content_h
+    adrp    x0, pia_content_h
+    add     x0, x0, :lo12:pia_content_h
     str     wzr, [x0]
-    ldr     x0, =pia_content_x
+    adrp    x0, pia_content_x
+    add     x0, x0, :lo12:pia_content_x
     str     wzr, [x0]
-    ldr     x0, =pia_content_y
+    adrp    x0, pia_content_y
+    add     x0, x0, :lo12:pia_content_y
     str     wzr, [x0]
     // registar a instancia antes da entrada
     mov     w0, w23
@@ -1317,21 +1448,25 @@ pia_launch:
     str     x22, [x0, #PIA_INST_BASE]
     ldr     w1, [x20, #92]
     str     w1, [x0, #PIA_INST_CODESIZE]
-    ldr     x0, =pia_running
+    adrp    x0, pia_running
+    add     x0, x0, :lo12:pia_running
     mov     w1, #1
     str     w1, [x0]
     // chamar a entrada: (api, base, codigo_tam, desc)
     ldr     w0, [x20, #84]          // entrada (offset)
     add     x0, x22, w0, uxtw
-    ldr     x1, =pia_api_table
+    adrp    x1, pia_api_table
+    add     x1, x1, :lo12:pia_api_table
     mov     x2, x22
     ldr     w3, [x20, #92]
-    ldr     x4, =pia_current_desc
+    adrp    x4, pia_current_desc
+    add     x4, x4, :lo12:pia_current_desc
     bl      pia_call_app
     cmp     w0, #PIA_RET_SAIR
     b.eq    pia_launch_recusou
     cbnz    w0, pia_launch_recusou
-    ldr     x21, =pia_current_desc
+    adrp    x21, pia_current_desc
+    add     x21, x21, :lo12:pia_current_desc
     ldr     x0, [x21, #32]          // desenhar
     cbz     x0, pia_launch_e12
     bl      pia_ptr_no_codigo
@@ -1382,15 +1517,19 @@ pia_launch_ret:
 
 // pia_ptr_no_codigo: x0=ptr -> w0=0 se dentro do codigo
 pia_ptr_no_codigo:
-    ldr     x1, =pia_current_slot
+    adrp    x1, pia_current_slot
+    add     x1, x1, :lo12:pia_current_slot
     ldr     w1, [x1]
-    ldr     x2, =PIA_BASE
+    movz    x2, #(PIA_BASE & 0xFFFF)
+    movk    x2, #((PIA_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x2, #((PIA_BASE >> 32) & 0xFFFF), lsl #32
     mov     w3, #PIA_AREA_SIZE
     mul     w3, w1, w3
     add     x2, x2, w3, uxtw        // base da instancia
     cmp     x0, x2
     b.lt    9f
-    ldr     x1, =pia_current_info
+    adrp    x1, pia_current_info
+    add     x1, x1, :lo12:pia_current_info
     ldr     w1, [x1, #92]           // codigo_tam
     add     x1, x2, w1, uxtw
     cmp     x0, x1
@@ -1407,22 +1546,28 @@ pia_ptr_no_codigo:
 pia_unload:
     stp     x19, x30, [sp, #-16]!
     // o som e partilhado: so parar se nao ficar nenhum app
-    ldr     x0, =pia_running
+    adrp    x0, pia_running
+    add     x0, x0, :lo12:pia_running
     str     wzr, [x0]
-    ldr     x0, =pia_close_requested
+    adrp    x0, pia_close_requested
+    add     x0, x0, :lo12:pia_close_requested
     str     wzr, [x0]
-    ldr     x0, =pia_redraw_requested
+    adrp    x0, pia_redraw_requested
+    add     x0, x0, :lo12:pia_redraw_requested
     str     wzr, [x0]
-    ldr     x0, =pia_current_info
+    adrp    x0, pia_current_info
+    add     x0, x0, :lo12:pia_current_info
     mov     w1, #0
     mov     x2, #PIA_INFO_SIZE
     bl      pia_memset
-    ldr     x0, =pia_current_desc
+    adrp    x0, pia_current_desc
+    add     x0, x0, :lo12:pia_current_desc
     mov     w1, #0
     mov     x2, #PIA_DESC_SIZE
     bl      pia_memset
     bl      pia_sync_to_inst
-    ldr     x0, =pia_current_slot
+    adrp    x0, pia_current_slot
+    add     x0, x0, :lo12:pia_current_slot
     ldr     w0, [x0]
     bl      pia_inst_ptr
     cbz     x0, 9f
@@ -1447,21 +1592,28 @@ pia_dispatch_draw:
     mov     w20, w1
     mov     w21, w2
     mov     w22, w3
-    ldr     x0, =pia_running
+    adrp    x0, pia_running
+    add     x0, x0, :lo12:pia_running
     ldr     w0, [x0]
     cbz     w0, pia_dd_nada
-    ldr     x0, =pia_current_desc
+    adrp    x0, pia_current_desc
+    add     x0, x0, :lo12:pia_current_desc
     ldr     x0, [x0, #32]
     cbz     x0, pia_dd_nada
-    ldr     x0, =pia_content_w
+    adrp    x0, pia_content_w
+    add     x0, x0, :lo12:pia_content_w
     str     w21, [x0]
-    ldr     x0, =pia_content_h
+    adrp    x0, pia_content_h
+    add     x0, x0, :lo12:pia_content_h
     str     w22, [x0]
-    ldr     x0, =pia_content_x
+    adrp    x0, pia_content_x
+    add     x0, x0, :lo12:pia_content_x
     str     w19, [x0]
-    ldr     x0, =pia_content_y
+    adrp    x0, pia_content_y
+    add     x0, x0, :lo12:pia_content_y
     str     w20, [x0]
-    ldr     x0, =pia_redraw_requested
+    adrp    x0, pia_redraw_requested
+    add     x0, x0, :lo12:pia_redraw_requested
     str     wzr, [x0]
     mov     w0, w19
     mov     w1, w20
@@ -1471,9 +1623,11 @@ pia_dispatch_draw:
     add     w2, w19, w21
     add     w3, w20, w22
     bl      clip_set
-    ldr     x0, =pia_current_desc
+    adrp    x0, pia_current_desc
+    add     x0, x0, :lo12:pia_current_desc
     ldr     x0, [x0, #32]
-    ldr     x1, =pia_api_table
+    adrp    x1, pia_api_table
+    add     x1, x1, :lo12:pia_api_table
     mov     w2, w21
     mov     w3, w22
     mov     x4, #0
@@ -1505,14 +1659,17 @@ pia_dispatch_clique:
     mov     w20, w1
     mov     w21, w2
     str     w3, [sp, #32]
-    ldr     x0, =pia_running
+    adrp    x0, pia_running
+    add     x0, x0, :lo12:pia_running
     ldr     w0, [x0]
     cbz     w0, pia_dc_nada
-    ldr     x0, =pia_current_desc
+    adrp    x0, pia_current_desc
+    add     x0, x0, :lo12:pia_current_desc
     ldr     x0, [x0, #40]
     cbz     x0, pia_dc_nada
     // callback(api, x, y, botao, pressionado) via call_app2
-    ldr     x1, =pia_api_table
+    adrp    x1, pia_api_table
+    add     x1, x1, :lo12:pia_api_table
     mov     w2, w19
     mov     w3, w20
     mov     w4, w21
@@ -1541,29 +1698,38 @@ pia_call_app2:
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     stp     x29, x30, [sp, #80]
-    ldr     x10, =pia_saved_sp
+    adrp    x10, pia_saved_sp
+    add     x10, x10, :lo12:pia_saved_sp
     mov     x11, sp
     str     x11, [x10]
-    ldr     x10, =pia_in_callback
+    adrp    x10, pia_in_callback
+    add     x10, x10, :lo12:pia_in_callback
     mov     w11, #1
     str     w11, [x10]
-    ldr     x10, =pia_current_slot
+    adrp    x10, pia_current_slot
+    add     x10, x10, :lo12:pia_current_slot
     ldr     w11, [x10]
-    ldr     x10, =pia_callback_slot
+    adrp    x10, pia_callback_slot
+    add     x10, x10, :lo12:pia_callback_slot
     str     w11, [x10]
-    ldr     x10, =PIA_BASE
+    movz    x10, #(PIA_BASE & 0xFFFF)
+    movk    x10, #((PIA_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x10, #((PIA_BASE >> 32) & 0xFFFF), lsl #32
     mov     w11, #PIA_AREA_SIZE
-    ldr     x12, =pia_current_slot
+    adrp    x12, pia_current_slot
+    add     x12, x12, :lo12:pia_current_slot
     ldr     w12, [x12]
     mul     w11, w12, w11
     add     x10, x10, w11, uxtw
     add     x10, x10, #PIA_AREA_SIZE
     mov     sp, x10
     blr     x9
-    ldr     x10, =pia_saved_sp
+    adrp    x10, pia_saved_sp
+    add     x10, x10, :lo12:pia_saved_sp
     ldr     x10, [x10]
     mov     sp, x10
-    ldr     x10, =pia_in_callback
+    adrp    x10, pia_in_callback
+    add     x10, x10, :lo12:pia_in_callback
     str     wzr, [x10]
     ldp     x21, x22, [sp, #16]
     ldp     x23, x24, [sp, #32]
@@ -1585,17 +1751,21 @@ pia_dispatch_roda:
     mov     w19, w0
     mov     w20, w1
     mov     w21, w2
-    ldr     x0, =pia_wheel_acc
+    adrp    x0, pia_wheel_acc
+    add     x0, x0, :lo12:pia_wheel_acc
     ldr     w1, [x0]
     add     w1, w1, w21
     str     w1, [x0]
-    ldr     x0, =pia_running
+    adrp    x0, pia_running
+    add     x0, x0, :lo12:pia_running
     ldr     w0, [x0]
     cbz     w0, pdr_nada
-    ldr     x0, =pia_current_desc
+    adrp    x0, pia_current_desc
+    add     x0, x0, :lo12:pia_current_desc
     ldr     x0, [x0, #80]
     cbz     x0, pdr_setas
-    ldr     x1, =pia_api_table
+    adrp    x1, pia_api_table
+    add     x1, x1, :lo12:pia_api_table
     mov     w2, w19
     mov     w3, w20
     mov     w4, w21
@@ -1634,7 +1804,8 @@ pdr_ret:
 
 // pia_api_ler_roda: -> delta acumulado desde a ultima leitura
 pia_api_ler_roda:
-    ldr     x0, =pia_wheel_acc
+    adrp    x0, pia_wheel_acc
+    add     x0, x0, :lo12:pia_wheel_acc
     ldr     w1, [x0]
     str     wzr, [x0]
     mov     w0, w1
@@ -1646,13 +1817,16 @@ pia_dispatch_tecla:
     stp     x19, x30, [sp, #-32]!
     str     x30, [sp, #16]
     mov     w19, w0
-    ldr     x0, =pia_running
+    adrp    x0, pia_running
+    add     x0, x0, :lo12:pia_running
     ldr     w0, [x0]
     cbz     w0, pia_dt_nada
-    ldr     x0, =pia_current_desc
+    adrp    x0, pia_current_desc
+    add     x0, x0, :lo12:pia_current_desc
     ldr     x0, [x0, #48]
     cbz     x0, pia_dt_nada
-    ldr     x1, =pia_api_table
+    adrp    x1, pia_api_table
+    add     x1, x1, :lo12:pia_api_table
     mov     w2, w19
     mov     x3, #0
     mov     x4, #0
@@ -1672,17 +1846,22 @@ pia_dispatch_redimensionar:
     str     x30, [sp, #16]
     mov     w19, w0
     mov     w20, w1
-    ldr     x0, =pia_content_w
+    adrp    x0, pia_content_w
+    add     x0, x0, :lo12:pia_content_w
     str     w19, [x0]
-    ldr     x0, =pia_content_h
+    adrp    x0, pia_content_h
+    add     x0, x0, :lo12:pia_content_h
     str     w20, [x0]
-    ldr     x0, =pia_running
+    adrp    x0, pia_running
+    add     x0, x0, :lo12:pia_running
     ldr     w0, [x0]
     cbz     w0, pia_dr_nada
-    ldr     x0, =pia_current_desc
+    adrp    x0, pia_current_desc
+    add     x0, x0, :lo12:pia_current_desc
     ldr     x0, [x0, #56]
     cbz     x0, pia_dr_nada
-    ldr     x1, =pia_api_table
+    adrp    x1, pia_api_table
+    add     x1, x1, :lo12:pia_api_table
     mov     w2, w19
     mov     w3, w20
     mov     x4, #0
@@ -1701,13 +1880,16 @@ pia_dispatch_tick:
     stp     x19, x30, [sp, #-32]!
     str     x30, [sp, #16]
     mov     w19, w0
-    ldr     x0, =pia_running
+    adrp    x0, pia_running
+    add     x0, x0, :lo12:pia_running
     ldr     w0, [x0]
     cbz     w0, pia_dk_nada
-    ldr     x0, =pia_current_desc
+    adrp    x0, pia_current_desc
+    add     x0, x0, :lo12:pia_current_desc
     ldr     x0, [x0, #72]
     cbz     x0, pia_dk_nada
-    ldr     x1, =pia_api_table
+    adrp    x1, pia_api_table
+    add     x1, x1, :lo12:pia_api_table
     mov     w2, w19
     mov     x3, #0
     mov     x4, #0
@@ -1725,13 +1907,16 @@ pia_dk_ret:
 // Sem callback fechar, pode fechar. sair() aqui = pode.
 pia_dispatch_fechar:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =pia_running
+    adrp    x0, pia_running
+    add     x0, x0, :lo12:pia_running
     ldr     w0, [x0]
     cbz     w0, pia_df_sim
-    ldr     x0, =pia_current_desc
+    adrp    x0, pia_current_desc
+    add     x0, x0, :lo12:pia_current_desc
     ldr     x0, [x0, #64]
     cbz     x0, pia_df_sim
-    ldr     x1, =pia_api_table
+    adrp    x1, pia_api_table
+    add     x1, x1, :lo12:pia_api_table
     mov     x2, #0
     mov     x3, #0
     mov     x4, #0
@@ -1750,26 +1935,32 @@ pia_df_ret:
 // pia_key_inject: w0=tecla (gestor/USB quando o app tem
 // foco, se preferir fila a dispatch direto)
 pia_key_inject:
-    ldr     x1, =pia_key_tail
+    adrp    x1, pia_key_tail
+    add     x1, x1, :lo12:pia_key_tail
     ldr     w2, [x1]
     add     w3, w2, #1
     and     w3, w3, #63
-    ldr     x4, =pia_key_head
+    adrp    x4, pia_key_head
+    add     x4, x4, :lo12:pia_key_head
     ldr     w4, [x4]
     cmp     w3, w4
     b.eq    9f                      // fila cheia: descartar
-    ldr     x4, =pia_key_queue
+    adrp    x4, pia_key_queue
+    add     x4, x4, :lo12:pia_key_queue
     str     w0, [x4, x2, lsl #2]
     str     w3, [x1]
 9:  ret
 
 // pia_mouse_set: w0=x w1=y w2=botoes (absolutos do ecra)
 pia_mouse_set:
-    ldr     x3, =pia_mouse_x
+    adrp    x3, pia_mouse_x
+    add     x3, x3, :lo12:pia_mouse_x
     str     w0, [x3]
-    ldr     x3, =pia_mouse_y
+    adrp    x3, pia_mouse_y
+    add     x3, x3, :lo12:pia_mouse_y
     str     w1, [x3]
-    ldr     x3, =pia_mouse_btn
+    adrp    x3, pia_mouse_btn
+    add     x3, x3, :lo12:pia_mouse_btn
     str     w2, [x3]
     ret
 
@@ -1780,10 +1971,12 @@ pia_notification_take:
     str     x30, [sp, #16]
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =pia_notification_pending
+    adrp    x0, pia_notification_pending
+    add     x0, x0, :lo12:pia_notification_pending
     ldr     w0, [x0]
     cbz     w0, pia_nt_nada
-    ldr     x0, =pia_notification_text
+    adrp    x0, pia_notification_text
+    add     x0, x0, :lo12:pia_notification_text
     bl      pia_strlen
     cmp     w0, w20
     b.le    1f
@@ -1791,11 +1984,13 @@ pia_notification_take:
     sub     w0, w0, #1
 1:  mov     w20, w0
     mov     x0, x19
-    ldr     x1, =pia_notification_text
+    adrp    x1, pia_notification_text
+    add     x1, x1, :lo12:pia_notification_text
     uxtw    x2, w20
     bl      pia_memcpy
     strb    wzr, [x19, x20]
-    ldr     x0, =pia_notification_pending
+    adrp    x0, pia_notification_pending
+    add     x0, x0, :lo12:pia_notification_pending
     str     wzr, [x0]
     mov     w0, w20
     b       pia_nt_ret
@@ -1857,16 +2052,20 @@ pia_utf8_para_latin1:
 // api.sair(w0=codigo): pede para fechar a janela; nao
 // retorna ao app (salta para o despachante, retorno 2).
 pia_api_sair:
-    ldr     x1, =pia_exit_code
+    adrp    x1, pia_exit_code
+    add     x1, x1, :lo12:pia_exit_code
     str     w0, [x1]
-    ldr     x1, =pia_close_requested
+    adrp    x1, pia_close_requested
+    add     x1, x1, :lo12:pia_close_requested
     mov     w2, #1
     str     w2, [x1]
-    ldr     x1, =pia_in_callback
+    adrp    x1, pia_in_callback
+    add     x1, x1, :lo12:pia_in_callback
     ldr     w2, [x1]
     cbz     w2, 9f                  // fora de callback: so marca
     str     wzr, [x1]
-    ldr     x1, =pia_saved_sp
+    adrp    x1, pia_saved_sp
+    add     x1, x1, :lo12:pia_saved_sp
     ldr     x1, [x1]
     mov     sp, x1
     ldp     x21, x22, [sp, #16]
@@ -1881,7 +2080,8 @@ pia_api_sair:
 
 // api.pedir_redesenho()
 pia_api_redesenho:
-    ldr     x0, =pia_redraw_requested
+    adrp    x0, pia_redraw_requested
+    add     x0, x0, :lo12:pia_redraw_requested
     mov     w1, #1
     str     w1, [x0]
     ret
@@ -1896,11 +2096,13 @@ pia_api_limpar:
     mov     w4, w0
     mov     w0, #0
     mov     w1, #0
-    ldr     x2, =pia_content_w
+    adrp    x2, pia_content_w
+    add     x2, x2, :lo12:pia_content_w
     ldr     w2, [x2]
     cbnz    w2, 1f
     mov     w2, #1024
-1:  ldr     x3, =pia_content_h
+1:  adrp    x3, pia_content_h
+    add     x3, x3, :lo12:pia_content_h
     ldr     w3, [x3]
     cbnz    w3, 1f
     mov     w3, #768
@@ -1959,7 +2161,8 @@ pia_api_progresso:
     mov     w2, w21
     mov     w3, w22
     lsr     w4, w22, #1
-    ldr     w5, =0x00DCE8EA
+    movz    w5, #59626
+    movk    w5, #220, lsl #16
     bl      fill_rounded_rect
     mul     w0, w21, w23
     mov     w1, #100
@@ -1971,7 +2174,8 @@ pia_api_progresso:
     mov     w1, w20
     mov     w3, w22
     lsr     w4, w22, #1
-    ldr     w5, =0x00E88B3A
+    movz    w5, #35642
+    movk    w5, #232, lsl #16
     bl      fill_rounded_rect
 2:  ldp     x23, x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -1988,14 +2192,16 @@ pia_api_painel:
     mov     w21, w2
     mov     w22, w3
     mov     w4, #12
-    ldr     w5, =0x00D8D2C4
+    movz    w5, #53956
+    movk    w5, #216, lsl #16
     bl      fill_rounded_rect
     add     w0, w19, #1
     add     w1, w20, #1
     sub     w2, w21, #2
     sub     w3, w22, #2
     mov     w4, #11
-    ldr     w5, =0x00FFFFFF
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     bl      fill_rounded_rect
     ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -2007,13 +2213,16 @@ pia_api_painel:
 pia_api_ler_tecla:
     stp     x19, x30, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =pia_key_head
+    adrp    x0, pia_key_head
+    add     x0, x0, :lo12:pia_key_head
     ldr     w1, [x0]
-    ldr     x2, =pia_key_tail
+    adrp    x2, pia_key_tail
+    add     x2, x2, :lo12:pia_key_tail
     ldr     w2, [x2]
     cmp     w1, w2
     b.eq    pia_lt_serie
-    ldr     x3, =pia_key_queue
+    adrp    x3, pia_key_queue
+    add     x3, x3, :lo12:pia_key_queue
     ldr     w19, [x3, x1, lsl #2]
     add     w1, w1, #1
     and     w1, w1, #63
@@ -2025,7 +2234,8 @@ pia_lt_serie:
     cmp     w0, #27
     b.ne    pia_lt_ret
     // ESC [ A/B/C/D = setas; ESC sozinho = 27
-    ldr     x19, =200000
+    movz    x19, #3392
+    movk    x19, #3, lsl #16
 1:  bl      uart_try_getc
     cmp     w0, #0
     b.ge    2f
@@ -2035,7 +2245,8 @@ pia_lt_serie:
     b       pia_lt_ret
 2:  cmp     w0, #'['
     b.ne    pia_lt_esc
-    ldr     x19, =200000
+    movz    x19, #3392
+    movk    x19, #3, lsl #16
 1:  bl      uart_try_getc
     cmp     w0, #0
     b.ge    2f
@@ -2068,13 +2279,16 @@ pia_lt_ret:
 
 // api.ler_rato(x0=out12): x,y,botoes absolutos do ecra
 pia_api_ler_rato:
-    ldr     x1, =pia_mouse_x
+    adrp    x1, pia_mouse_x
+    add     x1, x1, :lo12:pia_mouse_x
     ldr     w1, [x1]
     str     w1, [x0]
-    ldr     x1, =pia_mouse_y
+    adrp    x1, pia_mouse_y
+    add     x1, x1, :lo12:pia_mouse_y
     ldr     w1, [x1]
     str     w1, [x0, #4]
-    ldr     x1, =pia_mouse_btn
+    adrp    x1, pia_mouse_btn
+    add     x1, x1, :lo12:pia_mouse_btn
     ldr     w1, [x1]
     str     w1, [x0, #8]
     ret
@@ -2096,10 +2310,10 @@ pia_api_tempo_ms:
 pia_api_dormir_ms:
     stp     x19, x20, [sp, #-48]!
     str     x30, [sp, #16]
-    ldr     w1, =10000
+    movz    w1, #10000
     cmp     w0, w1
     b.le    1f
-    ldr     w0, =10000
+    movz    w0, #10000
 1:  cmp     w0, #0
     b.le    9f
     mov     w19, w0
@@ -2131,31 +2345,40 @@ pia_api_relogio:
 // out: pronto,ligacao,velocidade,dhcp_estado,ip[4],
 // mascara[4],gateway[4],dns[4],mac[6]+2 (palavras/bytes)
 pia_api_rede_estado:
-    ldr     x1, =net_ready
+    adrp    x1, net_ready
+    add     x1, x1, :lo12:net_ready
     ldr     w1, [x1]
     str     w1, [x0]
-    ldr     x1, =net_link
+    adrp    x1, net_link
+    add     x1, x1, :lo12:net_link
     ldr     w1, [x1]
     str     w1, [x0, #4]
-    ldr     x1, =net_speed
+    adrp    x1, net_speed
+    add     x1, x1, :lo12:net_speed
     ldr     w1, [x1]
     str     w1, [x0, #8]
-    ldr     x1, =net_dhcp_state
+    adrp    x1, net_dhcp_state
+    add     x1, x1, :lo12:net_dhcp_state
     ldr     w1, [x1]
     str     w1, [x0, #12]
-    ldr     x1, =net_ip
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     ldr     w1, [x1]
     str     w1, [x0, #16]
-    ldr     x1, =net_mask
+    adrp    x1, net_mask
+    add     x1, x1, :lo12:net_mask
     ldr     w1, [x1]
     str     w1, [x0, #20]
-    ldr     x1, =net_gw
+    adrp    x1, net_gw
+    add     x1, x1, :lo12:net_gw
     ldr     w1, [x1]
     str     w1, [x0, #24]
-    ldr     x1, =net_dns
+    adrp    x1, net_dns
+    add     x1, x1, :lo12:net_dns
     ldr     w1, [x1]
     str     w1, [x0, #28]
-    ldr     x1, =net_mac
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     ldr     w2, [x1]
     str     w2, [x0, #32]
     ldrh    w2, [x1, #4]
@@ -2168,13 +2391,16 @@ pia_api_rede_estado:
 // estado 0 fechado 1 a ligar 2 estabelecido 3 a fechar;
 // out: estado, fim_do_par(0/1), erro(0/1 timeout/2 RST/3 ARP)
 pia_api_tcp_estado:
-    ldr     x1, =tcp_state
+    adrp    x1, tcp_state
+    add     x1, x1, :lo12:tcp_state
     ldr     w1, [x1]
     str     w1, [x0]
-    ldr     x1, =tcp_eof
+    adrp    x1, tcp_eof
+    add     x1, x1, :lo12:tcp_eof
     ldr     w1, [x1]
     str     w1, [x0, #4]
-    ldr     x1, =tcp_err
+    adrp    x1, tcp_err
+    add     x1, x1, :lo12:tcp_err
     ldr     w1, [x1]
     str     w1, [x0, #8]
     ldr     w0, [x0]
@@ -2185,25 +2411,32 @@ pia_api_tcp_estado:
 // fabricante,endereco[6]+2,suporte(=0 esqueleto HCI:
 // sondar/estado apenas, sem pareamento nem dados)
 pia_api_bt_estado:
-    ldr     x1, =bt_present
+    adrp    x1, bt_present
+    add     x1, x1, :lo12:bt_present
     ldr     w1, [x1]
     str     w1, [x0]
-    ldr     x1, =bt_power_ok
+    adrp    x1, bt_power_ok
+    add     x1, x1, :lo12:bt_power_ok
     ldr     w1, [x1]
     str     w1, [x0, #4]
-    ldr     x1, =bt_hci_ver
+    adrp    x1, bt_hci_ver
+    add     x1, x1, :lo12:bt_hci_ver
     ldr     w1, [x1]
     str     w1, [x0, #8]
-    ldr     x1, =bt_hci_rev
+    adrp    x1, bt_hci_rev
+    add     x1, x1, :lo12:bt_hci_rev
     ldr     w1, [x1]
     str     w1, [x0, #12]
-    ldr     x1, =bt_lmp_ver
+    adrp    x1, bt_lmp_ver
+    add     x1, x1, :lo12:bt_lmp_ver
     ldr     w1, [x1]
     str     w1, [x0, #16]
-    ldr     x1, =bt_manufacturer
+    adrp    x1, bt_manufacturer
+    add     x1, x1, :lo12:bt_manufacturer
     ldr     w1, [x1]
     str     w1, [x0, #20]
-    ldr     x1, =bt_bdaddr
+    adrp    x1, bt_bdaddr
+    add     x1, x1, :lo12:bt_bdaddr
     ldr     w2, [x1]
     str     w2, [x0, #24]
     ldrh    w2, [x1, #4]
@@ -2232,14 +2465,17 @@ pia_api_notificacao:
     b.le    1f
     mov     x0, #127
 1:  mov     x2, x0
-    ldr     x0, =pia_notification_text
+    adrp    x0, pia_notification_text
+    add     x0, x0, :lo12:pia_notification_text
     mov     x1, x19
     str     x2, [sp, #24]
     bl      pia_memcpy
     ldr     x2, [sp, #24]
-    ldr     x0, =pia_notification_text
+    adrp    x0, pia_notification_text
+    add     x0, x0, :lo12:pia_notification_text
     strb    wzr, [x0, x2]
-    ldr     x0, =pia_notification_pending
+    adrp    x0, pia_notification_pending
+    add     x0, x0, :lo12:pia_notification_pending
     mov     w1, #1
     str     w1, [x0]
     mov     w0, #0
@@ -2278,26 +2514,30 @@ pia_api_http_get:
     b.lt    pia_http_e24
     cmp     w22, #0
     b.gt    1f
-    ldr     w22, =10000
+    movz    w22, #10000
 1:  cmp     w22, #1000
     b.ge    1f
     mov     w22, #1000
-1:  ldr     w0, =30000
+1:  movz    w0, #30000
     cmp     w22, w0
     b.le    1f
-    ldr     w22, =30000
-1:  ldr     x0, =pia_http_busy
+    movz    w22, #30000
+1:  adrp    x0, pia_http_busy
+    add     x0, x0, :lo12:pia_http_busy
     ldr     w0, [x0]
     cbnz    w0, pia_http_e25
     // esquema (sem distinguir maiusculas)
-    ldr     x0, =pia_http_tls
+    adrp    x0, pia_http_tls
+    add     x0, x0, :lo12:pia_http_tls
     str     wzr, [x0]
     mov     x0, x19
-    ldr     x1, =pia_str_https
+    adrp    x1, pia_str_https
+    add     x1, x1, :lo12:pia_str_https
     mov     w2, #8
     bl      pia_prefixo_ci
     cbz     w0, pia_http_esquema_http
-    ldr     x0, =pia_http_tls
+    adrp    x0, pia_http_tls
+    add     x0, x0, :lo12:pia_http_tls
     mov     w1, #1
     str     w1, [x0]
     add     x23, x19, #8            // host[:porta][/caminho]
@@ -2305,7 +2545,8 @@ pia_api_http_get:
     b       pia_http_host_parse
 pia_http_esquema_http:
     mov     x0, x19
-    ldr     x1, =pia_str_http
+    adrp    x1, pia_str_http
+    add     x1, x1, :lo12:pia_str_http
     mov     w2, #7
     bl      pia_prefixo_ci
     cbz     w0, pia_http_e24
@@ -2314,7 +2555,8 @@ pia_http_esquema_http:
 pia_http_host_parse:
     // host ate ':', '/', '?', '#' ou fim (sem usuario@,
     // sem IPv6 literal: recusados como URL invalida)
-    ldr     x24, =pia_http_host
+    adrp    x24, pia_http_host
+    add     x24, x24, :lo12:pia_http_host
     mov     x0, #0
 1:  ldrb    w1, [x23, x0]
     cbz     w1, 2f
@@ -2365,11 +2607,12 @@ pia_http_host_parse:
 2:  cbz     w0, pia_http_e24
     cmp     w25, #1
     b.lt    pia_http_e24
-    ldr     w1, =65535
+    movz    w1, #65535
     cmp     w25, w1
     b.gt    pia_http_e24
 pia_http_path:
-    ldr     x24, =pia_http_path_buf
+    adrp    x24, pia_http_path_buf
+    add     x24, x24, :lo12:pia_http_path_buf
     ldrb    w1, [x23]
     cbz     w1, 2f
     cmp     w1, #'#'
@@ -2401,21 +2644,27 @@ pia_http_path:
     strb    w1, [x24]
     strb    wzr, [x24, #1]
 pia_http_go:
-    ldr     x0, =pia_http_busy
+    bl      bnet_close
+    adrp    x0, pia_http_busy
+    add     x0, x0, :lo12:pia_http_busy
     mov     w1, #1
     str     w1, [x0]
     bl      pia_api_tempo_ms
     add     x26, x0, w22, uxtw      // prazo
     // DNS
-    ldr     x0, =pia_http_host
-    ldr     x1, =pia_ip4_buf
+    adrp    x0, pia_http_host
+    add     x0, x0, :lo12:pia_http_host
+    adrp    x1, pia_ip4_buf
+    add     x1, x1, :lo12:pia_ip4_buf
     bl      net_resolve
     cbnz    w0, pia_http_dns_err
-    ldr     x0, =pia_http_tls
+    adrp    x0, pia_http_tls
+    add     x0, x0, :lo12:pia_http_tls
     ldr     w0, [x0]
     cbnz    w0, pia_http_tls_connect
     // TCP ligar (http)
-    ldr     x0, =pia_ip4_buf
+    adrp    x0, pia_ip4_buf
+    add     x0, x0, :lo12:pia_ip4_buf
     mov     w1, w25
     bl      tcp_connect
     cmp     w0, #1
@@ -2425,11 +2674,13 @@ pia_http_go:
     cbnz    w0, pia_http_e24b
 pia_http_wait_conn:
     bl      net_poll
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     ldr     w0, [x0]
     cmp     w0, #2
     b.eq    pia_http_send
-    ldr     x0, =tcp_err
+    adrp    x0, tcp_err
+    add     x0, x0, :lo12:tcp_err
     ldr     w0, [x0]
     cbnz    w0, pia_http_e27
     bl      pia_api_tempo_ms
@@ -2441,15 +2692,19 @@ pia_http_tls_connect:
     // verificacao do certificado contra o nome do servidor.
     // Repor ALPN http/1.1 (o e-mail limpa-o com tls_set_alpn
     // ("",0) e a oferta e global).
-    ldr     x0, =pia_str_http11
+    adrp    x0, pia_str_http11
+    add     x0, x0, :lo12:pia_str_http11
     mov     x1, #8
     bl      tls_set_alpn
-    ldr     x0, =pia_http_host
+    adrp    x0, pia_http_host
+    add     x0, x0, :lo12:pia_http_host
     bl      pia_strlen
     mov     x3, x0
-    ldr     x0, =pia_ip4_buf
+    adrp    x0, pia_ip4_buf
+    add     x0, x0, :lo12:pia_ip4_buf
     mov     w1, w25
-    ldr     x2, =pia_http_host
+    adrp    x2, pia_http_host
+    add     x2, x2, :lo12:pia_http_host
     bl      tls_connect
     cbz     w0, pia_http_send
     str     w0, [sp, #80]
@@ -2459,17 +2714,23 @@ pia_http_tls_connect:
 1:  bl      pia_tls_map_error
     b       pia_http_done
 pia_http_send:
-    ldr     x24, =pia_http_req
+    adrp    x24, pia_http_req
+    add     x24, x24, :lo12:pia_http_req
     mov     x0, x24
-    ldr     x1, =pia_http_get1
+    adrp    x1, pia_http_get1
+    add     x1, x1, :lo12:pia_http_get1
     bl      pia_append
-    ldr     x1, =pia_http_path_buf
+    adrp    x1, pia_http_path_buf
+    add     x1, x1, :lo12:pia_http_path_buf
     bl      pia_append
-    ldr     x1, =pia_http_get2
+    adrp    x1, pia_http_get2
+    add     x1, x1, :lo12:pia_http_get2
     bl      pia_append
-    ldr     x1, =pia_http_host
+    adrp    x1, pia_http_host
+    add     x1, x1, :lo12:pia_http_host
     bl      pia_append
-    ldr     x1, =pia_http_tls
+    adrp    x1, pia_http_tls
+    add     x1, x1, :lo12:pia_http_tls
     ldr     w1, [x1]
     cbz     w1, pia_http_host_http
     cmp     w25, #443
@@ -2479,12 +2740,14 @@ pia_http_host_http:
     cmp     w25, #80
     b.eq    pia_http_host_done
 pia_http_host_porta:
-    ldr     x1, =pia_str_colon
+    adrp    x1, pia_str_colon
+    add     x1, x1, :lo12:pia_str_colon
     bl      pia_append
     mov     w1, w25
     bl      pia_append_u32
 pia_http_host_done:
-    ldr     x1, =pia_http_get3
+    adrp    x1, pia_http_get3
+    add     x1, x1, :lo12:pia_http_get3
     bl      pia_append
     sub     x23, x0, x24            // total pedido
     mov     x25, #0                 // enviado
@@ -2493,7 +2756,8 @@ pia_http_send_loop:
     b.ge    pia_http_recv_init
     add     x0, x24, x25
     sub     w1, w23, w25
-    ldr     x2, =pia_http_tls
+    adrp    x2, pia_http_tls
+    add     x2, x2, :lo12:pia_http_tls
     ldr     w2, [x2]
     cbz     w2, pia_http_send_tcp
     bl      tls_send
@@ -2519,7 +2783,8 @@ pia_http_recv_loop:
     add     x0, x20, w23, uxtw
     sub     w1, w21, w23
     cbz     w1, pia_http_parse      // buffer cheio
-    ldr     x2, =pia_http_tls
+    adrp    x2, pia_http_tls
+    add     x2, x2, :lo12:pia_http_tls
     ldr     w2, [x2]
     cbz     w2, pia_http_recv_tcp
     bl      tls_recv                // 0 nenhum, -1 fechado/erro
@@ -2541,10 +2806,12 @@ pia_http_recv_wait:
     b.lt    pia_http_recv_loop
     cbz     w23, pia_http_e23
     b       pia_http_parse
-1:  ldr     x0, =tcp_eof
+1:  adrp    x0, tcp_eof
+    add     x0, x0, :lo12:tcp_eof
     ldr     w0, [x0]
     cbnz    w0, pia_http_parse
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     ldr     w0, [x0]
     cbz     w0, pia_http_parse
     bl      pia_api_tempo_ms
@@ -2556,7 +2823,8 @@ pia_http_parse:
     cmp     w23, #12
     b.lt    pia_http_e28
     mov     x0, x20
-    ldr     x1, =pia_str_http_slash
+    adrp    x1, pia_str_http_slash
+    add     x1, x1, :lo12:pia_str_http_slash
     mov     w2, #5
     bl      pia_prefixo
     cbz     w0, pia_http_e28
@@ -2631,7 +2899,8 @@ pia_http_e28:
     mov     w0, #-28
 pia_http_done:
     str     w0, [sp, #72]
-    ldr     x0, =pia_http_busy
+    adrp    x0, pia_http_busy
+    add     x0, x0, :lo12:pia_http_busy
     str     wzr, [x0]
     ldr     w0, [sp, #72]
 pia_http_ret:
@@ -2733,7 +3002,8 @@ pia_tls_map_ret:
 // camada certa (TLS fecha tambem o TCP por baixo)
 pia_http_close_conn:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =pia_http_tls
+    adrp    x0, pia_http_tls
+    add     x0, x0, :lo12:pia_http_tls
     ldr     w0, [x0]
     cbz     w0, 1f
     bl      tls_close
@@ -2743,7 +3013,8 @@ pia_http_close_conn:
     ret
 pia_http_abort_conn:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =pia_http_tls
+    adrp    x0, pia_http_tls
+    add     x0, x0, :lo12:pia_http_tls
     ldr     w0, [x0]
     cbz     w0, 1f
     bl      tls_close
@@ -2806,85 +3077,112 @@ pia_error_text:
     b.eq    pia_et_32
     cmp     w0, #-33
     b.eq    pia_et_33
-    ldr     x0, =pia_et_ok
+    adrp    x0, pia_et_ok
+    add     x0, x0, :lo12:pia_et_ok
     ret
 pia_et_1:
-    ldr     x0, =pia_et_s1
+    adrp    x0, pia_et_s1
+    add     x0, x0, :lo12:pia_et_s1
     ret
 pia_et_2:
-    ldr     x0, =pia_et_s2
+    adrp    x0, pia_et_s2
+    add     x0, x0, :lo12:pia_et_s2
     ret
 pia_et_3:
-    ldr     x0, =pia_et_s3
+    adrp    x0, pia_et_s3
+    add     x0, x0, :lo12:pia_et_s3
     ret
 pia_et_4:
-    ldr     x0, =pia_et_s4
+    adrp    x0, pia_et_s4
+    add     x0, x0, :lo12:pia_et_s4
     ret
 pia_et_5:
-    ldr     x0, =pia_et_s5
+    adrp    x0, pia_et_s5
+    add     x0, x0, :lo12:pia_et_s5
     ret
 pia_et_6:
-    ldr     x0, =pia_et_s6
+    adrp    x0, pia_et_s6
+    add     x0, x0, :lo12:pia_et_s6
     ret
 pia_et_7:
-    ldr     x0, =pia_et_s7
+    adrp    x0, pia_et_s7
+    add     x0, x0, :lo12:pia_et_s7
     ret
 pia_et_8:
-    ldr     x0, =pia_et_s8
+    adrp    x0, pia_et_s8
+    add     x0, x0, :lo12:pia_et_s8
     ret
 pia_et_9:
-    ldr     x0, =pia_et_s9
+    adrp    x0, pia_et_s9
+    add     x0, x0, :lo12:pia_et_s9
     ret
 pia_et_11:
-    ldr     x0, =pia_et_s11
+    adrp    x0, pia_et_s11
+    add     x0, x0, :lo12:pia_et_s11
     ret
 pia_et_12:
-    ldr     x0, =pia_et_s12
+    adrp    x0, pia_et_s12
+    add     x0, x0, :lo12:pia_et_s12
     ret
 pia_et_13:
-    ldr     x0, =pia_et_s13
+    adrp    x0, pia_et_s13
+    add     x0, x0, :lo12:pia_et_s13
     ret
 pia_et_20:
-    ldr     x0, =pia_et_s20
+    adrp    x0, pia_et_s20
+    add     x0, x0, :lo12:pia_et_s20
     ret
 pia_et_21:
-    ldr     x0, =pia_et_s21
+    adrp    x0, pia_et_s21
+    add     x0, x0, :lo12:pia_et_s21
     ret
 pia_et_22:
-    ldr     x0, =pia_et_s22
+    adrp    x0, pia_et_s22
+    add     x0, x0, :lo12:pia_et_s22
     ret
 pia_et_23:
-    ldr     x0, =pia_et_s23
+    adrp    x0, pia_et_s23
+    add     x0, x0, :lo12:pia_et_s23
     ret
 pia_et_24:
-    ldr     x0, =pia_et_s24
+    adrp    x0, pia_et_s24
+    add     x0, x0, :lo12:pia_et_s24
     ret
 pia_et_25:
-    ldr     x0, =pia_et_s25
+    adrp    x0, pia_et_s25
+    add     x0, x0, :lo12:pia_et_s25
     ret
 pia_et_26:
-    ldr     x0, =pia_et_s26
+    adrp    x0, pia_et_s26
+    add     x0, x0, :lo12:pia_et_s26
     ret
 pia_et_27:
-    ldr     x0, =pia_et_s27
+    adrp    x0, pia_et_s27
+    add     x0, x0, :lo12:pia_et_s27
     ret
 pia_et_28:
-    ldr     x0, =pia_et_s28
+    adrp    x0, pia_et_s28
+    add     x0, x0, :lo12:pia_et_s28
     ret
 pia_et_29:
-    ldr     x0, =pia_et_s29
+    adrp    x0, pia_et_s29
+    add     x0, x0, :lo12:pia_et_s29
     ret
 pia_et_30:
-    ldr     x0, =pia_et_s30
+    adrp    x0, pia_et_s30
+    add     x0, x0, :lo12:pia_et_s30
     ret
 pia_et_31:
-    ldr     x0, =pia_et_s31
+    adrp    x0, pia_et_s31
+    add     x0, x0, :lo12:pia_et_s31
     ret
 pia_et_32:
-    ldr     x0, =pia_et_s32
+    adrp    x0, pia_et_s32
+    add     x0, x0, :lo12:pia_et_s32
     ret
 pia_et_33:
-    ldr     x0, =pia_et_s33
+    adrp    x0, pia_et_s33
+    add     x0, x0, :lo12:pia_et_s33
     ret
 
 // ---------- tabela API (passada ao app em x0) ----------
@@ -2966,7 +3264,7 @@ pia_str_lixeira:   .asciz "/Sistema/Lixeira"
 pia_str_sons:      .asciz "/Sistema/Sons"
 pia_str_usuario:   .asciz "/Usu\303\241rio"
 pia_str_marcador:  .asciz "/Sistema/Configura\303\247\303\265es/registro.txt"
-pia_str_marcador_txt: .asciz "PiOS-ASM v0.12: aplicativos de fabrica instalados\n"
+pia_str_marcador_txt: .asciz "PiOS-ASM v0.13: aplicativos de fabrica instalados\n"
 pia_str_settings_cfg: .asciz "/settings.cfg"
 pia_str_settings_cfg2: .asciz "settings.cfg"
 pia_str_settings_novo: .asciz "/Sistema/Configura\303\247\303\265es/settings.cfg"
@@ -3026,7 +3324,7 @@ pia_str_http_slash: .asciz "HTTP/"
 pia_str_colon:     .asciz ":"
 pia_http_get1:     .asciz "GET "
 pia_http_get2:     .asciz " HTTP/1.0\r\nHost: "
-pia_http_get3:     .asciz "\r\nUser-Agent: PiOS-ASM/0.12\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+pia_http_get3:     .asciz "\r\nUser-Agent: PiOS-ASM/0.13\r\nAccept: */*\r\nConnection: close\r\n\r\n"
 pia_reg_nome:      .asciz "nome="
 pia_reg_versao:    .asciz "\nversao="
 pia_reg_autor:     .asciz "\nautor="
@@ -3088,6 +3386,7 @@ pia_current_info:     .space PIA_INFO_SIZE
 pia_current_desc:     .space PIA_DESC_SIZE
 pia_info_tmp:         .space PIA_INFO_SIZE
 pia_stat_buf:         .space 288
+pia_marker_buf:       .space 64
 pia_hdr_buf:          .space PIA_HDR_SIZE
 pia_path_buf:         .space 1024
 mig_buf_old:    .space 1024
@@ -3128,8 +3427,9 @@ pia_buf:              .space PIA_MAX_TOTAL
 // (PIA_BASE + slot*4MiB), janela independente no gestor.
 // pia_current_* continua a ser o espelho da instancia
 // selecionada (pia_select_slot), para compatibilidade.
-// O slot 0 fica no endereco historico 0x08000000: apps
-// ligados para esse endereco (C/Rust sem PIC) so devem
+// O slot 0 fica no endereco fixo 0x10000000 (v0.13; era
+// 0x08000000 ate o BSS passar de 128 MiB): apps ligados
+// para esse endereco (C/Rust sem PIC) so devem
 // abrir ai; apps PIC (assembly de fabrica) abrem em
 // qualquer slot. Uma instancia por nome: abrir o mesmo
 // app outra vez foca a janela existente (-11).
@@ -3141,7 +3441,8 @@ pia_inst_ptr:
     b.lt    9f
     cmp     w0, #PIA_MAX_INST
     b.ge    9f
-    ldr     x1, =pia_instances
+    adrp    x1, pia_instances
+    add     x1, x1, :lo12:pia_instances
     mov     w2, #PIA_INST_SIZE
     mul     w2, w0, w2
     add     x0, x1, w2, uxtw
@@ -3152,41 +3453,52 @@ pia_inst_ptr:
 // pia_sync_to_inst: espelho atual -> instancia selecionada
 pia_sync_to_inst:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =pia_current_slot
+    adrp    x0, pia_current_slot
+    add     x0, x0, :lo12:pia_current_slot
     ldr     w0, [x0]
     bl      pia_inst_ptr
     cbz     x0, 9f
     mov     x19, x0
-    ldr     x0, =pia_running
+    adrp    x0, pia_running
+    add     x0, x0, :lo12:pia_running
     ldr     w0, [x0]
     str     w0, [x19, #PIA_INST_RUNNING]
-    ldr     x0, =pia_content_w
+    adrp    x0, pia_content_w
+    add     x0, x0, :lo12:pia_content_w
     ldr     w0, [x0]
     str     w0, [x19, #PIA_INST_CW]
-    ldr     x0, =pia_content_h
+    adrp    x0, pia_content_h
+    add     x0, x0, :lo12:pia_content_h
     ldr     w0, [x0]
     str     w0, [x19, #PIA_INST_CH]
-    ldr     x0, =pia_content_x
+    adrp    x0, pia_content_x
+    add     x0, x0, :lo12:pia_content_x
     ldr     w0, [x0]
     str     w0, [x19, #PIA_INST_CX]
-    ldr     x0, =pia_content_y
+    adrp    x0, pia_content_y
+    add     x0, x0, :lo12:pia_content_y
     ldr     w0, [x0]
     str     w0, [x19, #PIA_INST_CY]
-    ldr     x0, =pia_close_requested
+    adrp    x0, pia_close_requested
+    add     x0, x0, :lo12:pia_close_requested
     ldr     w0, [x0]
     str     w0, [x19, #PIA_INST_CLOSE]
-    ldr     x0, =pia_redraw_requested
+    adrp    x0, pia_redraw_requested
+    add     x0, x0, :lo12:pia_redraw_requested
     ldr     w0, [x0]
     str     w0, [x19, #PIA_INST_REDRAW]
-    ldr     x0, =pia_exit_code
+    adrp    x0, pia_exit_code
+    add     x0, x0, :lo12:pia_exit_code
     ldr     w0, [x0]
     str     w0, [x19, #PIA_INST_EXIT]
     add     x0, x19, #PIA_INST_INFO
-    ldr     x1, =pia_current_info
+    adrp    x1, pia_current_info
+    add     x1, x1, :lo12:pia_current_info
     mov     x2, #PIA_INFO_SIZE
     bl      pia_memcpy
     add     x0, x19, #PIA_INST_DESC
-    ldr     x1, =pia_current_desc
+    adrp    x1, pia_current_desc
+    add     x1, x1, :lo12:pia_current_desc
     mov     x2, #PIA_DESC_SIZE
     bl      pia_memcpy
 9:  ldp     x19, x30, [sp], #16
@@ -3195,40 +3507,51 @@ pia_sync_to_inst:
 // pia_sync_from_inst: instancia selecionada -> espelho
 pia_sync_from_inst:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =pia_current_slot
+    adrp    x0, pia_current_slot
+    add     x0, x0, :lo12:pia_current_slot
     ldr     w0, [x0]
     bl      pia_inst_ptr
     cbz     x0, 9f
     mov     x19, x0
     ldr     w0, [x19, #PIA_INST_RUNNING]
-    ldr     x1, =pia_running
+    adrp    x1, pia_running
+    add     x1, x1, :lo12:pia_running
     str     w0, [x1]
     ldr     w0, [x19, #PIA_INST_CW]
-    ldr     x1, =pia_content_w
+    adrp    x1, pia_content_w
+    add     x1, x1, :lo12:pia_content_w
     str     w0, [x1]
     ldr     w0, [x19, #PIA_INST_CH]
-    ldr     x1, =pia_content_h
+    adrp    x1, pia_content_h
+    add     x1, x1, :lo12:pia_content_h
     str     w0, [x1]
     ldr     w0, [x19, #PIA_INST_CX]
-    ldr     x1, =pia_content_x
+    adrp    x1, pia_content_x
+    add     x1, x1, :lo12:pia_content_x
     str     w0, [x1]
     ldr     w0, [x19, #PIA_INST_CY]
-    ldr     x1, =pia_content_y
+    adrp    x1, pia_content_y
+    add     x1, x1, :lo12:pia_content_y
     str     w0, [x1]
     ldr     w0, [x19, #PIA_INST_CLOSE]
-    ldr     x1, =pia_close_requested
+    adrp    x1, pia_close_requested
+    add     x1, x1, :lo12:pia_close_requested
     str     w0, [x1]
     ldr     w0, [x19, #PIA_INST_REDRAW]
-    ldr     x1, =pia_redraw_requested
+    adrp    x1, pia_redraw_requested
+    add     x1, x1, :lo12:pia_redraw_requested
     str     w0, [x1]
     ldr     w0, [x19, #PIA_INST_EXIT]
-    ldr     x1, =pia_exit_code
+    adrp    x1, pia_exit_code
+    add     x1, x1, :lo12:pia_exit_code
     str     w0, [x1]
-    ldr     x0, =pia_current_info
+    adrp    x0, pia_current_info
+    add     x0, x0, :lo12:pia_current_info
     add     x1, x19, #PIA_INST_INFO
     mov     x2, #PIA_INFO_SIZE
     bl      pia_memcpy
-    ldr     x0, =pia_current_desc
+    adrp    x0, pia_current_desc
+    add     x0, x0, :lo12:pia_current_desc
     add     x1, x19, #PIA_INST_DESC
     mov     x2, #PIA_DESC_SIZE
     bl      pia_memcpy
@@ -3241,12 +3564,14 @@ pia_select_slot:
     mov     w19, w0
     bl      pia_inst_ptr
     cbz     x0, 9f
-    ldr     x0, =pia_current_slot
+    adrp    x0, pia_current_slot
+    add     x0, x0, :lo12:pia_current_slot
     ldr     w0, [x0]
     cmp     w0, w19
     b.eq    8f
     bl      pia_sync_to_inst
-    ldr     x0, =pia_current_slot
+    adrp    x0, pia_current_slot
+    add     x0, x0, :lo12:pia_current_slot
     str     w19, [x0]
     bl      pia_sync_from_inst
 8:  mov     w0, #0
@@ -3256,7 +3581,8 @@ pia_select_slot:
     ret
 
 pia_current_slot_get:
-    ldr     x0, =pia_current_slot
+    adrp    x0, pia_current_slot
+    add     x0, x0, :lo12:pia_current_slot
     ldr     w0, [x0]
     ret
 
@@ -3264,7 +3590,8 @@ pia_current_slot_get:
 pia_running_count:
     mov     w0, #0
     mov     w1, #0
-    ldr     x2, =pia_instances
+    adrp    x2, pia_instances
+    add     x2, x2, :lo12:pia_instances
 1:  cmp     w1, #PIA_MAX_INST
     b.ge    9f
     mov     w3, #PIA_INST_SIZE
@@ -3279,7 +3606,8 @@ pia_running_count:
 // pia_free_slot: -> w0=slot livre ou -1
 pia_free_slot:
     mov     w1, #0
-    ldr     x2, =pia_instances
+    adrp    x2, pia_instances
+    add     x2, x2, :lo12:pia_instances
 1:  cmp     w1, #PIA_MAX_INST
     b.ge    9f
     mov     w3, #PIA_INST_SIZE
@@ -3322,7 +3650,8 @@ pia_find_running:
 // pia_slot_for_window: w0=id da janela -> w0=slot ou -1
 pia_slot_for_window:
     mov     w1, #0
-    ldr     x2, =pia_instances
+    adrp    x2, pia_instances
+    add     x2, x2, :lo12:pia_instances
 1:  cmp     w1, #PIA_MAX_INST
     b.ge    9f
     mov     w3, #PIA_INST_SIZE
@@ -3392,7 +3721,9 @@ pia_slot_wants_tick:
 
 // pia_slot_base: w0=slot -> x0=base da area
 pia_slot_base:
-    ldr     x1, =PIA_BASE
+    movz    x1, #(PIA_BASE & 0xFFFF)
+    movk    x1, #((PIA_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x1, #((PIA_BASE >> 32) & 0xFFFF), lsl #32
     mov     w2, #PIA_AREA_SIZE
     mul     w0, w0, w2
     add     x0, x1, w0, uxtw
@@ -3413,7 +3744,7 @@ pia_slot_base:
 // sistema (ainda nao migrado; lista em docs/PIA.md).
 // ============================================================
 
-// pia_factory_entry: w0=id 0..19 -> x0=entrada ou 0
+// pia_factory_entry: w0=id 0..18 -> x0=entrada ou 0
 // Entrada (40B): nome@0 blob@8 tamanho@16 id@20 flags@24
 // flags: 1=protegido 2=interno 4=codigo .pia real
 pia_factory_entry:
@@ -3421,7 +3752,8 @@ pia_factory_entry:
     b.lt    9f
     cmp     w0, #PIA_FACTORY_COUNT
     b.ge    9f
-    ldr     x1, =pia_factory_catalog
+    adrp    x1, pia_factory_catalog
+    add     x1, x1, :lo12:pia_factory_catalog
     mov     w2, #40
     mul     w2, w0, w2
     add     x0, x1, w2, uxtw
@@ -3491,34 +3823,45 @@ pia_factory_is_installed:
     bl      pia_factory_entry
     cbz     x0, 9f
     ldr     x0, [x0]                // nome
-    ldr     x1, =pia_str_ext_pia
-    ldr     x2, =pia_path_buf
+    adrp    x1, pia_str_ext_pia
+    add     x1, x1, :lo12:pia_str_ext_pia
+    adrp    x2, pia_path_buf
+    add     x2, x2, :lo12:pia_path_buf
     bl      pia_build_path
     cbnz    w0, 9f
-    ldr     x0, =pia_path_buf
-    ldr     x1, =pia_hdr_buf
+    adrp    x0, pia_path_buf
+    add     x0, x0, :lo12:pia_path_buf
+    adrp    x1, pia_hdr_buf
+    add     x1, x1, :lo12:pia_hdr_buf
     mov     w2, #PIA_HDR_SIZE
     mov     w3, #0
     bl      fs_read_at
     cmp     w0, #PIA_HDR_SIZE
     b.ne    9f
-    ldr     x0, =pia_hdr_buf
+    adrp    x0, pia_hdr_buf
+    add     x0, x0, :lo12:pia_hdr_buf
     mov     w1, #PIA_HDR_SIZE
-    ldr     x2, =pia_info_tmp
+    adrp    x2, pia_info_tmp
+    add     x2, x2, :lo12:pia_info_tmp
     bl      pia_parse_header
     cbnz    w0, 9f
     // total tem de ser o tamanho real do arquivo
-    ldr     x0, =pia_path_buf
-    ldr     x1, =pia_stat_buf
+    adrp    x0, pia_path_buf
+    add     x0, x0, :lo12:pia_path_buf
+    adrp    x1, pia_stat_buf
+    add     x1, x1, :lo12:pia_stat_buf
     bl      fs_stat_path
     cbnz    w0, 9f
-    ldr     x0, =pia_stat_buf
+    adrp    x0, pia_stat_buf
+    add     x0, x0, :lo12:pia_stat_buf
     ldr     x0, [x0, #256]
-    ldr     x1, =pia_info_tmp
+    adrp    x1, pia_info_tmp
+    add     x1, x1, :lo12:pia_info_tmp
     ldr     w1, [x1, #96]
     cmp     x0, x1
     b.ne    9f
-    ldr     x0, =pia_info_tmp
+    adrp    x0, pia_info_tmp
+    add     x0, x0, :lo12:pia_info_tmp
     bl      pia_factory_match_info
     cmp     w0, w19
     b.ne    9f
@@ -3552,10 +3895,12 @@ pia_factory_dirs:
     stp     x29, x30, [sp, #-16]!
     bl      pia_ensure_dir
     cbnz    w0, 9f
-    ldr     x0, =pia_str_sistema
+    adrp    x0, pia_str_sistema
+    add     x0, x0, :lo12:pia_str_sistema
     bl      pia_ensure_path_dir
     cbnz    w0, 9f
-    ldr     x0, =pia_str_recuperacao
+    adrp    x0, pia_str_recuperacao
+    add     x0, x0, :lo12:pia_str_recuperacao
     bl      pia_ensure_path_dir
 9:  ldp     x29, x30, [sp], #16
     ret
@@ -3569,29 +3914,37 @@ pia_write_reg:
     mov     x19, x0                 // info
     mov     w20, w1                 // id ou -1
     mov     x0, x19
-    ldr     x1, =pia_str_ext_reg
-    ldr     x2, =pia_path2_buf
+    adrp    x1, pia_str_ext_reg
+    add     x1, x1, :lo12:pia_str_ext_reg
+    adrp    x2, pia_path2_buf
+    add     x2, x2, :lo12:pia_path2_buf
     bl      pia_build_path
     cbnz    w0, 9f
-    ldr     x21, =pia_reg_buf
+    adrp    x21, pia_reg_buf
+    add     x21, x21, :lo12:pia_reg_buf
     mov     x0, x21
-    ldr     x1, =pia_reg_nome
+    adrp    x1, pia_reg_nome
+    add     x1, x1, :lo12:pia_reg_nome
     bl      pia_append
     mov     x1, x19
     bl      pia_append
-    ldr     x1, =pia_reg_versao
+    adrp    x1, pia_reg_versao
+    add     x1, x1, :lo12:pia_reg_versao
     bl      pia_append
     add     x1, x19, #32
     bl      pia_append
-    ldr     x1, =pia_reg_autor
+    adrp    x1, pia_reg_autor
+    add     x1, x1, :lo12:pia_reg_autor
     bl      pia_append
     add     x1, x19, #48
     bl      pia_append
-    ldr     x1, =pia_reg_api
+    adrp    x1, pia_reg_api
+    add     x1, x1, :lo12:pia_reg_api
     bl      pia_append
     ldr     w1, [x19, #80]
     bl      pia_append_u32
-    ldr     x1, =pia_reg_icone
+    adrp    x1, pia_reg_icone
+    add     x1, x1, :lo12:pia_reg_icone
     bl      pia_append
     ldr     w1, [x19, #100]
     cbz     w1, 1f
@@ -3601,18 +3954,22 @@ pia_write_reg:
     ldr     w1, [x19, #104]
     bl      pia_append_u32
     b       2f
-1:  ldr     x1, =pia_reg_sem_icone
+1:  adrp    x1, pia_reg_sem_icone
+    add     x1, x1, :lo12:pia_reg_sem_icone
     bl      pia_append
-2:  ldr     x1, =pia_reg_tamanho
+2:  adrp    x1, pia_reg_tamanho
+    add     x1, x1, :lo12:pia_reg_tamanho
     bl      pia_append
     ldr     w1, [x19, #96]
     bl      pia_append_u32
     cmp     w20, #0
     b.lt    5f
     // campos de fabrica
-    ldr     x1, =pia_reg_origem
+    adrp    x1, pia_reg_origem
+    add     x1, x1, :lo12:pia_reg_origem
     bl      pia_append
-    ldr     x1, =pia_reg_id
+    adrp    x1, pia_reg_id
+    add     x1, x1, :lo12:pia_reg_id
     bl      pia_append
     mov     w1, w20
     bl      pia_append_u32
@@ -3623,11 +3980,14 @@ pia_write_reg:
     mov     x0, x22
     tst     w1, #4
     b.eq    3f
-    ldr     x1, =pia_reg_tipo_pia
+    adrp    x1, pia_reg_tipo_pia
+    add     x1, x1, :lo12:pia_reg_tipo_pia
     b       4f
-3:  ldr     x1, =pia_reg_tipo_interno
+3:  adrp    x1, pia_reg_tipo_interno
+    add     x1, x1, :lo12:pia_reg_tipo_interno
 4:  bl      pia_append
-    ldr     x1, =pia_reg_protegido
+    adrp    x1, pia_reg_protegido
+    add     x1, x1, :lo12:pia_reg_protegido
     bl      pia_append
     mov     x22, x0
     mov     w0, w20
@@ -3636,11 +3996,13 @@ pia_write_reg:
     and     w1, w1, #1
     mov     x0, x22
     bl      pia_append_u32
-5:  ldr     x1, =pia_reg_data
+5:  adrp    x1, pia_reg_data
+    add     x1, x1, :lo12:pia_reg_data
     bl      pia_append
     strb    wzr, [x0]
     sub     x2, x0, x21
-    ldr     x0, =pia_path2_buf
+    adrp    x0, pia_path2_buf
+    add     x0, x0, :lo12:pia_path2_buf
     mov     x1, x21
     bl      fs_write_path
     cbnz    w0, 8f
@@ -3660,7 +4022,8 @@ pia_factory_install_one:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     mov     w19, w0
-    ldr     x0, =users_internal     // sistema provisiona
+    adrp    x0, users_internal
+    add     x0, x0, :lo12:users_internal     // sistema provisiona
     mov     w1, #1                  // fabrica (imutaveis ok)
     str     w1, [x0]
     mov     w0, w19
@@ -3670,26 +4033,33 @@ pia_factory_install_one:
     bl      pia_factory_dirs
     cbnz    w0, 9f
     // copia de recuperacao: /Sistema/Recuperacao/<nome>.pia
-    ldr     x0, =pia_path_buf
-    ldr     x1, =pia_str_recuperacao_slash
+    adrp    x0, pia_path_buf
+    add     x0, x0, :lo12:pia_path_buf
+    adrp    x1, pia_str_recuperacao_slash
+    add     x1, x1, :lo12:pia_str_recuperacao_slash
     bl      pia_append
     ldr     x1, [x20]
     bl      pia_append
-    ldr     x1, =pia_str_ext_pia
+    adrp    x1, pia_str_ext_pia
+    add     x1, x1, :lo12:pia_str_ext_pia
     bl      pia_append
     strb    wzr, [x0]
-    ldr     x0, =pia_path_buf
+    adrp    x0, pia_path_buf
+    add     x0, x0, :lo12:pia_path_buf
     ldr     x1, [x20, #8]
     ldr     w2, [x20, #16]
     bl      fs_write_path
     cbnz    w0, 8f
     // pacote instalado: /Sistema/Aplicativos/<nome>.pia
     ldr     x0, [x20]
-    ldr     x1, =pia_str_ext_pia
-    ldr     x2, =pia_path_buf
+    adrp    x1, pia_str_ext_pia
+    add     x1, x1, :lo12:pia_str_ext_pia
+    adrp    x2, pia_path_buf
+    add     x2, x2, :lo12:pia_path_buf
     bl      pia_build_path
     cbnz    w0, 9f
-    ldr     x0, =pia_path_buf
+    adrp    x0, pia_path_buf
+    add     x0, x0, :lo12:pia_path_buf
     ldr     x1, [x20, #8]
     ldr     w2, [x20, #16]
     bl      fs_write_path
@@ -3697,16 +4067,19 @@ pia_factory_install_one:
     // registo: analisar o blob para o info
     ldr     x0, [x20, #8]
     ldr     w1, [x20, #16]
-    ldr     x2, =pia_info_tmp
+    adrp    x2, pia_info_tmp
+    add     x2, x2, :lo12:pia_info_tmp
     bl      pia_parse
     cbnz    w0, 9f
-    ldr     x0, =pia_info_tmp
+    adrp    x0, pia_info_tmp
+    add     x0, x0, :lo12:pia_info_tmp
     mov     w1, w19
     bl      pia_write_reg
     b       9f
 8:  mov     w0, #-8
 9:  bl      pia_set_error
-    ldr     x1, =users_internal   // x1: nao pisar o retorno
+    adrp    x1, users_internal
+    add     x1, x1, :lo12:users_internal   // x1: nao pisar o retorno
     str     wzr, [x1]
     ldp     x21, x22, [sp, #16]
     ldr     x30, [sp, #32]
@@ -3716,11 +4089,14 @@ pia_factory_install_one:
 // pia_factory_marker_write: grava o marcador de instalacao
 pia_factory_marker_write:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =pia_str_config
+    adrp    x0, pia_str_config
+    add     x0, x0, :lo12:pia_str_config
     bl      pia_ensure_path_dir
     cbnz    w0, 9f
-    ldr     x0, =pia_str_marcador
-    ldr     x1, =pia_str_marcador_txt
+    adrp    x0, pia_str_marcador
+    add     x0, x0, :lo12:pia_str_marcador
+    adrp    x1, pia_str_marcador_txt
+    add     x1, x1, :lo12:pia_str_marcador_txt
     mov     w2, #49
     bl      fs_write_path
     cbnz    w0, 8f
@@ -3798,7 +4174,8 @@ mig_move_children:
     bl      fs_resolve_path
     cmp     w0, #0
     b.le    9f
-    ldr     x1, =mig_dirents
+    adrp    x1, mig_dirents
+    add     x1, x1, :lo12:mig_dirents
     mov     w2, #64
     bl      fs_list_dir
     cmp     w0, #0
@@ -3807,22 +4184,28 @@ mig_move_children:
     mov     w22, #0                 // i
 1:  cmp     w22, w21
     b.ge    2f
-    ldr     x0, =mig_buf_old
+    adrp    x0, mig_buf_old
+    add     x0, x0, :lo12:mig_buf_old
     mov     x1, x19
-    ldr     x2, =mig_dirents
+    adrp    x2, mig_dirents
+    add     x2, x2, :lo12:mig_dirents
     mov     w3, #288
     mul     w3, w22, w3
     add     x2, x2, w3, uxtw
     bl      mig_join
-    ldr     x0, =mig_buf_new
+    adrp    x0, mig_buf_new
+    add     x0, x0, :lo12:mig_buf_new
     mov     x1, x20
-    ldr     x2, =mig_dirents
+    adrp    x2, mig_dirents
+    add     x2, x2, :lo12:mig_dirents
     mov     w3, #288
     mul     w3, w22, w3
     add     x2, x2, w3, uxtw
     bl      mig_join
-    ldr     x0, =mig_buf_old
-    ldr     x1, =mig_buf_new
+    adrp    x0, mig_buf_old
+    add     x0, x0, :lo12:mig_buf_old
+    adrp    x1, mig_buf_new
+    add     x1, x1, :lo12:mig_buf_new
     bl      mig_move
     add     w22, w22, #1
     b       1b
@@ -3831,7 +4214,8 @@ mig_move_children:
     bl      fs_resolve_path
     cmp     w0, #0
     b.le    9f
-    ldr     x1, =mig_dirents
+    adrp    x1, mig_dirents
+    add     x1, x1, :lo12:mig_dirents
     mov     w2, #4
     bl      fs_list_dir
     cbnz    w0, 9f
@@ -3849,15 +4233,19 @@ mig_dock_ids:
     stp     x21, x22, [sp, #16]
     str     x23, [sp, #32]
     str     x30, [sp, #48]
-    ldr     x0, =pia_str_dock_novo
-    ldr     x1, =mig_buf_old
+    adrp    x0, pia_str_dock_novo
+    add     x0, x0, :lo12:pia_str_dock_novo
+    adrp    x1, mig_buf_old
+    add     x1, x1, :lo12:mig_buf_old
     mov     w2, #200
     bl      fs_read_path
     cmp     w0, #0
     b.le    9f
-    ldr     x19, =mig_buf_old
+    adrp    x19, mig_buf_old
+    add     x19, x19, :lo12:mig_buf_old
     strb    wzr, [x19, w0, uxtw]
-    ldr     x20, =mig_buf_new
+    adrp    x20, mig_buf_new
+    add     x20, x20, :lo12:mig_buf_new
     mov     w21, #0                 // pos leitura
     mov     w22, #0                 // pos escrita
 1:  ldrb    w0, [x19, x21]
@@ -3917,7 +4305,8 @@ mig_dock_ids:
 8:  mov     w0, #10
     strb    w0, [x20, x22]
     add     w22, w22, #1
-    ldr     x0, =pia_str_dock_novo
+    adrp    x0, pia_str_dock_novo
+    add     x0, x0, :lo12:pia_str_dock_novo
     mov     x1, x20
     mov     w2, w22
     bl      fs_write_path
@@ -3930,48 +4319,66 @@ mig_dock_ids:
 sistema_migrar_pastas:
     stp     x19, x30, [sp, #-16]!
     // criar a arvore (erros ignorados: sem SD fica como esta)
-    ldr     x19, =mig_dirs
+    adrp    x19, mig_dirs
+    add     x19, x19, :lo12:mig_dirs
 1:  ldr     x0, [x19], #8
     cbz     x0, 2f
     bl      pia_ensure_path_dir
     b       1b
 2:  // preferencias da raiz -> Configuracoes
-    ldr     x0, =pia_str_settings_cfg
-    ldr     x1, =pia_str_settings_novo
+    adrp    x0, pia_str_settings_cfg
+    add     x0, x0, :lo12:pia_str_settings_cfg
+    adrp    x1, pia_str_settings_novo
+    add     x1, x1, :lo12:pia_str_settings_novo
     bl      mig_move
-    ldr     x0, =pia_str_dock_cfg
-    ldr     x1, =pia_str_dock_novo
+    adrp    x0, pia_str_dock_cfg
+    add     x0, x0, :lo12:pia_str_dock_cfg
+    adrp    x1, pia_str_dock_novo
+    add     x1, x1, :lo12:pia_str_dock_novo
     bl      mig_move
     cbz     w0, 3f
     bl      mig_dock_ids            // so se veio do legado
 3:  // apps e recuperacao antigos
-    ldr     x0, =pia_str_apps_legado
-    ldr     x1, =pia_str_dir
+    adrp    x0, pia_str_apps_legado
+    add     x0, x0, :lo12:pia_str_apps_legado
+    adrp    x1, pia_str_dir
+    add     x1, x1, :lo12:pia_str_dir
     bl      mig_move_children
-    ldr     x0, =pia_str_recup_legado
-    ldr     x1, =pia_str_recuperacao
+    adrp    x0, pia_str_recup_legado
+    add     x0, x0, :lo12:pia_str_recup_legado
+    adrp    x1, pia_str_recuperacao
+    add     x1, x1, :lo12:pia_str_recuperacao
     bl      mig_move_children
-    ldr     x0, =pia_str_marcador_legado
+    adrp    x0, pia_str_marcador_legado
+    add     x0, x0, :lo12:pia_str_marcador_legado
     bl      fs_delete_tree
     // lixeira antiga
-    ldr     x0, =mig_str_dados_old
-    ldr     x1, =pia_str_dados
+    adrp    x0, mig_str_dados_old
+    add     x0, x0, :lo12:mig_str_dados_old
+    adrp    x1, pia_str_dados
+    add     x1, x1, :lo12:pia_str_dados
     bl      mig_move_children
-    ldr     x0, =mig_str_recup_old
-    ldr     x1, =pia_str_recuperacao
+    adrp    x0, mig_str_recup_old
+    add     x0, x0, :lo12:mig_str_recup_old
+    adrp    x1, pia_str_recuperacao
+    add     x1, x1, :lo12:pia_str_recuperacao
     bl      mig_move_children
-    ldr     x0, =pia_str_lixo_legado
-    ldr     x1, =pia_str_lixeira
+    adrp    x0, pia_str_lixo_legado
+    add     x0, x0, :lo12:pia_str_lixo_legado
+    adrp    x1, pia_str_lixeira
+    add     x1, x1, :lo12:pia_str_lixeira
     bl      mig_move_children
     // pastas do utilizador na raiz -> /Usuario
-    ldr     x19, =mig_user_dirs
+    adrp    x19, mig_user_dirs
+    add     x19, x19, :lo12:mig_user_dirs
 4:  ldr     x0, [x19], #8
     cbz     x0, 5f
     ldr     x1, [x19], #8
     bl      mig_move_children
     b       4b
 5:  // exemplos soltos da raiz -> Documentos
-    ldr     x19, =mig_root_files
+    adrp    x19, mig_root_files
+    add     x19, x19, :lo12:mig_root_files
 6:  ldr     x0, [x19], #8
     cbz     x0, 7f
     ldr     x1, [x19], #8
@@ -3990,7 +4397,8 @@ pia_factory_no_fs:
     mov     w0, #0
     ret
 pia_factory_ensure:
-    ldr     x0, =fs_version
+    adrp    x0, fs_version
+    add     x0, x0, :lo12:fs_version
     ldr     w0, [x0]
     cbnz    w0, 1f
     stp     x29, x30, [sp, #-16]!
@@ -4001,13 +4409,16 @@ pia_factory_ensure:
 1:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x30, [sp, #16]
-    ldr     x0, =users_internal     // migracao interna do
+    adrp    x0, users_internal
+    add     x0, x0, :lo12:users_internal     // migracao interna do
     mov     w1, #1                  // arranque (settings/
     str     w1, [x0]                // dock imutaveis ok)
     bl      sistema_migrar_pastas
-    ldr     x0, =users_internal
+    adrp    x0, users_internal
+    add     x0, x0, :lo12:users_internal
     str     wzr, [x0]
-    ldr     x0, =pia_str_marcador
+    adrp    x0, pia_str_marcador
+    add     x0, x0, :lo12:pia_str_marcador
     bl      fs_resolve_path
     cmp     w0, #0
     b.gt    pia_factory_ensure_protegidos
@@ -4024,11 +4435,15 @@ pia_factory_ensure:
     mov     w0, w19
     bl      pia_factory_entry
     ldr     x0, [x0]
-    ldr     x1, =pia_str_ext_pia
-    ldr     x2, =pia_path_buf
+    adrp    x1, pia_str_ext_pia
+    add     x1, x1, :lo12:pia_str_ext_pia
+    adrp    x2, pia_path_buf
+    add     x2, x2, :lo12:pia_path_buf
     bl      pia_build_path
-    ldr     x0, =pia_path_buf
-    ldr     x1, =pia_stat_buf
+    adrp    x0, pia_path_buf
+    add     x0, x0, :lo12:pia_path_buf
+    adrp    x1, pia_stat_buf
+    add     x1, x1, :lo12:pia_stat_buf
     bl      fs_stat_path
     cbz     w0, 2f                  // existe (do utilizador)
     mov     w0, w19
@@ -4042,8 +4457,52 @@ pia_factory_ensure:
     mov     w0, w20
     b       9f
 pia_factory_ensure_protegidos:
-    mov     w19, #0
     mov     w20, #0
+    // migracao v0.13: marcador sem "v0.13" e de versao
+    // antiga, onde o Navegador (id 18) nao existia: instala-lo
+    // uma vez (sem substituir arquivo do utilizador com o
+    // mesmo nome) e atualizar o marcador. Com marcador v0.13
+    // nao reinstala desinstalados de proposito.
+    adrp    x0, pia_str_marcador
+    add     x0, x0, :lo12:pia_str_marcador
+    adrp    x1, pia_marker_buf
+    add     x1, x1, :lo12:pia_marker_buf
+    mov     w2, #63
+    bl      fs_read_path
+    cmp     w0, #12
+    b.lt    5f
+    adrp    x0, pia_marker_buf
+    add     x0, x0, :lo12:pia_marker_buf
+    ldrb    w1, [x0, #9]            // "PiOS-ASM v0.13..."
+    cmp     w1, #'v'
+    b.ne    5f
+    ldrb    w1, [x0, #12]
+    cmp     w1, #'3'
+    b.eq    6f                      // ja v0.13
+5:  mov     w0, #18
+    bl      pia_factory_is_installed
+    cbnz    w0, 51f
+    mov     w0, #18
+    bl      pia_factory_entry
+    ldr     x0, [x0]
+    adrp    x1, pia_str_ext_pia
+    add     x1, x1, :lo12:pia_str_ext_pia
+    adrp    x2, pia_path_buf
+    add     x2, x2, :lo12:pia_path_buf
+    bl      pia_build_path
+    adrp    x0, pia_path_buf
+    add     x0, x0, :lo12:pia_path_buf
+    adrp    x1, pia_stat_buf
+    add     x1, x1, :lo12:pia_stat_buf
+    bl      fs_stat_path
+    cbz     w0, 51f                 // existe (do utilizador)
+    mov     w0, #18
+    bl      pia_factory_install_one
+    cbnz    w0, 8f
+    add     w20, w20, #1
+51: bl      pia_factory_marker_write
+    cbnz    w0, 8f
+6:  mov     w19, #0
 1:  cmp     w19, #PIA_FACTORY_COUNT
     b.ge    3f
     mov     w0, w19
@@ -4131,10 +4590,12 @@ pia_factory_missing_count:
 // pia_callback_base: -> x0=base da instancia em callback,
 // ou 0 se nao estamos num callback
 pia_callback_base:
-    ldr     x0, =pia_in_callback
+    adrp    x0, pia_in_callback
+    add     x0, x0, :lo12:pia_in_callback
     ldr     w0, [x0]
     cbz     w0, 9f
-    ldr     x0, =pia_callback_slot
+    adrp    x0, pia_callback_slot
+    add     x0, x0, :lo12:pia_callback_slot
     ldr     w0, [x0]
     cmp     w0, #0
     b.lt    9f
@@ -4229,27 +4690,33 @@ pia_check_path_write:
     bl      pia_callback_base
     cbz     x0, 8f
     mov     x0, x19
-    ldr     x1, =pia_str_dir
+    adrp    x1, pia_str_dir
+    add     x1, x1, :lo12:pia_str_dir
     bl      pia_str_prefixo
     cbnz    w0, 9f                  // /Aplicativos...
     mov     x0, x19
-    ldr     x1, =pia_str_sistema
+    adrp    x1, pia_str_sistema
+    add     x1, x1, :lo12:pia_str_sistema
     bl      pia_str_prefixo
     cbnz    w0, 9f                  // /Sistema...
     mov     x0, x19
-    ldr     x1, =pia_str_settings_cfg
+    adrp    x1, pia_str_settings_cfg
+    add     x1, x1, :lo12:pia_str_settings_cfg
     bl      strcmp
     cbz     w0, 9f
     mov     x0, x19
-    ldr     x1, =pia_str_settings_cfg2
+    adrp    x1, pia_str_settings_cfg2
+    add     x1, x1, :lo12:pia_str_settings_cfg2
     bl      strcmp
     cbz     w0, 9f
     mov     x0, x19
-    ldr     x1, =pia_str_dock_cfg
+    adrp    x1, pia_str_dock_cfg
+    add     x1, x1, :lo12:pia_str_dock_cfg
     bl      strcmp
     cbz     w0, 9f
     mov     x0, x19
-    ldr     x1, =pia_str_dock_cfg2
+    adrp    x1, pia_str_dock_cfg2
+    add     x1, x1, :lo12:pia_str_dock_cfg2
     bl      strcmp
     cbz     w0, 9f
     // ".." como componente: recusar
@@ -4613,6 +5080,7 @@ pia_api_rede_resolver:              // (nome,ip_out4)
 pia_api_tcp_conectar:               // (ip4,porta)
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
+    bl      bnet_close
     mov     x19, x0
     mov     w20, w1
     mov     x1, #4
@@ -4752,10 +5220,12 @@ pia_api_janela_origem:
     mov     x1, #8
     bl      pia_check_buf
     cbnz    w0, 9f
-    ldr     x0, =pia_content_x
+    adrp    x0, pia_content_x
+    add     x0, x0, :lo12:pia_content_x
     ldr     w0, [x0]
     str     w0, [x19]
-    ldr     x0, =pia_content_y
+    adrp    x0, pia_content_y
+    add     x0, x0, :lo12:pia_content_y
     ldr     w0, [x0]
     str     w0, [x19, #4]
     mov     w0, #0
@@ -4767,13 +5237,15 @@ pia_api_janela_origem:
 // api.relogio_ajustar(segundos): avanca/atrasa a hora do
 // sistema (sem RTC; base ajustavel, como no app Relogio)
 pia_api_relogio_ajustar:
-    ldr     w1, =86400
+    movz    w1, #20864
+    movk    w1, #1, lsl #16
     cmp     w0, w1
     b.gt    9f
     neg     w1, w1
     cmp     w0, w1
     b.lt    9f
-    ldr     x1, =clock_offset
+    adrp    x1, clock_offset
+    add     x1, x1, :lo12:clock_offset
     ldr     x2, [x1]
     sxtw    x0, w0
     add     x2, x2, x0
@@ -4795,13 +5267,16 @@ pia_api_data_obter:
     str     w0, [x19]
     str     w1, [x19, #4]
     str     w2, [x19, #8]
-    ldr     x0, =cal_base_year
+    adrp    x0, cal_base_year
+    add     x0, x0, :lo12:cal_base_year
     ldr     w0, [x0]
     str     w0, [x19, #12]
-    ldr     x0, =cal_base_month
+    adrp    x0, cal_base_month
+    add     x0, x0, :lo12:cal_base_month
     ldr     w0, [x0]
     str     w0, [x19, #16]
-    ldr     x0, =cal_base_day
+    adrp    x0, cal_base_day
+    add     x0, x0, :lo12:cal_base_day
     ldr     w0, [x0]
     str     w0, [x19, #20]
     mov     w0, #0
@@ -4824,11 +5299,14 @@ pia_api_data_definir_base:
     b.lt    9f
     cmp     w2, #31
     b.gt    9f
-    ldr     x3, =cal_base_year
+    adrp    x3, cal_base_year
+    add     x3, x3, :lo12:cal_base_year
     str     w0, [x3]
-    ldr     x3, =cal_base_month
+    adrp    x3, cal_base_month
+    add     x3, x3, :lo12:cal_base_month
     str     w1, [x3]
-    ldr     x3, =cal_base_day
+    adrp    x3, cal_base_day
+    add     x3, x3, :lo12:cal_base_day
     str     w2, [x3]
     mov     w0, #0
     ret
@@ -4965,6 +5443,13 @@ pia_factory_catalog:
     .word 3
     .word 0
     .quad 0
+    .quad pia_factory_nome_21
+    .quad pia_factory_blob_21
+    .word pia_factory_blob_21_fim - pia_factory_blob_21
+    .word 18
+    .word 2
+    .word 0
+    .quad 0
 pia_factory_nome_0: .byte 84,101,114,109,105,110,97,108,0
 pia_factory_nome_2: .byte 69,100,105,116,111,114,32,100,101,32,84,101,120,116,111,0
 pia_factory_nome_3: .byte 67,97,108,101,110,100,195,161,114,105,111,0
@@ -4982,6 +5467,7 @@ pia_factory_nome_16: .byte 65,112,114,101,115,101,110,116,97,195,167,195,181,101
 pia_factory_nome_17: .byte 51,68,0
 pia_factory_nome_18: .byte 71,101,114,101,110,99,105,97,100,111,114,32,100,101,32,97,114,113,117,105,118,111,115,0
 pia_factory_nome_19: .byte 76,105,120,101,105,114,97,0
+pia_factory_nome_21: .byte 78,97,118,101,103,97,100,111,114,0
 pia_factory_nome_20: .byte 67,111,110,102,105,103,117,114,97,195,167,195,181,101,115,0
 .align 4
 pia_factory_blob_0:
@@ -5055,6 +5541,10 @@ pia_factory_blob_19_fim:
 pia_factory_blob_20:
     .incbin "factory-apps/pacotes/configuracoes.pia"
 pia_factory_blob_20_fim:
+.align 4
+pia_factory_blob_21:
+    .incbin "factory-apps/pacotes/navegador.pia"
+pia_factory_blob_21_fim:
 .section .text,"ax",@progbits
 
 // ---------- API v0.8: menu contextual + area de transferencia ----------
@@ -5090,13 +5580,15 @@ pia_api_menu_contextual:
     mov     w0, #16
     mul     w0, w21, w0
     add     x22, x19, w0, uxtw
-    ldr     x23, =pia_menu_items
+    adrp    x23, pia_menu_items
+    add     x23, x23, :lo12:pia_menu_items
     add     x23, x23, w0, uxtw
     ldr     w0, [x22, #8]
     str     w0, [x23, #8]
     ldr     w0, [x22, #12]
     str     w0, [x23, #12]
-    ldr     x24, =pia_menu_labels
+    adrp    x24, pia_menu_labels
+    add     x24, x24, :lo12:pia_menu_labels
     mov     w0, #64
     mul     w0, w21, w0
     add     x24, x24, w0, uxtw
@@ -5111,21 +5603,26 @@ pia_api_menu_contextual:
 4:  strb    wzr, [x24]
     add     w21, w21, #1
     b       1b
-2:  ldr     x0, =mouse_x
+2:  adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w0, [x0]
-    ldr     x1, =mouse_y
+    adrp    x1, mouse_y
+    add     x1, x1, :lo12:mouse_y
     ldr     w1, [x1]
-    ldr     x2, =pia_menu_items
+    adrp    x2, pia_menu_items
+    add     x2, x2, :lo12:pia_menu_items
     mov     w3, w20
     mov     w4, #4
     // janela da instancia atual
-    ldr     x5, =pia_current_slot
+    adrp    x5, pia_current_slot
+    add     x5, x5, :lo12:pia_current_slot
     ldr     w5, [x5]
     cmp     w5, #0
     b.lt    5f
     mov     w6, #PIA_INST_SIZE
     mul     w6, w5, w6
-    ldr     x7, =pia_instances
+    adrp    x7, pia_instances
+    add     x7, x7, :lo12:pia_instances
     add     x7, x7, w6, uxtw
     ldr     w5, [x7, #PIA_INST_WIN]
     b       6f
@@ -5159,7 +5656,8 @@ pia_api_copiar_texto:
     mov     x19, x0
     bl      pia_check_str
     cbnz    w0, 9f
-    ldr     x20, =clipboard_buf
+    adrp    x20, clipboard_buf
+    add     x20, x20, :lo12:clipboard_buf
     mov     w1, #0
 1:  mov     w3, #8191
     cmp     w1, w3
@@ -5170,7 +5668,8 @@ pia_api_copiar_texto:
     add     w1, w1, #1
     b       1b
 2:  strb    wzr, [x20, x1]
-    ldr     x0, =clipboard_len
+    adrp    x0, clipboard_len
+    add     x0, x0, :lo12:clipboard_len
     str     w1, [x0]
     mov     w0, #0
     b       8f
@@ -5189,13 +5688,15 @@ pia_api_colar_texto:                // x0=buf w1=max -> len/-24
     mov     x1, x20
     bl      pia_check_buf
     cbnz    w0, 9f
-    ldr     x0, =clipboard_len
+    adrp    x0, clipboard_len
+    add     x0, x0, :lo12:clipboard_len
     ldr     w0, [x0]
     sub     w1, w20, #1
     cmp     w0, w1
     b.le    1f
     mov     w0, w1
-1:  ldr     x2, =clipboard_buf
+1:  adrp    x2, clipboard_buf
+    add     x2, x2, :lo12:clipboard_buf
     mov     w1, #0
 2:  cmp     w1, w0
     b.ge    3f
@@ -5262,10 +5763,12 @@ pia_api_barra_menus:
     ret
 
 pia_api_idioma:
-    ldr     x0, =cfg_idioma
+    adrp    x0, cfg_idioma
+    add     x0, x0, :lo12:cfg_idioma
     ldr     w0, [x0]
     ret
 pia_api_hora12:
-    ldr     x0, =cfg_hora12
+    adrp    x0, cfg_hora12
+    add     x0, x0, :lo12:cfg_hora12
     ldr     w0, [x0]
     ret

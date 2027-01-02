@@ -100,6 +100,46 @@
 //   mailbox (tag 0x00038041, pinos 128=BT_ON, 129=WL_ON).
 // ============================================================
 
+// Bases por placa: no kernel vem do boot.S; em compilacao
+// isolada (testes) derivam da placa (omissao: Pi 3).
+.ifndef PIOS_BOARD_ASM
+#ifdef PIOS_BOARD
+.equ PIOS_BOARD_ASM, PIOS_BOARD
+#else
+.equ PIOS_BOARD_ASM, 3
+#endif
+// via .include o pre-processador nao corre: montam as
+// duas linhas .equ e ganha a ultima (Pi 3); quem inclui
+// p/ outra placa define PIOS_BOARD_ASM antes.
+.endif
+.ifndef PERIPHERAL_BASE
+.if PIOS_BOARD_ASM == 4
+.equ PERIPHERAL_BASE, 0xFE000000
+.elseif PIOS_BOARD_ASM == 5
+.equ PERIPHERAL_BASE, 0x107C000000
+.else
+.equ PERIPHERAL_BASE, 0x3F000000
+.endif
+.endif
+.ifndef GPIO_BASE
+.if PIOS_BOARD_ASM == 4
+.equ GPIO_BASE, 0xFE200000
+.elseif PIOS_BOARD_ASM == 5
+.equ GPIO_BASE, 0x1F000D0000
+.else
+.equ GPIO_BASE, 0x3F200000
+.endif
+.endif
+.ifndef MBOX_BASE
+.if PIOS_BOARD_ASM == 4
+.equ MBOX_BASE, 0xFE00B880
+.elseif PIOS_BOARD_ASM == 5
+.equ MBOX_BASE, 0x107C013880
+.else
+.equ MBOX_BASE, 0x3F00B880
+.endif
+.endif
+
 .equ NET_GPIO_BASE, PERIPHERAL_BASE + 0x200000
 .equ NET_MBOX_BASE, MBOX_BASE
 // Controlador SDIO do Wi-Fi por placa (docs/WIFI.md):
@@ -288,7 +328,9 @@ net_gpio_fsel:
 .if PIOS_BOARD_ASM == 5
     ret
 .else
-    ldr     x2, =NET_GPIO_BASE
+    movz    x2, #(GPIO_BASE & 0xFFFF)
+    movk    x2, #((GPIO_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x2, #((GPIO_BASE >> 32) & 0xFFFF), lsl #32
     mov     w3, #10
     udiv    w4, w0, w3
     msub    w5, w4, w3, w0
@@ -316,7 +358,9 @@ net_gpio_pull:
 .if PIOS_BOARD_ASM == 5
     ret
 .elseif PIOS_BOARD_ASM == 4
-    ldr     x2, =NET_GPIO_BASE
+    movz    x2, #(GPIO_BASE & 0xFFFF)
+    movk    x2, #((GPIO_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x2, #((GPIO_BASE >> 32) & 0xFFFF), lsl #32
     add     x2, x2, #0xE4           // GPPUPPDN0
     lsr     w3, w0, #4              // registo = pino/16
     add     x2, x2, w3, uxtw #2
@@ -339,7 +383,9 @@ net_gpio_pull:
     str     w4, [x2]
     ret
 .else
-    ldr     x2, =NET_GPIO_BASE
+    movz    x2, #(GPIO_BASE & 0xFFFF)
+    movk    x2, #((GPIO_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x2, #((GPIO_BASE >> 32) & 0xFFFF), lsl #32
     str     w1, [x2, #0x94]         // GPPUD
     mov     x3, #150
 1:  subs    x3, x3, #1
@@ -375,8 +421,11 @@ net_mbox_call:
     mov     x19, x0
     orr     x1, x19, #0xC0000000    // alias do barramento GPU
     orr     x1, x1, #8              // canal 8
-    ldr     x2, =NET_MBOX_BASE
-    ldr     x3, =1000000
+    movz    x2, #(MBOX_BASE & 0xFFFF)
+    movk    x2, #((MBOX_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x2, #((MBOX_BASE >> 32) & 0xFFFF), lsl #32
+    movz    x3, #16960
+    movk    x3, #15, lsl #16
 1:  ldr     w4, [x2, #0x18]         // STATUS
     tst     w4, #(1 << 31)          // FULL?
     b.eq    2f
@@ -384,7 +433,8 @@ net_mbox_call:
     b.ne    1b
     b       net_mbox_fail
 2:  str     w1, [x2, #0x20]         // WRITE
-    ldr     x3, =1000000
+    movz    x3, #16960
+    movk    x3, #15, lsl #16
 3:  ldr     w4, [x2, #0x18]
     tst     w4, #(1 << 30)          // EMPTY?
     b.ne    4f
@@ -396,7 +446,8 @@ net_mbox_call:
     b.ne    3b
     b       net_mbox_fail
 5:  ldr     w4, [x19, #4]           // codigo de resposta
-    ldr     w5, =0x80000000
+    movz    w5, #0
+    movk    w5, #32768, lsl #16
     cmp     w4, w5
     b.ne    net_mbox_fail
     // barreira: garantir que lemos a resposta da memoria
@@ -414,12 +465,14 @@ net_mbox_ret:
 // 129=WL_ON) w1=valor (0/1). Devolve w0=0 ok.
 net_mbox_set_expander_gpio:
     stp     x29, x30, [sp, #-16]!
-    ldr     x2, =net_mbox_gpio_msg
+    adrp    x2, net_mbox_gpio_msg
+    add     x2, x2, :lo12:net_mbox_gpio_msg
     // reconstruir a mensagem (o firmware pode te-la alterado)
     mov     w3, #32
     str     w3, [x2]                // tamanho total
     str     wzr, [x2, #4]           // pedido
-    ldr     w3, =0x00038041         // SET_GPIO_STATE
+    movz    w3, #32833         // SET_GPIO_STATE
+    movk    w3, #3, lsl #16
     str     w3, [x2, #8]
     mov     w3, #8
     str     w3, [x2, #12]           // tamanho do valor
@@ -436,11 +489,13 @@ net_mbox_set_expander_gpio:
 // em net_mac. Devolve w0=0 ok.
 net_mbox_get_mac:
     stp     x29, x30, [sp, #-16]!
-    ldr     x2, =net_mbox_mac_msg
+    adrp    x2, net_mbox_mac_msg
+    add     x2, x2, :lo12:net_mbox_mac_msg
     mov     w3, #32
     str     w3, [x2]
     str     wzr, [x2, #4]
-    ldr     w3, =0x00010003         // GET_MAC_ADDRESS
+    movz    w3, #3         // GET_MAC_ADDRESS
+    movk    w3, #1, lsl #16
     str     w3, [x2, #8]
     mov     w3, #8
     str     w3, [x2, #12]
@@ -451,9 +506,11 @@ net_mbox_get_mac:
     mov     x0, x2
     bl      net_mbox_call
     cbnz    w0, 1f
-    ldr     x2, =net_mbox_mac_msg
+    adrp    x2, net_mbox_mac_msg
+    add     x2, x2, :lo12:net_mbox_mac_msg
     add     x1, x2, #20             // MAC devolvido (6 bytes)
-    ldr     x0, =net_mac
+    adrp    x0, net_mac
+    add     x0, x0, :lo12:net_mac
     mov     x2, #6
     bl      net_memcpy
     mov     w0, #0
@@ -518,22 +575,29 @@ smsc_read_reg:
     mov     w3, w19                 // wIndex = registo
     mov     w4, #4
     bl      make_setup
-    ldr     x0, =net_dev_addr
+    adrp    x0, net_dev_addr
+    add     x0, x0, :lo12:net_dev_addr
     ldr     w0, [x0]
-    ldr     x1, =net_dev_speed
+    adrp    x1, net_dev_speed
+    add     x1, x1, :lo12:net_dev_speed
     ldr     w1, [x1]
-    ldr     x2, =net_dev_hub
+    adrp    x2, net_dev_hub
+    add     x2, x2, :lo12:net_dev_hub
     ldr     w2, [x2]
-    ldr     x3, =net_dev_port
+    adrp    x3, net_dev_port
+    add     x3, x3, :lo12:net_dev_port
     ldr     w3, [x3]
-    ldr     x4, =smsc_reg_buf
+    adrp    x4, smsc_reg_buf
+    add     x4, x4, :lo12:smsc_reg_buf
     mov     w5, #4
     mov     w6, #1                  // IN
     bl      usb_control
     cbnz    w0, 1f
-    ldr     x0, =smsc_reg_buf
+    adrp    x0, smsc_reg_buf
+    add     x0, x0, :lo12:smsc_reg_buf
     ldr     w0, [x0]
-    ldr     x1, =smsc_reg_val
+    adrp    x1, smsc_reg_val
+    add     x1, x1, :lo12:smsc_reg_val
     str     w0, [x1]
     mov     w0, #0
 1:  ldr     x30, [sp, #16]
@@ -545,7 +609,8 @@ smsc_write_reg:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     w19, w0
-    ldr     x2, =smsc_reg_buf
+    adrp    x2, smsc_reg_buf
+    add     x2, x2, :lo12:smsc_reg_buf
     str     w1, [x2]
     mov     w0, #0x40               // OUT | vendor | device
     mov     w1, #0xA0               // WRITE_REGISTER
@@ -553,15 +618,20 @@ smsc_write_reg:
     mov     w3, w19
     mov     w4, #4
     bl      make_setup
-    ldr     x0, =net_dev_addr
+    adrp    x0, net_dev_addr
+    add     x0, x0, :lo12:net_dev_addr
     ldr     w0, [x0]
-    ldr     x1, =net_dev_speed
+    adrp    x1, net_dev_speed
+    add     x1, x1, :lo12:net_dev_speed
     ldr     w1, [x1]
-    ldr     x2, =net_dev_hub
+    adrp    x2, net_dev_hub
+    add     x2, x2, :lo12:net_dev_hub
     ldr     w2, [x2]
-    ldr     x3, =net_dev_port
+    adrp    x3, net_dev_port
+    add     x3, x3, :lo12:net_dev_port
     ldr     w3, [x3]
-    ldr     x4, =smsc_reg_buf
+    adrp    x4, smsc_reg_buf
+    add     x4, x4, :lo12:smsc_reg_buf
     mov     w5, #4
     mov     w6, #0                  // OUT
     bl      usb_control
@@ -585,7 +655,8 @@ smsc_mii_read:
 1:  mov     w0, #SMSC_MII_ADDR      //  control transfer, ~ms)
     bl      smsc_read_reg
     cbnz    w0, smsc_mii_fail
-    ldr     x0, =smsc_reg_val
+    adrp    x0, smsc_reg_val
+    add     x0, x0, :lo12:smsc_reg_val
     ldr     w0, [x0]
     tst     w0, #1                  // BUSY limpo?
     b.eq    2f
@@ -595,7 +666,8 @@ smsc_mii_read:
 2:  mov     w0, #SMSC_MII_DATA
     bl      smsc_read_reg
     cbnz    w0, smsc_mii_fail
-    ldr     x0, =smsc_reg_val
+    adrp    x0, smsc_reg_val
+    add     x0, x0, :lo12:smsc_reg_val
     ldr     w0, [x0]
     and     w0, w0, #0xFFFF
     b       smsc_mii_ret
@@ -626,7 +698,8 @@ smsc_mii_write:
 1:  mov     w0, #SMSC_MII_ADDR
     bl      smsc_read_reg
     cbnz    w0, smsc_miiw_ret
-    ldr     x0, =smsc_reg_val
+    adrp    x0, smsc_reg_val
+    add     x0, x0, :lo12:smsc_reg_val
     ldr     w0, [x0]
     tst     w0, #1
     b.eq    2f
@@ -650,12 +723,14 @@ smsc_eeprom_read:
     mov     w0, #SMSC_E2P_CMD
     bl      smsc_read_reg
     cbnz    w0, smsc_ee_fail
-    ldr     x0, =smsc_reg_val
+    adrp    x0, smsc_reg_val
+    add     x0, x0, :lo12:smsc_reg_val
     ldr     w0, [x0]
     tst     w0, #(1 << 9)           // LOADED: ha EEPROM valida?
     b.eq    smsc_ee_fail
     mov     w0, #SMSC_E2P_CMD
-    ldr     w1, =0x80000000
+    movz    w1, #0
+    movk    w1, #32768, lsl #16
     orr     w1, w1, w19             // BUSY | READ | offset
     bl      smsc_write_reg
     cbnz    w0, smsc_ee_fail
@@ -663,7 +738,8 @@ smsc_eeprom_read:
 1:  mov     w0, #SMSC_E2P_CMD
     bl      smsc_read_reg
     cbnz    w0, smsc_ee_fail
-    ldr     x0, =smsc_reg_val
+    adrp    x0, smsc_reg_val
+    add     x0, x0, :lo12:smsc_reg_val
     ldr     w0, [x0]
     tst     w0, #0x80000000         // BUSY?
     b.eq    2f
@@ -677,7 +753,8 @@ smsc_eeprom_read:
     mov     w0, #SMSC_E2P_DATA
     bl      smsc_read_reg
     cbnz    w0, smsc_ee_fail
-    ldr     x0, =smsc_reg_val
+    adrp    x0, smsc_reg_val
+    add     x0, x0, :lo12:smsc_reg_val
     ldr     w0, [x0]
     and     w0, w0, #0xFF
     b       smsc_ee_ret
@@ -707,32 +784,43 @@ net_bulk_xfer:
     mov     w21, w2                 // len
     // endpoint/mps/toggle conforme a direcao
     cbz     w19, 1f
-    ldr     x0, =net_ep_in
+    adrp    x0, net_ep_in
+    add     x0, x0, :lo12:net_ep_in
     ldr     w22, [x0]
-    ldr     x0, =net_mps_in
+    adrp    x0, net_mps_in
+    add     x0, x0, :lo12:net_mps_in
     ldr     w4, [x0]
-    ldr     x0, =net_rx_toggle
+    adrp    x0, net_rx_toggle
+    add     x0, x0, :lo12:net_rx_toggle
     ldr     w7, [x0]
     b       2f
-1:  ldr     x0, =net_ep_out
+1:  adrp    x0, net_ep_out
+    add     x0, x0, :lo12:net_ep_out
     ldr     w22, [x0]
-    ldr     x0, =net_mps_out
+    adrp    x0, net_mps_out
+    add     x0, x0, :lo12:net_mps_out
     ldr     w4, [x0]
-    ldr     x0, =net_tx_toggle
+    adrp    x0, net_tx_toggle
+    add     x0, x0, :lo12:net_tx_toggle
     ldr     w7, [x0]
-2:  ldr     x0, =net_bulk_mps
+2:  adrp    x0, net_bulk_mps
+    add     x0, x0, :lo12:net_bulk_mps
     str     w4, [x0]
     sub     sp, sp, #32
-    ldr     x0, =net_dev_speed
+    adrp    x0, net_dev_speed
+    add     x0, x0, :lo12:net_dev_speed
     ldr     w0, [x0]
     str     w0, [sp]
-    ldr     x0, =net_dev_hub
+    adrp    x0, net_dev_hub
+    add     x0, x0, :lo12:net_dev_hub
     ldr     w0, [x0]
     str     w0, [sp, #8]
-    ldr     x0, =net_dev_port
+    adrp    x0, net_dev_port
+    add     x0, x0, :lo12:net_dev_port
     ldr     w0, [x0]
     str     w0, [sp, #16]
-    ldr     x0, =net_dev_addr
+    adrp    x0, net_dev_addr
+    add     x0, x0, :lo12:net_dev_addr
     ldr     w0, [x0]
     mov     w1, w22                 // endpoint
     mov     w2, #2                  // tipo bulk
@@ -743,13 +831,16 @@ net_bulk_xfer:
     bl      usb_xfer
     add     sp, sp, #32
     cbnz    w0, net_bulk_err
-    ldr     x0, =usb_xfer_done
+    adrp    x0, usb_xfer_done
+    add     x0, x0, :lo12:usb_xfer_done
     ldr     w0, [x0]
-    ldr     x1, =net_bulk_done
+    adrp    x1, net_bulk_done
+    add     x1, x1, :lo12:net_bulk_done
     str     w0, [x1]
     // pacotes = done==0 ? 1 : ceil(done/mps)
     cbz     w0, 3f
-    ldr     x1, =net_bulk_mps
+    adrp    x1, net_bulk_mps
+    add     x1, x1, :lo12:net_bulk_mps
     ldr     w1, [x1]
     add     w0, w0, w1
     sub     w0, w0, #1
@@ -759,16 +850,19 @@ net_bulk_xfer:
 4:  and     w0, w0, #1
     cbz     w0, 5f                  // numero par: toggle igual
     cbz     w19, 6f
-    ldr     x0, =net_rx_toggle
+    adrp    x0, net_rx_toggle
+    add     x0, x0, :lo12:net_rx_toggle
     b       7f
-6:  ldr     x0, =net_tx_toggle
+6:  adrp    x0, net_tx_toggle
+    add     x0, x0, :lo12:net_tx_toggle
 7:  ldr     w1, [x0]
     eor     w1, w1, #1
     str     w1, [x0]
 5:  mov     w0, #0
     b       net_bulk_ret
 net_bulk_err:
-    ldr     x0, =usb_xfer_hcint
+    adrp    x0, usb_xfer_hcint
+    add     x0, x0, :lo12:usb_xfer_hcint
     ldr     w0, [x0]
     tst     w0, #(1 << 4)           // NAK: sem dados, normal
     b.eq    1f
@@ -788,15 +882,19 @@ net_clear_halt:
     stp     x29, x30, [sp, #-16]!
     stp     x19, x20, [sp, #-16]!
     cbz     w19, 1f
-    ldr     x0, =net_ep_in
+    adrp    x0, net_ep_in
+    add     x0, x0, :lo12:net_ep_in
     ldr     w20, [x0]
     orr     w20, w20, #0x80
-    ldr     x0, =net_rx_toggle
+    adrp    x0, net_rx_toggle
+    add     x0, x0, :lo12:net_rx_toggle
     str     wzr, [x0]
     b       2f
-1:  ldr     x0, =net_ep_out
+1:  adrp    x0, net_ep_out
+    add     x0, x0, :lo12:net_ep_out
     ldr     w20, [x0]
-    ldr     x0, =net_tx_toggle
+    adrp    x0, net_tx_toggle
+    add     x0, x0, :lo12:net_tx_toggle
     str     wzr, [x0]
 2:  mov     w0, #0x02               // OUT | standard | endpoint
     mov     w1, #1                  // CLEAR_FEATURE
@@ -804,15 +902,20 @@ net_clear_halt:
     mov     w3, w20                 // wIndex = endereco do EP
     mov     w4, #0
     bl      make_setup
-    ldr     x0, =net_dev_addr
+    adrp    x0, net_dev_addr
+    add     x0, x0, :lo12:net_dev_addr
     ldr     w0, [x0]
-    ldr     x1, =net_dev_speed
+    adrp    x1, net_dev_speed
+    add     x1, x1, :lo12:net_dev_speed
     ldr     w1, [x1]
-    ldr     x2, =net_dev_hub
+    adrp    x2, net_dev_hub
+    add     x2, x2, :lo12:net_dev_hub
     ldr     w2, [x2]
-    ldr     x3, =net_dev_port
+    adrp    x3, net_dev_port
+    add     x3, x3, :lo12:net_dev_port
     ldr     w3, [x3]
-    ldr     x4, =smsc_reg_buf
+    adrp    x4, smsc_reg_buf
+    add     x4, x4, :lo12:smsc_reg_buf
     mov     w5, #0
     mov     w6, #0
     bl      usb_control
@@ -826,9 +929,11 @@ net_clear_halt:
 // Devolve w0=0 e preenche net_dev_*.
 // ------------------------------------------------------------
 net_find_device:
-    ldr     x0, =usb_dev_count
+    adrp    x0, usb_dev_count
+    add     x0, x0, :lo12:usb_dev_count
     ldr     w1, [x0]
-    ldr     x2, =usb_dev_table
+    adrp    x2, usb_dev_table
+    add     x2, x2, :lo12:usb_dev_table
     mov     w3, #0                  // indice
 1:  cmp     w3, w1
     b.ge    9f
@@ -852,19 +957,24 @@ net_find_device:
     cmp     w6, w7
     b.ne    8f
 2:  ldr     w6, [x5]
-    ldr     x7, =net_dev_addr
+    adrp    x7, net_dev_addr
+    add     x7, x7, :lo12:net_dev_addr
     str     w6, [x7]
     ldr     w6, [x5, #4]
-    ldr     x7, =net_dev_speed
+    adrp    x7, net_dev_speed
+    add     x7, x7, :lo12:net_dev_speed
     str     w6, [x7]
     ldr     w6, [x5, #8]
-    ldr     x7, =net_dev_hub
+    adrp    x7, net_dev_hub
+    add     x7, x7, :lo12:net_dev_hub
     str     w6, [x7]
     ldr     w6, [x5, #12]
-    ldr     x7, =net_dev_port
+    adrp    x7, net_dev_port
+    add     x7, x7, :lo12:net_dev_port
     str     w6, [x7]
     ldr     w6, [x5, #20]
-    ldr     x7, =net_dev_pid
+    adrp    x7, net_dev_pid
+    add     x7, x7, :lo12:net_dev_pid
     str     w6, [x7]
     mov     w0, #0
     ret
@@ -884,52 +994,67 @@ net_parse_endpoints:
     str     x30, [sp, #32]
     // valores por omissao (fallback)
     mov     w0, #1
-    ldr     x1, =net_ep_in
+    adrp    x1, net_ep_in
+    add     x1, x1, :lo12:net_ep_in
     str     w0, [x1]
     mov     w0, #2
-    ldr     x1, =net_ep_out
+    adrp    x1, net_ep_out
+    add     x1, x1, :lo12:net_ep_out
     str     w0, [x1]
     mov     w0, #512
-    ldr     x1, =net_mps_in
+    adrp    x1, net_mps_in
+    add     x1, x1, :lo12:net_mps_in
     str     w0, [x1]
-    ldr     x1, =net_mps_out
+    adrp    x1, net_mps_out
+    add     x1, x1, :lo12:net_mps_out
     str     w0, [x1]
     mov     w0, #1
-    ldr     x1, =net_ep_fallback
+    adrp    x1, net_ep_fallback
+    add     x1, x1, :lo12:net_ep_fallback
     str     w0, [x1]
     // cabecalho do config descriptor
-    ldr     x0, =net_dev_addr
+    adrp    x0, net_dev_addr
+    add     x0, x0, :lo12:net_dev_addr
     ldr     w0, [x0]
-    ldr     x1, =net_dev_speed
+    adrp    x1, net_dev_speed
+    add     x1, x1, :lo12:net_dev_speed
     ldr     w1, [x1]
-    ldr     x2, =net_dev_hub
+    adrp    x2, net_dev_hub
+    add     x2, x2, :lo12:net_dev_hub
     ldr     w2, [x2]
-    ldr     x3, =net_dev_port
+    adrp    x3, net_dev_port
+    add     x3, x3, :lo12:net_dev_port
     ldr     w3, [x3]
     mov     w4, #(2 << 8)
     mov     w5, #9
     bl      usb_get_desc
     cbnz    w0, net_parse_done
-    ldr     x0, =usb_desc_buf
+    adrp    x0, usb_desc_buf
+    add     x0, x0, :lo12:usb_desc_buf
     ldrh    w19, [x0, #2]           // wTotalLength
     cmp     w19, #256
     b.le    1f
     mov     w19, #256
 1:  cmp     w19, #9
     b.lt    net_parse_done
-    ldr     x0, =net_dev_addr
+    adrp    x0, net_dev_addr
+    add     x0, x0, :lo12:net_dev_addr
     ldr     w0, [x0]
-    ldr     x1, =net_dev_speed
+    adrp    x1, net_dev_speed
+    add     x1, x1, :lo12:net_dev_speed
     ldr     w1, [x1]
-    ldr     x2, =net_dev_hub
+    adrp    x2, net_dev_hub
+    add     x2, x2, :lo12:net_dev_hub
     ldr     w2, [x2]
-    ldr     x3, =net_dev_port
+    adrp    x3, net_dev_port
+    add     x3, x3, :lo12:net_dev_port
     ldr     w3, [x3]
     mov     w4, #(2 << 8)
     mov     w5, w19
     bl      usb_get_desc
     cbnz    w0, net_parse_done
-    ldr     x20, =usb_desc_buf
+    adrp    x20, usb_desc_buf
+    add     x20, x20, :lo12:usb_desc_buf
     mov     w21, #0                 // offset
     mov     w22, #0                 // encontrados (bit0 in, bit1 out)
 net_parse_loop:
@@ -955,9 +1080,11 @@ net_parse_loop:
     tst     w22, #1
     b.ne    net_parse_next          // ja temos IN
     and     w2, w2, #0xF
-    ldr     x4, =net_ep_in
+    adrp    x4, net_ep_in
+    add     x4, x4, :lo12:net_ep_in
     str     w2, [x4]
-    ldr     x4, =net_mps_in
+    adrp    x4, net_mps_in
+    add     x4, x4, :lo12:net_mps_in
     str     w3, [x4]
     orr     w22, w22, #1
     b       net_parse_next
@@ -965,9 +1092,11 @@ net_parse_out:
     tst     w22, #2
     b.ne    net_parse_next
     and     w2, w2, #0xF
-    ldr     x4, =net_ep_out
+    adrp    x4, net_ep_out
+    add     x4, x4, :lo12:net_ep_out
     str     w2, [x4]
-    ldr     x4, =net_mps_out
+    adrp    x4, net_mps_out
+    add     x4, x4, :lo12:net_mps_out
     str     w3, [x4]
     orr     w22, w22, #2
 net_parse_next:
@@ -977,7 +1106,8 @@ net_parse_next:
 net_parse_end:
     cmp     w22, #3
     b.ne    net_parse_done
-    ldr     x0, =net_ep_fallback
+    adrp    x0, net_ep_fallback
+    add     x0, x0, :lo12:net_ep_fallback
     str     wzr, [x0]
 net_parse_done:
     ldr     x30, [sp, #32]
@@ -1009,21 +1139,25 @@ net_obtain_mac:
     str     x30, [sp, #16]
     bl      net_mbox_get_mac
     cbnz    w0, net_mac_regs
-    ldr     x0, =net_mac
+    adrp    x0, net_mac
+    add     x0, x0, :lo12:net_mac
     bl      net_mac_valid
     cbnz    w0, net_mac_done
 net_mac_regs:
     mov     w0, #SMSC_ADDRL
     bl      smsc_read_reg
     cbnz    w0, net_mac_eeprom
-    ldr     x0, =smsc_reg_val
+    adrp    x0, smsc_reg_val
+    add     x0, x0, :lo12:smsc_reg_val
     ldr     w19, [x0]               // ADDRL: mac[3..0]
     mov     w0, #SMSC_ADDRH
     bl      smsc_read_reg
     cbnz    w0, net_mac_eeprom
-    ldr     x0, =smsc_reg_val
+    adrp    x0, smsc_reg_val
+    add     x0, x0, :lo12:smsc_reg_val
     ldr     w20, [x0]               // ADDRH: mac[5..4] nos bits baixos
-    ldr     x0, =net_mac
+    adrp    x0, net_mac
+    add     x0, x0, :lo12:net_mac
     str     w19, [x0]               // little-endian = ordem certa
     strh    w20, [x0, #4]
     bl      net_mac_valid
@@ -1034,17 +1168,21 @@ net_mac_eeprom:
     bl      smsc_eeprom_read
     cmp     w0, #0
     b.lt    net_mac_fallback
-    ldr     x1, =net_mac
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     strb    w0, [x1, x19]
     add     w19, w19, #1
     cmp     w19, #6
     b.lt    1b
-    ldr     x0, =net_mac
+    adrp    x0, net_mac
+    add     x0, x0, :lo12:net_mac
     bl      net_mac_valid
     cbnz    w0, net_mac_done
 net_mac_fallback:
-    ldr     x0, =net_mac_fallback_bytes
-    ldr     x1, =net_mac
+    adrp    x0, net_mac_fallback_bytes
+    add     x0, x0, :lo12:net_mac_fallback_bytes
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     ldr     w2, [x0]
     str     w2, [x1]
     ldrh    w2, [x0, #4]
@@ -1069,42 +1207,52 @@ net_mac_done:
 net_init:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =usb_ready
+    adrp    x0, usb_ready
+    add     x0, x0, :lo12:usb_ready
     ldr     w0, [x0]
     cbnz    w0, 1f
     bl      cmd_usb                 // inicializa DWC2+hub+HID
-    ldr     x0, =usb_ready
+    adrp    x0, usb_ready
+    add     x0, x0, :lo12:usb_ready
     ldr     w0, [x0]
     cbz     w0, net_init_nodev
 1:  bl      net_find_device
     cbnz    w0, net_init_nodev
     bl      net_parse_endpoints
     // SET_CONFIGURATION 1: repoe toggles bulk a DATA0
-    ldr     x0, =net_dev_addr
+    adrp    x0, net_dev_addr
+    add     x0, x0, :lo12:net_dev_addr
     ldr     w0, [x0]
-    ldr     x1, =net_dev_speed
+    adrp    x1, net_dev_speed
+    add     x1, x1, :lo12:net_dev_speed
     ldr     w1, [x1]
-    ldr     x2, =net_dev_hub
+    adrp    x2, net_dev_hub
+    add     x2, x2, :lo12:net_dev_hub
     ldr     w2, [x2]
-    ldr     x3, =net_dev_port
+    adrp    x3, net_dev_port
+    add     x3, x3, :lo12:net_dev_port
     ldr     w3, [x3]
     mov     w4, #9                  // SET_CONFIGURATION
     mov     w5, #1
     mov     w6, #0
     bl      usb_std_req
     cbnz    w0, net_init_regerr
-    ldr     x0, =net_rx_toggle
+    adrp    x0, net_rx_toggle
+    add     x0, x0, :lo12:net_rx_toggle
     str     wzr, [x0]
-    ldr     x0, =net_tx_toggle
+    adrp    x0, net_tx_toggle
+    add     x0, x0, :lo12:net_tx_toggle
     str     wzr, [x0]
     // ID_REV: confirmar que responde e guardar chip id
     mov     w0, #SMSC_ID_REV
     bl      smsc_read_reg
     cbnz    w0, net_init_regerr
-    ldr     x0, =smsc_reg_val
+    adrp    x0, smsc_reg_val
+    add     x0, x0, :lo12:smsc_reg_val
     ldr     w0, [x0]
     lsr     w0, w0, #16
-    ldr     x1, =net_chip_id
+    adrp    x1, net_chip_id
+    add     x1, x1, :lo12:net_chip_id
     str     w0, [x1]
     // Lite reset
     mov     w0, #SMSC_HW_CFG
@@ -1115,7 +1263,8 @@ net_init:
 1:  mov     w0, #SMSC_HW_CFG
     bl      smsc_read_reg
     cbnz    w0, net_init_regerr
-    ldr     x0, =smsc_reg_val
+    adrp    x0, smsc_reg_val
+    add     x0, x0, :lo12:smsc_reg_val
     ldr     w0, [x0]
     tst     w0, #SMSC_HW_CFG_LRST
     b.eq    2f
@@ -1133,7 +1282,8 @@ net_init:
 1:  mov     w0, #SMSC_PM_CTRL
     bl      smsc_read_reg
     cbnz    w0, net_init_regerr
-    ldr     x0, =smsc_reg_val
+    adrp    x0, smsc_reg_val
+    add     x0, x0, :lo12:smsc_reg_val
     ldr     w0, [x0]
     tst     w0, #SMSC_PM_PHY_RST
     b.ne    3f
@@ -1146,17 +1296,19 @@ net_init:
     // DEV_RDY pode demorar; nao e fatal, a autoneg decide
 2:  // LEDs, flow control automatico, HW_CFG
     mov     w0, #SMSC_LED_GPIO_CFG
-    ldr     w1, =SMSC_LED_ALL
+    mov     w1, #0x01110000
     bl      smsc_write_reg
     mov     w0, #SMSC_GPIO_CFG      // ler (sem alterar: nao ha
     bl      smsc_read_reg            // GPIOs nossos neste chip)
     mov     w0, #SMSC_AFC_CFG
-    ldr     w1, =SMSC_AFC_DEFAULT
+    movz    w1, #12449
+    movk    w1, #248, lsl #16
     bl      smsc_write_reg
     mov     w0, #SMSC_HW_CFG
     bl      smsc_read_reg
     cbnz    w0, net_init_regerr
-    ldr     x0, =smsc_reg_val
+    adrp    x0, smsc_reg_val
+    add     x0, x0, :lo12:smsc_reg_val
     ldr     w1, [x0]
     bic     w1, w1, #SMSC_HW_CFG_RXDOFF  // frame logo apos o
     bic     w1, w1, #SMSC_HW_CFG_MEF     // status; 1 frame/URB
@@ -1171,16 +1323,19 @@ net_init:
     mov     w1, #0                  // nao usamos endpoint interrupt
     bl      smsc_write_reg
     mov     w0, #SMSC_INT_STS
-    ldr     w1, =0xFFFFFFFF
+    movz    w1, #65535
+    movk    w1, #65535, lsl #16
     bl      smsc_write_reg           // limpar estado interrupt
     // MAC
     bl      net_obtain_mac
-    ldr     x0, =net_mac
+    adrp    x0, net_mac
+    add     x0, x0, :lo12:net_mac
     ldr     w1, [x0]                // mac[0..3] little-endian
     mov     w0, #SMSC_ADDRL
     bl      smsc_write_reg
     cbnz    w0, net_init_regerr
-    ldr     x0, =net_mac
+    adrp    x0, net_mac
+    add     x0, x0, :lo12:net_mac
     ldrh    w1, [x0, #4]            // mac[4..5]
     mov     w0, #SMSC_ADDRH
     bl      smsc_write_reg
@@ -1195,7 +1350,8 @@ net_init:
     mov     w1, #0                  // sem checksum offload:
     bl      smsc_write_reg           // checksums em software
     mov     w0, #SMSC_FLOW
-    ldr     w1, =0xFFFF0002         // FCPT=0xFFFF | FCEN
+    movz    w1, #2         // FCPT=0xFFFF | FCEN
+    movk    w1, #65535, lsl #16
     bl      smsc_write_reg
     // FIFOs e MAC on
     mov     w0, #SMSC_RX_CFG
@@ -1224,76 +1380,104 @@ net_init:
     bl      smsc_mii_write
     // Um meio de cada vez: Ethernet a ligar desliga o Wi-Fi
     // (o ultimo a ligar ganha) e guarda o MAC Ethernet.
-    ldr     x0, =net_eth_mac
-    ldr     x1, =net_mac
+    adrp    x0, net_eth_mac
+    add     x0, x0, :lo12:net_eth_mac
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     ldr     w2, [x1]
     str     w2, [x0]
     ldrh    w2, [x1, #4]
     strh    w2, [x0, #4]
     bl      wifi_switch_to_ethernet
     // Estado IP/DHCP
-    ldr     x0, =net_ready
+    adrp    x0, net_ready
+    add     x0, x0, :lo12:net_ready
     str     wzr, [x0]
-    ldr     x0, =net_ip
+    adrp    x0, net_ip
+    add     x0, x0, :lo12:net_ip
     str     wzr, [x0]
-    ldr     x0, =net_mask
+    adrp    x0, net_mask
+    add     x0, x0, :lo12:net_mask
     str     wzr, [x0]
-    ldr     x0, =net_gw
+    adrp    x0, net_gw
+    add     x0, x0, :lo12:net_gw
     str     wzr, [x0]
-    ldr     x0, =net_dns
+    adrp    x0, net_dns
+    add     x0, x0, :lo12:net_dns
     str     wzr, [x0]
-    ldr     x0, =net_link
+    adrp    x0, net_link
+    add     x0, x0, :lo12:net_link
     str     wzr, [x0]
     // xid DHCP derivado do MAC + tempo (unico o suficiente)
     bl      net_now_ms
-    ldr     x1, =net_mac
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     ldr     w1, [x1]
     eor     w0, w0, w1
-    ldr     x1, =net_dhcp_xid
+    adrp    x1, net_dhcp_xid
+    add     x1, x1, :lo12:net_dhcp_xid
     str     w0, [x1]
-    ldr     x0, =net_dhcp_retries
+    adrp    x0, net_dhcp_retries
+    add     x0, x0, :lo12:net_dhcp_retries
     str     wzr, [x0]
-    ldr     x0, =net_dhcp_deadline
+    adrp    x0, net_dhcp_deadline
+    add     x0, x0, :lo12:net_dhcp_deadline
     str     xzr, [x0]               // enviar assim que houver link
-    ldr     x0, =net_next_link_check
+    adrp    x0, net_next_link_check
+    add     x0, x0, :lo12:net_next_link_check
     str     xzr, [x0]
-    ldr     x0, =net_config_dhcp
+    adrp    x0, net_config_dhcp
+    add     x0, x0, :lo12:net_config_dhcp
     ldr     w0, [x0]
     cbz     w0, net_init_static
     mov     w0, #1                  // estado: discover
-    ldr     x1, =net_dhcp_state
+    adrp    x1, net_dhcp_state
+    add     x1, x1, :lo12:net_dhcp_state
     str     w0, [x1]
     bl      net_update_link
     mov     w0, #0
     b       net_init_ret
 net_init_static:
     // IP estatico guardado nas preferencias: aplicar ja
-    ldr     x0, =net_static_ip
+    adrp    x0, net_static_ip
+    add     x0, x0, :lo12:net_static_ip
     ldr     w0, [x0]
-    ldr     x1, =net_ip
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     str     w0, [x1]
-    ldr     x0, =net_static_mask
+    adrp    x0, net_static_mask
+    add     x0, x0, :lo12:net_static_mask
     ldr     w0, [x0]
-    ldr     x1, =net_mask
+    adrp    x1, net_mask
+    add     x1, x1, :lo12:net_mask
     str     w0, [x1]
-    ldr     x0, =net_static_gw
+    adrp    x0, net_static_gw
+    add     x0, x0, :lo12:net_static_gw
     ldr     w0, [x0]
-    ldr     x1, =net_gw
+    adrp    x1, net_gw
+    add     x1, x1, :lo12:net_gw
     str     w0, [x1]
-    ldr     x0, =net_static_dns
+    adrp    x0, net_static_dns
+    add     x0, x0, :lo12:net_static_dns
     ldr     w0, [x0]
-    ldr     x1, =net_dns
+    adrp    x1, net_dns
+    add     x1, x1, :lo12:net_dns
     str     w0, [x1]
-    ldr     x0, =net_static_dns2
+    adrp    x0, net_static_dns2
+    add     x0, x0, :lo12:net_static_dns2
     ldr     w0, [x0]
-    ldr     x1, =net_dns2
+    adrp    x1, net_dns2
+    add     x1, x1, :lo12:net_dns2
     str     w0, [x1]
-    ldr     x0, =net_dhcp_state
+    adrp    x0, net_dhcp_state
+    add     x0, x0, :lo12:net_dhcp_state
     str     wzr, [x0]
-    ldr     x0, =ntp_dhcp_server
+    adrp    x0, ntp_dhcp_server
+    add     x0, x0, :lo12:ntp_dhcp_server
     str     wzr, [x0]
     mov     w0, #1
-    ldr     x1, =net_ready
+    adrp    x1, net_ready
+    add     x1, x1, :lo12:net_ready
     str     w0, [x1]
     bl      net_cfg_clear_caches
     bl      net_update_link
@@ -1320,7 +1504,8 @@ net_init_ret:
 net_update_link:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =net_dev_addr
+    adrp    x0, net_dev_addr
+    add     x0, x0, :lo12:net_dev_addr
     ldr     w0, [x0]
     cbz     w0, net_link_ret0
     mov     w0, #1                  // BMSR (1a leitura limpa latch)
@@ -1354,43 +1539,52 @@ net_update_link:
     b       1f
 3:  mov     w1, #10
 2:  mov     w20, #1
-1:  ldr     x0, =net_speed
+1:  adrp    x0, net_speed
+    add     x0, x0, :lo12:net_speed
     str     w1, [x0]
-    ldr     x0, =net_duplex
+    adrp    x0, net_duplex
+    add     x0, x0, :lo12:net_duplex
     str     w20, [x0]
     // MAC_CR FDPX conforme duplex negociado
     mov     w0, #SMSC_MAC_CR
     bl      smsc_read_reg
     cbnz    w0, 4f
-    ldr     x0, =smsc_reg_val
+    adrp    x0, smsc_reg_val
+    add     x0, x0, :lo12:smsc_reg_val
     ldr     w1, [x0]
     cbz     w20, 5f
-    ldr     w2, =SMSC_MAC_CR_FDPX
+    mov     w2, #0x00100000
     orr     w1, w1, w2
     b       6f
-5:  ldr     w2, =SMSC_MAC_CR_FDPX
+5:  mov     w2, #0x00100000
     bic     w1, w1, w2
 6:  mov     w0, #SMSC_MAC_CR
     bl      smsc_write_reg
-4:  ldr     x0, =net_link
+4:  adrp    x0, net_link
+    add     x0, x0, :lo12:net_link
     ldr     w1, [x0]
     mov     w2, #1
     str     w2, [x0]
     cbnz    w1, 7f                  // ja estava up
-    ldr     x0, =net_ready
+    adrp    x0, net_ready
+    add     x0, x0, :lo12:net_ready
     ldr     w0, [x0]
     cbnz    w0, 7f
-    ldr     x0, =net_config_dhcp
+    adrp    x0, net_config_dhcp
+    add     x0, x0, :lo12:net_config_dhcp
     ldr     w0, [x0]
     cbz     w0, 7f                  // estatico: sem DHCP
-    ldr     x0, =net_dhcp_deadline
+    adrp    x0, net_dhcp_deadline
+    add     x0, x0, :lo12:net_dhcp_deadline
     str     xzr, [x0]               // DHCP ja no proximo poll
 7:  mov     w0, #1
     b       net_link_ret
 net_link_down:
-    ldr     x0, =net_link
+    adrp    x0, net_link
+    add     x0, x0, :lo12:net_link
     str     wzr, [x0]
-    ldr     x0, =net_speed
+    adrp    x0, net_speed
+    add     x0, x0, :lo12:net_speed
     str     wzr, [x0]
 net_link_ret0:
     mov     w0, #0
@@ -1410,7 +1604,8 @@ net_link_ret:
 // Wi-Fi (net_iface_active=2) vai p/ wifi_send_frame, senao
 // SMSC95xx. Chamadores nao sabem o meio.
 net_send_frame:
-    ldr     x2, =net_iface_active
+    adrp    x2, net_iface_active
+    add     x2, x2, :lo12:net_iface_active
     ldr     w2, [x2]
     cmp     w2, #2
     b.eq    wifi_send_frame
@@ -1426,7 +1621,8 @@ net_send_frame:
     cmp     w20, #60
     b.ge    1f
     mov     w20, #60                // comprimento com padding
-1:  ldr     x21, =net_tx_buf
+1:  adrp    x21, net_tx_buf
+    add     x21, x21, :lo12:net_tx_buf
     // TX_CMD_A: FIRST_SEG|LAST_SEG|buf_size ; TX_CMD_B: len
     mov     w0, #0x3000
     orr     w0, w0, w20
@@ -1447,7 +1643,8 @@ net_send_frame:
     cbnz    w0, net_send_err
     // ZLP se (len+8) % mps == 0
     add     w0, w20, #8
-    ldr     x1, =net_mps_out
+    adrp    x1, net_mps_out
+    add     x1, x1, :lo12:net_mps_out
     ldr     w1, [x1]
     udiv    w2, w0, w1
     msub    w2, w2, w1, w0          // resto
@@ -1457,7 +1654,8 @@ net_send_frame:
     mov     w2, #0
     bl      net_bulk_xfer
     cbnz    w0, net_send_err
-2:  ldr     x0, =net_tx_count
+2:  adrp    x0, net_tx_count
+    add     x0, x0, :lo12:net_tx_count
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -1491,7 +1689,8 @@ net_dhcp_send:
     stp     x19, x21, [sp, #-48]!
     str     x30, [sp, #32]
     mov     w21, w0                 // tipo de mensagem
-    ldr     x19, =net_frame_buf
+    adrp    x19, net_frame_buf
+    add     x19, x19, :lo12:net_frame_buf
     mov     x0, x19
     mov     w1, #0
     mov     x2, #600
@@ -1504,7 +1703,8 @@ net_dhcp_send:
     cmp     w1, #6
     b.lt    1b
     add     x0, x19, #6
-    ldr     x1, =net_mac
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     mov     x2, #6
     bl      net_memcpy
     mov     w0, #0x08
@@ -1534,13 +1734,15 @@ net_dhcp_send:
     strb    w0, [x19, #43]          // htype = Ethernet
     mov     w0, #6
     strb    w0, [x19, #44]          // hlen
-    ldr     x0, =net_dhcp_xid
+    adrp    x0, net_dhcp_xid
+    add     x0, x0, :lo12:net_dhcp_xid
     ldr     w0, [x0]
     str     w0, [x19, #46]          // xid (ordem interna nossa)
     mov     w0, #0x80
     strb    w0, [x19, #52]          // flags: broadcast
     add     x0, x19, #70            // chaddr
-    ldr     x1, =net_mac
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     mov     x2, #6
     bl      net_memcpy
     // magic cookie 63 82 53 63 em +42+236 = +278
@@ -1571,7 +1773,8 @@ net_dhcp_send:
     strb    w0, [x19, x20]
     add     w20, w20, #1
     add     x0, x19, x20
-    ldr     x1, =net_dhcp_offered
+    adrp    x1, net_dhcp_offered
+    add     x1, x1, :lo12:net_dhcp_offered
     mov     x2, #4
     bl      net_memcpy
     add     w20, w20, #4
@@ -1582,7 +1785,8 @@ net_dhcp_send:
     strb    w0, [x19, x20]
     add     w20, w20, #1
     add     x0, x19, x20
-    ldr     x1, =net_dhcp_server
+    adrp    x1, net_dhcp_server
+    add     x1, x1, :lo12:net_dhcp_server
     mov     x2, #4
     bl      net_memcpy
     add     w20, w20, #4
@@ -1597,7 +1801,8 @@ net_dhcp_opts_common:
     strb    w0, [x19, x20]
     add     w20, w20, #1
     add     x0, x19, x20
-    ldr     x1, =net_mac
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     mov     x2, #6
     bl      net_memcpy
     add     w20, w20, #6
@@ -1651,7 +1856,8 @@ net_dhcp_opts_common:
 net_send_gratuitous_arp:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x19, =net_frame_buf
+    adrp    x19, net_frame_buf
+    add     x19, x19, :lo12:net_frame_buf
     mov     x0, x19
     mov     w1, #0
     mov     x2, #42
@@ -1663,7 +1869,8 @@ net_send_gratuitous_arp:
     cmp     w1, #6
     b.lt    1b
     add     x0, x19, #6
-    ldr     x1, =net_mac
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     mov     x2, #6
     bl      net_memcpy
     mov     w0, #0x08
@@ -1681,19 +1888,23 @@ net_send_gratuitous_arp:
     mov     w0, #2
     strb    w0, [x19, #21]          // oper=reply
     add     x0, x19, #22
-    ldr     x1, =net_mac
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     mov     x2, #6
     bl      net_memcpy
     add     x0, x19, #28
-    ldr     x1, =net_ip
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     mov     x2, #4
     bl      net_memcpy
     add     x0, x19, #32
-    ldr     x1, =net_mac
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     mov     x2, #6
     bl      net_memcpy
     add     x0, x19, #38
-    ldr     x1, =net_ip
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     mov     x2, #4
     bl      net_memcpy
     mov     x0, x19
@@ -1738,7 +1949,8 @@ net_disp_arp:
     add     x0, x19, #28
     add     x1, x19, #22
     bl      arp_learn
-1:  ldr     x0, =net_ip
+1:  adrp    x0, net_ip
+    add     x0, x0, :lo12:net_ip
     ldr     w0, [x0]
     cbz     w0, net_disp_ret        // sem IP nao respondemos
     ldrb    w0, [x19, #21]          // oper baixo
@@ -1751,12 +1963,14 @@ net_disp_arp:
     cmp     w0, #4
     b.ne    net_disp_ret
     add     x0, x19, #38            // target IP
-    ldr     x1, =net_ip
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     mov     x2, #4
     bl      net_mem_eq
     cbz     w0, net_disp_ret
     // construir reply em net_frame_buf a partir do pedido
-    ldr     x21, =net_frame_buf
+    adrp    x21, net_frame_buf
+    add     x21, x21, :lo12:net_frame_buf
     mov     x0, x21
     mov     x1, x19
     mov     x2, #42
@@ -1776,17 +1990,20 @@ net_disp_arp:
     mov     x2, #6
     bl      net_memcpy
     add     x0, x21, #6
-    ldr     x1, =net_mac
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     mov     x2, #6
     bl      net_memcpy
     mov     w0, #2
     strb    w0, [x21, #21]          // oper=reply
     add     x0, x21, #22
-    ldr     x1, =net_mac
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     mov     x2, #6
     bl      net_memcpy
     add     x0, x21, #28
-    ldr     x1, =net_ip
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     mov     x2, #4
     bl      net_memcpy
     mov     x0, x21
@@ -1833,11 +2050,13 @@ net_disp_tcp:
     b       net_disp_ret
 
 net_disp_icmp:
-    ldr     x0, =net_ip
+    adrp    x0, net_ip
+    add     x0, x0, :lo12:net_ip
     ldr     w0, [x0]
     cbz     w0, net_disp_ret
     add     x0, x19, #30            // dst IP
-    ldr     x1, =net_ip
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     mov     x2, #4
     bl      net_mem_eq
     cbz     w0, net_disp_ret
@@ -1851,7 +2070,8 @@ net_disp_icmp:
     cmp     w1, #8
     b.lt    net_disp_ret
     // copiar frame e transformar em reply
-    ldr     x21, =net_frame_buf
+    adrp    x21, net_frame_buf
+    add     x21, x21, :lo12:net_frame_buf
     ldr     w2, [sp, #40]
     add     w2, w2, #14
     mov     x0, x21
@@ -1863,7 +2083,8 @@ net_disp_icmp:
     mov     x2, #6
     bl      net_memcpy
     add     x0, x21, #6
-    ldr     x1, =net_mac
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     mov     x2, #6
     bl      net_memcpy
     // trocar IPs
@@ -1922,11 +2143,13 @@ net_disp_udp:
     bl      net_dhcp_parse          // x19=frame w21=IHL [sp,#40]=total
     b       net_disp_ret
 net_disp_dns:
-    ldr     x0, =ntp_pending
+    adrp    x0, ntp_pending
+    add     x0, x0, :lo12:ntp_pending
     ldr     w0, [x0]
     cbz     w0, net_disp_dns2
     ldr     w0, [sp, #44]
-    ldr     x1, =ntp_local_port
+    adrp    x1, ntp_local_port
+    add     x1, x1, :lo12:ntp_local_port
     ldr     w1, [x1]
     cmp     w0, w1
     b.ne    net_disp_dns2
@@ -1936,11 +2159,13 @@ net_disp_dns:
     bl      ntp_input
     b       net_disp_ret
 net_disp_dns2:
-    ldr     x0, =dns_pending
+    adrp    x0, dns_pending
+    add     x0, x0, :lo12:dns_pending
     ldr     w0, [x0]
     cbz     w0, net_disp_ret
     ldr     w0, [sp, #44]
-    ldr     x1, =dns_local_port
+    adrp    x1, dns_local_port
+    add     x1, x1, :lo12:dns_local_port
     ldr     w1, [x1]
     cmp     w0, w1
     b.ne    net_disp_ret
@@ -1964,7 +2189,8 @@ net_disp_ret:
 net_dhcp_parse:
     stp     x22, x24, [sp, #-48]!
     str     x30, [sp, #32]
-    ldr     x0, =net_config_dhcp
+    adrp    x0, net_config_dhcp
+    add     x0, x0, :lo12:net_config_dhcp
     ldr     w0, [x0]
     cbz     w0, net_dhcp_parse_ret  // estatico: ignorar DHCP
     // BOOTP = frame + 14 + IHL + 8
@@ -1982,7 +2208,8 @@ net_dhcp_parse:
     cmp     w0, #2                  // op = reply?
     b.ne    net_dhcp_parse_ret
     ldr     w0, [x22, #4]           // xid
-    ldr     x1, =net_dhcp_xid
+    adrp    x1, net_dhcp_xid
+    add     x1, x1, :lo12:net_dhcp_xid
     ldr     w1, [x1]
     cmp     w0, w1
     b.ne    net_dhcp_parse_ret
@@ -1996,7 +2223,8 @@ net_dhcp_parse:
     // yiaddr -> oferecido
     add     x0, x22, #16
     ldr     w0, [x0]
-    ldr     x1, =net_dhcp_offered
+    adrp    x1, net_dhcp_offered
+    add     x1, x1, :lo12:net_dhcp_offered
     str     w0, [x1]
     // percorrer opcoes a partir de +240
     mov     w23, #240               // offset
@@ -2033,33 +2261,39 @@ net_dhcp_opt_loop:
     ldr     w0, [x0]                // valor 4 bytes (IP/lease)
     cmp     w1, #54
     b.ne    3f
-    ldr     x1, =net_dhcp_server
+    adrp    x1, net_dhcp_server
+    add     x1, x1, :lo12:net_dhcp_server
     str     w0, [x1]
     b       9f
 3:  cmp     w1, #1
     b.ne    4f
-    ldr     x1, =net_dhcp_mask
+    adrp    x1, net_dhcp_mask
+    add     x1, x1, :lo12:net_dhcp_mask
     str     w0, [x1]
     b       9f
 4:  cmp     w1, #3
     b.ne    5f
-    ldr     x1, =net_dhcp_gw
+    adrp    x1, net_dhcp_gw
+    add     x1, x1, :lo12:net_dhcp_gw
     str     w0, [x1]
     b       9f
 5:  cmp     w1, #6
     b.ne    6f
-    ldr     x1, =net_dhcp_dns
+    adrp    x1, net_dhcp_dns
+    add     x1, x1, :lo12:net_dhcp_dns
     str     w0, [x1]
     cmp     w2, #8
     b.lt    9f
     add     x0, x22, x3
     ldr     w0, [x0, #4]            // DNS secundario
-    ldr     x1, =net_dhcp_dns2
+    adrp    x1, net_dhcp_dns2
+    add     x1, x1, :lo12:net_dhcp_dns2
     str     w0, [x1]
     b       9f
 6:  cmp     w1, #42
     b.ne    7f
-    ldr     x1, =net_dhcp_ntp
+    adrp    x1, net_dhcp_ntp
+    add     x1, x1, :lo12:net_dhcp_ntp
     str     w0, [x1]
     b       9f
 7:  cmp     w1, #51
@@ -2074,7 +2308,8 @@ net_dhcp_opt_loop:
     bl      net_load_be16
     ldr     w1, [sp, #44]
     orr     w0, w0, w1
-    ldr     x1, =net_dhcp_lease
+    adrp    x1, net_dhcp_lease
+    add     x1, x1, :lo12:net_dhcp_lease
     str     w0, [x1]
 9:  add     w23, w23, #2
     add     w23, w23, w2
@@ -2087,69 +2322,94 @@ net_dhcp_opt_done:
     cmp     w24, #6                 // NAK: recomecar
     b.ne    net_dhcp_parse_ret
     mov     w0, #1
-    ldr     x1, =net_dhcp_state
+    adrp    x1, net_dhcp_state
+    add     x1, x1, :lo12:net_dhcp_state
     str     w0, [x1]
-    ldr     x0, =net_dhcp_deadline
+    adrp    x0, net_dhcp_deadline
+    add     x0, x0, :lo12:net_dhcp_deadline
     str     xzr, [x0]
     b       net_dhcp_parse_ret
 net_dhcp_offer:
-    ldr     x0, =net_dhcp_state
+    adrp    x0, net_dhcp_state
+    add     x0, x0, :lo12:net_dhcp_state
     ldr     w0, [x0]
     cmp     w0, #1
     b.ne    net_dhcp_parse_ret      // offer fora de tempo
     mov     w0, #2                  // -> request ja no proximo poll
-    ldr     x1, =net_dhcp_state
+    adrp    x1, net_dhcp_state
+    add     x1, x1, :lo12:net_dhcp_state
     str     w0, [x1]
-    ldr     x0, =net_dhcp_retries
+    adrp    x0, net_dhcp_retries
+    add     x0, x0, :lo12:net_dhcp_retries
     str     wzr, [x0]
-    ldr     x0, =net_dhcp_deadline
+    adrp    x0, net_dhcp_deadline
+    add     x0, x0, :lo12:net_dhcp_deadline
     str     xzr, [x0]
     b       net_dhcp_parse_ret
 net_dhcp_ack:
-    ldr     x0, =net_dhcp_state
+    adrp    x0, net_dhcp_state
+    add     x0, x0, :lo12:net_dhcp_state
     ldr     w0, [x0]
     cmp     w0, #2
     b.ne    net_dhcp_parse_ret
-    ldr     x0, =net_dhcp_offered
+    adrp    x0, net_dhcp_offered
+    add     x0, x0, :lo12:net_dhcp_offered
     ldr     w0, [x0]
     cbz     w0, net_dhcp_parse_ret
-    ldr     x1, =net_ip
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     str     w0, [x1]
-    ldr     x0, =net_dhcp_mask
+    adrp    x0, net_dhcp_mask
+    add     x0, x0, :lo12:net_dhcp_mask
     ldr     w0, [x0]
-    ldr     x1, =net_mask
+    adrp    x1, net_mask
+    add     x1, x1, :lo12:net_mask
     str     w0, [x1]
-    ldr     x0, =net_dhcp_gw
+    adrp    x0, net_dhcp_gw
+    add     x0, x0, :lo12:net_dhcp_gw
     ldr     w0, [x0]
-    ldr     x1, =net_gw
+    adrp    x1, net_gw
+    add     x1, x1, :lo12:net_gw
     str     w0, [x1]
-    ldr     x0, =net_dhcp_dns
+    adrp    x0, net_dhcp_dns
+    add     x0, x0, :lo12:net_dhcp_dns
     ldr     w0, [x0]
-    ldr     x1, =net_dns
+    adrp    x1, net_dns
+    add     x1, x1, :lo12:net_dns
     str     w0, [x1]
-    ldr     x0, =net_dhcp_dns2
+    adrp    x0, net_dhcp_dns2
+    add     x0, x0, :lo12:net_dhcp_dns2
     ldr     w0, [x0]
-    ldr     x1, =net_dns2
+    adrp    x1, net_dns2
+    add     x1, x1, :lo12:net_dns2
     str     w0, [x1]
     mov     w0, #3
-    ldr     x1, =net_dhcp_state
+    adrp    x1, net_dhcp_state
+    add     x1, x1, :lo12:net_dhcp_state
     str     w0, [x1]
-    ldr     x0, =net_dhcp_ntp
+    adrp    x0, net_dhcp_ntp
+    add     x0, x0, :lo12:net_dhcp_ntp
     ldr     w0, [x0]
-    ldr     x1, =ntp_dhcp_server
+    adrp    x1, ntp_dhcp_server
+    add     x1, x1, :lo12:ntp_dhcp_server
     str     w0, [x1]
     mov     w0, #1
-    ldr     x1, =net_ready
+    adrp    x1, net_ready
+    add     x1, x1, :lo12:net_ready
     str     w0, [x1]
     bl      ntp_on_network_up       // sem RTC: hora vem da rede
     bl      dns_cache_clear         // rede nova: cache DNS antiga fora
-    ldr     x0, =msg_net_dhcp_ok
+    adrp    x0, msg_net_dhcp_ok
+    add     x0, x0, :lo12:msg_net_dhcp_ok
     bl      print_string
-    ldr     x0, =net_ip
+    adrp    x0, net_ip
+    add     x0, x0, :lo12:net_ip
     bl      net_print_ip
-    ldr     x0, =msg_net_dhcp_gw
+    adrp    x0, msg_net_dhcp_gw
+    add     x0, x0, :lo12:msg_net_dhcp_gw
     bl      print_string
-    ldr     x0, =net_gw
+    adrp    x0, net_gw
+    add     x0, x0, :lo12:net_gw
     bl      net_print_ip
     mov     w0, #'\n'
     bl      putc
@@ -2170,16 +2430,19 @@ net_poll:
     // mesmo sem Ethernet: o DHCP do Wi-Fi nao pode ficar
     // atras de net_dev_addr nem do interruptor da LAN.
     bl      wifi_tick
-    ldr     x0, =net_iface_active
+    adrp    x0, net_iface_active
+    add     x0, x0, :lo12:net_iface_active
     ldr     w0, [x0]
     cmp     w0, #2
     b.eq    net_poll_dhcp           // Wi-Fi: RX ja foi no tick
-    ldr     x0, =net_dev_addr
+    adrp    x0, net_dev_addr
+    add     x0, x0, :lo12:net_dev_addr
     ldr     w0, [x0]
     cbz     w0, net_poll_dhcp
     bl      net_now_ms
     mov     x20, x0                 // agora (ms)
-    ldr     x0, =net_next_link_check
+    adrp    x0, net_next_link_check
+    add     x0, x0, :lo12:net_next_link_check
     ldr     x1, [x0]
     cmp     x20, x1
     b.lt    net_poll_rx
@@ -2193,11 +2456,13 @@ net_poll_rx_loop:
     b.ge    net_poll_dhcp
     add     w21, w21, #1
     mov     w0, #1                  // IN
-    ldr     x1, =net_rx_buf
+    adrp    x1, net_rx_buf
+    add     x1, x1, :lo12:net_rx_buf
     mov     w2, #2048
     bl      net_bulk_xfer
     cbnz    w0, net_poll_dhcp       // NAK/erro: nada (mais) p/ ler
-    ldr     x0, =net_bulk_done
+    adrp    x0, net_bulk_done
+    add     x0, x0, :lo12:net_bulk_done
     ldr     w22, [x0]               // bytes recebidos
     cbz     w22, net_poll_dhcp      // ZLP
     // percorrer frames: [status 4B][frame]... (MEF desligado,
@@ -2209,7 +2474,8 @@ net_poll_frame_loop:
     add     w1, w0, #4
     cmp     w1, w22
     b.gt    net_poll_rx_loop
-    ldr     x2, =net_rx_buf
+    adrp    x2, net_rx_buf
+    add     x2, x2, :lo12:net_rx_buf
     add     x2, x2, x0
     ldr     w3, [x2]                // RX status
     lsr     w4, w3, #16
@@ -2227,7 +2493,8 @@ net_poll_frame_loop:
     bl      net_dispatch_frame
     ldr     w4, [sp, #44]
     add     w19, w19, #1
-    ldr     x0, =net_rx_count
+    adrp    x0, net_rx_count
+    add     x0, x0, :lo12:net_rx_count
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -2240,23 +2507,28 @@ net_poll_frame_next:
     str     w0, [sp, #40]
     b       net_poll_frame_loop
 net_poll_dhcp:
-    ldr     x0, =net_config_dhcp
+    adrp    x0, net_config_dhcp
+    add     x0, x0, :lo12:net_config_dhcp
     ldr     w0, [x0]
     cbz     w0, net_poll_ret        // estatico: sem DHCP
     // link do meio ativo: Ethernet net_link ou Wi-Fi ligado
-    ldr     x0, =net_iface_active
+    adrp    x0, net_iface_active
+    add     x0, x0, :lo12:net_iface_active
     ldr     w0, [x0]
     cmp     w0, #2
     b.ne    1f
-    ldr     x0, =wifi_connected
+    adrp    x0, wifi_connected
+    add     x0, x0, :lo12:wifi_connected
     ldr     w0, [x0]
     cbz     w0, net_poll_ret
     b       2f
-1:  ldr     x0, =net_link
+1:  adrp    x0, net_link
+    add     x0, x0, :lo12:net_link
     ldr     w0, [x0]
     cbz     w0, net_poll_ret
 2:
-    ldr     x0, =net_dhcp_state
+    adrp    x0, net_dhcp_state
+    add     x0, x0, :lo12:net_dhcp_state
     ldr     w21, [x0]
     cmp     w21, #1
     b.eq    1f
@@ -2264,7 +2536,8 @@ net_poll_dhcp:
     b.ne    net_poll_ret
 1:  bl      net_now_ms
     mov     x20, x0
-    ldr     x0, =net_dhcp_deadline
+    adrp    x0, net_dhcp_deadline
+    add     x0, x0, :lo12:net_dhcp_deadline
     ldr     x1, [x0]
     cmp     x20, x1
     b.lt    net_poll_ret
@@ -2275,7 +2548,8 @@ net_poll_dhcp:
 2:  mov     w0, #1                  // DISCOVER
 3:  bl      net_dhcp_send
     // backoff: 2s, 4s, 8s, depois 10s
-    ldr     x0, =net_dhcp_retries
+    adrp    x0, net_dhcp_retries
+    add     x0, x0, :lo12:net_dhcp_retries
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -2285,12 +2559,13 @@ net_poll_dhcp:
     mov     w1, #3
 4:  mov     x2, #2000
     lsl     x2, x2, x1
-    ldr     x3, =10000
+    movz    x3, #10000
     cmp     x2, x3
     b.le    5f
     mov     x2, #10000
 5:  add     x2, x20, x2
-    ldr     x0, =net_dhcp_deadline
+    adrp    x0, net_dhcp_deadline
+    add     x0, x0, :lo12:net_dhcp_deadline
     str     x2, [x0]
 net_poll_ret:
     bl      usb_hotplug_poll        // HID hotplug (throttle interno)
@@ -2309,130 +2584,175 @@ net_poll_ret:
 net_status_print:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =net_dev_addr
+    adrp    x0, net_dev_addr
+    add     x0, x0, :lo12:net_dev_addr
     ldr     w0, [x0]
     cbz     w0, net_status_none
-    ldr     x0, =msg_net_status1
+    adrp    x0, msg_net_status1
+    add     x0, x0, :lo12:msg_net_status1
     bl      print_string
-    ldr     x0, =net_dev_pid
+    adrp    x0, net_dev_pid
+    add     x0, x0, :lo12:net_dev_pid
     ldr     w0, [x0]
     bl      net_print_hex16
-    ldr     x0, =msg_net_status_addr
+    adrp    x0, msg_net_status_addr
+    add     x0, x0, :lo12:msg_net_status_addr
     bl      print_string
-    ldr     x0, =net_dev_addr
+    adrp    x0, net_dev_addr
+    add     x0, x0, :lo12:net_dev_addr
     ldr     w0, [x0]
     bl      print_dec
-    ldr     x0, =msg_net_status_ep
+    adrp    x0, msg_net_status_ep
+    add     x0, x0, :lo12:msg_net_status_ep
     bl      print_string
-    ldr     x0, =net_ep_in
+    adrp    x0, net_ep_in
+    add     x0, x0, :lo12:net_ep_in
     ldr     w0, [x0]
     bl      print_dec
-    ldr     x0, =msg_net_status_ep2
+    adrp    x0, msg_net_status_ep2
+    add     x0, x0, :lo12:msg_net_status_ep2
     bl      print_string
-    ldr     x0, =net_ep_out
+    adrp    x0, net_ep_out
+    add     x0, x0, :lo12:net_ep_out
     ldr     w0, [x0]
     bl      print_dec
-    ldr     x0, =net_ep_fallback
+    adrp    x0, net_ep_fallback
+    add     x0, x0, :lo12:net_ep_fallback
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =msg_net_status_fallback
+    adrp    x0, msg_net_status_fallback
+    add     x0, x0, :lo12:msg_net_status_fallback
     bl      print_string
 1:  mov     w0, #'\n'
     bl      putc
-    ldr     x0, =msg_net_mac
+    adrp    x0, msg_net_mac
+    add     x0, x0, :lo12:msg_net_mac
     bl      print_string
-    ldr     x0, =net_mac
+    adrp    x0, net_mac
+    add     x0, x0, :lo12:net_mac
     bl      net_print_mac
     mov     w0, #'\n'
     bl      putc
-    ldr     x0, =msg_net_link
+    adrp    x0, msg_net_link
+    add     x0, x0, :lo12:msg_net_link
     bl      print_string
-    ldr     x0, =net_link
+    adrp    x0, net_link
+    add     x0, x0, :lo12:net_link
     ldr     w0, [x0]
     cbz     w0, net_status_linkdown
-    ldr     x0, =msg_net_linkup
+    adrp    x0, msg_net_linkup
+    add     x0, x0, :lo12:msg_net_linkup
     bl      print_string
-    ldr     x0, =net_speed
+    adrp    x0, net_speed
+    add     x0, x0, :lo12:net_speed
     ldr     w0, [x0]
     bl      print_dec
-    ldr     x0, =msg_net_mbps
+    adrp    x0, msg_net_mbps
+    add     x0, x0, :lo12:msg_net_mbps
     bl      print_string
-    ldr     x0, =net_duplex
+    adrp    x0, net_duplex
+    add     x0, x0, :lo12:net_duplex
     ldr     w0, [x0]
     cbz     w0, 2f
-    ldr     x0, =msg_net_full
+    adrp    x0, msg_net_full
+    add     x0, x0, :lo12:msg_net_full
     bl      print_string
     b       3f
-2:  ldr     x0, =msg_net_half
+2:  adrp    x0, msg_net_half
+    add     x0, x0, :lo12:msg_net_half
     bl      print_string
 3:  mov     w0, #'\n'
     bl      putc
     b       net_status_ip
 net_status_linkdown:
-    ldr     x0, =msg_net_linkdown
+    adrp    x0, msg_net_linkdown
+    add     x0, x0, :lo12:msg_net_linkdown
     bl      print_string
 net_status_ip:
-    ldr     x0, =msg_net_ip
+    adrp    x0, msg_net_ip
+    add     x0, x0, :lo12:msg_net_ip
     bl      print_string
-    ldr     x0, =net_ready
+    adrp    x0, net_ready
+    add     x0, x0, :lo12:net_ready
     ldr     w0, [x0]
     cbz     w0, net_status_noip
-    ldr     x0, =net_ip
+    adrp    x0, net_ip
+    add     x0, x0, :lo12:net_ip
     bl      net_print_ip
-    ldr     x0, =msg_net_mask
+    adrp    x0, msg_net_mask
+    add     x0, x0, :lo12:msg_net_mask
     bl      print_string
-    ldr     x0, =net_mask
+    adrp    x0, net_mask
+    add     x0, x0, :lo12:net_mask
     bl      net_print_ip
-    ldr     x0, =msg_net_gw
+    adrp    x0, msg_net_gw
+    add     x0, x0, :lo12:msg_net_gw
     bl      print_string
-    ldr     x0, =net_gw
+    adrp    x0, net_gw
+    add     x0, x0, :lo12:net_gw
     bl      net_print_ip
-    ldr     x0, =msg_net_dns
+    adrp    x0, msg_net_dns
+    add     x0, x0, :lo12:msg_net_dns
     bl      print_string
-    ldr     x0, =net_dns
+    adrp    x0, net_dns
+    add     x0, x0, :lo12:net_dns
     bl      net_print_ip
-    ldr     x0, =net_dns2
+    adrp    x0, net_dns2
+    add     x0, x0, :lo12:net_dns2
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =msg_net_dns2
+    adrp    x0, msg_net_dns2
+    add     x0, x0, :lo12:msg_net_dns2
     bl      print_string
-    ldr     x0, =net_dns2
+    adrp    x0, net_dns2
+    add     x0, x0, :lo12:net_dns2
     bl      net_print_ip
-1:  ldr     x0, =net_config_dhcp
+1:  adrp    x0, net_config_dhcp
+    add     x0, x0, :lo12:net_config_dhcp
     ldr     w0, [x0]
     cbz     w0, 2f
-    ldr     x0, =msg_net_mode_dhcp
+    adrp    x0, msg_net_mode_dhcp
+    add     x0, x0, :lo12:msg_net_mode_dhcp
     bl      print_string
     b       3f
-2:  ldr     x0, =msg_net_mode_static
+2:  adrp    x0, msg_net_mode_static
+    add     x0, x0, :lo12:msg_net_mode_static
     bl      print_string
 3:  mov     w0, #'\n'
     bl      putc
     b       net_status_counters
 net_status_noip:
-    ldr     x0, =msg_net_noip
+    adrp    x0, msg_net_noip
+    add     x0, x0, :lo12:msg_net_noip
     bl      print_string
-    ldr     x0, =net_dhcp_state
+    adrp    x0, net_dhcp_state
+    add     x0, x0, :lo12:net_dhcp_state
     ldr     w0, [x0]
     bl      print_dec
-    ldr     x0, =msg_net_noip2
+    adrp    x0, msg_net_noip2
+    add     x0, x0, :lo12:msg_net_noip2
     bl      print_string
 net_status_counters:
-    ldr     x0, =msg_net_counters
+    adrp    x0, msg_net_counters
+    add     x0, x0, :lo12:msg_net_counters
     bl      print_string
-    ldr     x0, =net_rx_count
+    adrp    x0, net_rx_count
+    add     x0, x0, :lo12:net_rx_count
     ldr     w0, [x0]
     bl      print_dec
-    ldr     x0, =msg_net_tx
+    adrp    x0, msg_net_tx
+    add     x0, x0, :lo12:msg_net_tx
     bl      print_string
-    ldr     x0, =net_tx_count
+    adrp    x0, net_tx_count
+    add     x0, x0, :lo12:net_tx_count
     ldr     w0, [x0]
     bl      print_dec
     mov     w0, #'\n'
     bl      putc
     b       net_status_ret
 net_status_none:
-    ldr     x0, =msg_net_none
+    adrp    x0, msg_net_none
+    add     x0, x0, :lo12:msg_net_none
     bl      print_string
 net_status_ret:
     ldr     x30, [sp, #16]
@@ -2444,10 +2764,12 @@ net_status_ret:
 cmd_net:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =net_ready
+    adrp    x0, net_ready
+    add     x0, x0, :lo12:net_ready
     ldr     w0, [x0]
     cbnz    w0, cmd_net_status
-    ldr     x0, =msg_net_start
+    adrp    x0, msg_net_start
+    add     x0, x0, :lo12:msg_net_start
     bl      print_string
     bl      net_init
     cmp     w0, #1
@@ -2455,11 +2777,12 @@ cmd_net:
     cmp     w0, #2
     b.eq    cmd_net_regerr
     bl      net_now_ms
-    ldr     x1, =20000
+    movz    x1, #20000
     add     x19, x0, x1             // prazo
 cmd_net_loop:
     bl      net_poll
-    ldr     x0, =net_ready
+    adrp    x0, net_ready
+    add     x0, x0, :lo12:net_ready
     ldr     w0, [x0]
     cbnz    w0, cmd_net_status
     bl      uart_try_getc
@@ -2474,18 +2797,21 @@ cmd_net_loop:
     bl      delay_ms
     b       cmd_net_loop
 cmd_net_timeout:
-    ldr     x0, =msg_net_timeout
+    adrp    x0, msg_net_timeout
+    add     x0, x0, :lo12:msg_net_timeout
     bl      print_string
 cmd_net_status:
     bl      net_poll
     bl      net_status_print
     b       cmd_net_ret
 cmd_net_nodev:
-    ldr     x0, =msg_net_nodev
+    adrp    x0, msg_net_nodev
+    add     x0, x0, :lo12:msg_net_nodev
     bl      print_string
     b       cmd_net_ret
 cmd_net_regerr:
-    ldr     x0, =msg_net_regerr
+    adrp    x0, msg_net_regerr
+    add     x0, x0, :lo12:msg_net_regerr
     bl      print_string
 cmd_net_ret:
     ldr     x30, [sp, #16]
@@ -2616,7 +2942,8 @@ net_config_validate:
     cbz     w0, 9f
     ldr     w21, [x19, #8]          // mask
     cbz     w21, 9f
-    mov     w0, #0xFFFFFFFF
+    movz    w0, #65535
+    movk    w0, #65535, lsl #16
     cmp     w21, w0
     b.eq    9f
     // mascara contigua (em ordem de rede: inverter bytes)
@@ -2684,16 +3011,19 @@ wifi_connected:   .word 0
 // (Ethernet inicializado ou Wi-Fi associado); sem meio, a
 // config fica so guardada (net_config_apply devolve 2).
 net_cfg_device_present:
-    ldr     x0, =net_iface_active
+    adrp    x0, net_iface_active
+    add     x0, x0, :lo12:net_iface_active
     ldr     w0, [x0]
     cmp     w0, #2
     b.ne    1f
-    ldr     x0, =wifi_connected
+    adrp    x0, wifi_connected
+    add     x0, x0, :lo12:wifi_connected
     ldr     w0, [x0]
     cmp     w0, #0
     cset    w0, ne
     ret
-1:  ldr     x0, =net_dev_addr
+1:  adrp    x0, net_dev_addr
+    add     x0, x0, :lo12:net_dev_addr
     ldr     w0, [x0]
     cmp     w0, #0
     cset    w0, ne
@@ -2702,7 +3032,8 @@ net_cfg_device_present:
 // net_cfg_clear_caches: ARP + DNS (rede mudou)
 net_cfg_clear_caches:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =arp_cache
+    adrp    x0, arp_cache
+    add     x0, x0, :lo12:arp_cache
     mov     w1, #0
     mov     x2, #64
     bl      net_memset
@@ -2721,23 +3052,29 @@ net_config_apply:
     bl      net_config_validate
     cbnz    w0, 91f
     ldr     w20, [x19]              // dhcp?
-    ldr     x0, =net_config_dhcp
+    adrp    x0, net_config_dhcp
+    add     x0, x0, :lo12:net_config_dhcp
     str     w20, [x0]
     // guardar desejado (estatico)
     ldr     w0, [x19, #4]
-    ldr     x1, =net_static_ip
+    adrp    x1, net_static_ip
+    add     x1, x1, :lo12:net_static_ip
     str     w0, [x1]
     ldr     w0, [x19, #8]
-    ldr     x1, =net_static_mask
+    adrp    x1, net_static_mask
+    add     x1, x1, :lo12:net_static_mask
     str     w0, [x1]
     ldr     w0, [x19, #12]
-    ldr     x1, =net_static_gw
+    adrp    x1, net_static_gw
+    add     x1, x1, :lo12:net_static_gw
     str     w0, [x1]
     ldr     w0, [x19, #16]
-    ldr     x1, =net_static_dns
+    adrp    x1, net_static_dns
+    add     x1, x1, :lo12:net_static_dns
     str     w0, [x1]
     ldr     w0, [x19, #20]
-    ldr     x1, =net_static_dns2
+    adrp    x1, net_static_dns2
+    add     x1, x1, :lo12:net_static_dns2
     str     w0, [x1]
     bl      net_cfg_clear_caches
     bl      net_cfg_device_present
@@ -2745,56 +3082,74 @@ net_config_apply:
     cbnz    w20, 5f
     // ---- estatico ----
     ldr     w0, [x19, #4]
-    ldr     x1, =net_ip
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     str     w0, [x1]
     ldr     w0, [x19, #8]
-    ldr     x1, =net_mask
+    adrp    x1, net_mask
+    add     x1, x1, :lo12:net_mask
     str     w0, [x1]
     ldr     w0, [x19, #12]
-    ldr     x1, =net_gw
+    adrp    x1, net_gw
+    add     x1, x1, :lo12:net_gw
     str     w0, [x1]
     ldr     w0, [x19, #16]
-    ldr     x1, =net_dns
+    adrp    x1, net_dns
+    add     x1, x1, :lo12:net_dns
     str     w0, [x1]
     ldr     w0, [x19, #20]
-    ldr     x1, =net_dns2
+    adrp    x1, net_dns2
+    add     x1, x1, :lo12:net_dns2
     str     w0, [x1]
-    ldr     x0, =ntp_dhcp_server
+    adrp    x0, ntp_dhcp_server
+    add     x0, x0, :lo12:ntp_dhcp_server
     str     wzr, [x0]               // NTP via pool/DNS manual
     // parar DHCP
-    ldr     x0, =net_dhcp_state
+    adrp    x0, net_dhcp_state
+    add     x0, x0, :lo12:net_dhcp_state
     cbz     x0, 1f
     str     wzr, [x0]
 1:  cbz     w21, 92f
     mov     w0, #1
-    ldr     x1, =net_ready
+    adrp    x1, net_ready
+    add     x1, x1, :lo12:net_ready
     str     w0, [x1]
-    ldr     x0, =net_send_gratuitous_arp
+    adrp    x0, net_send_gratuitous_arp
+    add     x0, x0, :lo12:net_send_gratuitous_arp
     cbz     x0, 2f
     bl      net_send_gratuitous_arp
 2:  bl      ntp_on_network_up
     b       80f
 5:  // ---- DHCP ----
-    ldr     x0, =net_ready
+    adrp    x0, net_ready
+    add     x0, x0, :lo12:net_ready
     str     wzr, [x0]
-    ldr     x0, =net_ip
+    adrp    x0, net_ip
+    add     x0, x0, :lo12:net_ip
     str     wzr, [x0]
-    ldr     x0, =net_mask
+    adrp    x0, net_mask
+    add     x0, x0, :lo12:net_mask
     str     wzr, [x0]
-    ldr     x0, =net_gw
+    adrp    x0, net_gw
+    add     x0, x0, :lo12:net_gw
     str     wzr, [x0]
-    ldr     x0, =net_dns
+    adrp    x0, net_dns
+    add     x0, x0, :lo12:net_dns
     str     wzr, [x0]
-    ldr     x0, =net_dns2
+    adrp    x0, net_dns2
+    add     x0, x0, :lo12:net_dns2
     str     wzr, [x0]
-    ldr     x0, =net_dhcp_state
+    adrp    x0, net_dhcp_state
+    add     x0, x0, :lo12:net_dhcp_state
     cbz     x0, 6f
     mov     w1, #1                  // discover
     str     w1, [x0]
-6:  ldr     x0, =net_dhcp_retries
+6:  adrp    x0, net_dhcp_retries
+    add     x0, x0, :lo12:net_dhcp_retries
     cbz     x0, 61f
     str     wzr, [x0]
-61: ldr     x0, =net_dhcp_deadline
+61: adrp    x0, net_dhcp_deadline
+    add     x0, x0, :lo12:net_dhcp_deadline
     cbz     x0, 62f
     str     xzr, [x0]               // ja no proximo poll
 62: cbz     w21, 92f
@@ -2802,7 +3157,8 @@ net_config_apply:
     b       7f
 91: mov     w0, #1
     b       7f
-92: ldr     x0, =net_ready
+92: adrp    x0, net_ready
+    add     x0, x0, :lo12:net_ready
     str     wzr, [x0]
     mov     w0, #2
 7:  ldr     x30, [sp, #80]
@@ -2820,7 +3176,8 @@ net_config_apply_dhcp:
     str     w0, [sp, #24]
     add     x0, sp, #24
     // struct temporaria de 24B nao cabe: usar buffer global
-    ldr     x19, =net_cfg_tmp
+    adrp    x19, net_cfg_tmp
+    add     x19, x19, :lo12:net_cfg_tmp
     mov     x0, x19
     mov     w1, #0
     mov     x2, #24
@@ -2834,28 +3191,35 @@ net_config_apply_dhcp:
     ret
 
 net_config_get:
-    ldr     x1, =net_config_dhcp
+    adrp    x1, net_config_dhcp
+    add     x1, x1, :lo12:net_config_dhcp
     ldr     w1, [x1]
     str     w1, [x0]
-    ldr     x1, =net_static_ip
+    adrp    x1, net_static_ip
+    add     x1, x1, :lo12:net_static_ip
     ldr     w1, [x1]
     str     w1, [x0, #4]
-    ldr     x1, =net_static_mask
+    adrp    x1, net_static_mask
+    add     x1, x1, :lo12:net_static_mask
     ldr     w1, [x1]
     str     w1, [x0, #8]
-    ldr     x1, =net_static_gw
+    adrp    x1, net_static_gw
+    add     x1, x1, :lo12:net_static_gw
     ldr     w1, [x1]
     str     w1, [x0, #12]
-    ldr     x1, =net_static_dns
+    adrp    x1, net_static_dns
+    add     x1, x1, :lo12:net_static_dns
     ldr     w1, [x1]
     str     w1, [x0, #16]
-    ldr     x1, =net_static_dns2
+    adrp    x1, net_static_dns2
+    add     x1, x1, :lo12:net_static_dns2
     ldr     w1, [x1]
     str     w1, [x0, #20]
     ret
 
 net_config_is_static:
-    ldr     x0, =net_config_dhcp
+    adrp    x0, net_config_dhcp
+    add     x0, x0, :lo12:net_config_dhcp
     ldr     w0, [x0]
     cmp     w0, #0
     cset    w0, eq
@@ -2866,7 +3230,8 @@ net_config_is_static:
 arp_learn:
     ldr     w2, [x0]                  // ip 0.0.0.0 nao aprende
     cbz     w2, 9f
-    ldr     x2, =arp_cache
+    adrp    x2, arp_cache
+    add     x2, x2, :lo12:arp_cache
     mov     w3, #0                    // i
 1:  cmp     w3, #4
     b.ge    3f
@@ -2887,7 +3252,8 @@ arp_learn:
 5:  add     w3, w3, #1
     b       1b
 3:  // cache cheia: substituir rotativamente
-    ldr     x3, =arp_victim
+    adrp    x3, arp_victim
+    add     x3, x3, :lo12:arp_victim
     ldr     w4, [x3]
     add     w5, w4, #1
     and     w5, w5, #3
@@ -2915,7 +3281,8 @@ arp_learn:
 
 // arp_lookup: x0=ip -> x0=ptr mac ou 0
 arp_lookup:
-    ldr     x1, =arp_cache
+    adrp    x1, arp_cache
+    add     x1, x1, :lo12:arp_cache
     mov     w2, #0
 1:  cmp     w2, #4
     b.ge    9f
@@ -2943,7 +3310,8 @@ arp_request:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     x20, x0
-    ldr     x19, =net_frame_buf
+    adrp    x19, net_frame_buf
+    add     x19, x19, :lo12:net_frame_buf
     mov     x0, x19
     mov     w1, #0
     mov     x2, #42
@@ -2955,7 +3323,8 @@ arp_request:
     cmp     w1, #6
     b.lt    1b
     add     x0, x19, #6
-    ldr     x1, =net_mac
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     mov     x2, #6
     bl      net_memcpy
     mov     w0, #0x08
@@ -2973,11 +3342,13 @@ arp_request:
     mov     w0, #1
     strb    w0, [x19, #21]            // oper=request
     add     x0, x19, #22
-    ldr     x1, =net_mac
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     mov     x2, #6
     bl      net_memcpy
     add     x0, x19, #28
-    ldr     x1, =net_ip
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     mov     x2, #4
     bl      net_memcpy
     // target MAC a zero (ja), target IP em +38
@@ -2994,17 +3365,20 @@ arp_request:
 
 // net_next_hop: x0=dst -> x0=ip do next-hop (dst ou gateway)
 net_next_hop:
-    ldr     x1, =net_mask
+    adrp    x1, net_mask
+    add     x1, x1, :lo12:net_mask
     ldr     w1, [x1]
     cbz     w1, 9f                    // sem mascara: direto
     ldr     w2, [x0]
     and     w2, w2, w1
-    ldr     x3, =net_ip
+    adrp    x3, net_ip
+    add     x3, x3, :lo12:net_ip
     ldr     w3, [x3]
     and     w3, w3, w1
     cmp     w2, w3
     b.eq    9f                        // mesma rede
-    ldr     x1, =net_gw
+    adrp    x1, net_gw
+    add     x1, x1, :lo12:net_gw
     ldr     w2, [x1]
     cbz     w2, 9f                    // sem gateway: direto
     mov     x0, x1
@@ -3022,11 +3396,13 @@ net_send_ipv4:
     mov     w22, w3                   // len
     cmp     w22, #1480
     b.gt    ipv4_err
-    ldr     x0, =ipv4_dst_tmp         // guardar dst (x19 muda)
+    adrp    x0, ipv4_dst_tmp
+    add     x0, x0, :lo12:ipv4_dst_tmp         // guardar dst (x19 muda)
     mov     x1, x19
     mov     x2, #4
     bl      net_memcpy
-    ldr     x0, =net_ready
+    adrp    x0, net_ready
+    add     x0, x0, :lo12:net_ready
     ldr     w0, [x0]
     cbz     w0, ipv4_err
     mov     x0, x19
@@ -3035,7 +3411,8 @@ net_send_ipv4:
     cbz     x0, ipv4_arp
     // guardar MAC destino na pilha (cache pode mudar? nao aqui)
     str     x0, [sp, #40]
-    ldr     x19, =tcp_frame_buf
+    adrp    x19, tcp_frame_buf
+    add     x19, x19, :lo12:tcp_frame_buf
     // cabecalho Ethernet+IP a zero (34 bytes)
     mov     x0, x19
     mov     w1, #0
@@ -3046,7 +3423,8 @@ net_send_ipv4:
     mov     x2, #6
     bl      net_memcpy                // MAC destino
     add     x0, x19, #6
-    ldr     x1, =net_mac
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     mov     x2, #6
     bl      net_memcpy
     mov     w0, #0x08
@@ -3056,7 +3434,8 @@ net_send_ipv4:
     add     w1, w22, #20
     add     x0, x19, #16
     bl      net_store_be16            // comprimento total
-    ldr     x0, =net_ip_id
+    adrp    x0, net_ip_id
+    add     x0, x0, :lo12:net_ip_id
     ldr     w1, [x0]
     add     w2, w1, #1
     str     w2, [x0]
@@ -3068,12 +3447,14 @@ net_send_ipv4:
     strb    w0, [x19, #22]            // TTL
     strb    w20, [x19, #23]           // protocolo
     add     x0, x19, #26
-    ldr     x1, =net_ip
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     mov     x2, #4
     bl      net_memcpy                // IP origem
     // IP destino guardado a entrada
     add     x0, x19, #30
-    ldr     x1, =ipv4_dst_tmp
+    adrp    x1, ipv4_dst_tmp
+    add     x1, x1, :lo12:ipv4_dst_tmp
     mov     x2, #4
     bl      net_memcpy
     add     x0, x19, #34
@@ -3093,7 +3474,8 @@ net_send_ipv4:
 ipv4_arp:
     // pedir ARP do next-hop (x0 ja e o hop? nao: arp_lookup
     // devolveu 0; recalcular hop a partir de ipv4_dst_tmp)
-    ldr     x0, =ipv4_dst_tmp
+    adrp    x0, ipv4_dst_tmp
+    add     x0, x0, :lo12:ipv4_dst_tmp
     bl      net_next_hop
     bl      arp_request
     mov     w0, #1
@@ -3117,11 +3499,13 @@ tcp_csum:
     mov     w20, w1
     // pseudo-cabecalho em sp+40..51? usar area livre sp+16
     add     x0, sp, #16
-    ldr     x1, =net_ip
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     mov     x2, #4
     bl      net_memcpy
     add     x0, sp, #20
-    ldr     x1, =tcp_remote_ip
+    adrp    x1, tcp_remote_ip
+    add     x1, x1, :lo12:tcp_remote_ip
     mov     x2, #4
     bl      net_memcpy
     strb    wzr, [sp, #24]
@@ -3163,23 +3547,30 @@ tcp_send_segment:
     cmp     w21, #TCP_MSS
     b.le    1f
     mov     w21, #TCP_MSS
-1:  ldr     x0, =tcp_seg_buf
+1:  adrp    x0, tcp_seg_buf
+    add     x0, x0, :lo12:tcp_seg_buf
     mov     w1, #0
     mov     x2, #24
     bl      net_memset                // cabecalho a zero
-    ldr     x0, =tcp_seg_buf
-    ldr     x1, =tcp_local_port
+    adrp    x0, tcp_seg_buf
+    add     x0, x0, :lo12:tcp_seg_buf
+    adrp    x1, tcp_local_port
+    add     x1, x1, :lo12:tcp_local_port
     ldr     w1, [x1]
     bl      net_store_be16            // porta origem
-    ldr     x0, =tcp_seg_buf
+    adrp    x0, tcp_seg_buf
+    add     x0, x0, :lo12:tcp_seg_buf
     add     x0, x0, #2
-    ldr     x1, =tcp_remote_port
+    adrp    x1, tcp_remote_port
+    add     x1, x1, :lo12:tcp_remote_port
     ldr     w1, [x1]
     bl      net_store_be16            // porta destino
-    ldr     x0, =tcp_seg_buf
+    adrp    x0, tcp_seg_buf
+    add     x0, x0, :lo12:tcp_seg_buf
     rev     w1, w22
     str     w1, [x0, #4]              // seq big-endian
-    ldr     x1, =tcp_rcv_nxt
+    adrp    x1, tcp_rcv_nxt
+    add     x1, x1, :lo12:tcp_rcv_nxt
     ldr     w1, [x1]
     rev     w1, w1
     str     w1, [x0, #8]              // ack big-endian
@@ -3191,7 +3582,8 @@ tcp_send_segment:
 2:  lsl     w1, w1, #4
     strb    w1, [x0, #12]
     strb    w19, [x0, #13]            // flags
-    ldr     x1, =tcp_rx_count
+    adrp    x1, tcp_rx_count
+    add     x1, x1, :lo12:tcp_rx_count
     ldr     w1, [x1]
     mov     w2, #TCP_RX_SIZE
     sub     w1, w2, w1                // janela anunciada
@@ -3200,7 +3592,8 @@ tcp_send_segment:
     // opcao MSS no SYN
     tst     w19, #TCP_F_SYN
     b.eq    3f
-    ldr     x0, =tcp_seg_buf
+    adrp    x0, tcp_seg_buf
+    add     x0, x0, :lo12:tcp_seg_buf
     mov     w1, #2
     strb    w1, [x0, #20]
     mov     w1, #4
@@ -3215,7 +3608,8 @@ tcp_send_segment:
     mov     w2, #24
 4:  str     w2, [sp, #40]             // hdr len
     cbz     w21, 5f
-    ldr     x0, =tcp_seg_buf
+    adrp    x0, tcp_seg_buf
+    add     x0, x0, :lo12:tcp_seg_buf
     add     x0, x0, w2, uxtw
     mov     x1, x20
     mov     w2, w21
@@ -3223,16 +3617,20 @@ tcp_send_segment:
 5:  ldr     w2, [sp, #40]
     add     w2, w2, w21               // len total segmento
     str     w2, [sp, #40]
-    ldr     x0, =tcp_seg_buf
+    adrp    x0, tcp_seg_buf
+    add     x0, x0, :lo12:tcp_seg_buf
     mov     w1, w2
     bl      tcp_csum
     mov     w1, w0
-    ldr     x0, =tcp_seg_buf
+    adrp    x0, tcp_seg_buf
+    add     x0, x0, :lo12:tcp_seg_buf
     add     x0, x0, #16
     bl      net_store_csum
-    ldr     x0, =tcp_remote_ip
+    adrp    x0, tcp_remote_ip
+    add     x0, x0, :lo12:tcp_remote_ip
     mov     w1, #6
-    ldr     x2, =tcp_seg_buf
+    adrp    x2, tcp_seg_buf
+    add     x2, x2, :lo12:tcp_seg_buf
     ldr     w3, [sp, #40]
     bl      net_send_ipv4
     ldr     x30, [sp, #32]
@@ -3246,7 +3644,8 @@ tcp_send_ack:
     mov     w0, #TCP_F_ACK
     mov     x1, #0
     mov     w2, #0
-    ldr     x3, =tcp_snd_nxt
+    adrp    x3, tcp_snd_nxt
+    add     x3, x3, :lo12:tcp_snd_nxt
     ldr     w3, [x3]
     bl      tcp_send_segment
     ldp     x29, x30, [sp], #16
@@ -3256,10 +3655,12 @@ tcp_send_ack:
 tcp_arm_rto:
     stp     x29, x30, [sp, #-16]!
     bl      net_now_ms
-    ldr     x1, =tcp_rto_ms
+    adrp    x1, tcp_rto_ms
+    add     x1, x1, :lo12:tcp_rto_ms
     ldr     w1, [x1]
     add     x0, x0, x1
-    ldr     x1, =tcp_rto_deadline
+    adrp    x1, tcp_rto_deadline
+    add     x1, x1, :lo12:tcp_rto_deadline
     str     x0, [x1]
     ldp     x29, x30, [sp], #16
     ret
@@ -3269,18 +3670,22 @@ tcp_arm_rto:
 tcp_try_send:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     ldr     w0, [x0]
     cmp     w0, #TCP_ESTAB
     b.ne    try_ret
 try_loop:
-    ldr     x0, =tcp_tx_len
+    adrp    x0, tcp_tx_len
+    add     x0, x0, :lo12:tcp_tx_len
     ldr     w19, [x0]                 // bytes no buffer
-    ldr     x0, =tcp_tx_sent
+    adrp    x0, tcp_tx_sent
+    add     x0, x0, :lo12:tcp_tx_sent
     ldr     w20, [x0]                 // ja enviados (sem ACK)
     cmp     w20, w19
     b.ge    try_fin
-    ldr     x0, =tcp_peer_win
+    adrp    x0, tcp_peer_win
+    add     x0, x0, :lo12:tcp_peer_win
     ldr     w0, [x0]
     sub     w0, w0, w20               // janela utilizavel
     cmp     w0, #0
@@ -3296,15 +3701,18 @@ try_loop:
     str     w1, [sp, #24]
     mov     w2, w1                    // chunk (antes de mexer x1!)
     mov     w0, #(TCP_F_ACK | TCP_F_PSH)
-    ldr     x1, =tcp_tx_buf
+    adrp    x1, tcp_tx_buf
+    add     x1, x1, :lo12:tcp_tx_buf
     add     x1, x1, w20, uxtw
-    ldr     x3, =tcp_snd_una
+    adrp    x3, tcp_snd_una
+    add     x3, x3, :lo12:tcp_snd_una
     ldr     w3, [x3]
     add     w3, w3, w20               // seq
     bl      tcp_send_segment
     cbnz    w0, try_ret               // sem MAC/erro: tick repete
     ldr     w1, [sp, #24]
-    ldr     x0, =tcp_tx_sent
+    adrp    x0, tcp_tx_sent
+    add     x0, x0, :lo12:tcp_tx_sent
     ldr     w2, [x0]
     cbz     w2, 3f
     b       4f
@@ -3312,40 +3720,49 @@ try_loop:
     str     w1, [sp, #24]
     bl      tcp_arm_rto
     ldr     w1, [sp, #24]
-4:  ldr     x0, =tcp_tx_sent
+4:  adrp    x0, tcp_tx_sent
+    add     x0, x0, :lo12:tcp_tx_sent
     ldr     w2, [x0]
     add     w2, w2, w1
     str     w2, [x0]
-    ldr     x0, =tcp_snd_nxt
+    adrp    x0, tcp_snd_nxt
+    add     x0, x0, :lo12:tcp_snd_nxt
     ldr     w2, [x0]
     add     w2, w2, w1
     str     w2, [x0]
     b       try_loop
 try_fin:
-    ldr     x0, =tcp_fin_pending
+    adrp    x0, tcp_fin_pending
+    add     x0, x0, :lo12:tcp_fin_pending
     ldr     w0, [x0]
     cbz     w0, try_ret
-    ldr     x0, =tcp_tx_len
+    adrp    x0, tcp_tx_len
+    add     x0, x0, :lo12:tcp_tx_len
     ldr     w0, [x0]
     cbnz    w0, try_ret               // esperar ACK de tudo
-    ldr     x0, =tcp_fin_sent
+    adrp    x0, tcp_fin_sent
+    add     x0, x0, :lo12:tcp_fin_sent
     ldr     w0, [x0]
     cbnz    w0, try_ret
     mov     w0, #(TCP_F_FIN | TCP_F_ACK)
     mov     x1, #0
     mov     w2, #0
-    ldr     x3, =tcp_snd_nxt
+    adrp    x3, tcp_snd_nxt
+    add     x3, x3, :lo12:tcp_snd_nxt
     ldr     w3, [x3]
     bl      tcp_send_segment
     cbnz    w0, try_ret
-    ldr     x0, =tcp_fin_sent
+    adrp    x0, tcp_fin_sent
+    add     x0, x0, :lo12:tcp_fin_sent
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =tcp_snd_nxt
+    adrp    x0, tcp_snd_nxt
+    add     x0, x0, :lo12:tcp_snd_nxt
     ldr     w1, [x0]
     add     w1, w1, #1                // FIN ocupa 1 seq
     str     w1, [x0]
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     mov     w1, #TCP_FIN_WAIT
     str     w1, [x0]
     bl      tcp_arm_rto
@@ -3361,81 +3778,106 @@ tcp_connect:
     str     x30, [sp, #16]
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     ldr     w0, [x0]
     cbnz    w0, conn_busy
-    ldr     x0, =net_ready
+    adrp    x0, net_ready
+    add     x0, x0, :lo12:net_ready
     ldr     w0, [x0]
     cbz     w0, conn_noip
     ldr     w0, [x19]
     cbz     w0, conn_badip
     cbz     w20, conn_badip
     // guardar destino
-    ldr     x0, =tcp_remote_ip
+    adrp    x0, tcp_remote_ip
+    add     x0, x0, :lo12:tcp_remote_ip
     mov     x1, x19
     mov     x2, #4
     bl      net_memcpy
-    ldr     x0, =tcp_remote_port
+    adrp    x0, tcp_remote_port
+    add     x0, x0, :lo12:tcp_remote_port
     str     w20, [x0]
     // porta local efemera rotativa
-    ldr     x0, =tcp_next_port
+    adrp    x0, tcp_next_port
+    add     x0, x0, :lo12:tcp_next_port
     ldr     w1, [x0]
     add     w2, w1, #1
-    ldr     w3, =61000
+    movz    w3, #61000
     cmp     w2, w3
     b.lt    1f
     mov     w2, #49152
 1:  str     w2, [x0]
-    ldr     x0, =tcp_local_port
+    adrp    x0, tcp_local_port
+    add     x0, x0, :lo12:tcp_local_port
     str     w1, [x0]
     // ISS do contador (nao previsivel o suficiente p/ LAN)
     mrs     x0, cntpct_el0
     lsr     x0, x0, #4
-    ldr     x1, =tcp_iss
+    adrp    x1, tcp_iss
+    add     x1, x1, :lo12:tcp_iss
     str     w0, [x1]
     add     w2, w0, #1
-    ldr     x1, =tcp_snd_una
+    adrp    x1, tcp_snd_una
+    add     x1, x1, :lo12:tcp_snd_una
     str     w0, [x1]                  // una=ISS (SYN por confirmar)
-    ldr     x1, =tcp_snd_nxt
+    adrp    x1, tcp_snd_nxt
+    add     x1, x1, :lo12:tcp_snd_nxt
     str     w2, [x1]                  // nxt=ISS+1
-    ldr     x1, =tcp_rcv_nxt
+    adrp    x1, tcp_rcv_nxt
+    add     x1, x1, :lo12:tcp_rcv_nxt
     str     wzr, [x1]
-    ldr     x1, =tcp_tx_len
+    adrp    x1, tcp_tx_len
+    add     x1, x1, :lo12:tcp_tx_len
     str     wzr, [x1]
-    ldr     x1, =tcp_tx_sent
+    adrp    x1, tcp_tx_sent
+    add     x1, x1, :lo12:tcp_tx_sent
     str     wzr, [x1]
-    ldr     x1, =tcp_rx_head
+    adrp    x1, tcp_rx_head
+    add     x1, x1, :lo12:tcp_rx_head
     str     wzr, [x1]
-    ldr     x1, =tcp_rx_tail
+    adrp    x1, tcp_rx_tail
+    add     x1, x1, :lo12:tcp_rx_tail
     str     wzr, [x1]
-    ldr     x1, =tcp_rx_count
+    adrp    x1, tcp_rx_count
+    add     x1, x1, :lo12:tcp_rx_count
     str     wzr, [x1]
-    ldr     x1, =tcp_eof
+    adrp    x1, tcp_eof
+    add     x1, x1, :lo12:tcp_eof
     str     wzr, [x1]
-    ldr     x1, =tcp_err
+    adrp    x1, tcp_err
+    add     x1, x1, :lo12:tcp_err
     str     wzr, [x1]
-    ldr     x1, =tcp_fin_pending
+    adrp    x1, tcp_fin_pending
+    add     x1, x1, :lo12:tcp_fin_pending
     str     wzr, [x1]
-    ldr     x1, =tcp_fin_sent
+    adrp    x1, tcp_fin_sent
+    add     x1, x1, :lo12:tcp_fin_sent
     str     wzr, [x1]
-    ldr     x1, =tcp_fin_acked
+    adrp    x1, tcp_fin_acked
+    add     x1, x1, :lo12:tcp_fin_acked
     str     wzr, [x1]
-    ldr     x1, =tcp_retries
+    adrp    x1, tcp_retries
+    add     x1, x1, :lo12:tcp_retries
     str     wzr, [x1]
-    ldr     x1, =tcp_rto_ms
+    adrp    x1, tcp_rto_ms
+    add     x1, x1, :lo12:tcp_rto_ms
     mov     w2, #1000
     str     w2, [x1]
-    ldr     x1, =tcp_peer_win
+    adrp    x1, tcp_peer_win
+    add     x1, x1, :lo12:tcp_peer_win
     mov     w2, #TCP_MSS
     str     w2, [x1]
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     mov     w1, #TCP_SYN_SENT
     str     w1, [x0]
     // enviar SYN ja (se sem MAC, fica ARP pedido e o tick repete)
     mov     w0, #TCP_F_SYN
     mov     x1, #0
     mov     w2, #0
-    ldr     x3, =tcp_iss
+    adrp    x3, tcp_iss
+    add     x3, x3, :lo12:tcp_iss
     ldr     w3, [x3]
     bl      tcp_send_segment
     bl      tcp_arm_rto
@@ -3460,14 +3902,17 @@ tcp_send:
     str     x30, [sp, #16]
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     ldr     w0, [x0]
     cmp     w0, #TCP_ESTAB
     b.ne    send_none
-    ldr     x0, =tcp_fin_pending
+    adrp    x0, tcp_fin_pending
+    add     x0, x0, :lo12:tcp_fin_pending
     ldr     w0, [x0]
     cbnz    w0, send_none
-    ldr     x0, =tcp_tx_len
+    adrp    x0, tcp_tx_len
+    add     x0, x0, :lo12:tcp_tx_len
     ldr     w0, [x0]
     mov     w1, #TCP_TX_SIZE
     sub     w1, w1, w0                // espaco livre
@@ -3476,14 +3921,17 @@ tcp_send:
     mov     w20, w1
 1:  cmp     w20, #0
     b.le    send_none
-    ldr     x0, =tcp_tx_buf
-    ldr     x1, =tcp_tx_len
+    adrp    x0, tcp_tx_buf
+    add     x0, x0, :lo12:tcp_tx_buf
+    adrp    x1, tcp_tx_len
+    add     x1, x1, :lo12:tcp_tx_len
     ldr     w1, [x1]
     add     x0, x0, w1, uxtw
     mov     x1, x19
     mov     w2, w20
     bl      net_memcpy
-    ldr     x0, =tcp_tx_len
+    adrp    x0, tcp_tx_len
+    add     x0, x0, :lo12:tcp_tx_len
     ldr     w1, [x0]
     add     w1, w1, w20
     str     w1, [x0]
@@ -3503,7 +3951,8 @@ tcp_recv:
     str     x30, [sp, #16]
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =tcp_rx_count
+    adrp    x0, tcp_rx_count
+    add     x0, x0, :lo12:tcp_rx_count
     ldr     w0, [x0]
     cmp     w20, w0
     b.le    1f
@@ -3513,9 +3962,11 @@ tcp_recv:
     mov     w2, #0                    // i
 2:  cmp     w2, w20
     b.ge    3f
-    ldr     x0, =tcp_rx_tail
+    adrp    x0, tcp_rx_tail
+    add     x0, x0, :lo12:tcp_rx_tail
     ldr     w3, [x0]
-    ldr     x1, =tcp_rx_buf
+    adrp    x1, tcp_rx_buf
+    add     x1, x1, :lo12:tcp_rx_buf
     ldrb    w4, [x1, x3]
     strb    w4, [x19, x2]
     add     w3, w3, #1
@@ -3523,14 +3974,16 @@ tcp_recv:
     str     w3, [x0]
     add     w2, w2, #1
     b       2b
-3:  ldr     x0, =tcp_rx_count
+3:  adrp    x0, tcp_rx_count
+    add     x0, x0, :lo12:tcp_rx_count
     ldr     w1, [x0]
     sub     w1, w1, w20
     str     w1, [x0]
     // janela reabriu bastante: avisar o par
     cmp     w20, #1024
     b.lt    4f
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     ldr     w0, [x0]
     cmp     w0, #TCP_ESTAB
     b.ne    4f
@@ -3547,16 +4000,19 @@ recv_ret:
 // tcp_close: fecho gracioso (FIN apos drenar TX)
 tcp_close:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     ldr     w0, [x0]
     cmp     w0, #TCP_ESTAB
     b.eq    1f
     cmp     w0, #TCP_SYN_SENT
     b.ne    2f
-    ldr     x0, =tcp_state            // desistir de ligar
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state            // desistir de ligar
     str     wzr, [x0]
     b       2f
-1:  ldr     x0, =tcp_fin_pending
+1:  adrp    x0, tcp_fin_pending
+    add     x0, x0, :lo12:tcp_fin_pending
     mov     w1, #1
     str     w1, [x0]
     bl      tcp_try_send
@@ -3566,16 +4022,19 @@ tcp_close:
 // tcp_abort: RST (se houver ligacao) e fecha ja
 tcp_abort:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     ldr     w0, [x0]
     cbz     w0, 1f
     mov     w0, #(TCP_F_RST | TCP_F_ACK)
     mov     x1, #0
     mov     w2, #0
-    ldr     x3, =tcp_snd_nxt
+    adrp    x3, tcp_snd_nxt
+    add     x3, x3, :lo12:tcp_snd_nxt
     ldr     w3, [x3]
     bl      tcp_send_segment
-1:  ldr     x0, =tcp_state
+1:  adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     str     wzr, [x0]
     ldp     x29, x30, [sp], #16
     ret
@@ -3585,29 +4044,35 @@ tcp_abort:
 tcp_tick:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     ldr     w19, [x0]
     cbz     w19, tick_ret
     bl      net_now_ms
     mov     x20, x0                   // agora
-    ldr     x0, =tcp_rto_deadline
+    adrp    x0, tcp_rto_deadline
+    add     x0, x0, :lo12:tcp_rto_deadline
     ldr     x0, [x0]
     cmp     x20, x0
     b.lt    tick_try
     // prazo esgotado: ha algo por confirmar?
     cmp     w19, #TCP_SYN_SENT
     b.eq    tick_retransmit
-    ldr     x0, =tcp_tx_sent
+    adrp    x0, tcp_tx_sent
+    add     x0, x0, :lo12:tcp_tx_sent
     ldr     w0, [x0]
     cbnz    w0, tick_retransmit
-    ldr     x0, =tcp_fin_sent
+    adrp    x0, tcp_fin_sent
+    add     x0, x0, :lo12:tcp_fin_sent
     ldr     w0, [x0]
     cbz     w0, tick_try
-    ldr     x0, =tcp_fin_acked
+    adrp    x0, tcp_fin_acked
+    add     x0, x0, :lo12:tcp_fin_acked
     ldr     w0, [x0]
     cbnz    w0, tick_try
 tick_retransmit:
-    ldr     x0, =tcp_retries
+    adrp    x0, tcp_retries
+    add     x0, x0, :lo12:tcp_retries
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -3618,19 +4083,23 @@ tick_retransmit:
     mov     w0, #TCP_F_SYN
     mov     x1, #0
     mov     w2, #0
-    ldr     x3, =tcp_iss
+    adrp    x3, tcp_iss
+    add     x3, x3, :lo12:tcp_iss
     ldr     w3, [x3]
     bl      tcp_send_segment
     b       tick_backoff
-1:  ldr     x0, =tcp_tx_sent
+1:  adrp    x0, tcp_tx_sent
+    add     x0, x0, :lo12:tcp_tx_sent
     ldr     w2, [x0]
     cbz     w2, 2f
     cmp     w2, #TCP_MSS
     b.le    3f
     mov     w2, #TCP_MSS
 3:  mov     w0, #(TCP_F_ACK | TCP_F_PSH)
-    ldr     x1, =tcp_tx_buf
-    ldr     x3, =tcp_snd_una
+    adrp    x1, tcp_tx_buf
+    add     x1, x1, :lo12:tcp_tx_buf
+    adrp    x3, tcp_snd_una
+    add     x3, x3, :lo12:tcp_snd_una
     ldr     w3, [x3]
     bl      tcp_send_segment
     b       tick_backoff
@@ -3638,12 +4107,14 @@ tick_retransmit:
     mov     w0, #(TCP_F_FIN | TCP_F_ACK)
     mov     x1, #0
     mov     w2, #0
-    ldr     x3, =tcp_snd_nxt
+    adrp    x3, tcp_snd_nxt
+    add     x3, x3, :lo12:tcp_snd_nxt
     ldr     w3, [x3]
     sub     w3, w3, #1
     bl      tcp_send_segment
 tick_backoff:
-    ldr     x0, =tcp_rto_ms
+    adrp    x0, tcp_rto_ms
+    add     x0, x0, :lo12:tcp_rto_ms
     ldr     w1, [x0]
     lsl     w1, w1, #1
     cmp     w1, #4096
@@ -3657,19 +4128,23 @@ tick_try:
 tick_giveup:
     // sem resposta: fechar com erro (1=timeout; se nunca houve
     // MAC, o SYN nem saiu: distinguir pelo cache ARP)
-    ldr     x0, =tcp_err
+    adrp    x0, tcp_err
+    add     x0, x0, :lo12:tcp_err
     mov     w1, #1
     str     w1, [x0]
     cmp     w19, #TCP_SYN_SENT
     b.ne    5f
-    ldr     x0, =tcp_remote_ip
+    adrp    x0, tcp_remote_ip
+    add     x0, x0, :lo12:tcp_remote_ip
     bl      net_next_hop
     bl      arp_lookup
     cbnz    x0, 5f
-    ldr     x0, =tcp_err
+    adrp    x0, tcp_err
+    add     x0, x0, :lo12:tcp_err
     mov     w1, #3                    // ARP sem resposta
     str     w1, [x0]
-5:  ldr     x0, =tcp_state
+5:  adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     str     wzr, [x0]
 tick_ret:
     ldr     x30, [sp, #16]
@@ -3696,7 +4171,8 @@ tcp_input:
     cbnz    w0, in_ret
     // destino tem de ser o nosso IP
     add     x0, x19, #30
-    ldr     x1, =net_ip
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     mov     x2, #4
     bl      net_mem_eq
     cbz     w0, in_ret
@@ -3712,23 +4188,27 @@ tcp_input:
     // tcp_remote_ip e portas certas) e verificamos checksum
     // nesses; o resto e ignorado em silencio (sem RST), o que
     // e aceitavel num cliente LAN de uma ligacao.
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     ldr     w0, [x0]
     cbz     w0, in_ret
     add     x0, x19, #26
-    ldr     x1, =tcp_remote_ip
+    adrp    x1, tcp_remote_ip
+    add     x1, x1, :lo12:tcp_remote_ip
     mov     x2, #4
     bl      net_mem_eq
     cbz     w0, in_ret
     mov     x0, x22
     bl      net_load_be16             // porta origem
-    ldr     x1, =tcp_remote_port
+    adrp    x1, tcp_remote_port
+    add     x1, x1, :lo12:tcp_remote_port
     ldr     w1, [x1]
     cmp     w0, w1
     b.ne    in_ret
     add     x0, x22, #2
     bl      net_load_be16             // porta destino
-    ldr     x1, =tcp_local_port
+    adrp    x1, tcp_local_port
+    add     x1, x1, :lo12:tcp_local_port
     ldr     w1, [x1]
     cmp     w0, w1
     b.ne    in_ret
@@ -3753,19 +4233,23 @@ tcp_input:
     str     w0, [sp, #72]             // hdr len
     add     x0, x22, #14
     bl      net_load_be16
-    ldr     x1, =tcp_peer_win
+    adrp    x1, tcp_peer_win
+    add     x1, x1, :lo12:tcp_peer_win
     str     w0, [x1]                  // janela do par
     // RST: fecha com erro
     tst     w26, #TCP_F_RST
     b.eq    in_no_rst
-    ldr     x0, =tcp_err
+    adrp    x0, tcp_err
+    add     x0, x0, :lo12:tcp_err
     mov     w1, #2
     str     w1, [x0]
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     str     wzr, [x0]
     b       in_ret
 in_no_rst:
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     ldr     w0, [x0]
     cmp     w0, #TCP_SYN_SENT
     b.ne    in_estab
@@ -3774,22 +4258,28 @@ in_no_rst:
     and     w2, w26, w1
     cmp     w2, w1
     b.ne    in_ret
-    ldr     x0, =tcp_iss
+    adrp    x0, tcp_iss
+    add     x0, x0, :lo12:tcp_iss
     ldr     w0, [x0]
     add     w0, w0, #1
     cmp     w25, w0
     b.ne    in_ret
     add     w0, w24, #1
-    ldr     x1, =tcp_rcv_nxt
+    adrp    x1, tcp_rcv_nxt
+    add     x1, x1, :lo12:tcp_rcv_nxt
     str     w0, [x1]
-    ldr     x1, =tcp_snd_una
+    adrp    x1, tcp_snd_una
+    add     x1, x1, :lo12:tcp_snd_una
     str     w25, [x1]
-    ldr     x1, =tcp_retries
+    adrp    x1, tcp_retries
+    add     x1, x1, :lo12:tcp_retries
     str     wzr, [x1]
-    ldr     x1, =tcp_rto_ms
+    adrp    x1, tcp_rto_ms
+    add     x1, x1, :lo12:tcp_rto_ms
     mov     w0, #1000
     str     w0, [x1]
-    ldr     x1, =tcp_state
+    adrp    x1, tcp_state
+    add     x1, x1, :lo12:tcp_state
     mov     w0, #TCP_ESTAB
     str     w0, [x1]
     bl      tcp_send_ack
@@ -3799,44 +4289,53 @@ in_estab:
     // ACK cumulativo valido?
     tst     w26, #TCP_F_ACK
     b.eq    in_data
-    ldr     x0, =tcp_snd_una
+    adrp    x0, tcp_snd_una
+    add     x0, x0, :lo12:tcp_snd_una
     ldr     w0, [x0]
     sub     w1, w25, w0               // avanco (com wrap)
     cmp     w1, #0
     b.le    in_data
-    ldr     x0, =tcp_snd_nxt
+    adrp    x0, tcp_snd_nxt
+    add     x0, x0, :lo12:tcp_snd_nxt
     ldr     w2, [x0]
     sub     w2, w2, w25               // ack nao pode passar nxt
     cmp     w2, #0
     b.lt    in_data
     // avanco de dados: min(w1, tcp_tx_len)
-    ldr     x0, =tcp_tx_len
+    adrp    x0, tcp_tx_len
+    add     x0, x0, :lo12:tcp_tx_len
     ldr     w3, [x0]
     cmp     w1, w3
     b.le    1f
     mov     w1, w3
 1:  str     w1, [sp, #76]             // bytes confirmados
-    ldr     x0, =tcp_snd_una
+    adrp    x0, tcp_snd_una
+    add     x0, x0, :lo12:tcp_snd_una
     str     w25, [x0]
     // FIN confirmado?
-    ldr     x0, =tcp_fin_sent
+    adrp    x0, tcp_fin_sent
+    add     x0, x0, :lo12:tcp_fin_sent
     ldr     w0, [x0]
     cbz     w0, 2f
-    ldr     x0, =tcp_snd_nxt
+    adrp    x0, tcp_snd_nxt
+    add     x0, x0, :lo12:tcp_snd_nxt
     ldr     w0, [x0]
     cmp     w25, w0
     b.ne    2f
-    ldr     x0, =tcp_fin_acked
+    adrp    x0, tcp_fin_acked
+    add     x0, x0, :lo12:tcp_fin_acked
     mov     w1, #1
     str     w1, [x0]
 2:  ldr     w1, [sp, #76]
     cbz     w1, in_ack_done
     // memmove do TX: descartar w1 bytes da frente
-    ldr     x0, =tcp_tx_len
+    adrp    x0, tcp_tx_len
+    add     x0, x0, :lo12:tcp_tx_len
     ldr     w3, [x0]
     sub     w3, w3, w1
     str     w3, [x0]                  // novo tx_len
-    ldr     x0, =tcp_tx_sent
+    adrp    x0, tcp_tx_sent
+    add     x0, x0, :lo12:tcp_tx_sent
     ldr     w4, [x0]
     sub     w4, w4, w1
     cmp     w4, #0
@@ -3844,25 +4343,31 @@ in_estab:
     mov     w4, #0
 3:  str     w4, [x0]
     cbz     w3, in_ack_done
-    ldr     x0, =tcp_tx_buf
+    adrp    x0, tcp_tx_buf
+    add     x0, x0, :lo12:tcp_tx_buf
     add     x1, x0, w1, uxtw
     mov     w2, w3
     bl      net_memcpy                // sobreposto p/ a frente: ok
 in_ack_done:
-    ldr     x0, =tcp_retries
+    adrp    x0, tcp_retries
+    add     x0, x0, :lo12:tcp_retries
     str     wzr, [x0]
-    ldr     x0, =tcp_rto_ms
+    adrp    x0, tcp_rto_ms
+    add     x0, x0, :lo12:tcp_rto_ms
     mov     w1, #1000
     str     w1, [x0]
     bl      tcp_arm_rto
     // fecho completo? FIN nosso confirmado + FIN do par
-    ldr     x0, =tcp_fin_acked
+    adrp    x0, tcp_fin_acked
+    add     x0, x0, :lo12:tcp_fin_acked
     ldr     w0, [x0]
     cbz     w0, in_data
-    ldr     x0, =tcp_eof
+    adrp    x0, tcp_eof
+    add     x0, x0, :lo12:tcp_eof
     ldr     w0, [x0]
     cbz     w0, in_data
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     str     wzr, [x0]
     b       in_ret
 in_data:
@@ -3870,12 +4375,14 @@ in_data:
     sub     w1, w23, w0               // datalen
     str     w1, [sp, #76]
     cbz     w1, in_fin
-    ldr     x0, =tcp_rcv_nxt
+    adrp    x0, tcp_rcv_nxt
+    add     x0, x0, :lo12:tcp_rcv_nxt
     ldr     w2, [x0]
     sub     w3, w24, w2                // seq - esperado
     cbnz    w3, in_dup_ack            // duplicado/futuro: ACK ja
     // em sequencia: copiar o que couber no anel
-    ldr     x0, =tcp_rx_count
+    adrp    x0, tcp_rx_count
+    add     x0, x0, :lo12:tcp_rx_count
     ldr     w3, [x0]
     mov     w4, #TCP_RX_SIZE
     sub     w4, w4, w3                // livre
@@ -3890,20 +4397,24 @@ in_data:
 2:  cmp     w2, w1
     b.ge    3f
     ldrb    w6, [x5, x2]
-    ldr     x0, =tcp_rx_head
+    adrp    x0, tcp_rx_head
+    add     x0, x0, :lo12:tcp_rx_head
     ldr     w7, [x0]
-    ldr     x3, =tcp_rx_buf
+    adrp    x3, tcp_rx_buf
+    add     x3, x3, :lo12:tcp_rx_buf
     strb    w6, [x3, x7]
     add     w7, w7, #1
     and     w7, w7, #(TCP_RX_SIZE - 1)
     str     w7, [x0]
     add     w2, w2, #1
     b       2b
-3:  ldr     x0, =tcp_rx_count
+3:  adrp    x0, tcp_rx_count
+    add     x0, x0, :lo12:tcp_rx_count
     ldr     w3, [x0]
     add     w3, w3, w1
     str     w3, [x0]
-    ldr     x0, =tcp_rcv_nxt
+    adrp    x0, tcp_rcv_nxt
+    add     x0, x0, :lo12:tcp_rcv_nxt
     ldr     w3, [x0]
     add     w3, w3, w1
     str     w3, [x0]
@@ -3921,20 +4432,24 @@ in_fin:
     ldr     w0, [sp, #72]
     sub     w1, w23, w0               // datalen original
     add     w1, w24, w1               // seq do FIN
-    ldr     x0, =tcp_rcv_nxt
+    adrp    x0, tcp_rcv_nxt
+    add     x0, x0, :lo12:tcp_rcv_nxt
     ldr     w2, [x0]
     cmp     w1, w2
     b.ne    in_try
     add     w2, w2, #1
     str     w2, [x0]
-    ldr     x0, =tcp_eof
+    adrp    x0, tcp_eof
+    add     x0, x0, :lo12:tcp_eof
     mov     w1, #1
     str     w1, [x0]
     bl      tcp_send_ack
-    ldr     x0, =tcp_fin_acked
+    adrp    x0, tcp_fin_acked
+    add     x0, x0, :lo12:tcp_fin_acked
     ldr     w0, [x0]
     cbz     w0, in_try
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     str     wzr, [x0]
     b       in_ret
 in_try:
@@ -3992,24 +4507,29 @@ in_ret:
 
 // ntp_on_network_up: chamado no ACK do DHCP.
 ntp_on_network_up:
-    ldr     x0, =ntp_synced
+    adrp    x0, ntp_synced
+    add     x0, x0, :lo12:ntp_synced
     ldr     w0, [x0]
     cbnz    w0, 1f
-    ldr     x0, =ntp_next_try_ms
+    adrp    x0, ntp_next_try_ms
+    add     x0, x0, :lo12:ntp_next_try_ms
     str     xzr, [x0]               // tentar ja no proximo tick
 1:  ret
 
 // wall_now_unix_ms -> x0 = epoch ms UTC ou -1 se nao acertado
 wall_now_unix_ms:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =ntp_synced
+    adrp    x0, ntp_synced
+    add     x0, x0, :lo12:ntp_synced
     ldr     w0, [x0]
     cbz     w0, 9f
     bl      net_now_ms
-    ldr     x1, =wall_uptime_sync_ms
+    adrp    x1, wall_uptime_sync_ms
+    add     x1, x1, :lo12:wall_uptime_sync_ms
     ldr     x1, [x1]
     sub     x0, x0, x1
-    ldr     x1, =wall_epoch_ms_sync
+    adrp    x1, wall_epoch_ms_sync
+    add     x1, x1, :lo12:wall_epoch_ms_sync
     ldr     x1, [x1]
     add     x0, x0, x1
     b       8f
@@ -4054,7 +4574,8 @@ civil_from_days:
     add     w20, w20, #1
     b       1b
 2:  mov     w21, #1                 // mes
-3:  ldr     x0, =ntp_month_days
+3:  adrp    x0, ntp_month_days
+    add     x0, x0, :lo12:ntp_month_days
     ldrb    w1, [x0, x21]
     cmp     w21, #2
     b.ne    4f
@@ -4103,7 +4624,8 @@ days_from_civil:
 2:  mov     w23, #1
 3:  cmp     w23, w20
     b.ge    4f
-    ldr     x0, =ntp_month_days
+    adrp    x0, ntp_month_days
+    add     x0, x0, :lo12:ntp_month_days
     ldrb    w1, [x0, x23]
     cmp     w23, #2
     b.ne    31f
@@ -4136,7 +4658,8 @@ lisbon_offset:
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
     mov     x19, x0                 // unix
-    ldr     x1, =86400
+    movz    x1, #20864
+    movk    x1, #1, lsl #16
     udiv    x0, x19, x1
     bl      civil_from_days         // w0=ano (UTC)
     mov     w20, w0
@@ -4151,7 +4674,8 @@ lisbon_offset:
     udiv    x2, x0, x1
     msub    x2, x2, x1, x0          // weekday de 31 marco
     sub     x21, x21, x2            // ultimo domingo
-    ldr     x1, =86400
+    movz    x1, #20864
+    movk    x1, #1, lsl #16
     mul     x21, x21, x1
     add     x21, x21, #3600         // 01:00 UTC
     cmp     x19, x21
@@ -4167,7 +4691,8 @@ lisbon_offset:
     udiv    x2, x0, x1
     msub    x2, x2, x1, x0
     sub     x21, x21, x2
-    ldr     x1, =86400
+    movz    x1, #20864
+    movk    x1, #1, lsl #16
     mul     x21, x21, x1
     add     x21, x21, #3600
     cmp     x19, x21
@@ -4202,70 +4727,89 @@ wall_apply:
     mov     x0, x19
     bl      lisbon_offset
     add     x19, x19, x0            // unix local s
-    ldr     x1, =86400
+    movz    x1, #20864
+    movk    x1, #1, lsl #16
     udiv    x20, x19, x1           // dias locais
     msub    x21, x20, x1, x19      // segundos do dia
     mov     x0, x20
     bl      civil_from_days         // w0=ano w1=mes w2=dia
-    ldr     x3, =wall_year
+    adrp    x3, wall_year
+    add     x3, x3, :lo12:wall_year
     str     w0, [x3]
-    ldr     x3, =wall_month
+    adrp    x3, wall_month
+    add     x3, x3, :lo12:wall_month
     str     w1, [x3]
-    ldr     x3, =wall_day
+    adrp    x3, wall_day
+    add     x3, x3, :lo12:wall_day
     str     w2, [x3]
     mov     x1, #3600
     udiv    x22, x21, x1
-    ldr     x1, =wall_hour
+    adrp    x1, wall_hour
+    add     x1, x1, :lo12:wall_hour
     str     w22, [x1]
     mov     x1, #3600
     msub    x21, x22, x1, x21
     mov     x1, #60
     udiv    x22, x21, x1
-    ldr     x1, =wall_min
+    adrp    x1, wall_min
+    add     x1, x1, :lo12:wall_min
     str     w22, [x1]
     mov     x1, #60
     msub    x21, x22, x1, x21
-    ldr     x1, =wall_sec
+    adrp    x1, wall_sec
+    add     x1, x1, :lo12:wall_sec
     str     w21, [x1]
     // uptime em segundos (net_now_ms/1000 aproxima uptime_seconds)
     bl      net_now_ms
     mov     x1, #1000
     udiv    x22, x0, x1            // uptime s
     // cal_base = data local - dias de uptime
-    ldr     x1, =86400
+    movz    x1, #20864
+    movk    x1, #1, lsl #16
     udiv    x23, x22, x1
     sub     x0, x20, x23
     bl      civil_from_days         // w0=ano w1=mes w2=dia
-    ldr     x3, =cal_base_year
+    adrp    x3, cal_base_year
+    add     x3, x3, :lo12:cal_base_year
     cbz     x3, 1f
     str     w0, [x3]
-    ldr     x3, =cal_base_month
+    adrp    x3, cal_base_month
+    add     x3, x3, :lo12:cal_base_month
     str     w1, [x3]
-    ldr     x3, =cal_base_day
+    adrp    x3, cal_base_day
+    add     x3, x3, :lo12:cal_base_day
     str     w2, [x3]
-    ldr     x1, =cal_view_year
+    adrp    x1, cal_view_year
+    add     x1, x1, :lo12:cal_view_year
     cbz     x1, 1f
-    ldr     x2, =wall_year
+    adrp    x2, wall_year
+    add     x2, x2, :lo12:wall_year
     ldr     w2, [x2]
     str     w2, [x1]
-    ldr     x1, =cal_view_month
-    ldr     x2, =wall_month
+    adrp    x1, cal_view_month
+    add     x1, x1, :lo12:cal_view_month
+    adrp    x2, wall_month
+    add     x2, x2, :lo12:wall_month
     ldr     w2, [x2]
     str     w2, [x1]
 1:  // clock_offset = segundos do dia - uptime
-    ldr     x0, =wall_hour
+    adrp    x0, wall_hour
+    add     x0, x0, :lo12:wall_hour
     ldr     w0, [x0]
     mov     x1, #3600
     mul     x0, x0, x1
-    ldr     x1, =wall_min
+    adrp    x1, wall_min
+    add     x1, x1, :lo12:wall_min
     ldr     w1, [x1]
     mov     x2, #60
     madd    x0, x1, x2, x0
-    ldr     x1, =wall_sec
+    adrp    x1, wall_sec
+    add     x1, x1, :lo12:wall_sec
     ldr     w1, [x1]
     add     x0, x0, x1
     sub     x0, x0, x22
-    ldr     x1, =clock_offset
+    adrp    x1, clock_offset
+    add     x1, x1, :lo12:clock_offset
     cbz     x1, 9f
     str     x0, [x1]
 9:  ldr     x30, [sp, #80]
@@ -4291,32 +4835,38 @@ ntp_print_pad2:
 
 ntp_print_datetime:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =wall_day
+    adrp    x0, wall_day
+    add     x0, x0, :lo12:wall_day
     ldr     w0, [x0]
     bl      ntp_print_pad2
     mov     w0, #'/'
     bl      putc
-    ldr     x0, =wall_month
+    adrp    x0, wall_month
+    add     x0, x0, :lo12:wall_month
     ldr     w0, [x0]
     bl      ntp_print_pad2
     mov     w0, #'/'
     bl      putc
-    ldr     x0, =wall_year
+    adrp    x0, wall_year
+    add     x0, x0, :lo12:wall_year
     ldr     w0, [x0]
     bl      print_dec
     mov     w0, #' '
     bl      putc
-    ldr     x0, =wall_hour
+    adrp    x0, wall_hour
+    add     x0, x0, :lo12:wall_hour
     ldr     w0, [x0]
     bl      ntp_print_pad2
     mov     w0, #':'
     bl      putc
-    ldr     x0, =wall_min
+    adrp    x0, wall_min
+    add     x0, x0, :lo12:wall_min
     ldr     w0, [x0]
     bl      ntp_print_pad2
     mov     w0, #':'
     bl      putc
-    ldr     x0, =wall_sec
+    adrp    x0, wall_sec
+    add     x0, x0, :lo12:wall_sec
     ldr     w0, [x0]
     bl      ntp_print_pad2
     ldp     x19, x30, [sp], #16
@@ -4330,12 +4880,14 @@ ntp_send_query:
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
-    ldr     x19, =ntp_buf
+    adrp    x19, ntp_buf
+    add     x19, x19, :lo12:ntp_buf
     mov     x0, x19
     mov     w1, #0
     mov     x2, #56
     bl      net_memset
-    ldr     x0, =ntp_local_port
+    adrp    x0, ntp_local_port
+    add     x0, x0, :lo12:ntp_local_port
     ldr     w1, [x0]
     mov     x0, x19
     bl      net_store_be16
@@ -4355,7 +4907,8 @@ ntp_send_query:
     // transmit timestamp (bytes 40..47 do NTP): valor unico
     // que o servidor copia para originate; verificamos o eco.
     mrs     x0, cntpct_el0
-    ldr     x1, =ntp_originate
+    adrp    x1, ntp_originate
+    add     x1, x1, :lo12:ntp_originate
     str     x0, [x1]
     // gravar big-endian em ntp_buf+8+40
     mov     w1, #0
@@ -4369,23 +4922,29 @@ ntp_send_query:
     add     w1, w1, #1
     b       1b
 2:  // checksum UDP com pseudo-cabecalho (reutiliza dns_pseudo)
-    ldr     x0, =dns_pseudo
-    ldr     x1, =net_ip
+    adrp    x0, dns_pseudo
+    add     x0, x0, :lo12:dns_pseudo
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     mov     x2, #4
     bl      net_memcpy
-    ldr     x0, =dns_pseudo
+    adrp    x0, dns_pseudo
+    add     x0, x0, :lo12:dns_pseudo
     add     x0, x0, #4
-    ldr     x1, =ntp_server_ip
+    adrp    x1, ntp_server_ip
+    add     x1, x1, :lo12:ntp_server_ip
     mov     x2, #4
     bl      net_memcpy
-    ldr     x0, =dns_pseudo
+    adrp    x0, dns_pseudo
+    add     x0, x0, :lo12:dns_pseudo
     strb    wzr, [x0, #8]
     mov     w1, #17
     strb    w1, [x0, #9]
     mov     w1, #56
     add     x0, x0, #10
     bl      net_store_be16
-    ldr     x0, =dns_pseudo
+    adrp    x0, dns_pseudo
+    add     x0, x0, :lo12:dns_pseudo
     mov     w1, #12
     bl      net_csum16
     mov     w20, w0
@@ -4407,12 +4966,15 @@ ntp_send_query:
     strb    w1, [x19, #6]
     strb    w0, [x19, #7]
     bl      net_now_ms
-    ldr     x1, =ntp_sent_ms
+    adrp    x1, ntp_sent_ms
+    add     x1, x1, :lo12:ntp_sent_ms
     str     x0, [x1]
     add     x0, x0, #2000
-    ldr     x1, =ntp_deadline_ms
+    adrp    x1, ntp_deadline_ms
+    add     x1, x1, :lo12:ntp_deadline_ms
     str     x0, [x1]
-    ldr     x0, =ntp_server_ip
+    adrp    x0, ntp_server_ip
+    add     x0, x0, :lo12:ntp_server_ip
     mov     w1, #17
     mov     x2, x19
     mov     w3, #56
@@ -4429,22 +4991,27 @@ ntp_send_query:
 ntp_start_query:
     stp     x19, x30, [sp, #-16]!
     // porta local efemera rotativa
-    ldr     x0, =ntp_port_ctr
+    adrp    x0, ntp_port_ctr
+    add     x0, x0, :lo12:ntp_port_ctr
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
     and     w1, w1, #0x3FFF
     mov     w2, #40000
     add     w1, w1, w2
-    ldr     x0, =ntp_local_port
+    adrp    x0, ntp_local_port
+    add     x0, x0, :lo12:ntp_local_port
     str     w1, [x0]
     mov     w1, #NTP_STATE_WAIT
-    ldr     x0, =ntp_state
+    adrp    x0, ntp_state
+    add     x0, x0, :lo12:ntp_state
     str     w1, [x0]
     mov     w1, #1
-    ldr     x0, =ntp_pending
+    adrp    x0, ntp_pending
+    add     x0, x0, :lo12:ntp_pending
     str     w1, [x0]
-    ldr     x0, =ntp_attempts
+    adrp    x0, ntp_attempts
+    add     x0, x0, :lo12:ntp_attempts
     str     wzr, [x0]
     bl      ntp_send_query
     ldp     x19, x30, [sp], #16
@@ -4460,32 +5027,42 @@ ntp_start_resolve:
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
-    ldr     x0, =dns_pending
+    adrp    x0, dns_pending
+    add     x0, x0, :lo12:dns_pending
     ldr     w0, [x0]
     cbnz    w0, 92f
-    ldr     x0, =str_ntp_pool
-    ldr     x1, =dns_query_buf
+    adrp    x0, str_ntp_pool
+    add     x0, x0, :lo12:str_ntp_pool
+    adrp    x1, dns_query_buf
+    add     x1, x1, :lo12:dns_query_buf
     add     x1, x1, #20
     bl      dns_encode_name
     cbz     w0, 93f
     mov     w19, w0                 // qname len
-    ldr     x0, =dns_query_name
-    ldr     x1, =ntp_server_ip
+    adrp    x0, dns_query_name
+    add     x0, x0, :lo12:dns_query_name
+    adrp    x1, ntp_server_ip
+    add     x1, x1, :lo12:ntp_server_ip
     bl      dns_cache_lookup
     cbz     w0, 1f
     bl      ntp_start_query         // cache: direto a query
     mov     w0, #1
     b       8f
-1:  ldr     x0, =net_dns
+1:  adrp    x0, net_dns
+    add     x0, x0, :lo12:net_dns
     ldr     w0, [x0]
     cbnz    w0, 2f
-    ldr     x0, =net_dns2
+    adrp    x0, net_dns2
+    add     x0, x0, :lo12:net_dns2
     ldr     w0, [x0]
     cbnz    w0, 2f
-    ldr     w0, =0x08080808
-2:  ldr     x1, =dns_server_ip
+    movz    w0, #2056
+    movk    w0, #2056, lsl #16
+2:  adrp    x1, dns_server_ip
+    add     x1, x1, :lo12:dns_server_ip
     str     w0, [x1]
-    ldr     x0, =dns_id_ctr
+    adrp    x0, dns_id_ctr
+    add     x0, x0, :lo12:dns_id_ctr
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -4497,7 +5074,8 @@ ntp_start_resolve:
     and     w1, w1, #0xFFFF
     cbnz    w1, 3f
     mov     w1, #1
-3:  ldr     x0, =dns_id
+3:  adrp    x0, dns_id
+    add     x0, x0, :lo12:dns_id
     str     w1, [x0]
     bl      net_now_ms
     lsr     x0, x0, #4
@@ -4506,23 +5084,30 @@ ntp_start_resolve:
     eor     x0, x0, x1
     and     w0, w0, #0x3FFF
     add     w0, w0, #49152
-    ldr     x1, =dns_local_port
+    adrp    x1, dns_local_port
+    add     x1, x1, :lo12:dns_local_port
     str     w0, [x1]
-    ldr     x0, =dns_done_code
+    adrp    x0, dns_done_code
+    add     x0, x0, :lo12:dns_done_code
     str     wzr, [x0]
-    ldr     x0, =dns_rcode
+    adrp    x0, dns_rcode
+    add     x0, x0, :lo12:dns_rcode
     str     wzr, [x0]
     mov     w1, #1
-    ldr     x0, =dns_pending
+    adrp    x0, dns_pending
+    add     x0, x0, :lo12:dns_pending
     str     w1, [x0]
     mov     w0, w19
     bl      dns_build_query
-    ldr     x1, =ntp_dns_udp_len
+    adrp    x1, ntp_dns_udp_len
+    add     x1, x1, :lo12:ntp_dns_udp_len
     str     w0, [x1]
     mov     w1, #NTP_STATE_DNS
-    ldr     x0, =ntp_state
+    adrp    x0, ntp_state
+    add     x0, x0, :lo12:ntp_state
     str     w1, [x0]
-    ldr     x0, =ntp_attempts
+    adrp    x0, ntp_attempts
+    add     x0, x0, :lo12:ntp_attempts
     str     wzr, [x0]
     bl      ntp_dns_send
     mov     w0, #0
@@ -4542,12 +5127,16 @@ ntp_dns_send:
     stp     x19, x30, [sp, #-16]!
     bl      net_now_ms
     add     x0, x0, #2000
-    ldr     x1, =ntp_deadline_ms
+    adrp    x1, ntp_deadline_ms
+    add     x1, x1, :lo12:ntp_deadline_ms
     str     x0, [x1]
-    ldr     x0, =dns_server_ip
+    adrp    x0, dns_server_ip
+    add     x0, x0, :lo12:dns_server_ip
     mov     w1, #17
-    ldr     x2, =dns_query_buf
-    ldr     x3, =ntp_dns_udp_len
+    adrp    x2, dns_query_buf
+    add     x2, x2, :lo12:dns_query_buf
+    adrp    x3, ntp_dns_udp_len
+    add     x3, x3, :lo12:ntp_dns_udp_len
     ldr     w3, [x3]
     bl      net_send_ipv4
     ldp     x19, x30, [sp], #16
@@ -4556,16 +5145,20 @@ ntp_dns_send:
 // ntp_fail: w0=codigo erro; agenda nova tentativa automatica
 ntp_fail:
     stp     x19, x30, [sp, #-16]!
-    ldr     x1, =ntp_last_error
+    adrp    x1, ntp_last_error
+    add     x1, x1, :lo12:ntp_last_error
     str     w0, [x1]
-    ldr     x0, =ntp_state
+    adrp    x0, ntp_state
+    add     x0, x0, :lo12:ntp_state
     str     wzr, [x0]
-    ldr     x0, =ntp_pending
+    adrp    x0, ntp_pending
+    add     x0, x0, :lo12:ntp_pending
     str     wzr, [x0]
     bl      net_now_ms
-    ldr     x17, =60000
+    movz    x17, #60000
     add     x0, x0, x17          // tentar outra vez em 60 s
-    ldr     x1, =ntp_next_try_ms
+    adrp    x1, ntp_next_try_ms
+    add     x1, x1, :lo12:ntp_next_try_ms
     str     x0, [x1]
     ldp     x19, x30, [sp], #16
     ret
@@ -4583,7 +5176,8 @@ ntp_input:
     mov     w21, w2
     // origem tem de ser o servidor e porta 123
     add     x0, x19, #26
-    ldr     x1, =ntp_server_ip
+    adrp    x1, ntp_server_ip
+    add     x1, x1, :lo12:ntp_server_ip
     mov     x2, #4
     bl      net_mem_eq
     cbz     w0, 9f
@@ -4625,7 +5219,8 @@ ntp_input:
     orr     x23, x23, x2
     add     w1, w1, #1
     b       31b
-32: ldr     x0, =ntp_originate
+32: adrp    x0, ntp_originate
+    add     x0, x0, :lo12:ntp_originate
     ldr     x0, [x0]
     cmp     x23, x0
     b.ne    9f                      // nao e resposta a nossa query
@@ -4657,17 +5252,22 @@ ntp_input:
     lsr     x2, x2, #32             // ms da fracao
     str     x2, [sp, #88]
     // era NTP: segundos < 2^31 sao era 1 (depois de 2036)
-    ldr     x0, =0x80000000
+    movz    x0, #0
+    movk    x0, #32768, lsl #16
     cmp     x23, x0
     b.ge    71f
-    ldr     x0, =0x100000000
+    movz    x0, #0
+    movk    x0, #1, lsl #32
     add     x23, x23, x0
-71: ldr     x0, =2208988800         // 1900 -> 1970
+71: movz    x0, #32384         // 1900 -> 1970
+    movk    x0, #33706, lsl #16
     sub     x23, x23, x0            // unix segundos
-    ldr     x0, =1577836800         // 2020-01-01: sanidade
+    movz    x0, #57600         // 2020-01-01: sanidade
+    movk    x0, #24075, lsl #16
     cmp     x23, x0
     b.lt    9f
-    ldr     x0, =4102444800         // 2100-01-01
+    movz    x0, #22272         // 2100-01-01
+    movk    x0, #62598, lsl #16
     cmp     x23, x0
     b.gt    9f
     // epoch ms + metade do RTT
@@ -4677,42 +5277,55 @@ ntp_input:
     add     x23, x23, x2
     bl      net_now_ms
     mov     x20, x0                 // agora (uptime ms)
-    ldr     x1, =ntp_sent_ms
+    adrp    x1, ntp_sent_ms
+    add     x1, x1, :lo12:ntp_sent_ms
     ldr     x1, [x1]
     sub     x1, x0, x1
     lsr     x1, x1, #1
     add     x23, x23, x1
-    ldr     x0, =wall_epoch_ms_sync
+    adrp    x0, wall_epoch_ms_sync
+    add     x0, x0, :lo12:wall_epoch_ms_sync
     str     x23, [x0]
-    ldr     x0, =wall_uptime_sync_ms
+    adrp    x0, wall_uptime_sync_ms
+    add     x0, x0, :lo12:wall_uptime_sync_ms
     str     x20, [x0]
     mov     w1, #1
-    ldr     x0, =ntp_synced
+    adrp    x0, ntp_synced
+    add     x0, x0, :lo12:ntp_synced
     str     w1, [x0]
-    ldr     x0, =ntp_state
+    adrp    x0, ntp_state
+    add     x0, x0, :lo12:ntp_state
     str     wzr, [x0]
-    ldr     x0, =ntp_pending
+    adrp    x0, ntp_pending
+    add     x0, x0, :lo12:ntp_pending
     str     wzr, [x0]
-    ldr     x0, =ntp_last_error
+    adrp    x0, ntp_last_error
+    add     x0, x0, :lo12:ntp_last_error
     str     wzr, [x0]
-    ldr     x0, =ntp_sync_count
+    adrp    x0, ntp_sync_count
+    add     x0, x0, :lo12:ntp_sync_count
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
-    ldr     x0, =ntp_last_sync_ms
+    adrp    x0, ntp_last_sync_ms
+    add     x0, x0, :lo12:ntp_last_sync_ms
     str     x20, [x0]
     bl      wall_apply
     // guardar nas preferencias (proximo arranque sem rede
     // parte desta hora + uptime; nao ha RTC)
-    ldr     x0, =settings_save
+    adrp    x0, settings_save
+    add     x0, x0, :lo12:settings_save
     cbz     x0, 8f
     blr     x0
-8:  ldr     x0, =msg_ntp_ok
+8:  adrp    x0, msg_ntp_ok
+    add     x0, x0, :lo12:msg_ntp_ok
     bl      print_string
     bl      ntp_print_datetime
-    ldr     x0, =msg_ntp_ok2
+    adrp    x0, msg_ntp_ok2
+    add     x0, x0, :lo12:msg_ntp_ok2
     bl      print_string
-    ldr     x0, =ntp_server_ip
+    adrp    x0, ntp_server_ip
+    add     x0, x0, :lo12:ntp_server_ip
     bl      net_print_ip
     mov     w0, #'\n'
     bl      putc
@@ -4735,47 +5348,57 @@ ntp_tick:
     bl      net_now_ms
     mov     x19, x0                 // agora
     // reaplicar data/hora a cada 30 s apos acerto
-    ldr     x0, =ntp_synced
+    adrp    x0, ntp_synced
+    add     x0, x0, :lo12:ntp_synced
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =wall_apply_next_ms
+    adrp    x0, wall_apply_next_ms
+    add     x0, x0, :lo12:wall_apply_next_ms
     ldr     x1, [x0]
     cmp     x19, x1
     b.lt    1f
-    ldr     x17, =30000
+    movz    x17, #30000
     add     x1, x19, x17
     str     x1, [x0]
     bl      wall_apply
-1:  ldr     x0, =ntp_state
+1:  adrp    x0, ntp_state
+    add     x0, x0, :lo12:ntp_state
     ldr     w20, [x0]
     cmp     w20, #NTP_STATE_DNS
     b.eq    ntp_tick_dns
     cmp     w20, #NTP_STATE_WAIT
     b.eq    ntp_tick_wait
     // idle: arrancar se houver rede e for altura
-    ldr     x0, =net_ready
+    adrp    x0, net_ready
+    add     x0, x0, :lo12:net_ready
     ldr     w0, [x0]
     cbz     w0, 9f
-    ldr     x0, =ntp_synced
+    adrp    x0, ntp_synced
+    add     x0, x0, :lo12:ntp_synced
     ldr     w0, [x0]
     cbz     w0, 2f
     // ja acertado: reacertar de 6 em 6 horas
-    ldr     x0, =ntp_last_sync_ms
+    adrp    x0, ntp_last_sync_ms
+    add     x0, x0, :lo12:ntp_last_sync_ms
     ldr     x0, [x0]
-    ldr     x1, =21600000
+    movz    x1, #38656
+    movk    x1, #329, lsl #16
     add     x0, x0, x1
     cmp     x19, x0
     b.lt    9f
     b       3f
-2:  ldr     x0, =ntp_next_try_ms
+2:  adrp    x0, ntp_next_try_ms
+    add     x0, x0, :lo12:ntp_next_try_ms
     ldr     x0, [x0]
     cmp     x19, x0
     b.lt    9f
 3:  // servidor do DHCP ou pool.ntp.org
-    ldr     x0, =ntp_dhcp_server
+    adrp    x0, ntp_dhcp_server
+    add     x0, x0, :lo12:ntp_dhcp_server
     ldr     w0, [x0]
     cbz     w0, 4f
-    ldr     x1, =ntp_server_ip
+    adrp    x1, ntp_server_ip
+    add     x1, x1, :lo12:ntp_server_ip
     str     w0, [x1]
     bl      ntp_start_query
     b       9f
@@ -4783,27 +5406,35 @@ ntp_tick:
     cmp     w0, #2
     b.ne    9f
     // DNS ocupado: tentar daqui a 5 s
-    ldr     x17, =5000
+    movz    x17, #5000
     add     x0, x19, x17
-    ldr     x1, =ntp_next_try_ms
+    adrp    x1, ntp_next_try_ms
+    add     x1, x1, :lo12:ntp_next_try_ms
     str     x0, [x1]
     b       9f
 ntp_tick_dns:
-    ldr     x0, =dns_done_code
+    adrp    x0, dns_done_code
+    add     x0, x0, :lo12:dns_done_code
     ldr     w0, [x0]
     cbz     w0, 5f
     mov     w20, w0
-    ldr     x0, =dns_pending
+    adrp    x0, dns_pending
+    add     x0, x0, :lo12:dns_pending
     str     wzr, [x0]
     cmp     w20, #1
     b.ne    6f
-    ldr     x0, =ntp_server_ip
-    ldr     x1, =dns_result_ip
+    adrp    x0, ntp_server_ip
+    add     x0, x0, :lo12:ntp_server_ip
+    adrp    x1, dns_result_ip
+    add     x1, x1, :lo12:dns_result_ip
     mov     x2, #4
     bl      net_memcpy
-    ldr     x0, =dns_query_name
-    ldr     x1, =ntp_server_ip
-    ldr     x2, =dns_result_ttl
+    adrp    x0, dns_query_name
+    add     x0, x0, :lo12:dns_query_name
+    adrp    x1, ntp_server_ip
+    add     x1, x1, :lo12:ntp_server_ip
+    adrp    x2, dns_result_ttl
+    add     x2, x2, :lo12:dns_result_ttl
     ldr     w2, [x2]
     bl      dns_cache_store
     bl      ntp_start_query
@@ -4811,11 +5442,13 @@ ntp_tick_dns:
 6:  mov     w0, #4                  // DNS falhou
     bl      ntp_fail
     b       9f
-5:  ldr     x0, =ntp_deadline_ms
+5:  adrp    x0, ntp_deadline_ms
+    add     x0, x0, :lo12:ntp_deadline_ms
     ldr     x0, [x0]
     cmp     x19, x0
     b.lt    9f
-    ldr     x0, =ntp_attempts
+    adrp    x0, ntp_attempts
+    add     x0, x0, :lo12:ntp_attempts
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -4823,17 +5456,20 @@ ntp_tick_dns:
     b.ge    7f
     bl      ntp_dns_send
     b       9f
-7:  ldr     x0, =dns_pending
+7:  adrp    x0, dns_pending
+    add     x0, x0, :lo12:dns_pending
     str     wzr, [x0]
     mov     w0, #3                  // DNS timeout
     bl      ntp_fail
     b       9f
 ntp_tick_wait:
-    ldr     x0, =ntp_deadline_ms
+    adrp    x0, ntp_deadline_ms
+    add     x0, x0, :lo12:ntp_deadline_ms
     ldr     x0, [x0]
     cmp     x19, x0
     b.lt    9f
-    ldr     x0, =ntp_attempts
+    adrp    x0, ntp_attempts
+    add     x0, x0, :lo12:ntp_attempts
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -4859,58 +5495,72 @@ cmd_ntp:
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
-    ldr     x0, =net_ready
+    adrp    x0, net_ready
+    add     x0, x0, :lo12:net_ready
     ldr     w0, [x0]
     cbnz    w0, 1f
-    ldr     x0, =msg_ntp_nonet
+    adrp    x0, msg_ntp_nonet
+    add     x0, x0, :lo12:msg_ntp_nonet
     bl      print_string
     b       9f
 1:  // argumento opcional depois de "ntp "
-    ldr     x19, =line_buffer
+    adrp    x19, line_buffer
+    add     x19, x19, :lo12:line_buffer
     ldrb    w0, [x19, #3]
     cbz     w0, cmd_ntp_auto
     add     x19, x19, #4
     // IP literal?
     mov     x0, x19
-    ldr     x1, =ntp_server_ip
+    adrp    x1, ntp_server_ip
+    add     x1, x1, :lo12:ntp_server_ip
     bl      net_parse_ip
     cbz     x0, 2f
     ldrb    w0, [x0]
     cbz     w0, cmd_ntp_query
 2:  mov     x0, x19
-    ldr     x1, =ntp_server_ip
+    adrp    x1, ntp_server_ip
+    add     x1, x1, :lo12:ntp_server_ip
     bl      net_resolve
     cbz     w0, cmd_ntp_query
-    ldr     x0, =msg_ntp_dnsfail
+    adrp    x0, msg_ntp_dnsfail
+    add     x0, x0, :lo12:msg_ntp_dnsfail
     bl      print_string
     b       9f
 cmd_ntp_auto:
-    ldr     x0, =ntp_dhcp_server
+    adrp    x0, ntp_dhcp_server
+    add     x0, x0, :lo12:ntp_dhcp_server
     ldr     w0, [x0]
     cbz     w0, 3f
-    ldr     x1, =ntp_server_ip
+    adrp    x1, ntp_server_ip
+    add     x1, x1, :lo12:ntp_server_ip
     str     w0, [x1]
     b       cmd_ntp_query
 3:  // sem servidor do DHCP: forcar resolucao ja (tick trata)
-    ldr     x0, =ntp_next_try_ms
+    adrp    x0, ntp_next_try_ms
+    add     x0, x0, :lo12:ntp_next_try_ms
     str     xzr, [x0]
-    ldr     x0, =ntp_synced
+    adrp    x0, ntp_synced
+    add     x0, x0, :lo12:ntp_synced
     str     wzr, [x0]               // forcar novo acerto
     b       cmd_ntp_wait
 cmd_ntp_query:
-    ldr     x0, =ntp_synced
+    adrp    x0, ntp_synced
+    add     x0, x0, :lo12:ntp_synced
     str     wzr, [x0]
     bl      ntp_start_query
 cmd_ntp_wait:
-    ldr     x0, =msg_ntp_wait
+    adrp    x0, msg_ntp_wait
+    add     x0, x0, :lo12:msg_ntp_wait
     bl      print_string
     bl      net_now_ms
-    ldr     x17, =15000
+    movz    x17, #15000
     add     x20, x0, x17
-    ldr     x0, =ntp_sync_count
+    adrp    x0, ntp_sync_count
+    add     x0, x0, :lo12:ntp_sync_count
     ldr     w21, [x0]
 4:  bl      net_poll
-    ldr     x0, =ntp_sync_count
+    adrp    x0, ntp_sync_count
+    add     x0, x0, :lo12:ntp_sync_count
     ldr     w0, [x0]
     cmp     w0, w21
     b.gt    9f                      // acertado (mensagem ja impressa)
@@ -4925,18 +5575,22 @@ cmd_ntp_wait:
     mov     x0, #5
     bl      delay_ms
     b       4b
-5:  ldr     x0, =ntp_state
+5:  adrp    x0, ntp_state
+    add     x0, x0, :lo12:ntp_state
     ldr     w0, [x0]
     cmp     w0, #NTP_STATE_DNS
     b.ne    51f
-    ldr     x0, =dns_pending
+    adrp    x0, dns_pending
+    add     x0, x0, :lo12:dns_pending
     str     wzr, [x0]
 51: mov     w0, #6
     bl      ntp_fail
-    ldr     x0, =msg_ntp_cancel
+    adrp    x0, msg_ntp_cancel
+    add     x0, x0, :lo12:msg_ntp_cancel
     bl      print_string
     b       9f
-6:  ldr     x0, =msg_ntp_timeout
+6:  adrp    x0, msg_ntp_timeout
+    add     x0, x0, :lo12:msg_ntp_timeout
     bl      print_string
 9:  ldr     x30, [sp, #80]
     ldp     x27, x28, [sp, #64]
@@ -5028,7 +5682,8 @@ tcpm_tcb:
     b.ge    9f
     cmp     w0, #0
     b.lt    9f
-    ldr     x1, =tcpm_tcbs
+    adrp    x1, tcpm_tcbs
+    add     x1, x1, :lo12:tcpm_tcbs
     add     x0, x1, x0, lsl #7
     ret
 9:  mov     x0, #0
@@ -5048,23 +5703,28 @@ tcpm_csum:
     mov     x19, x0
     mov     x20, x1
     mov     w21, w2
-    ldr     x0, =tcpm_pseudo
+    adrp    x0, tcpm_pseudo
+    add     x0, x0, :lo12:tcpm_pseudo
     mov     x1, x19
     mov     x2, #4
     bl      net_memcpy
-    ldr     x0, =tcpm_pseudo
+    adrp    x0, tcpm_pseudo
+    add     x0, x0, :lo12:tcpm_pseudo
     add     x0, x0, #4
-    ldr     x1, =net_ip
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     mov     x2, #4
     bl      net_memcpy
-    ldr     x0, =tcpm_pseudo
+    adrp    x0, tcpm_pseudo
+    add     x0, x0, :lo12:tcpm_pseudo
     strb    wzr, [x0, #8]
     mov     w1, #6
     strb    w1, [x0, #9]
     mov     w1, w21
     add     x0, x0, #10
     bl      net_store_be16
-    ldr     x0, =tcpm_pseudo
+    adrp    x0, tcpm_pseudo
+    add     x0, x0, :lo12:tcpm_pseudo
     mov     w1, #12
     bl      net_csum16
     mov     w19, w0
@@ -5103,20 +5763,24 @@ tcpm_send_segment:
     bl      tcpm_tcb
     cbz     x0, 9f
     mov     x23, x0                 // TCB
-    ldr     x0, =tcpm_seg_buf
+    adrp    x0, tcpm_seg_buf
+    add     x0, x0, :lo12:tcpm_seg_buf
     mov     w1, #0
     mov     x2, #20
     bl      net_memset
-    ldr     x0, =tcpm_seg_buf
+    adrp    x0, tcpm_seg_buf
+    add     x0, x0, :lo12:tcpm_seg_buf
     ldr     w1, [x23, #4]
     bl      net_store_be16
-    ldr     x0, =tcpm_seg_buf
+    adrp    x0, tcpm_seg_buf
+    add     x0, x0, :lo12:tcpm_seg_buf
     add     x0, x0, #2
     ldr     w1, [x23, #8]
     bl      net_store_be16
     ldr     w0, [sp, #88]
     rev     w0, w0
-    ldr     x1, =tcpm_seg_buf
+    adrp    x1, tcpm_seg_buf
+    add     x1, x1, :lo12:tcpm_seg_buf
     str     w0, [x1, #4]
     ldr     w0, [x23, #24]
     rev     w0, w0
@@ -5127,11 +5791,13 @@ tcpm_send_segment:
     ldr     w0, [x23, #52]
     mov     w2, #TCPM_BUF
     sub     w1, w2, w0              // janela livre
-    ldr     x0, =tcpm_seg_buf
+    adrp    x0, tcpm_seg_buf
+    add     x0, x0, :lo12:tcpm_seg_buf
     add     x0, x0, #14
     bl      net_store_be16
     cbz     w22, 1f
-    ldr     x0, =tcpm_seg_buf
+    adrp    x0, tcpm_seg_buf
+    add     x0, x0, :lo12:tcpm_seg_buf
     add     x0, x0, #20
     mov     x1, x21
     mov     w2, w22
@@ -5139,27 +5805,33 @@ tcpm_send_segment:
 1:  // checksum: pseudo net_ip -> ip_remoto. tcpm_csum faz
     // origem->net_ip; para enviar trocamos os papeis usando
     // um pseudo manual aqui.
-    ldr     x0, =tcpm_pseudo
-    ldr     x1, =net_ip
+    adrp    x0, tcpm_pseudo
+    add     x0, x0, :lo12:tcpm_pseudo
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     mov     x2, #4
     bl      net_memcpy
-    ldr     x0, =tcpm_pseudo
+    adrp    x0, tcpm_pseudo
+    add     x0, x0, :lo12:tcpm_pseudo
     add     x0, x0, #4
     add     x1, x23, #12
     mov     x2, #4
     bl      net_memcpy
-    ldr     x0, =tcpm_pseudo
+    adrp    x0, tcpm_pseudo
+    add     x0, x0, :lo12:tcpm_pseudo
     strb    wzr, [x0, #8]
     mov     w1, #6
     strb    w1, [x0, #9]
     add     w1, w22, #20
     add     x0, x0, #10
     bl      net_store_be16
-    ldr     x0, =tcpm_pseudo
+    adrp    x0, tcpm_pseudo
+    add     x0, x0, :lo12:tcpm_pseudo
     mov     w1, #12
     bl      net_csum16
     str     w0, [sp, #92]
-    ldr     x0, =tcpm_seg_buf
+    adrp    x0, tcpm_seg_buf
+    add     x0, x0, :lo12:tcpm_seg_buf
     add     w1, w22, #20
     bl      net_csum16
     ldr     w1, [sp, #92]
@@ -5172,13 +5844,15 @@ tcpm_send_segment:
     and     w0, w0, #0xFFFF
     mvn     w0, w0
     and     w0, w0, #0xFFFF
-    ldr     x1, =tcpm_seg_buf
+    adrp    x1, tcpm_seg_buf
+    add     x1, x1, :lo12:tcpm_seg_buf
     lsr     w2, w0, #8
     strb    w2, [x1, #16]
     strb    w0, [x1, #17]
     add     x0, x23, #12
     mov     w1, #6
-    ldr     x2, =tcpm_seg_buf
+    adrp    x2, tcpm_seg_buf
+    add     x2, x2, :lo12:tcpm_seg_buf
     add     w3, w22, #20
     bl      net_send_ipv4
     b       8f
@@ -5239,7 +5913,8 @@ tcpm_try_send:
     str     w1, [sp, #88]           // n a enviar
     mov     w0, w19
     mov     w1, #(TCP_F_ACK | TCP_F_PSH)
-    ldr     x2, =tcpm_tx_bufs
+    adrp    x2, tcpm_tx_bufs
+    add     x2, x2, :lo12:tcpm_tx_bufs
     add     x2, x2, x19, lsl #10
     add     x2, x2, x22
     ldr     w3, [sp, #88]
@@ -5287,7 +5962,8 @@ tcpm_alloc:
     mov     w1, #0
 1:  cmp     w1, #TCPM_MAX
     b.ge    9f
-    ldr     x0, =tcpm_tcbs
+    adrp    x0, tcpm_tcbs
+    add     x0, x0, :lo12:tcpm_tcbs
     add     x0, x0, x1, lsl #7
     ldr     w2, [x0, #0]
     cbz     w2, 2f
@@ -5309,24 +5985,30 @@ tcp_listen:                         // w0=porta -> 0/-1
     mov     w1, #65535
     cmp     w0, w1
     b.gt    9f
-    ldr     x1, =net_ready
+    adrp    x1, net_ready
+    add     x1, x1, :lo12:net_ready
     ldr     w1, [x1]
     cbz     w1, 9f
-    ldr     x1, =tcpm_listen_active
+    adrp    x1, tcpm_listen_active
+    add     x1, x1, :lo12:tcpm_listen_active
     ldr     w1, [x1]
     cbnz    w1, 9f                  // ja ha listen
     // nao colidir com a ligacao legada ativa
-    ldr     x1, =tcp_state
+    adrp    x1, tcp_state
+    add     x1, x1, :lo12:tcp_state
     ldr     w1, [x1]
     cbz     w1, 1f
-    ldr     x1, =tcp_local_port
+    adrp    x1, tcp_local_port
+    add     x1, x1, :lo12:tcp_local_port
     ldr     w1, [x1]
     cmp     w1, w0
     b.eq    9f
-1:  ldr     x1, =tcpm_listen_port
+1:  adrp    x1, tcpm_listen_port
+    add     x1, x1, :lo12:tcpm_listen_port
     str     w0, [x1]
     mov     w0, #1
-    ldr     x1, =tcpm_listen_active
+    adrp    x1, tcpm_listen_active
+    add     x1, x1, :lo12:tcpm_listen_active
     str     w0, [x1]
     mov     w0, #0
     ret
@@ -5334,7 +6016,8 @@ tcp_listen:                         // w0=porta -> 0/-1
     ret
 
 tcp_unlisten:
-    ldr     x0, =tcpm_listen_active
+    adrp    x0, tcpm_listen_active
+    add     x0, x0, :lo12:tcpm_listen_active
     str     wzr, [x0]
     ret
 
@@ -5342,7 +6025,8 @@ tcp_accept:                         // -> handle ou -1
     mov     w1, #0
 1:  cmp     w1, #TCPM_MAX
     b.ge    9f
-    ldr     x0, =tcpm_tcbs
+    adrp    x0, tcpm_tcbs
+    add     x0, x0, :lo12:tcpm_tcbs
     add     x0, x0, x1, lsl #7
     ldr     w2, [x0, #84]
     tst     w2, #1                  // por aceitar?
@@ -5368,7 +6052,8 @@ tcp_conn_connect:
     mov     x19, x0
     mov     w20, w1
     cbz     w20, 9f
-    ldr     x0, =net_ready
+    adrp    x0, net_ready
+    add     x0, x0, :lo12:net_ready
     ldr     w0, [x0]
     cbz     w0, 9f
     ldr     w0, [x19]
@@ -5382,7 +6067,8 @@ tcp_conn_connect:
     ldr     w0, [x19]
     str     w0, [x22, #12]
     str     w20, [x22, #8]
-    ldr     x0, =tcpm_next_port
+    adrp    x0, tcpm_next_port
+    add     x0, x0, :lo12:tcpm_next_port
     ldr     w1, [x0]
     add     w2, w1, #1
     mov     w3, #49000
@@ -5448,7 +6134,8 @@ tcp_conn_send:                      // w0=h x1=buf w2=len -> aceites
     b.le    1f
     mov     w21, w1
 1:  cbz     w21, 9f
-    ldr     x0, =tcpm_tx_bufs
+    adrp    x0, tcpm_tx_bufs
+    add     x0, x0, :lo12:tcpm_tx_bufs
     add     x0, x0, x19, lsl #10
     ldr     w1, [x22, #36]
     add     x0, x0, x1
@@ -5493,7 +6180,8 @@ tcp_conn_recv:                      // w0=h x1=buf w2=max -> lidos
 2:  cmp     w2, w21
     b.ge    3f
     ldr     w3, [x22, #48]
-    ldr     x0, =tcpm_rx_bufs
+    adrp    x0, tcpm_rx_bufs
+    add     x0, x0, :lo12:tcpm_rx_bufs
     add     x0, x0, x19, lsl #10
     ldrb    w4, [x0, x3]
     strb    w4, [x20, x2]
@@ -5628,13 +6316,15 @@ tcp_echo_poll:
     cmp     w0, #TCPM_ESTAB
     b.ne    8f
 2:  mov     w0, w19
-    ldr     x1, =tcpm_echo_buf
+    adrp    x1, tcpm_echo_buf
+    add     x1, x1, :lo12:tcpm_echo_buf
     mov     w2, #512
     bl      tcp_conn_recv
     cbz     w0, 3f
     mov     w21, w0
     mov     w0, w19
-    ldr     x1, =tcpm_echo_buf
+    adrp    x1, tcpm_echo_buf
+    add     x1, x1, :lo12:tcpm_echo_buf
     mov     w2, w21
     bl      tcp_conn_send
     cmp     w0, w21
@@ -5671,20 +6361,24 @@ tcpm_send_rst:
     str     w3, [sp, #88]
     str     w4, [sp, #92]
     mov     w22, w5
-    ldr     x0, =tcpm_seg_buf
+    adrp    x0, tcpm_seg_buf
+    add     x0, x0, :lo12:tcpm_seg_buf
     mov     w1, #0
     mov     x2, #20
     bl      net_memset
-    ldr     x0, =tcpm_seg_buf
+    adrp    x0, tcpm_seg_buf
+    add     x0, x0, :lo12:tcpm_seg_buf
     mov     w1, w20
     bl      net_store_be16
-    ldr     x0, =tcpm_seg_buf
+    adrp    x0, tcpm_seg_buf
+    add     x0, x0, :lo12:tcpm_seg_buf
     add     x0, x0, #2
     mov     w1, w21
     bl      net_store_be16
     ldr     w0, [sp, #88]
     rev     w0, w0
-    ldr     x1, =tcpm_seg_buf
+    adrp    x1, tcpm_seg_buf
+    add     x1, x1, :lo12:tcpm_seg_buf
     str     w0, [x1, #4]
     ldr     w0, [sp, #92]
     rev     w0, w0
@@ -5693,27 +6387,33 @@ tcpm_send_rst:
     strb    w0, [x1, #12]
     strb    w22, [x1, #13]
     // checksum com pseudo net_ip -> destino
-    ldr     x0, =tcpm_pseudo
-    ldr     x1, =net_ip
+    adrp    x0, tcpm_pseudo
+    add     x0, x0, :lo12:tcpm_pseudo
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     mov     x2, #4
     bl      net_memcpy
-    ldr     x0, =tcpm_pseudo
+    adrp    x0, tcpm_pseudo
+    add     x0, x0, :lo12:tcpm_pseudo
     add     x0, x0, #4
     mov     x1, x19
     mov     x2, #4
     bl      net_memcpy
-    ldr     x0, =tcpm_pseudo
+    adrp    x0, tcpm_pseudo
+    add     x0, x0, :lo12:tcpm_pseudo
     strb    wzr, [x0, #8]
     mov     w1, #6
     strb    w1, [x0, #9]
     mov     w1, #20
     add     x0, x0, #10
     bl      net_store_be16
-    ldr     x0, =tcpm_pseudo
+    adrp    x0, tcpm_pseudo
+    add     x0, x0, :lo12:tcpm_pseudo
     mov     w1, #12
     bl      net_csum16
     mov     w23, w0
-    ldr     x0, =tcpm_seg_buf
+    adrp    x0, tcpm_seg_buf
+    add     x0, x0, :lo12:tcpm_seg_buf
     mov     w1, #20
     bl      net_csum16
     add     w0, w0, w23
@@ -5725,13 +6425,15 @@ tcpm_send_rst:
     and     w0, w0, #0xFFFF
     mvn     w0, w0
     and     w0, w0, #0xFFFF
-    ldr     x1, =tcpm_seg_buf
+    adrp    x1, tcpm_seg_buf
+    add     x1, x1, :lo12:tcpm_seg_buf
     lsr     w2, w0, #8
     strb    w2, [x1, #16]
     strb    w0, [x1, #17]
     mov     x0, x19
     mov     w1, #6
-    ldr     x2, =tcpm_seg_buf
+    adrp    x2, tcpm_seg_buf
+    add     x2, x2, :lo12:tcpm_seg_buf
     mov     w3, #20
     bl      net_send_ipv4
     ldr     x30, [sp, #80]
@@ -5754,7 +6456,8 @@ tcpm_input:
     mov     w20, w1                 // IHL
     mov     w21, w2                 // total
     add     x0, x19, #30
-    ldr     x1, =net_ip
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     mov     x2, #4
     bl      net_mem_eq
     cbz     w0, tcpm_in_no
@@ -5797,10 +6500,12 @@ tcpm_input:
     b.eq    tcpm_in_rst_check
     tst     w0, #TCP_F_ACK
     b.ne    tcpm_in_rst_check
-    ldr     x0, =tcpm_listen_active
+    adrp    x0, tcpm_listen_active
+    add     x0, x0, :lo12:tcpm_listen_active
     ldr     w0, [x0]
     cbz     w0, tcpm_in_rst_check
-    ldr     x0, =tcpm_listen_port
+    adrp    x0, tcpm_listen_port
+    add     x0, x0, :lo12:tcpm_listen_port
     ldr     w0, [x0]
     cmp     w0, w25
     b.ne    tcpm_in_rst_check
@@ -5852,10 +6557,12 @@ tcpm_input:
     b       tcpm_in_yes
 tcpm_in_rst_check:
     // Nao e nosso: se e da ligacao legada, deixar para ela.
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     ldr     w0, [x0]
     cbz     w0, 3f
-    ldr     x0, =tcp_local_port
+    adrp    x0, tcp_local_port
+    add     x0, x0, :lo12:tcp_local_port
     ldr     w0, [x0]
     cmp     w0, w25
     b.eq    tcpm_in_no
@@ -6006,7 +6713,8 @@ tcpm_in_estab:
     mov     w4, #0
 21: str     w4, [x20, #40]
     cbz     w3, 3f
-    ldr     x0, =tcpm_tx_bufs
+    adrp    x0, tcpm_tx_bufs
+    add     x0, x0, :lo12:tcpm_tx_bufs
     add     x0, x0, x26, lsl #10
     add     x1, x0, x1
     mov     w2, w3
@@ -6047,7 +6755,8 @@ tcpm_in_data:
     b.ge    3f
     ldrb    w6, [x5, x2]
     ldr     w7, [x20, #44]
-    ldr     x0, =tcpm_rx_bufs
+    adrp    x0, tcpm_rx_bufs
+    add     x0, x0, :lo12:tcpm_rx_bufs
     add     x0, x0, x26, lsl #10
     strb    w6, [x0, x7]
     add     w7, w7, #1
@@ -6182,7 +6891,8 @@ tcpm_tick:
     mov     w2, #TCPM_BUF
 42: mov     w0, w19
     mov     w1, #(TCP_F_ACK | TCP_F_PSH)
-    ldr     x2, =tcpm_tx_bufs
+    adrp    x2, tcpm_tx_bufs
+    add     x2, x2, :lo12:tcpm_tx_bufs
     add     x2, x2, x19, lsl #10
     ldr     w3, [x20, #40]
     cmp     w3, #TCPM_BUF
@@ -6231,14 +6941,17 @@ cmd_eco:
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
-    ldr     x0, =net_ready
+    adrp    x0, net_ready
+    add     x0, x0, :lo12:net_ready
     ldr     w0, [x0]
     cbnz    w0, 1f
-    ldr     x0, =msg_eco_nonet
+    adrp    x0, msg_eco_nonet
+    add     x0, x0, :lo12:msg_eco_nonet
     bl      print_string
     b       9f
 1:  mov     w19, #7778
-    ldr     x0, =line_buffer
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
     ldrb    w1, [x0, #3]
     cbz     w1, 2f
     add     x0, x0, #4
@@ -6252,22 +6965,26 @@ cmd_eco:
 2:  mov     w0, w19
     bl      tcp_listen
     cbnz    w0, 3f
-    ldr     x0, =msg_eco_listen
+    adrp    x0, msg_eco_listen
+    add     x0, x0, :lo12:msg_eco_listen
     bl      print_string
-    ldr     x0, =net_ip
+    adrp    x0, net_ip
+    add     x0, x0, :lo12:net_ip
     bl      net_print_ip
     mov     w0, #':'
     bl      putc
     mov     w0, w19
     bl      print_dec
-    ldr     x0, =msg_eco_listen2
+    adrp    x0, msg_eco_listen2
+    add     x0, x0, :lo12:msg_eco_listen2
     bl      print_string
 4:  bl      net_poll
     bl      tcp_accept
     cmp     w0, #0
     b.lt    5f
     mov     w20, w0
-    ldr     x0, =msg_eco_client
+    adrp    x0, msg_eco_client
+    add     x0, x0, :lo12:msg_eco_client
     bl      print_string
     mov     w0, w20
     bl      tcpm_tcb
@@ -6298,10 +7015,12 @@ cmd_eco:
     bl      tcp_conn_abort
     add     w19, w19, #1
     b       7b
-8:  ldr     x0, =msg_eco_done
+8:  adrp    x0, msg_eco_done
+    add     x0, x0, :lo12:msg_eco_done
     bl      print_string
     b       9f
-3:  ldr     x0, =msg_eco_fail
+3:  adrp    x0, msg_eco_fail
+    add     x0, x0, :lo12:msg_eco_fail
     bl      print_string
 9:  ldr     x30, [sp, #80]
     ldp     x27, x28, [sp, #64]
@@ -6344,7 +7063,8 @@ net_parse_dec:
     cmp     w3, #'9'
     b.gt    2f
     mov     w2, #1
-    ldr     w4, =100000
+    movz    w4, #34464
+    movk    w4, #1, lsl #16
     cmp     w5, w4
     b.ge    3f                       // saturar sem overflow
     sub     w3, w3, #'0'
@@ -6558,7 +7278,8 @@ dns_enc_done:
     strb    wzr, [x20, x22]         // raiz
     add     w22, w22, #1
     // dns_query_name = nome[0..w21)
-    ldr     x0, =dns_query_name
+    adrp    x0, dns_query_name
+    add     x0, x0, :lo12:dns_query_name
     mov     w1, #0
 1:  cmp     w1, w21
     b.ge    2f
@@ -6674,7 +7395,8 @@ dns_dec_ret:
 // ---------- cache DNS: 4 entradas de 80 bytes ----------
 // +0 valido +4 IP +8 expira_ms (.quad) +16 nome[64]
 dns_cache_clear:
-    ldr     x0, =dns_cache
+    adrp    x0, dns_cache
+    add     x0, x0, :lo12:dns_cache
     mov     w1, #0
 1:  cmp     w1, #4
     b.ge    2f
@@ -6702,7 +7424,8 @@ dns_cache_lookup:
     b.ge    dns_cache_miss
     mov     w0, #80
     mul     w0, w22, w0
-    ldr     x1, =dns_cache
+    adrp    x1, dns_cache
+    add     x1, x1, :lo12:dns_cache
     add     x1, x1, x0              // entrada
     ldr     w0, [x1]
     cbz     w0, 2f
@@ -6748,14 +7471,16 @@ dns_cache_store:
     cmp     w0, #63
     b.gt    dns_cache_store_ret
     // entrada rotativa
-    ldr     x0, =dns_cache_victim
+    adrp    x0, dns_cache_victim
+    add     x0, x0, :lo12:dns_cache_victim
     ldr     w1, [x0]
     add     w2, w1, #1
     and     w2, w2, #3
     str     w2, [x0]
     mov     w0, #80
     mul     w0, w1, w0
-    ldr     x22, =dns_cache
+    adrp    x22, dns_cache
+    add     x22, x22, :lo12:dns_cache
     add     x22, x22, x0            // entrada
     add     x0, x22, #16
     mov     x1, x19
@@ -6784,9 +7509,11 @@ dns_build_query:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     w19, w0                 // qname len
-    ldr     x20, =dns_query_buf
+    adrp    x20, dns_query_buf
+    add     x20, x20, :lo12:dns_query_buf
     // UDP: porta local -> 53, comprimento, checksum depois
-    ldr     x0, =dns_local_port
+    adrp    x0, dns_local_port
+    add     x0, x0, :lo12:dns_local_port
     ldr     w1, [x0]
     mov     x0, x20
     bl      net_store_be16
@@ -6798,7 +7525,8 @@ dns_build_query:
     bl      net_store_be16
     strh    wzr, [x20, #6]          // checksum a zero p/ calcular
     // DNS: ID, RD, QDCOUNT=1, resto zero
-    ldr     x0, =dns_id
+    adrp    x0, dns_id
+    add     x0, x0, :lo12:dns_id
     ldr     w1, [x0]
     add     x0, x20, #8
     bl      net_store_be16
@@ -6822,23 +7550,29 @@ dns_build_query:
     mov     w1, #1
     bl      net_store_be16
     // checksum UDP com pseudo-cabecalho
-    ldr     x0, =dns_pseudo
-    ldr     x1, =net_ip
+    adrp    x0, dns_pseudo
+    add     x0, x0, :lo12:dns_pseudo
+    adrp    x1, net_ip
+    add     x1, x1, :lo12:net_ip
     mov     x2, #4
     bl      net_memcpy
-    ldr     x0, =dns_pseudo
+    adrp    x0, dns_pseudo
+    add     x0, x0, :lo12:dns_pseudo
     add     x0, x0, #4
-    ldr     x1, =dns_server_ip
+    adrp    x1, dns_server_ip
+    add     x1, x1, :lo12:dns_server_ip
     mov     x2, #4
     bl      net_memcpy
-    ldr     x0, =dns_pseudo
+    adrp    x0, dns_pseudo
+    add     x0, x0, :lo12:dns_pseudo
     strb    wzr, [x0, #8]
     mov     w1, #17
     strb    w1, [x0, #9]
     add     w1, w19, #24            // comprimento UDP total
     add     x0, x0, #10
     bl      net_store_be16
-    ldr     x0, =dns_pseudo
+    adrp    x0, dns_pseudo
+    add     x0, x0, :lo12:dns_pseudo
     mov     w1, #12
     bl      net_csum16
     str     w0, [sp, #24]
@@ -6879,10 +7613,12 @@ dns_input:
     mov     x19, x0                 // frame
     mov     w20, w1                 // IHL
     mov     w21, w2                 // IP total
-    ldr     x0, =dns_pending
+    adrp    x0, dns_pending
+    add     x0, x0, :lo12:dns_pending
     ldr     w0, [x0]
     cbz     w0, dns_in_ret
-    ldr     x0, =dns_done_code
+    adrp    x0, dns_done_code
+    add     x0, x0, :lo12:dns_done_code
     ldr     w0, [x0]
     cbnz    w0, dns_in_ret          // primeira resposta valida ganha
     cmp     w20, #20
@@ -6898,7 +7634,8 @@ dns_input:
     b.ne    dns_in_ret
     add     x0, x22, #2
     bl      net_load_be16           // porta destino
-    ldr     x1, =dns_local_port
+    adrp    x1, dns_local_port
+    add     x1, x1, :lo12:dns_local_port
     ldr     w1, [x1]
     cmp     w0, w1
     b.ne    dns_in_ret
@@ -6912,14 +7649,16 @@ dns_input:
     cmp     w23, w1
     b.gt    dns_in_ret              // truncado: ignorar
     add     x0, x19, #26            // IP origem
-    ldr     x1, =dns_server_ip
+    adrp    x1, dns_server_ip
+    add     x1, x1, :lo12:dns_server_ip
     mov     x2, #4
     bl      net_mem_eq
     cbz     w0, dns_in_ret
     add     x24, x22, #8            // mensagem DNS
     mov     x0, x24
     bl      net_load_be16           // ID
-    ldr     x1, =dns_id
+    adrp    x1, dns_id
+    add     x1, x1, :lo12:dns_id
     ldr     w1, [x1]
     cmp     w0, w1
     b.ne    dns_in_ret
@@ -6932,7 +7671,8 @@ dns_input:
     cbnz    w0, dns_in_ret
     and     w0, w25, #0xF           // RCODE
     cbz     w0, 1f
-    ldr     x1, =dns_rcode
+    adrp    x1, dns_rcode
+    add     x1, x1, :lo12:dns_rcode
     str     w0, [x1]
     mov     w0, #4                  // NXDOMAIN ou outro erro
     b       dns_in_done
@@ -6948,7 +7688,8 @@ dns_input:
     mov     x0, x24
     mov     w1, w23
     mov     w2, #12
-    ldr     x3, =dns_scratch_name
+    adrp    x3, dns_scratch_name
+    add     x3, x3, :lo12:dns_scratch_name
     bl      dns_decode_name
     cmp     w0, #0
     b.lt    dns_in_ret
@@ -6965,52 +7706,64 @@ dns_input:
     bl      net_load_be16           // QCLASS
     cmp     w0, #1
     b.ne    dns_in_ret
-    ldr     x0, =dns_scratch_name
-    ldr     x1, =dns_query_name
+    adrp    x0, dns_scratch_name
+    add     x0, x0, :lo12:dns_scratch_name
+    adrp    x1, dns_query_name
+    add     x1, x1, :lo12:dns_query_name
     bl      dns_name_eq_ci
     cbz     w0, dns_in_ret
     add     w26, w26, #4            // inicio dos registos
     // total de registos AN+NS+AR (A pode vir no adicional)
     add     x0, x24, #6
     bl      net_load_be16
-    ldr     x1, =dns_rr_total
+    adrp    x1, dns_rr_total
+    add     x1, x1, :lo12:dns_rr_total
     str     w0, [x1]
     add     x0, x24, #8
     bl      net_load_be16
-    ldr     x1, =dns_rr_total
+    adrp    x1, dns_rr_total
+    add     x1, x1, :lo12:dns_rr_total
     ldr     w2, [x1]
     add     w0, w0, w2
     str     w0, [x1]
     add     x0, x24, #10
     bl      net_load_be16
-    ldr     x1, =dns_rr_total
+    adrp    x1, dns_rr_total
+    add     x1, x1, :lo12:dns_rr_total
     ldr     w2, [x1]
     add     w0, w0, w2
     str     w0, [x1]
     // esperado = nome consultado; seguir CNAME ate 8 saltos
-    ldr     x0, =dns_expect_name
-    ldr     x1, =dns_query_name
+    adrp    x0, dns_expect_name
+    add     x0, x0, :lo12:dns_expect_name
+    adrp    x1, dns_query_name
+    add     x1, x1, :lo12:dns_query_name
     bl      dns_strcpy
     mov     w25, #0                 // saltos CNAME
 dns_in_chain:
     cmp     w25, #8
     b.gt    dns_in_no_a
-    ldr     x0, =dns_cname_found
+    adrp    x0, dns_cname_found
+    add     x0, x0, :lo12:dns_cname_found
     str     wzr, [x0]
-    ldr     x0, =dns_rr_i
+    adrp    x0, dns_rr_i
+    add     x0, x0, :lo12:dns_rr_i
     str     wzr, [x0]
     mov     w21, w26                // posicao de varrimento
 dns_in_rr:
-    ldr     x0, =dns_rr_i
+    adrp    x0, dns_rr_i
+    add     x0, x0, :lo12:dns_rr_i
     ldr     w0, [x0]
-    ldr     x1, =dns_rr_total
+    adrp    x1, dns_rr_total
+    add     x1, x1, :lo12:dns_rr_total
     ldr     w1, [x1]
     cmp     w0, w1
     b.ge    dns_in_rr_done
     mov     x0, x24
     mov     w1, w23
     mov     w2, w21
-    ldr     x3, =dns_owner_name
+    adrp    x3, dns_owner_name
+    add     x3, x3, :lo12:dns_owner_name
     bl      dns_decode_name
     cmp     w0, #0
     b.lt    dns_in_bad
@@ -7020,12 +7773,14 @@ dns_in_rr:
     b.gt    dns_in_bad
     add     x0, x24, x21
     bl      net_load_be16           // tipo
-    ldr     x1, =dns_rr_type
+    adrp    x1, dns_rr_type
+    add     x1, x1, :lo12:dns_rr_type
     str     w0, [x1]
     add     x0, x24, x21
     add     x0, x0, #2
     bl      net_load_be16           // classe
-    ldr     x1, =dns_rr_class
+    adrp    x1, dns_rr_class
+    add     x1, x1, :lo12:dns_rr_class
     str     w0, [x1]
     // TTL big-endian
     add     x0, x24, x21
@@ -7039,7 +7794,8 @@ dns_in_rr:
     lsl     w3, w3, #8
     ldrb    w4, [x0, #7]
     orr     w3, w3, w4
-    ldr     x1, =dns_rr_ttl
+    adrp    x1, dns_rr_ttl
+    add     x1, x1, :lo12:dns_rr_ttl
     str     w3, [x1]
     add     x0, x24, x21
     add     x0, x0, #8
@@ -7050,15 +7806,19 @@ dns_in_rr:
     cmp     w0, w23
     b.gt    dns_in_bad
     // dono casa com o esperado e classe IN?
-    ldr     x0, =dns_owner_name
-    ldr     x1, =dns_expect_name
+    adrp    x0, dns_owner_name
+    add     x0, x0, :lo12:dns_owner_name
+    adrp    x1, dns_expect_name
+    add     x1, x1, :lo12:dns_expect_name
     bl      dns_name_eq_ci
     cbz     w0, dns_in_rr_next
-    ldr     x0, =dns_rr_class
+    adrp    x0, dns_rr_class
+    add     x0, x0, :lo12:dns_rr_class
     ldr     w0, [x0]
     cmp     w0, #1
     b.ne    dns_in_rr_next
-    ldr     x0, =dns_rr_type
+    adrp    x0, dns_rr_type
+    add     x0, x0, :lo12:dns_rr_type
     ldr     w0, [x0]
     cmp     w0, #1
     b.eq    dns_in_maybe_a
@@ -7069,13 +7829,16 @@ dns_in_maybe_a:
     ldr     w0, [sp, #72]           // rdlen
     cmp     w0, #4
     b.ne    dns_in_rr_next
-    ldr     x0, =dns_result_ip
+    adrp    x0, dns_result_ip
+    add     x0, x0, :lo12:dns_result_ip
     add     x1, x24, x21
     mov     x2, #4
     bl      net_memcpy
-    ldr     x0, =dns_rr_ttl
+    adrp    x0, dns_rr_ttl
+    add     x0, x0, :lo12:dns_rr_ttl
     ldr     w0, [x0]
-    ldr     x1, =dns_result_ttl
+    adrp    x1, dns_result_ttl
+    add     x1, x1, :lo12:dns_result_ttl
     str     w0, [x1]
     mov     w0, #1
     b       dns_in_done
@@ -7083,7 +7846,8 @@ dns_in_maybe_cname:
     mov     x0, x24
     mov     w1, w23
     mov     w2, w21
-    ldr     x3, =dns_cname_name
+    adrp    x3, dns_cname_name
+    add     x3, x3, :lo12:dns_cname_name
     bl      dns_decode_name
     cmp     w0, #0
     b.lt    dns_in_bad
@@ -7091,29 +7855,37 @@ dns_in_maybe_cname:
     ldr     w1, [sp, #72]           // rdlen
     cmp     w0, w1
     b.gt    dns_in_bad
-    ldr     x0, =dns_cname_found
+    adrp    x0, dns_cname_found
+    add     x0, x0, :lo12:dns_cname_found
     mov     w1, #1
     str     w1, [x0]
     // continuar a varrer: pode haver A do nome atual mais a frente
 dns_in_rr_next:
     ldr     w0, [sp, #72]           // rdlen
     add     w21, w21, w0
-    ldr     x0, =dns_rr_i
+    adrp    x0, dns_rr_i
+    add     x0, x0, :lo12:dns_rr_i
     ldr     w0, [x0]
     add     w0, w0, #1
-    ldr     x1, =dns_rr_i
+    adrp    x1, dns_rr_i
+    add     x1, x1, :lo12:dns_rr_i
     str     w0, [x1]
     b       dns_in_rr
 dns_in_rr_done:
-    ldr     x0, =dns_cname_found
+    adrp    x0, dns_cname_found
+    add     x0, x0, :lo12:dns_cname_found
     ldr     w0, [x0]
     cbz     w0, dns_in_no_a
-    ldr     x0, =dns_cname_name
-    ldr     x1, =dns_expect_name
+    adrp    x0, dns_cname_name
+    add     x0, x0, :lo12:dns_cname_name
+    adrp    x1, dns_expect_name
+    add     x1, x1, :lo12:dns_expect_name
     bl      dns_name_eq_ci
     cbnz    w0, dns_in_no_a         // CNAME para si proprio: ciclo
-    ldr     x0, =dns_expect_name
-    ldr     x1, =dns_cname_name
+    adrp    x0, dns_expect_name
+    add     x0, x0, :lo12:dns_expect_name
+    adrp    x1, dns_cname_name
+    add     x1, x1, :lo12:dns_cname_name
     bl      dns_strcpy
     add     w25, w25, #1
     b       dns_in_chain
@@ -7121,7 +7893,8 @@ dns_in_no_a:
 dns_in_bad:
     mov     w0, #5
 dns_in_done:
-    ldr     x1, =dns_done_code
+    adrp    x1, dns_done_code
+    add     x1, x1, :lo12:dns_done_code
     str     w0, [x1]
 dns_in_ret:
     ldr     x30, [sp, #64]
@@ -7144,53 +7917,64 @@ net_resolve:
     cbz     w0, dns_res_badname
     // IP literal: nao precisa de rede nem de DNS
     mov     x0, x19
-    ldr     x1, =dns_tmp_ip
+    adrp    x1, dns_tmp_ip
+    add     x1, x1, :lo12:dns_tmp_ip
     bl      net_parse_ip
     cbz     x0, dns_res_not_ip
     ldrb    w0, [x0]
     cbnz    w0, dns_res_not_ip      // sobra texto: nao e IP puro
     mov     x0, x20
-    ldr     x1, =dns_tmp_ip
+    adrp    x1, dns_tmp_ip
+    add     x1, x1, :lo12:dns_tmp_ip
     mov     x2, #4
     bl      net_memcpy
     mov     w0, #0
     b       dns_res_ret
 dns_res_not_ip:
-    ldr     x0, =dns_pending
+    adrp    x0, dns_pending
+    add     x0, x0, :lo12:dns_pending
     ldr     w0, [x0]
     cbnz    w0, dns_res_busy
     // validar/codificar (preenche dns_query_name)
     mov     x0, x19
-    ldr     x1, =dns_query_buf
+    adrp    x1, dns_query_buf
+    add     x1, x1, :lo12:dns_query_buf
     add     x1, x1, #20
     bl      dns_encode_name
     cbz     w0, dns_res_badname
     mov     w23, w0                 // qname len
     str     w23, [sp, #56]
     // cache (chave: nome normalizado sem ponto final)
-    ldr     x0, =dns_query_name
+    adrp    x0, dns_query_name
+    add     x0, x0, :lo12:dns_query_name
     mov     x1, x20
     bl      dns_cache_lookup
     cbz     w0, dns_res_nocache
     mov     w0, #0
     b       dns_res_ret
 dns_res_nocache:
-    ldr     x0, =net_ready
+    adrp    x0, net_ready
+    add     x0, x0, :lo12:net_ready
     ldr     w0, [x0]
     cbz     w0, dns_res_nonet
     // servidor: DNS primario (DHCP ou manual), senao
     // secundario, senao 8.8.8.8 de reserva
-    ldr     x0, =net_dns
+    adrp    x0, net_dns
+    add     x0, x0, :lo12:net_dns
     ldr     w0, [x0]
     cbnz    w0, 1f
-    ldr     x0, =net_dns2
+    adrp    x0, net_dns2
+    add     x0, x0, :lo12:net_dns2
     ldr     w0, [x0]
     cbnz    w0, 1f
-    ldr     w0, =0x08080808         // 8.8.8.8 em ordem de rede
-1:  ldr     x1, =dns_server_ip
+    movz    w0, #2056         // 8.8.8.8 em ordem de rede
+    movk    w0, #2056, lsl #16
+1:  adrp    x1, dns_server_ip
+    add     x1, x1, :lo12:dns_server_ip
     str     w0, [x1]
     // ID e porta efemera variam por resolucao
-    ldr     x0, =dns_id_ctr
+    adrp    x0, dns_id_ctr
+    add     x0, x0, :lo12:dns_id_ctr
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -7202,7 +7986,8 @@ dns_res_nocache:
     and     w1, w1, #0xFFFF
     cbnz    w1, 2f
     mov     w1, #1
-2:  ldr     x0, =dns_id
+2:  adrp    x0, dns_id
+    add     x0, x0, :lo12:dns_id
     str     w1, [x0]
     bl      net_now_ms
     lsr     x0, x0, #4
@@ -7211,14 +7996,18 @@ dns_res_nocache:
     eor     x0, x0, x1
     and     w0, w0, #0x3FFF
     add     w0, w0, #49152
-    ldr     x1, =dns_local_port
+    adrp    x1, dns_local_port
+    add     x1, x1, :lo12:dns_local_port
     str     w0, [x1]
-    ldr     x0, =dns_done_code
+    adrp    x0, dns_done_code
+    add     x0, x0, :lo12:dns_done_code
     str     wzr, [x0]
-    ldr     x0, =dns_rcode
+    adrp    x0, dns_rcode
+    add     x0, x0, :lo12:dns_rcode
     str     wzr, [x0]
     mov     w0, #1
-    ldr     x1, =dns_pending
+    adrp    x1, dns_pending
+    add     x1, x1, :lo12:dns_pending
     str     w0, [x1]
     mov     w0, w23
     bl      dns_build_query
@@ -7230,10 +8019,12 @@ dns_res_attempt:
     cmp     w21, #1
     b.ne    1f
     // 2a tentativa: DNS secundario, se houver
-    ldr     x0, =net_dns2
+    adrp    x0, net_dns2
+    add     x0, x0, :lo12:net_dns2
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x1, =dns_server_ip
+    adrp    x1, dns_server_ip
+    add     x1, x1, :lo12:dns_server_ip
     ldr     w2, [x1]
     cmp     w0, w2
     b.eq    1f
@@ -7241,19 +8032,23 @@ dns_res_attempt:
     ldr     w0, [sp, #56]           // qname len
     bl      dns_build_query         // checksum p/ novo servidor
     mov     w23, w0
-1:  ldr     x0, =dns_server_ip
+1:  adrp    x0, dns_server_ip
+    add     x0, x0, :lo12:dns_server_ip
     mov     w1, #17                 // UDP
-    ldr     x2, =dns_query_buf
+    adrp    x2, dns_query_buf
+    add     x2, x2, :lo12:dns_query_buf
     mov     w3, w23
     bl      net_send_ipv4           // 1=ARP pedido: esperar na mesma
     bl      net_now_ms
     add     x22, x0, #DNS_TIMEOUT_MS
 dns_res_wait:
-    ldr     x0, =dns_done_code
+    adrp    x0, dns_done_code
+    add     x0, x0, :lo12:dns_done_code
     ldr     w0, [x0]
     cbnz    w0, dns_res_finish
     bl      net_poll
-    ldr     x0, =dns_done_code
+    adrp    x0, dns_done_code
+    add     x0, x0, :lo12:dns_done_code
     ldr     w0, [x0]
     cbnz    w0, dns_res_finish
     bl      uart_try_getc
@@ -7272,17 +8067,21 @@ dns_res_next:
     b       dns_res_attempt
 dns_res_finish:
     mov     w24, w0                 // codigo (1 ok, 4/5 erro)
-    ldr     x0, =dns_pending
+    adrp    x0, dns_pending
+    add     x0, x0, :lo12:dns_pending
     str     wzr, [x0]
     cmp     w24, #1
     b.ne    1f
     mov     x0, x20
-    ldr     x1, =dns_result_ip
+    adrp    x1, dns_result_ip
+    add     x1, x1, :lo12:dns_result_ip
     mov     x2, #4
     bl      net_memcpy
-    ldr     x0, =dns_query_name
+    adrp    x0, dns_query_name
+    add     x0, x0, :lo12:dns_query_name
     mov     x1, x20
-    ldr     x2, =dns_result_ttl
+    adrp    x2, dns_result_ttl
+    add     x2, x2, :lo12:dns_result_ttl
     ldr     w2, [x2]
     bl      dns_cache_store
     mov     w0, #0
@@ -7290,12 +8089,14 @@ dns_res_finish:
 1:  mov     w0, w24
     b       dns_res_ret
 dns_res_timeout:
-    ldr     x0, =dns_pending
+    adrp    x0, dns_pending
+    add     x0, x0, :lo12:dns_pending
     str     wzr, [x0]
     mov     w0, #3
     b       dns_res_ret
 dns_res_cancel:
-    ldr     x0, =dns_pending
+    adrp    x0, dns_pending
+    add     x0, x0, :lo12:dns_pending
     str     wzr, [x0]
     mov     w0, #6
     b       dns_res_ret
@@ -7324,10 +8125,12 @@ cmd_tcp:
     stp     x19, x20, [sp, #-80]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #48]
-    ldr     x19, =line_buffer
+    adrp    x19, line_buffer
+    add     x19, x19, :lo12:line_buffer
     add     x19, x19, #4              // apos "tcp "
     mov     x0, x19
-    ldr     x1, =tcp_cmd_ip
+    adrp    x1, tcp_cmd_ip
+    add     x1, x1, :lo12:tcp_cmd_ip
     bl      net_parse_ip
     cbz     x0, tcp_cmd_host
     ldrb    w1, [x0]
@@ -7344,7 +8147,8 @@ tcp_cmd_host:
     b.eq    2f
     cmp     w21, #253
     b.ge    tcp_usage
-    ldr     x1, =tcp_cmd_hostname
+    adrp    x1, tcp_cmd_hostname
+    add     x1, x1, :lo12:tcp_cmd_hostname
     strb    w0, [x1, x21]
     add     w21, w21, #1
     b       1b
@@ -7352,27 +8156,37 @@ tcp_cmd_host:
     ldrb    w0, [x19, x21]
     cmp     w0, #' '
     b.ne    tcp_usage                 // sem porta depois do nome
-    ldr     x1, =tcp_cmd_hostname
+    adrp    x1, tcp_cmd_hostname
+    add     x1, x1, :lo12:tcp_cmd_hostname
     strb    wzr, [x1, x21]
     add     x19, x19, x21
     add     x19, x19, #1              // porta
-    ldr     x0, =msg_dns_resolvendo
+    adrp    x0, msg_dns_resolvendo
+    add     x0, x0, :lo12:msg_dns_resolvendo
     bl      print_string
-    ldr     x0, =tcp_cmd_hostname
+    adrp    x0, tcp_cmd_hostname
+    add     x0, x0, :lo12:tcp_cmd_hostname
     bl      print_string
-    ldr     x0, =msg_tcp_dots
+    adrp    x0, msg_tcp_dots
+    add     x0, x0, :lo12:msg_tcp_dots
     bl      print_string
-    ldr     x0, =tcp_cmd_hostname
-    ldr     x1, =tcp_cmd_ip
+    adrp    x0, tcp_cmd_hostname
+    add     x0, x0, :lo12:tcp_cmd_hostname
+    adrp    x1, tcp_cmd_ip
+    add     x1, x1, :lo12:tcp_cmd_ip
     bl      net_resolve
     cbnz    w0, tcp_dns_error
-    ldr     x0, =msg_dns_ok
+    adrp    x0, msg_dns_ok
+    add     x0, x0, :lo12:msg_dns_ok
     bl      print_string
-    ldr     x0, =tcp_cmd_hostname
+    adrp    x0, tcp_cmd_hostname
+    add     x0, x0, :lo12:tcp_cmd_hostname
     bl      print_string
-    ldr     x0, =msg_dns_eq
+    adrp    x0, msg_dns_eq
+    add     x0, x0, :lo12:msg_dns_eq
     bl      print_string
-    ldr     x0, =tcp_cmd_ip
+    adrp    x0, tcp_cmd_ip
+    add     x0, x0, :lo12:tcp_cmd_ip
     bl      net_print_ip
     mov     w0, #'\n'
     bl      putc
@@ -7380,12 +8194,13 @@ tcp_cmd_port:
     mov     x0, x19
     bl      net_parse_dec
     cbz     w2, tcp_usage
-    ldr     w1, =65535
+    movz    w1, #65535
     cmp     w0, w1
     b.gt    tcp_usage
     mov     w20, w0                   // porta
     mov     x19, x1                   // resto (texto opcional)
-    ldr     x0, =tcp_cmd_ip
+    adrp    x0, tcp_cmd_ip
+    add     x0, x0, :lo12:tcp_cmd_ip
     mov     w1, w20
     bl      tcp_connect
     cmp     w0, #1
@@ -7393,23 +8208,27 @@ tcp_cmd_port:
     cmp     w0, #2
     b.eq    tcp_noip
     cbnz    w0, tcp_usage
-    ldr     x0, =msg_tcp_conn
+    adrp    x0, msg_tcp_conn
+    add     x0, x0, :lo12:msg_tcp_conn
     bl      print_string
-    ldr     x0, =tcp_cmd_ip
+    adrp    x0, tcp_cmd_ip
+    add     x0, x0, :lo12:tcp_cmd_ip
     bl      net_print_ip
     mov     w0, #':'
     bl      putc
     mov     w0, w20
     bl      print_dec
-    ldr     x0, =msg_tcp_dots
+    adrp    x0, msg_tcp_dots
+    add     x0, x0, :lo12:msg_tcp_dots
     bl      print_string
     bl      net_now_ms
-    ldr     x1, =10000
+    movz    x1, #10000
     add     x0, x0, x1                // prazo ligar (pilha:
     str     x0, [sp, #56]             // net_poll destroi x21)
 tcp_wait_conn:
     bl      net_poll
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     ldr     w0, [x0]
     cmp     w0, #TCP_ESTAB
     b.eq    tcp_connected
@@ -7427,7 +8246,8 @@ tcp_wait_conn:
     bl      delay_ms
     b       tcp_wait_conn
 tcp_connected:
-    ldr     x0, =msg_tcp_ok
+    adrp    x0, msg_tcp_ok
+    add     x0, x0, :lo12:msg_tcp_ok
     bl      print_string
     // texto a enviar: resto da linha ou omissao
     ldrb    w0, [x19]
@@ -7438,7 +8258,8 @@ tcp_connected:
     cbz     w0, 2f
     mov     x0, x19
     b       3f
-2:  ldr     x0, =msg_tcp_hello
+2:  adrp    x0, msg_tcp_hello
+    add     x0, x0, :lo12:msg_tcp_hello
 3:  mov     x22, x0
     mov     w1, #0                    // comprimento
 4:  ldrb    w2, [x22, x1]
@@ -7447,25 +8268,28 @@ tcp_connected:
     b       4b
 5:  mov     x0, x22
     bl      tcp_send
-    ldr     x0, =msg_tcp_nl
+    adrp    x0, msg_tcp_nl
+    add     x0, x0, :lo12:msg_tcp_nl
     mov     w1, #2
     bl      tcp_send
     // recolher resposta: ate EOF ou 5s sem dados (max 30s)
     bl      net_now_ms
-    ldr     x1, =5000
+    movz    x1, #5000
     add     x2, x0, x1                // prazo sem dados
     str     x2, [sp, #56]
-    ldr     x1, =30000
+    movz    x1, #30000
     add     x2, x0, x1                // prazo total
     str     x2, [sp, #64]
 tcp_recv_loop:
     bl      net_poll
-    ldr     x0, =tcp_cmd_buf
+    adrp    x0, tcp_cmd_buf
+    add     x0, x0, :lo12:tcp_cmd_buf
     mov     w1, #512
     bl      tcp_recv
     cbz     w0, tcp_recv_idle
     mov     w2, w0
-    ldr     x3, =tcp_cmd_buf
+    adrp    x3, tcp_cmd_buf
+    add     x3, x3, :lo12:tcp_cmd_buf
     mov     w4, #0
 6:  cmp     w4, w2
     b.ge    7f
@@ -7476,14 +8300,16 @@ tcp_recv_loop:
 8:  add     w4, w4, #1
     b       6b
 7:  bl      net_now_ms
-    ldr     x1, =5000
+    movz    x1, #5000
     add     x21, x0, x1
     b       tcp_recv_check
 tcp_recv_idle:
-    ldr     x0, =tcp_eof
+    adrp    x0, tcp_eof
+    add     x0, x0, :lo12:tcp_eof
     ldr     w0, [x0]
     cbnz    w0, tcp_done
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     ldr     w0, [x0]
     cbz     w0, tcp_done
     bl      uart_try_getc
@@ -7508,11 +8334,12 @@ tcp_done:
     bl      tcp_close
     // dar ate 2s p/ FIN/ACK sairem
     bl      net_now_ms
-    ldr     x1, =2000
+    movz    x1, #2000
     add     x0, x0, x1
     str     x0, [sp, #56]
 9:  bl      net_poll
-    ldr     x0, =tcp_state
+    adrp    x0, tcp_state
+    add     x0, x0, :lo12:tcp_state
     ldr     w0, [x0]
     cbz     w0, tcp_cmd_ret
     bl      net_now_ms
@@ -7525,26 +8352,32 @@ tcp_done:
 10: bl      tcp_abort
     b       tcp_cmd_ret
 tcp_failed:
-    ldr     x0, =msg_tcp_fail
+    adrp    x0, msg_tcp_fail
+    add     x0, x0, :lo12:msg_tcp_fail
     bl      print_string
-    ldr     x0, =tcp_err
+    adrp    x0, tcp_err
+    add     x0, x0, :lo12:tcp_err
     ldr     w0, [x0]
     bl      print_dec
-    ldr     x0, =msg_tcp_fail2
+    adrp    x0, msg_tcp_fail2
+    add     x0, x0, :lo12:msg_tcp_fail2
     bl      print_string
     bl      tcp_abort
     b       tcp_cmd_ret
 tcp_abort_cmd:
     bl      tcp_abort
-    ldr     x0, =msg_tcp_abort
+    adrp    x0, msg_tcp_abort
+    add     x0, x0, :lo12:msg_tcp_abort
     bl      print_string
     b       tcp_cmd_ret
 tcp_busy:
-    ldr     x0, =msg_tcp_busy
+    adrp    x0, msg_tcp_busy
+    add     x0, x0, :lo12:msg_tcp_busy
     bl      print_string
     b       tcp_cmd_ret
 tcp_noip:
-    ldr     x0, =msg_tcp_noip
+    adrp    x0, msg_tcp_noip
+    add     x0, x0, :lo12:msg_tcp_noip
     bl      print_string
     b       tcp_cmd_ret
 tcp_dns_error:
@@ -7561,28 +8394,38 @@ tcp_dns_error:
     b.eq    5f
     cmp     w0, #6
     b.eq    6f
-    ldr     x0, =msg_dns_erro7
+    adrp    x0, msg_dns_erro7
+    add     x0, x0, :lo12:msg_dns_erro7
     b       9f
-1:  ldr     x0, =msg_dns_erro1
+1:  adrp    x0, msg_dns_erro1
+    add     x0, x0, :lo12:msg_dns_erro1
     b       9f
-2:  ldr     x0, =msg_dns_erro2
+2:  adrp    x0, msg_dns_erro2
+    add     x0, x0, :lo12:msg_dns_erro2
     b       9f
-3:  ldr     x0, =msg_dns_erro3
+3:  adrp    x0, msg_dns_erro3
+    add     x0, x0, :lo12:msg_dns_erro3
     b       9f
-4:  ldr     x0, =msg_dns_erro4
+4:  adrp    x0, msg_dns_erro4
+    add     x0, x0, :lo12:msg_dns_erro4
     bl      print_string
-    ldr     x0, =dns_rcode
+    adrp    x0, dns_rcode
+    add     x0, x0, :lo12:dns_rcode
     ldr     w0, [x0]
     bl      print_dec
-    ldr     x0, =msg_dns_erro4b
+    adrp    x0, msg_dns_erro4b
+    add     x0, x0, :lo12:msg_dns_erro4b
     b       9f
-5:  ldr     x0, =msg_dns_erro5
+5:  adrp    x0, msg_dns_erro5
+    add     x0, x0, :lo12:msg_dns_erro5
     b       9f
-6:  ldr     x0, =msg_dns_erro6
+6:  adrp    x0, msg_dns_erro6
+    add     x0, x0, :lo12:msg_dns_erro6
 9:  bl      print_string
     b       tcp_cmd_ret
 tcp_usage:
-    ldr     x0, =msg_tcp_usage
+    adrp    x0, msg_tcp_usage
+    add     x0, x0, :lo12:msg_tcp_usage
     bl      print_string
 tcp_cmd_ret:
     ldr     x30, [sp, #48]
@@ -7731,8 +8574,11 @@ wifi_sdio_cmd:
     mov     w21, w2
     mov     w22, w3
     mov     w23, w4
-    ldr     x0, =NET_EMMC_BASE
-    ldr     x1, =2000000
+    movz    x0, #0
+    movk    x0, #272, lsl #16
+    movk    x0, #16, lsl #32
+    movz    x1, #33920
+    movk    x1, #30, lsl #16
 1:  ldr     w2, [x0, #0x24]         // STATUS: CMD/DAT inhibit
     tst     w2, #3
     b.eq    2f
@@ -7740,7 +8586,8 @@ wifi_sdio_cmd:
     b.ne    1b
     mov     w0, #10
     b       wifi_cmd_done
-2:  ldr     w2, =0xFFFFFFFF
+2:  movz    w2, #65535
+    movk    w2, #65535, lsl #16
     str     w2, [x0, #0x30]         // INTERRUPT: limpar
     str     w20, [x0, #0x08]        // ARG1
     lsl     w2, w19, #24
@@ -7750,9 +8597,11 @@ wifi_sdio_cmd:
     orr     w2, w2, #(1 << 20)      // index check
 3:  orr     w2, w2, w22
     str     w2, [x0, #0x0C]         // CMDTM
-    ldr     x1, =2000000
+    movz    x1, #33920
+    movk    x1, #30, lsl #16
 4:  ldr     w2, [x0, #0x30]
-    ldr     w3, =0x017E8000
+    movz    w3, #32768
+    movk    w3, #382, lsl #16
     tst     w2, w3
     b.ne    wifi_cmd_error
     tst     w2, #1                  // CMD_DONE
@@ -7762,13 +8611,15 @@ wifi_sdio_cmd:
     mov     w0, #11
     b       wifi_cmd_done
 wifi_cmd_error:
-    ldr     x1, =wifi_last_int
+    adrp    x1, wifi_last_int
+    add     x1, x1, :lo12:wifi_last_int
     str     w2, [x1]
     str     w2, [x0, #0x30]
     mov     w0, #12
     b       wifi_cmd_done
 5:  str     w2, [x0, #0x30]
-    ldr     x1, =wifi_resp
+    adrp    x1, wifi_resp
+    add     x1, x1, :lo12:wifi_resp
     ldr     w2, [x0, #0x10]
     str     w2, [x1]
     ldr     w2, [x0, #0x14]
@@ -7791,7 +8642,8 @@ wifi_cmd52:
     lsl     w1, w1, #28             // funcao
     orr     w1, w1, w2, lsl #9      // endereco (17 bits)
     cbz     w19, 1f
-    ldr     w19, =0x80000000
+    movz    w19, #0
+    movk    w19, #32768, lsl #16
     orr     w1, w1, w19             // R/W
     and     w3, w3, #0xFF
     orr     w1, w1, w3              // dado a escrever
@@ -7801,14 +8653,17 @@ wifi_cmd52:
     mov     w4, #1
     bl      wifi_sdio_cmd
     cbnz    w0, wifi_cmd52_ret
-    ldr     x0, =wifi_resp
+    adrp    x0, wifi_resp
+    add     x0, x0, :lo12:wifi_resp
     ldr     w0, [x0]
     and     w1, w0, #0xFF
-    ldr     x2, =wifi_cmd52_data
+    adrp    x2, wifi_cmd52_data
+    add     x2, x2, :lo12:wifi_cmd52_data
     str     w1, [x2]
     lsr     w0, w0, #8
     and     w0, w0, #0xFF           // flags R5
-    ldr     x1, =wifi_cmd52_flags
+    adrp    x1, wifi_cmd52_flags
+    add     x1, x1, :lo12:wifi_cmd52_flags
     str     w0, [x1]
     mov     w2, #0xCB
     tst     w0, w2                  // CRC/ilegal/erro/funcao?
@@ -7839,8 +8694,11 @@ wifi_cmd53:
     b.lt    wifi_cmd53_err
     cmp     w23, #512
     b.gt    wifi_cmd53_err
-    ldr     x0, =NET_EMMC_BASE
-    ldr     w1, =(1 << 16)
+    movz    x0, #0
+    movk    x0, #272, lsl #16
+    movk    x0, #16, lsl #32
+    movz    w1, #0
+    movk    w1, #1, lsl #16
     orr     w1, w1, w23
     str     w1, [x0, #0x04]         // BLKSIZECNT: 1 bloco de len
     lsl     w1, w20, #28
@@ -7850,18 +8708,21 @@ wifi_cmd53:
     and     w2, w23, #0x1FF         // count (0 = 512)
     orr     w1, w1, w2
     cbz     w19, 1f
-    ldr     w2, =0x80000000
+    movz    w2, #0
+    movk    w2, #32768, lsl #16
     orr     w1, w1, w2               // R/W
 1:  mov     w0, #53
     mov     w2, #2
-    ldr     w3, =((1 << 21) | (1 << 1))
+    movz    w3, #2
+    movk    w3, #32, lsl #16
     cbnz    w19, 2f
     orr     w3, w3, #(1 << 4)       // leitura
 2:  mov     w4, #1
     bl      wifi_sdio_cmd
     cbnz    w0, wifi_cmd53_err
     // flags R5
-    ldr     x0, =wifi_resp
+    adrp    x0, wifi_resp
+    add     x0, x0, :lo12:wifi_resp
     ldr     w0, [x0]
     lsr     w0, w0, #8
     mov     w2, #0xCB
@@ -7872,10 +8733,14 @@ wifi_cmd53:
     lsr     w20, w20, #2            // palavras
     cbz     w19, wifi_cmd53_read
     // escrita: esperar WRITE_RDY por bloco (um so bloco)
-    ldr     x0, =NET_EMMC_BASE
-    ldr     x1, =2000000
+    movz    x0, #0
+    movk    x0, #272, lsl #16
+    movk    x0, #16, lsl #32
+    movz    x1, #33920
+    movk    x1, #30, lsl #16
 1:  ldr     w2, [x0, #0x30]
-    ldr     w3, =0x017E8000
+    movz    w3, #32768
+    movk    w3, #382, lsl #16
     tst     w2, w3
     b.ne    wifi_cmd53_err
     tst     w2, #(1 << 4)           // WRITE_RDY
@@ -7891,10 +8756,14 @@ wifi_cmd53:
     b.ne    3b
     b       wifi_cmd53_wait_tc
 wifi_cmd53_read:
-    ldr     x0, =NET_EMMC_BASE
-    ldr     x1, =2000000
+    movz    x0, #0
+    movk    x0, #272, lsl #16
+    movk    x0, #16, lsl #32
+    movz    x1, #33920
+    movk    x1, #30, lsl #16
 1:  ldr     w2, [x0, #0x30]
-    ldr     w3, =0x017E8000
+    movz    w3, #32768
+    movk    w3, #382, lsl #16
     tst     w2, w3
     b.ne    wifi_cmd53_err
     tst     w2, #(1 << 5)           // READ_RDY
@@ -7909,12 +8778,16 @@ wifi_cmd53_read:
     subs    w20, w20, #1
     b.ne    3b
 wifi_cmd53_wait_tc:
-    ldr     x0, =NET_EMMC_BASE
-    ldr     x1, =2000000
+    movz    x0, #0
+    movk    x0, #272, lsl #16
+    movk    x0, #16, lsl #32
+    movz    x1, #33920
+    movk    x1, #30, lsl #16
 1:  ldr     w2, [x0, #0x30]
     tst     w2, #2                  // TRANSFER_DONE
     b.ne    2f
-    ldr     w3, =0x017E8000
+    movz    w3, #32768
+    movk    w3, #382, lsl #16
     tst     w2, w3
     b.ne    wifi_cmd53_err
     subs    x1, x1, #1
@@ -7941,19 +8814,22 @@ wifi_bp_set_window:
     mov     x19, x0
     mov     w0, #1
     mov     w1, #1
-    ldr     w2, =0x1000A
+    movz    w2, #10
+    movk    w2, #1, lsl #16
     lsr     w3, w19, #8
     bl      wifi_cmd52
     cbnz    w0, wifi_bp_win_ret
     mov     w0, #1
     mov     w1, #1
-    ldr     w2, =0x1000B
+    movz    w2, #11
+    movk    w2, #1, lsl #16
     lsr     w3, w19, #16
     bl      wifi_cmd52
     cbnz    w0, wifi_bp_win_ret
     mov     w0, #1
     mov     w1, #1
-    ldr     w2, =0x1000C
+    movz    w2, #12
+    movk    w2, #1, lsl #16
     lsr     w3, w19, #24
     bl      wifi_cmd52
 wifi_bp_win_ret:
@@ -7973,14 +8849,17 @@ wifi_bp_read32:
     mov     w1, #1
     and     w2, w19, #0x7FFF
     orr     w2, w2, #0x8000
-    ldr     x3, =wifi_bp_buf
+    adrp    x3, wifi_bp_buf
+    add     x3, x3, :lo12:wifi_bp_buf
     mov     w4, #4
     mov     w5, #1
     bl      wifi_cmd53
     cbnz    w0, wifi_bp_read_ret
-    ldr     x0, =wifi_bp_buf
+    adrp    x0, wifi_bp_buf
+    add     x0, x0, :lo12:wifi_bp_buf
     ldr     w0, [x0]
-    ldr     x1, =wifi_bp_val
+    adrp    x1, wifi_bp_val
+    add     x1, x1, :lo12:wifi_bp_val
     str     w0, [x1]
     mov     w0, #0
 wifi_bp_read_ret:
@@ -7993,7 +8872,8 @@ wifi_bp_write32:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     x19, x0
-    ldr     x2, =wifi_bp_buf
+    adrp    x2, wifi_bp_buf
+    add     x2, x2, :lo12:wifi_bp_buf
     str     w1, [x2]
     bl      wifi_bp_set_window
     cbnz    w0, wifi_bp_write_ret
@@ -8001,7 +8881,8 @@ wifi_bp_write32:
     mov     w1, #1
     and     w2, w19, #0x7FFF
     orr     w2, w2, #0x8000
-    ldr     x3, =wifi_bp_buf
+    adrp    x3, wifi_bp_buf
+    add     x3, x3, :lo12:wifi_bp_buf
     mov     w4, #4
     mov     w5, #1
     bl      wifi_cmd53
@@ -8028,7 +8909,8 @@ wifi_route_pins:
     b       wifi_route_ret
 .else
 .if PIOS_BOARD_ASM == 3
-    ldr     x0, =sd_ready
+    adrp    x0, sd_ready
+    add     x0, x0, :lo12:sd_ready
     str     wzr, [x0]
 .endif
     mov     w19, #34
@@ -8061,21 +8943,27 @@ wifi_route_pins:
     mov     w0, #43
     mov     w1, #4                  // ALT0 = GPCLK2
     bl      net_gpio_fsel
-    ldr     x0, =(PERIPHERAL_BASE + 0x101080)         // CM_GP2CTL
-    ldr     w1, =0x5A000000
+    movz    x0, #4224         // CM_GP2CTL
+    movk    x0, #65040, lsl #16
+    movz    w1, #0
+    movk    w1, #23040, lsl #16
     str     w1, [x0]                // parar (password, sem ENAB)
     mov     x1, #100
 1:  subs    x1, x1, #1
     b.ne    1b
-    ldr     x0, =(PERIPHERAL_BASE + 0x101084)         // CM_GP2DIV
-    ldr     w1, =0x5A000000
+    movz    x0, #4228         // CM_GP2DIV
+    movk    x0, #65040, lsl #16
+    movz    w1, #0
+    movk    w1, #23040, lsl #16
     mov     w2, #585
     orr     w1, w1, w2, lsl #12     // parte inteira
     mov     w2, #3840
     orr     w1, w1, w2              // parte fracionaria /4096
     str     w1, [x0]
-    ldr     x0, =(PERIPHERAL_BASE + 0x101080)
-    ldr     w1, =0x5A000000
+    movz    x0, #4224
+    movk    x0, #65040, lsl #16
+    movz    w1, #0
+    movk    w1, #23040, lsl #16
     orr     w1, w1, #(1 << 9)       // MASH=1 (fracionario)
     orr     w1, w1, #(1 << 4)       // ENAB
     orr     w1, w1, #1              // fonte = oscilador 19.2MHz
@@ -8092,7 +8980,9 @@ wifi_route_ret:
 // seria o EMMC2). Base: Pi 3 ~41,67 MHz; Pi 4 [HW por
 // confirmar]; Pi 5 200 MHz fixo (DT clk-emmc2).
 wifi_set_clock_div:
-    ldr     x1, =NET_WIFI_HOST_BASE
+    movz    x1, #0
+    movk    x1, #272, lsl #16
+    movk    x1, #16, lsl #32
     ldr     w2, [x1, #0x2C]         // CONTROL1/CLOCK
     bic     w2, w2, #4              // CLK_EN off
     str     w2, [x1, #0x2C]
@@ -8100,10 +8990,12 @@ wifi_set_clock_div:
     bic     w2, w2, #0xC0
     orr     w2, w2, w0, lsl #8
     orr     w2, w2, #1              // CLK_INTLEN
-    ldr     w3, =0xE0000
+    movz    w3, #0
+    movk    w3, #14, lsl #16
     orr     w2, w2, w3              // timeout maximo
     str     w2, [x1, #0x2C]
-    ldr     x3, =2000000
+    movz    x3, #33920
+    movk    x3, #30, lsl #16
 1:  ldr     w2, [x1, #0x2C]
     tst     w2, #2                  // CLK_STABLE
     b.ne    2f
@@ -8155,13 +9047,16 @@ wifi_probe:
     stp     x19, x20, [sp, #-48]!
     str     x21, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =hal_board_mismatch
+    adrp    x0, hal_board_mismatch
+    add     x0, x0, :lo12:hal_board_mismatch
     ldr     w0, [x0]
     cbnz    w0, wifi_probe_none
-    ldr     x0, =wifi_present
+    adrp    x0, wifi_present
+    add     x0, x0, :lo12:wifi_present
     str     wzr, [x0]
     bl      wifi_power_cycle
-    ldr     x1, =wifi_power_ok
+    adrp    x1, wifi_power_ok
+    add     x1, x1, :lo12:wifi_power_ok
     cmp     w0, #0
     mov     w0, #0
     b.ne    1f
@@ -8169,11 +9064,14 @@ wifi_probe:
 1:  str     w0, [x1]
     bl      wifi_route_pins
     // Reset do host EMMC (como sd_init, mas p/ SDIO)
-    ldr     x19, =NET_EMMC_BASE
+    movz    x19, #0
+    movk    x19, #272, lsl #16
+    movk    x19, #16, lsl #32
     ldr     w1, [x19, #0x2C]
     orr     w1, w1, #(1 << 24)
     str     w1, [x19, #0x2C]
-    ldr     x2, =2000000
+    movz    x2, #33920
+    movk    x2, #30, lsl #16
 1:  ldr     w1, [x19, #0x2C]
     tst     w1, #(1 << 24)
     b.eq    2f
@@ -8182,7 +9080,8 @@ wifi_probe:
     mov     w0, #2
     b       wifi_probe_ret
 2:  str     wzr, [x19, #0x3C]       // CONTROL2
-    ldr     w1, =0xFFFFFFFF
+    movz    w1, #65535
+    movk    w1, #65535, lsl #16
     str     w1, [x19, #0x34]        // IRPT_MASK
     str     wzr, [x19, #0x38]       // IRPT_EN: polling
 .if PIOS_BOARD_ASM == 5
@@ -8190,14 +9089,19 @@ wifi_probe:
     // SDIO_CFG_CTRL bits 31/30 TEST_EN/TEST_LEV) e esperar
     // PRESENT_STATE CARD_PRESENT+CD_STABLE antes de ligar
     // a alimentacao do barramento (sdhci-brcmstb cfginit).
-    ldr     x0, =(NET_WIFI_HOST_BASE + 0x400)
+    movz    x0, #1024
+    movk    x0, #272, lsl #16
+    movk    x0, #16, lsl #32
     ldr     w1, [x0]
-    ldr     w2, =0xC0000000
+    movz    w2, #0
+    movk    w2, #49152, lsl #16
     orr     w1, w1, w2
     str     w1, [x0]
-    ldr     x2, =2000000
+    movz    x2, #33920
+    movk    x2, #30, lsl #16
 1:  ldr     w1, [x19, #0x24]        // PRESENT_STATE
-    ldr     w3, =0x30000            // CARD_PRESENT|CD_STABLE
+    movz    w3, #0            // CARD_PRESENT|CD_STABLE
+    movk    w3, #3, lsl #16
     and     w1, w1, w3
     cmp     w1, w3
     b.eq    2f
@@ -8227,13 +9131,15 @@ wifi_probe:
     mov     w19, #100               // tentativas CMD5
 wifi_cmd5_loop:
     mov     w0, #5
-    ldr     w1, =0x00FF8000         // janela de tensao 2.7-3.6V
+    movz    w1, #32768         // janela de tensao 2.7-3.6V
+    movk    w1, #255, lsl #16
     mov     w2, #2
     mov     w3, #0
     mov     w4, #0                  // R4: sem check CRC/indice
     bl      wifi_sdio_cmd
     cbnz    w0, wifi_probe_none
-    ldr     x0, =wifi_resp
+    adrp    x0, wifi_resp
+    add     x0, x0, :lo12:wifi_resp
     ldr     w20, [x0]               // OCR R4
     tst     w20, #0x80000000        // ready?
     b.ne    wifi_cmd5_ready
@@ -8243,11 +9149,13 @@ wifi_cmd5_loop:
     b.ne    wifi_cmd5_loop
     b       wifi_probe_none
 wifi_cmd5_ready:
-    ldr     x0, =wifi_ocr
+    adrp    x0, wifi_ocr
+    add     x0, x0, :lo12:wifi_ocr
     str     w20, [x0]
     lsr     w0, w20, #28
     and     w0, w0, #7              // numero de funcoes IO
-    ldr     x1, =wifi_funcs
+    adrp    x1, wifi_funcs
+    add     x1, x1, :lo12:wifi_funcs
     str     w0, [x1]
     cbz     w0, wifi_probe_none
     // CMD3 RCA + CMD7 selecionar
@@ -8258,10 +9166,12 @@ wifi_cmd5_ready:
     mov     w4, #1
     bl      wifi_sdio_cmd
     cbnz    w0, wifi_probe_partial
-    ldr     x0, =wifi_resp
+    adrp    x0, wifi_resp
+    add     x0, x0, :lo12:wifi_resp
     ldr     w0, [x0]
     lsr     w0, w0, #16
-    ldr     x1, =wifi_rca
+    adrp    x1, wifi_rca
+    add     x1, x1, :lo12:wifi_rca
     str     w0, [x1]
     lsl     w1, w0, #16
     mov     w0, #7
@@ -8286,7 +9196,8 @@ wifi_cmd5_ready:
     mov     w3, #0
     bl      wifi_cmd52
     cbnz    w0, wifi_probe_partial
-    ldr     x0, =wifi_cmd52_data
+    adrp    x0, wifi_cmd52_data
+    add     x0, x0, :lo12:wifi_cmd52_data
     ldr     w3, [x0]
     orr     w3, w3, #0x06           // IOE1 | IOE2
     mov     w0, #1
@@ -8301,7 +9212,8 @@ wifi_cmd5_ready:
     mov     w3, #0
     bl      wifi_cmd52
     cbnz    w0, wifi_probe_partial
-    ldr     x0, =wifi_cmd52_data
+    adrp    x0, wifi_cmd52_data
+    add     x0, x0, :lo12:wifi_cmd52_data
     ldr     w0, [x0]
     and     w0, w0, #0x06
     cmp     w0, #0x06
@@ -8318,7 +9230,8 @@ wifi_cmd5_ready:
     mov     w3, #0
     bl      wifi_cmd52
     cbnz    w0, 3f
-    ldr     x0, =wifi_cmd52_data
+    adrp    x0, wifi_cmd52_data
+    add     x0, x0, :lo12:wifi_cmd52_data
     ldr     w3, [x0]
     bic     w3, w3, #3
     orr     w3, w3, #2
@@ -8327,12 +9240,15 @@ wifi_cmd5_ready:
     mov     w2, #7
     bl      wifi_cmd52
     cbnz    w0, 3f
-    ldr     x0, =NET_EMMC_BASE
+    movz    x0, #0
+    movk    x0, #272, lsl #16
+    movk    x0, #16, lsl #32
     ldr     w1, [x0, #0x28]
     orr     w1, w1, #2              // DWIDTH 4-bit
     str     w1, [x0, #0x28]
     mov     w0, #1
-    ldr     x1, =wifi_bus4
+    adrp    x1, wifi_bus4
+    add     x1, x1, :lo12:wifi_bus4
     str     w0, [x1]
 3:  // Block size 512 nas funcoes 1 e 2 (FBR 0x110/0x210)
     mov     w0, #1
@@ -8364,7 +9280,8 @@ wifi_cmd5_ready:
     mov     w3, #0
     bl      wifi_cmd52
     cbnz    w0, wifi_probe_partial
-    ldr     x0, =wifi_cmd52_data
+    adrp    x0, wifi_cmd52_data
+    add     x0, x0, :lo12:wifi_cmd52_data
     ldr     w0, [x0]
     lsl     w1, w21, #3
     lsl     w0, w0, w1
@@ -8372,20 +9289,25 @@ wifi_cmd5_ready:
     add     w21, w21, #1
     cmp     w21, #3
     b.lt    1b
-    ldr     x0, =wifi_cis_addr
+    adrp    x0, wifi_cis_addr
+    add     x0, x0, :lo12:wifi_cis_addr
     str     w20, [x0]
     bl      wifi_read_cis           // w20 = endereco CIS
     // Chip ID via backplane (chipcommon 0x18000000), nao fatal
-    ldr     x0, =0x18000000
+    movz    x0, #0
+    movk    x0, #6144, lsl #16
     bl      wifi_bp_read32
     cbnz    w0, 4f
-    ldr     x0, =wifi_bp_val
+    adrp    x0, wifi_bp_val
+    add     x0, x0, :lo12:wifi_bp_val
     ldr     w0, [x0]
     and     w0, w0, #0xFFFF
-    ldr     x1, =wifi_chip_id
+    adrp    x1, wifi_chip_id
+    add     x1, x1, :lo12:wifi_chip_id
     str     w0, [x1]
 4:  mov     w0, #1
-    ldr     x1, =wifi_present
+    adrp    x1, wifi_present
+    add     x1, x1, :lo12:wifi_present
     str     w0, [x1]
     mov     w0, #0
     b       wifi_probe_ret
@@ -8417,7 +9339,8 @@ wifi_cis_loop:
     mov     w3, #0
     bl      wifi_cmd52
     cbnz    w0, wifi_cis_done
-    ldr     x0, =wifi_cmd52_data
+    adrp    x0, wifi_cmd52_data
+    add     x0, x0, :lo12:wifi_cmd52_data
     ldr     w21, [x0]               // codigo do tuplo
     cmp     w21, #0xFF
     b.eq    wifi_cis_done
@@ -8429,7 +9352,8 @@ wifi_cis_loop:
     mov     w3, #0
     bl      wifi_cmd52
     cbnz    w0, wifi_cis_done
-    ldr     x0, =wifi_cmd52_data
+    adrp    x0, wifi_cmd52_data
+    add     x0, x0, :lo12:wifi_cmd52_data
     ldr     w0, [x0]                // comprimento (link)
     str     w0, [sp, #40]
     add     w19, w19, #1
@@ -8446,19 +9370,24 @@ wifi_cis_loop:
     mov     w3, #0
     bl      wifi_cmd52
     cbnz    w0, wifi_cis_done
-    ldr     x0, =wifi_cmd52_data
+    adrp    x0, wifi_cmd52_data
+    add     x0, x0, :lo12:wifi_cmd52_data
     ldr     w0, [x0]
-    ldr     x1, =wifi_cis_buf
+    adrp    x1, wifi_cis_buf
+    add     x1, x1, :lo12:wifi_cis_buf
     strb    w0, [x1, x21]
     add     w21, w21, #1
     cmp     w21, #4
     b.lt    1b
-    ldr     x0, =wifi_cis_buf
+    adrp    x0, wifi_cis_buf
+    add     x0, x0, :lo12:wifi_cis_buf
     ldrh    w1, [x0]
-    ldr     x2, =wifi_vendor
+    adrp    x2, wifi_vendor
+    add     x2, x2, :lo12:wifi_vendor
     str     w1, [x2]
     ldrh    w1, [x0, #2]
-    ldr     x2, =wifi_device
+    adrp    x2, wifi_device
+    add     x2, x2, :lo12:wifi_device
     str     w1, [x2]
 wifi_cis_skip:
     ldr     w0, [sp, #40]
@@ -8509,7 +9438,8 @@ wifi_op_cmd52:                      // x0=rw x1=func x2=addr
     bl      wifi_cmd52
     cbnz    w0, 1f
     cbz     x19, 1f
-    ldr     x0, =wifi_cmd52_data
+    adrp    x0, wifi_cmd52_data
+    add     x0, x0, :lo12:wifi_cmd52_data
     ldr     w0, [x0]
     strb    w0, [x19]
     mov     w0, #0
@@ -8562,7 +9492,8 @@ wifi_ops_table:
 
 // wifi_set_status: x0=str -> wifi_status_str (UI) copia
 wifi_set_status:
-    ldr     x1, =wifi_status_str
+    adrp    x1, wifi_status_str
+    add     x1, x1, :lo12:wifi_status_str
     mov     x2, #0
 1:  cmp     x2, #95
     b.ge    2f
@@ -8586,18 +9517,23 @@ wifi_wipe:
 
 wifi_wipe_secrets:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =wifi_pass_copy
+    adrp    x0, wifi_pass_copy
+    add     x0, x0, :lo12:wifi_pass_copy
     mov     x1, #64
     bl      wifi_wipe
-    ldr     x0, =wifi_pmk
+    adrp    x0, wifi_pmk
+    add     x0, x0, :lo12:wifi_pmk
     mov     x1, #32
     bl      wifi_wipe
-    ldr     x0, =wifi_ptk
+    adrp    x0, wifi_ptk
+    add     x0, x0, :lo12:wifi_ptk
     mov     x1, #64
     bl      wifi_wipe
-    ldr     x0, =wifi_pass_len
+    adrp    x0, wifi_pass_len
+    add     x0, x0, :lo12:wifi_pass_len
     str     wzr, [x0]
-    ldr     x0, =wifi_eapol_state
+    adrp    x0, wifi_eapol_state
+    add     x0, x0, :lo12:wifi_eapol_state
     str     wzr, [x0]
     ldp     x19, x30, [sp], #16
     ret
@@ -8642,8 +9578,10 @@ wifi_fw_prefixes:
 
 // wifi_fw_path: x0=prefixo x1=extensao -> wifi_path_buf
 wifi_fw_path:
-    ldr     x2, =wifi_path_buf
-    ldr     x3, =str_fw_dir
+    adrp    x2, wifi_path_buf
+    add     x2, x2, :lo12:wifi_path_buf
+    adrp    x3, str_fw_dir
+    add     x3, x3, :lo12:str_fw_dir
     mov     x4, #0
 1:  ldrb    w5, [x3, x4]
     cbz     w5, 2f
@@ -8667,7 +9605,8 @@ wifi_fw_path:
     cmp     x4, #220
     b.lt    1b
     strb    wzr, [x2, x4]
-2:  ldr     x0, =wifi_path_buf
+2:  adrp    x0, wifi_path_buf
+    add     x0, x0, :lo12:wifi_path_buf
     ret
 
 // wifi_fw_read: x0=prefixo x1=ext x2=min x3=max
@@ -8682,10 +9621,12 @@ wifi_fw_read:
     mov     x22, x3
     bl      wifi_fw_path
     mov     x19, x0
-    ldr     x1, =wifi_dirent
+    adrp    x1, wifi_dirent
+    add     x1, x1, :lo12:wifi_dirent
     bl      fs_stat_path
     cbnz    w0, wifi_fw_read_fail
-    ldr     x0, =wifi_dirent
+    adrp    x0, wifi_dirent
+    add     x0, x0, :lo12:wifi_dirent
     ldr     w1, [x0, #268]          // tipo: 0 arquivo
     cbnz    w1, wifi_fw_read_fail
     ldr     x20, [x0, #256]         // tamanho u64
@@ -8729,7 +9670,8 @@ wifi_fw_free_sets:
     b.ge    9f
     mov     x0, #64
     mul     x0, x0, x19
-    ldr     x20, =wifi_fw_sets
+    adrp    x20, wifi_fw_sets
+    add     x20, x20, :lo12:wifi_fw_sets
     add     x20, x20, x0
     mov     w21, #8                 // campos ptr 8,24,40
 2:  cmp     w21, #48
@@ -8764,7 +9706,8 @@ wifi_fw_preload:
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
     bl      wifi_fw_free_sets
-    ldr     x19, =wifi_fw_prefixes
+    adrp    x19, wifi_fw_prefixes
+    add     x19, x19, :lo12:wifi_fw_prefixes
     mov     w20, #0                 // set i
 wifi_pre_loop:
     ldr     w0, [x19]
@@ -8773,7 +9716,8 @@ wifi_pre_loop:
     b.ge    wifi_pre_done
     mov     x0, #64
     mul     x0, x0, x20
-    ldr     x21, =wifi_fw_sets
+    adrp    x21, wifi_fw_sets
+    add     x21, x21, :lo12:wifi_fw_sets
     add     x21, x21, x0            // set
     mov     x0, x21
     mov     w1, #0
@@ -8787,16 +9731,20 @@ wifi_pre_loop:
     str     x22, [x21, #56]
     // .bin 100KB..1MB
     mov     x0, x22
-    ldr     x1, =str_fw_ext_bin
-    ldr     x2, =100000
-    ldr     x3, =1048576
+    adrp    x1, str_fw_ext_bin
+    add     x1, x1, :lo12:str_fw_ext_bin
+    movz    x2, #34464
+    movk    x2, #1, lsl #16
+    movz    x3, #0
+    movk    x3, #16, lsl #16
     bl      wifi_fw_read
     str     x0, [x21, #8]
     str     x1, [x21, #16]
     cbz     x0, wifi_pre_next       // sem bin: set invalido
     // .txt (NVRAM) 100..8192
     mov     x0, x22
-    ldr     x1, =str_fw_ext_txt
+    adrp    x1, str_fw_ext_txt
+    add     x1, x1, :lo12:str_fw_ext_txt
     mov     x2, #100
     mov     x3, #8192
     bl      wifi_fw_read
@@ -8805,7 +9753,8 @@ wifi_pre_loop:
     cbz     x0, wifi_pre_next
     // .clm_blob 100..65536 (opcional mas esperado)
     mov     x0, x22
-    ldr     x1, =str_fw_ext_clm
+    adrp    x1, str_fw_ext_clm
+    add     x1, x1, :lo12:str_fw_ext_clm
     mov     x2, #100
     mov     x3, #65536
     bl      wifi_fw_read
@@ -8828,13 +9777,15 @@ wifi_mac_is_placeholder:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     x19, x0
-    ldr     x1, =wifi_mac_ph1
+    adrp    x1, wifi_mac_ph1
+    add     x1, x1, :lo12:wifi_mac_ph1
     mov     x2, #6
     mov     x0, x19
     bl      net_mem_eq
     cbnz    w0, 1f
     mov     x0, x19
-    ldr     x1, =wifi_mac_ph2
+    adrp    x1, wifi_mac_ph2
+    add     x1, x1, :lo12:wifi_mac_ph2
     mov     x2, #6
     bl      net_mem_eq
 1:  ldr     x30, [sp, #16]
@@ -8850,22 +9801,28 @@ wifi_derive_mac:
     stp     x19, x20, [sp, #-48]!
     str     x30, [sp, #32]
     // guardar net_mac (net_mbox_get_mac escreve la)
-    ldr     x0, =wifi_tmp_mac
-    ldr     x1, =net_mac
+    adrp    x0, wifi_tmp_mac
+    add     x0, x0, :lo12:wifi_tmp_mac
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     ldr     w2, [x1]
     str     w2, [x0]
     ldrh    w2, [x1, #4]
     strh    w2, [x0, #4]
     bl      net_mbox_get_mac
     cbnz    w0, wifi_mac_serial
-    ldr     x0, =net_mac
+    adrp    x0, net_mac
+    add     x0, x0, :lo12:net_mac
     bl      net_mac_valid
     cbz     w0, wifi_mac_serial
-    ldr     x0, =wifi_mac
-    ldr     x1, =net_mac
+    adrp    x0, wifi_mac
+    add     x0, x0, :lo12:wifi_mac
+    adrp    x1, net_mac
+    add     x1, x1, :lo12:net_mac
     mov     x2, #6
     bl      net_memcpy
-    ldr     x0, =wifi_mac
+    adrp    x0, wifi_mac
+    add     x0, x0, :lo12:wifi_mac
     ldrb    w1, [x0, #5]
     add     w1, w1, #1
     strb    w1, [x0, #5]
@@ -8873,9 +9830,11 @@ wifi_derive_mac:
 wifi_mac_serial:
     bl      net_mbox_get_serial     // -> w0 ok, serial em x1?
     cbnz    w0, wifi_mac_entropy
-    ldr     x0, =wifi_serial_val
+    adrp    x0, wifi_serial_val
+    add     x0, x0, :lo12:wifi_serial_val
     ldr     x19, [x0]
-    ldr     x0, =wifi_mac
+    adrp    x0, wifi_mac
+    add     x0, x0, :lo12:wifi_mac
     mov     w1, #0x02
     strb    w1, [x0]
     mov     w1, #'P'
@@ -8889,7 +9848,8 @@ wifi_mac_serial:
     strb    w19, [x0, #5]
     b       wifi_mac_done
 wifi_mac_entropy:
-    ldr     x0, =wifi_mac
+    adrp    x0, wifi_mac
+    add     x0, x0, :lo12:wifi_mac
     mov     w1, #0x02
     strb    w1, [x0]
     mov     w1, #'P'
@@ -8901,8 +9861,10 @@ wifi_mac_entropy:
     bl      entropy_fill
 wifi_mac_done:
     // repor net_mac
-    ldr     x0, =net_mac
-    ldr     x1, =wifi_tmp_mac
+    adrp    x0, net_mac
+    add     x0, x0, :lo12:net_mac
+    adrp    x1, wifi_tmp_mac
+    add     x1, x1, :lo12:wifi_tmp_mac
     ldr     w2, [x1]
     str     w2, [x0]
     ldrh    w2, [x1, #4]
@@ -8914,11 +9876,13 @@ wifi_mac_done:
 // net_mbox_get_serial: tag 0x00010004 -> wifi_serial_val
 net_mbox_get_serial:
     stp     x19, x30, [sp, #-16]!
-    ldr     x2, =net_mbox_mac_msg
+    adrp    x2, net_mbox_mac_msg
+    add     x2, x2, :lo12:net_mbox_mac_msg
     mov     w3, #32
     str     w3, [x2]
     str     wzr, [x2, #4]
-    ldr     w3, =0x00010004
+    movz    w3, #4
+    movk    w3, #1, lsl #16
     str     w3, [x2, #8]
     mov     w3, #8
     str     w3, [x2, #12]
@@ -8929,9 +9893,11 @@ net_mbox_get_serial:
     mov     x0, x2
     bl      net_mbox_call
     cbnz    w0, 1f
-    ldr     x2, =net_mbox_mac_msg
+    adrp    x2, net_mbox_mac_msg
+    add     x2, x2, :lo12:net_mbox_mac_msg
     ldr     x0, [x2, #20]
-    ldr     x1, =wifi_serial_val
+    adrp    x1, wifi_serial_val
+    add     x1, x1, :lo12:wifi_serial_val
     str     x0, [x1]
     cbz     x0, 1f
     mov     w0, #0
@@ -8953,9 +9919,11 @@ wifi_nvram_patch_mac:
 wifi_nv_key:
     cmp     w21, #2
     b.ge    wifi_nv_done
-    ldr     x22, =str_nv_macaddr
+    adrp    x22, str_nv_macaddr
+    add     x22, x22, :lo12:str_nv_macaddr
     cbz     w21, 1f
-    ldr     x22, =str_nv_il0macaddr
+    adrp    x22, str_nv_il0macaddr
+    add     x22, x22, :lo12:str_nv_il0macaddr
 1:  // procurar chave no inicio de linha
     mov     x23, #0                 // pos
 wifi_nv_scan:
@@ -8988,7 +9956,8 @@ wifi_nv_found:
     add     x0, x23, #2
     cmp     x0, x20
     b.gt    wifi_nv_next
-    ldr     x0, =wifi_mac
+    adrp    x0, wifi_mac
+    add     x0, x0, :lo12:wifi_mac
     ldrb    w0, [x0, x24]
     lsr     w1, w0, #4
     bl      wifi_hex_digit
@@ -9034,17 +10003,21 @@ wifi_ensure_driver:
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
-    ldr     x0, =wifi_driver_present
+    adrp    x0, wifi_driver_present
+    add     x0, x0, :lo12:wifi_driver_present
     ldr     w0, [x0]
     cbnz    w0, wifi_ensure_ok
-    ldr     x0, =hal_board_mismatch
+    adrp    x0, hal_board_mismatch
+    add     x0, x0, :lo12:hal_board_mismatch
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =str_wifi_err_board
+    adrp    x0, str_wifi_err_board
+    add     x0, x0, :lo12:str_wifi_err_board
     bl      wifi_set_status
     mov     w0, #1
     b       wifi_ensure_ret
-1:  ldr     x0, =str_wifi_loading
+1:  adrp    x0, str_wifi_loading
+    add     x0, x0, :lo12:str_wifi_loading
     bl      wifi_set_status
     bl      wifi_fw_preload
     // sem nenhum trio .bin+.txt: nao tocar no hardware
@@ -9053,7 +10026,8 @@ wifi_ensure_driver:
     b.ge    2f
     mov     x0, #64
     mul     x0, x0, x19
-    ldr     x1, =wifi_fw_sets
+    adrp    x1, wifi_fw_sets
+    add     x1, x1, :lo12:wifi_fw_sets
     add     x1, x1, x0
     ldr     x0, [x1, #8]
     cbz     x0, 3f
@@ -9061,30 +10035,35 @@ wifi_ensure_driver:
     cbnz    x0, 4f
 3:  add     w19, w19, #1
     b       1b
-2:  ldr     x0, =str_wifi_err_fw
+2:  adrp    x0, str_wifi_err_fw
+    add     x0, x0, :lo12:str_wifi_err_fw
     bl      wifi_set_status
     bl      wifi_fw_free_sets
     mov     w0, #1
     b       wifi_ensure_ret
 4:  bl      wifi_probe
     cbz     w0, 1f
-    ldr     x0, =str_wifi_err_probe
+    adrp    x0, str_wifi_err_probe
+    add     x0, x0, :lo12:str_wifi_err_probe
     bl      wifi_set_status
     bl      wifi_fw_free_sets
     mov     w0, #1
     b       wifi_ensure_ret
 1:  bl      wifi_drv_clear
-    ldr     x0, =wifi_ops_table
+    adrp    x0, wifi_ops_table
+    add     x0, x0, :lo12:wifi_ops_table
     bl      wifi_drv_set_ops
     bl      wifi_drv_probe_chip
     cbz     w0, 1f
-    ldr     x0, =str_wifi_err_chip
+    adrp    x0, str_wifi_err_chip
+    add     x0, x0, :lo12:str_wifi_err_chip
     bl      wifi_set_status
     bl      wifi_fw_free_sets
     mov     w0, #1
     b       wifi_ensure_ret
 1:  // escolher trio pela familia do chip (especifico 1o)
-    ldr     x0, =wifi_drv_chip_family
+    adrp    x0, wifi_drv_chip_family
+    add     x0, x0, :lo12:wifi_drv_chip_family
     ldr     w19, [x0]               // familia
     mov     x20, #0                 // set escolhido
     mov     w21, #0
@@ -9092,7 +10071,8 @@ wifi_ensure_driver:
     b.ge    2f
     mov     x0, #64
     mul     x0, x0, x21
-    ldr     x22, =wifi_fw_sets
+    adrp    x22, wifi_fw_sets
+    add     x22, x22, :lo12:wifi_fw_sets
     add     x22, x22, x0
     ldr     w0, [x22]
     cmp     w0, w19
@@ -9106,30 +10086,37 @@ wifi_ensure_driver:
 3:  add     w21, w21, #1
     b       1b
 2:  cbnz    x20, 1f
-    ldr     x0, =str_wifi_err_fw
+    adrp    x0, str_wifi_err_fw
+    add     x0, x0, :lo12:str_wifi_err_fw
     bl      wifi_set_status
     bl      wifi_fw_free_sets
     mov     w0, #1
     b       wifi_ensure_ret
 1:  ldr     w0, [x20, #4]
-    ldr     x1, =wifi_fw_specific
+    adrp    x1, wifi_fw_specific
+    add     x1, x1, :lo12:wifi_fw_specific
     str     w0, [x1]
     // idsup/extsae conforme firmware/WIFI.md
-    ldr     w0, =43430
+    movz    w0, #43430
     cmp     w19, w0
     b.ne    2f
     mov     w0, #1                  // 43430 tem idsup
-    ldr     x1, =wifi_fw_idsup
+    adrp    x1, wifi_fw_idsup
+    add     x1, x1, :lo12:wifi_fw_idsup
     str     w0, [x1]
-    ldr     x0, =wifi_fw_specific
+    adrp    x0, wifi_fw_specific
+    add     x0, x0, :lo12:wifi_fw_specific
     ldr     w0, [x0]
-    ldr     x1, =wifi_fw_extsae     // extsae so no especifico
+    adrp    x1, wifi_fw_extsae
+    add     x1, x1, :lo12:wifi_fw_extsae     // extsae so no especifico
     str     w0, [x1]
     b       3f
-2:  ldr     x1, =wifi_fw_idsup      // 43455/43456 sem idsup
+2:  adrp    x1, wifi_fw_idsup
+    add     x1, x1, :lo12:wifi_fw_idsup      // 43455/43456 sem idsup
     str     wzr, [x1]
     mov     w0, #1                  // extsae+mfp
-    ldr     x1, =wifi_fw_extsae
+    adrp    x1, wifi_fw_extsae
+    add     x1, x1, :lo12:wifi_fw_extsae
     str     w0, [x1]
 3:  bl      wifi_derive_mac
     ldr     x0, [x20, #24]
@@ -9145,38 +10132,48 @@ wifi_ensure_driver:
     mov     w21, w0
     bl      wifi_fw_free_sets
     cbz     w21, 1f
-    ldr     x0, =wifi_last_err_code
+    adrp    x0, wifi_last_err_code
+    add     x0, x0, :lo12:wifi_last_err_code
     str     w21, [x0]
-    ldr     x0, =str_wifi_err_fwload
+    adrp    x0, str_wifi_err_fwload
+    add     x0, x0, :lo12:str_wifi_err_fwload
     bl      wifi_set_status
     mov     w0, #1
     b       wifi_ensure_ret
 1:  // pais PT (regulatorio/CLM); erro dito mas nao fatal
-    ldr     x0, =str_wifi_country
+    adrp    x0, str_wifi_country
+    add     x0, x0, :lo12:str_wifi_country
     bl      wifi_drv_set_country
     // MAC unico (nunca placeholder da NVRAM)
-    ldr     x0, =wifi_mac
+    adrp    x0, wifi_mac
+    add     x0, x0, :lo12:wifi_mac
     bl      wifi_drv_set_mac
     cbz     w0, 1f
-    ldr     x0, =wifi_drv_mac
+    adrp    x0, wifi_drv_mac
+    add     x0, x0, :lo12:wifi_drv_mac
     bl      wifi_mac_is_placeholder
     cbz     w0, 1f
-    ldr     x0, =str_wifi_err_mac
+    adrp    x0, str_wifi_err_mac
+    add     x0, x0, :lo12:str_wifi_err_mac
     bl      wifi_set_status
     mov     w0, #1
     b       wifi_ensure_ret
 1:  bl      wifi_drv_up
     cbz     w0, 1f
-    ldr     x0, =str_wifi_err_up
+    adrp    x0, str_wifi_err_up
+    add     x0, x0, :lo12:str_wifi_err_up
     bl      wifi_set_status
     mov     w0, #1
     b       wifi_ensure_ret
 1:  mov     w0, #1
-    ldr     x1, =wifi_driver_present
+    adrp    x1, wifi_driver_present
+    add     x1, x1, :lo12:wifi_driver_present
     str     w0, [x1]
-    ldr     x1, =wifi_state_int
+    adrp    x1, wifi_state_int
+    add     x1, x1, :lo12:wifi_state_int
     str     w0, [x1]                // pronto
-    ldr     x0, =str_wifi_ready
+    adrp    x0, str_wifi_ready
+    add     x0, x0, :lo12:str_wifi_ready
     bl      wifi_set_status
 wifi_ensure_ok:
     mov     w0, #0
@@ -9196,7 +10193,8 @@ wifi_scan_request:
     str     x30, [sp, #32]
     bl      wifi_ensure_driver
     cbnz    w0, wifi_scan_req_ret
-    ldr     x0, =wifi_state_int
+    adrp    x0, wifi_state_int
+    add     x0, x0, :lo12:wifi_state_int
     ldr     w0, [x0]
     cmp     w0, #2
     b.eq    wifi_scan_req_ok        // ja a procurar
@@ -9206,12 +10204,15 @@ wifi_scan_request:
     b.eq    wifi_scan_req_busy
     bl      wifi_drv_up
     cbnz    w0, wifi_scan_req_err
-    ldr     x0, =wifi_drv_scan_count
+    adrp    x0, wifi_drv_scan_count
+    add     x0, x0, :lo12:wifi_drv_scan_count
     str     wzr, [x0]
-    ldr     x0, =wifi_scan_done
+    adrp    x0, wifi_scan_done
+    add     x0, x0, :lo12:wifi_scan_done
     str     wzr, [x0]
     // escan params (mesmo layout do wifi_drv_scan [HW])
-    ldr     x19, =wifi_escan_req
+    adrp    x19, wifi_escan_req
+    add     x19, x19, :lo12:wifi_escan_req
     mov     x0, x19
     mov     w1, #0
     mov     x2, #80
@@ -9219,7 +10220,8 @@ wifi_scan_request:
     mov     w1, #1
     str     w1, [x19]               // version
     strh    w1, [x19, #4]           // action START
-    ldr     x0, =wifi_scan_sync
+    adrp    x0, wifi_scan_sync
+    add     x0, x0, :lo12:wifi_scan_sync
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -9238,38 +10240,46 @@ wifi_scan_request:
     str     w1, [x19, #60]
     str     w1, [x19, #64]
     mov     w0, #4                  // estado driver scanning
-    ldr     x1, =wifi_drv_state
+    adrp    x1, wifi_drv_state
+    add     x1, x1, :lo12:wifi_drv_state
     str     w0, [x1]
-    ldr     x0, =str_iovar_escan
+    adrp    x0, str_iovar_escan
+    add     x0, x0, :lo12:str_iovar_escan
     mov     x1, x19
     mov     x2, #80
     mov     x3, #2000
     bl      wifi_drv_iovar_set
     cbz     w0, 1f
     mov     w0, #3
-    ldr     x1, =wifi_drv_state
+    adrp    x1, wifi_drv_state
+    add     x1, x1, :lo12:wifi_drv_state
     str     w0, [x1]
     b       wifi_scan_req_err
 1:  bl      net_now_ms
-    ldr     x1, =12000
+    movz    x1, #12000
     add     x0, x0, x1
-    ldr     x1, =wifi_scan_deadline
+    adrp    x1, wifi_scan_deadline
+    add     x1, x1, :lo12:wifi_scan_deadline
     str     x0, [x1]
     mov     w0, #2
-    ldr     x1, =wifi_state_int
+    adrp    x1, wifi_state_int
+    add     x1, x1, :lo12:wifi_state_int
     str     w0, [x1]
-    ldr     x0, =str_wifi_scanning
+    adrp    x0, str_wifi_scanning
+    add     x0, x0, :lo12:str_wifi_scanning
     bl      wifi_set_status
 wifi_scan_req_ok:
     mov     w0, #0
     b       wifi_scan_req_ret
 wifi_scan_req_busy:
-    ldr     x0, =str_wifi_busy
+    adrp    x0, str_wifi_busy
+    add     x0, x0, :lo12:str_wifi_busy
     bl      wifi_set_status
     mov     w0, #1
     b       wifi_scan_req_ret
 wifi_scan_req_err:
-    ldr     x0, =str_wifi_err_scan
+    adrp    x0, str_wifi_err_scan
+    add     x0, x0, :lo12:str_wifi_err_scan
     bl      wifi_set_status
     mov     w0, #1
 wifi_scan_req_ret:
@@ -9287,7 +10297,8 @@ wifi_scan_fill_tables:
     stp     x23, x24, [sp, #32]
     stp     x25, x26, [sp, #48]
     str     x30, [sp, #64]
-    ldr     x0, =wifi_drv_scan_count
+    adrp    x0, wifi_drv_scan_count
+    add     x0, x0, :lo12:wifi_drv_scan_count
     ldr     w19, [x0]               // n driver
     cmp     w19, #32
     b.le    1f
@@ -9304,7 +10315,8 @@ wifi_sort_j:
     b.ge    wifi_sort_next
     mov     x0, #64
     mul     x0, x0, x21
-    ldr     x22, =wifi_drv_scan_results
+    adrp    x22, wifi_drv_scan_results
+    add     x22, x22, :lo12:wifi_drv_scan_results
     add     x22, x22, x0            // a
     add     x23, x22, #64           // b
     ldrsh   w0, [x22, #40]
@@ -9312,14 +10324,16 @@ wifi_sort_j:
     cmp     w0, w1
     b.ge    wifi_sort_no_swap
     mov     x0, x22
-    ldr     x1, =wifi_scan_tmp
+    adrp    x1, wifi_scan_tmp
+    add     x1, x1, :lo12:wifi_scan_tmp
     mov     x2, #64
     bl      net_memcpy2             // tmp=a (dst,src) ver abaixo
     mov     x0, x23
     mov     x1, x22
     mov     x2, #64
     bl      net_memcpy2
-    ldr     x0, =wifi_scan_tmp
+    adrp    x0, wifi_scan_tmp
+    add     x0, x0, :lo12:wifi_scan_tmp
     mov     x1, x23
     mov     x2, #64
     bl      net_memcpy2
@@ -9337,14 +10351,16 @@ wifi_fill_loop:
     b.ge    wifi_fill_done
     mov     x0, #64
     mul     x0, x0, x20
-    ldr     x22, =wifi_drv_scan_results
+    adrp    x22, wifi_drv_scan_results
+    add     x22, x22, :lo12:wifi_drv_scan_results
     add     x22, x22, x0
     ldrb    w0, [x22]
     cbz     w0, wifi_fill_next      // SSID oculto: saltar
     // nome 33B
     mov     w0, #33
     mul     w0, w0, w21
-    ldr     x1, =wifi_scan_names
+    adrp    x1, wifi_scan_names
+    add     x1, x1, :lo12:wifi_scan_names
     add     x0, x1, w0, uxtw
     mov     x1, x22
     mov     x2, #33
@@ -9359,20 +10375,24 @@ wifi_fill_loop:
 1:  cmp     w0, #100
     b.le    1f
     mov     w0, #100
-1:  ldr     x1, =wifi_scan_signal
+1:  adrp    x1, wifi_scan_signal
+    add     x1, x1, :lo12:wifi_scan_signal
     strb    w0, [x1, x21]
     // auth/secure
     ldrb    w0, [x22, #39]
-    ldr     x1, =wifi_scan_auth
+    adrp    x1, wifi_scan_auth
+    add     x1, x1, :lo12:wifi_scan_auth
     strb    w0, [x1, x21]
     cmp     w0, #0
     cset    w0, ne
-    ldr     x1, =wifi_scan_secure
+    adrp    x1, wifi_scan_secure
+    add     x1, x1, :lo12:wifi_scan_secure
     strb    w0, [x1, x21]
     // BSSID 6B
     mov     w0, #6
     mul     w0, w0, w21
-    ldr     x1, =wifi_scan_bssid
+    adrp    x1, wifi_scan_bssid
+    add     x1, x1, :lo12:wifi_scan_bssid
     add     x0, x1, w0, uxtw
     add     x1, x22, #33
     mov     x2, #6
@@ -9380,23 +10400,28 @@ wifi_fill_loop:
     // canal: chanspec bits baixos [HW encoding]
     ldrh    w0, [x22, #42]
     and     w0, w0, #0xFF
-    ldr     x1, =wifi_scan_chan
+    adrp    x1, wifi_scan_chan
+    add     x1, x1, :lo12:wifi_scan_chan
     strb    w0, [x1, x21]
     // akm/cipher masks p/ join
     ldr     w0, [x22, #48]
-    ldr     x1, =wifi_scan_akm
+    adrp    x1, wifi_scan_akm
+    add     x1, x1, :lo12:wifi_scan_akm
     str     w0, [x1, x21, lsl #2]
     ldr     w0, [x22, #52]
-    ldr     x1, =wifi_scan_cipher
+    adrp    x1, wifi_scan_cipher
+    add     x1, x1, :lo12:wifi_scan_cipher
     str     w0, [x1, x21, lsl #2]
     add     w21, w21, #1
 wifi_fill_next:
     add     w20, w20, #1
     b       wifi_fill_loop
 wifi_fill_done:
-    ldr     x0, =wifi_scan_n
+    adrp    x0, wifi_scan_n
+    add     x0, x0, :lo12:wifi_scan_n
     str     w21, [x0]
-    ldr     x0, =wifi_list_first
+    adrp    x0, wifi_list_first
+    add     x0, x0, :lo12:wifi_list_first
     str     wzr, [x0]
     mov     w0, w21
     ldr     x30, [sp, #64]
@@ -9457,28 +10482,36 @@ wifi_connect_request:
     cmp     w0, #32
     b.gt    wifi_conn_einval
     str     w0, [sp, #72]           // ssid len
-    ldr     x0, =wifi_target_ssid
+    adrp    x0, wifi_target_ssid
+    add     x0, x0, :lo12:wifi_target_ssid
     mov     w1, #0
     mov     x2, #40
     bl      net_memset
-    ldr     x0, =wifi_target_ssid
+    adrp    x0, wifi_target_ssid
+    add     x0, x0, :lo12:wifi_target_ssid
     mov     x1, x19
     ldr     w2, [sp, #72]
     bl      net_memcpy
-    ldr     x0, =wifi_target_auth
+    adrp    x0, wifi_target_auth
+    add     x0, x0, :lo12:wifi_target_auth
     str     w21, [x0]
-    ldr     x0, =wifi_target_chan
+    adrp    x0, wifi_target_chan
+    add     x0, x0, :lo12:wifi_target_chan
     str     w23, [x0]
-    ldr     x0, =wifi_target_akm_mask
+    adrp    x0, wifi_target_akm_mask
+    add     x0, x0, :lo12:wifi_target_akm_mask
     str     w24, [x0]
-    ldr     x0, =wifi_target_cipher_mask
+    adrp    x0, wifi_target_cipher_mask
+    add     x0, x0, :lo12:wifi_target_cipher_mask
     str     w25, [x0]
-    ldr     x0, =wifi_target_bssid
+    adrp    x0, wifi_target_bssid
+    add     x0, x0, :lo12:wifi_target_bssid
     mov     w1, #0
     mov     x2, #8
     bl      net_memset
     cbz     x22, 1f
-    ldr     x0, =wifi_target_bssid
+    adrp    x0, wifi_target_bssid
+    add     x0, x0, :lo12:wifi_target_bssid
     mov     x1, x22
     mov     x2, #6
     bl      net_memcpy
@@ -9493,22 +10526,27 @@ wifi_connect_request:
     b.lt    wifi_conn_esec
     cmp     w0, #63
     b.gt    wifi_conn_esec
-    ldr     x1, =wifi_pass_len
+    adrp    x1, wifi_pass_len
+    add     x1, x1, :lo12:wifi_pass_len
     str     w0, [x1]
-    ldr     x1, =wifi_pass_copy
+    adrp    x1, wifi_pass_copy
+    add     x1, x1, :lo12:wifi_pass_copy
     mov     x2, x0
     mov     x0, x1
     mov     x1, x20
     bl      net_memcpy
 wifi_conn_start:
-    ldr     x0, =wifi_user_off
+    adrp    x0, wifi_user_off
+    add     x0, x0, :lo12:wifi_user_off
     str     wzr, [x0]
     // desligar ligacao anterior (se houver)
-    ldr     x0, =wifi_connected
+    adrp    x0, wifi_connected
+    add     x0, x0, :lo12:wifi_connected
     ldr     w0, [x0]
     cbz     w0, 1f
     bl      wifi_link_down_local
-1:  ldr     x0, =wifi_drv_link
+1:  adrp    x0, wifi_drv_link
+    add     x0, x0, :lo12:wifi_drv_link
     ldr     w0, [x0]
     cbz     w0, 1f
     bl      wifi_drv_disconnect
@@ -9521,7 +10559,8 @@ wifi_conn_start:
     cmp     w21, #3
     b.eq    wifi_conn_wpa3
     // WPA2/misto
-    ldr     x0, =wifi_fw_idsup
+    adrp    x0, wifi_fw_idsup
+    add     x0, x0, :lo12:wifi_fw_idsup
     ldr     w0, [x0]
     cbz     w0, 1f
     mov     w26, #1                 // idsup: firmware
@@ -9529,18 +10568,22 @@ wifi_conn_start:
 1:  mov     w26, #2                 // sem idsup: anfitriao
     b       wifi_conn_iovars
 wifi_conn_wpa3:
-    ldr     x0, =wifi_fw_extsae
+    adrp    x0, wifi_fw_extsae
+    add     x0, x0, :lo12:wifi_fw_extsae
     ldr     w0, [x0]
     cbz     w0, wifi_conn_noextsae
     mov     w26, #1                 // SAE offload (tentativa)
 wifi_conn_iovars:
-    ldr     x0, =wifi_join_mode
+    adrp    x0, wifi_join_mode
+    add     x0, x0, :lo12:wifi_join_mode
     str     w26, [x0]
-    ldr     x0, =str_iovar_infra
+    adrp    x0, str_iovar_infra
+    add     x0, x0, :lo12:str_iovar_infra
     mov     w1, #1
     bl      wifi_iovar_int
     cbnz    w0, wifi_conn_err
-    ldr     x0, =str_iovar_auth
+    adrp    x0, str_iovar_auth
+    add     x0, x0, :lo12:str_iovar_auth
     mov     w1, #0
     bl      wifi_iovar_int
     cbnz    w0, wifi_conn_err
@@ -9552,25 +10595,30 @@ wifi_conn_iovars:
     mov     w19, #4                 // AES/CCMP
     cmp     w21, #3
     b.ne    2f
-    ldr     w20, =0x40000           // SAE
+    movz    w20, #0           // SAE
+    movk    w20, #4, lsl #16
     b       1f
 2:  mov     w20, #0x80              // WPA2-PSK (misto idem)
-1:  ldr     x0, =str_iovar_wsec
+1:  adrp    x0, str_iovar_wsec
+    add     x0, x0, :lo12:str_iovar_wsec
     mov     w1, w19
     bl      wifi_iovar_int
     cbnz    w0, wifi_conn_err
-    ldr     x0, =str_iovar_wpa_auth
+    adrp    x0, str_iovar_wpa_auth
+    add     x0, x0, :lo12:str_iovar_wpa_auth
     mov     w1, w20
     bl      wifi_iovar_int
     cbnz    w0, wifi_conn_err
-    ldr     x0, =str_iovar_sup_wpa
+    adrp    x0, str_iovar_sup_wpa
+    add     x0, x0, :lo12:str_iovar_sup_wpa
     cmp     w26, #1
     mov     w1, #0
     b.ne    1f
     mov     w1, #1
 1:  bl      wifi_iovar_int
     cbnz    w0, wifi_conn_err
-    ldr     x0, =str_iovar_mfp
+    adrp    x0, str_iovar_mfp
+    add     x0, x0, :lo12:str_iovar_mfp
     mov     w1, #0
     cmp     w21, #3
     b.ne    1f
@@ -9589,28 +10637,34 @@ wifi_conn_iovars:
     cmp     w21, #3
     b.eq    wifi_conn_sae_pass
     // wsec_pmk passphrase (idsup WPA2/misto)
-    ldr     x19, =wifi_cred_buf
+    adrp    x19, wifi_cred_buf
+    add     x19, x19, :lo12:wifi_cred_buf
     mov     x0, x19
     mov     w1, #0
     mov     x2, #68
     bl      net_memset
-    ldr     x0, =wifi_pass_len
+    adrp    x0, wifi_pass_len
+    add     x0, x0, :lo12:wifi_pass_len
     ldr     w0, [x0]
     strh    w0, [x19]
     mov     w0, #1
     strh    w0, [x19, #2]           // flags passphrase [HW]
     add     x0, x19, #4
-    ldr     x1, =wifi_pass_copy
-    ldr     x2, =wifi_pass_len
+    adrp    x1, wifi_pass_copy
+    add     x1, x1, :lo12:wifi_pass_copy
+    adrp    x2, wifi_pass_len
+    add     x2, x2, :lo12:wifi_pass_len
     ldr     w2, [x2]
     bl      net_memcpy
-    ldr     x0, =str_iovar_wsec_pmk
+    adrp    x0, str_iovar_wsec_pmk
+    add     x0, x0, :lo12:str_iovar_wsec_pmk
     mov     x1, x19
     mov     x2, #68
     mov     x3, #2000
     bl      wifi_drv_iovar_set
     mov     w19, w0
-    ldr     x0, =wifi_cred_buf
+    adrp    x0, wifi_cred_buf
+    add     x0, x0, :lo12:wifi_cred_buf
     mov     x1, #68
     bl      wifi_wipe
     cbnz    w19, wifi_conn_err
@@ -9618,9 +10672,12 @@ wifi_conn_iovars:
     b.ne    wifi_conn_ssid
 wifi_conn_sae_pass:
     // sae_password (WPA3 offload / misto idsup)
-    ldr     x0, =str_iovar_sae_password
-    ldr     x1, =wifi_pass_copy
-    ldr     x2, =wifi_pass_len
+    adrp    x0, str_iovar_sae_password
+    add     x0, x0, :lo12:str_iovar_sae_password
+    adrp    x1, wifi_pass_copy
+    add     x1, x1, :lo12:wifi_pass_copy
+    adrp    x2, wifi_pass_len
+    add     x2, x2, :lo12:wifi_pass_len
     ldr     w2, [x2]
     mov     x3, #2000
     bl      wifi_drv_iovar_set
@@ -9628,12 +10685,16 @@ wifi_conn_sae_pass:
     b       wifi_conn_ssid
 wifi_conn_host_pmk:
     // PMK no anfitriao (wifi_wpa.S), senha apagada ja a seguir
-    ldr     x0, =wifi_pass_copy
-    ldr     x1, =wifi_pass_len
+    adrp    x0, wifi_pass_copy
+    add     x0, x0, :lo12:wifi_pass_copy
+    adrp    x1, wifi_pass_len
+    add     x1, x1, :lo12:wifi_pass_len
     ldr     w1, [x1]
-    ldr     x2, =wifi_target_ssid
+    adrp    x2, wifi_target_ssid
+    add     x2, x2, :lo12:wifi_target_ssid
     ldr     w3, [sp, #72]
-    ldr     x4, =wifi_pmk
+    adrp    x4, wifi_pmk
+    add     x4, x4, :lo12:wifi_pmk
     bl      wifi_wpa2_pmk
     cbnz    w0, wifi_conn_err
     // AKM/cifra p/ EAPOL a partir do scan
@@ -9643,7 +10704,8 @@ wifi_conn_host_pmk:
     tst     w24, #(1 << 6)
     b.eq    1f
     mov     w0, #6                  // PSK-SHA256
-1:  ldr     x1, =wifi_akm
+1:  adrp    x1, wifi_akm
+    add     x1, x1, :lo12:wifi_akm
     str     w0, [x1]
     mov     w0, #4                  // CCMP
     tst     w25, #(1 << 4)
@@ -9654,20 +10716,25 @@ wifi_conn_host_pmk:
     b       1f
 2:  cbz     w25, 1f                 // sem info: assumir CCMP
     b       wifi_conn_cipher
-1:  ldr     x1, =wifi_cipher_type
+1:  adrp    x1, wifi_cipher_type
+    add     x1, x1, :lo12:wifi_cipher_type
     str     w0, [x1]
     mov     w0, #1
-    ldr     x1, =wifi_eapol_state
+    adrp    x1, wifi_eapol_state
+    add     x1, x1, :lo12:wifi_eapol_state
     str     w0, [x1]                // a espera da msg 1
 wifi_conn_ssid:
     // apagar copia da senha (PMK/credencial ja entregues)
-    ldr     x0, =wifi_pass_copy
+    adrp    x0, wifi_pass_copy
+    add     x0, x0, :lo12:wifi_pass_copy
     mov     x1, #64
     bl      wifi_wipe
-    ldr     x0, =wifi_pass_len
+    adrp    x0, wifi_pass_len
+    add     x0, x0, :lo12:wifi_pass_len
     str     wzr, [x0]
     // WLC_SET_SSID {len u32, ssid[32]}
-    ldr     x19, =wifi_cred_buf
+    adrp    x19, wifi_cred_buf
+    add     x19, x19, :lo12:wifi_cred_buf
     mov     x0, x19
     mov     w1, #0
     mov     x2, #36
@@ -9675,13 +10742,16 @@ wifi_conn_ssid:
     ldr     w0, [sp, #72]
     str     w0, [x19]
     add     x0, x19, #4
-    ldr     x1, =wifi_target_ssid
+    adrp    x1, wifi_target_ssid
+    add     x1, x1, :lo12:wifi_target_ssid
     ldr     w2, [sp, #72]
     bl      net_memcpy
-    ldr     x0, =wifi_join_result
+    adrp    x0, wifi_join_result
+    add     x0, x0, :lo12:wifi_join_result
     str     wzr, [x0]
     mov     w0, #5                  // driver JOIN (eventos)
-    ldr     x1, =wifi_drv_state
+    adrp    x1, wifi_drv_state
+    add     x1, x1, :lo12:wifi_drv_state
     str     w0, [x1]
     mov     w0, #26                 // WLC_SET_SSID
     mov     x1, #1
@@ -9692,39 +10762,48 @@ wifi_conn_ssid:
     bl      wifi_drv_ioctl
     cbz     w0, 1f
     mov     w0, #3
-    ldr     x1, =wifi_drv_state
+    adrp    x1, wifi_drv_state
+    add     x1, x1, :lo12:wifi_drv_state
     str     w0, [x1]
     b       wifi_conn_err
 1:  bl      net_now_ms
-    ldr     x1, =20000
+    movz    x1, #20000
     add     x0, x0, x1
-    ldr     x1, =wifi_join_deadline
+    adrp    x1, wifi_join_deadline
+    add     x1, x1, :lo12:wifi_join_deadline
     str     x0, [x1]
     mov     w0, #3
-    ldr     x1, =wifi_state_int
+    adrp    x1, wifi_state_int
+    add     x1, x1, :lo12:wifi_state_int
     str     w0, [x1]                // a ligar
-    ldr     x0, =str_wifi_joining
+    adrp    x0, str_wifi_joining
+    add     x0, x0, :lo12:str_wifi_joining
     bl      wifi_set_status
     mov     w0, #0
     b       wifi_conn_ret
 wifi_conn_noextsae:
-    ldr     x0, =str_wifi_err_wpa3fw
+    adrp    x0, str_wifi_err_wpa3fw
+    add     x0, x0, :lo12:str_wifi_err_wpa3fw
     bl      wifi_set_status
     b       wifi_conn_fail_wipe
 wifi_conn_cipher:
-    ldr     x0, =str_wifi_err_cipher
+    adrp    x0, str_wifi_err_cipher
+    add     x0, x0, :lo12:str_wifi_err_cipher
     bl      wifi_set_status
     b       wifi_conn_fail_wipe
 wifi_conn_esec:
-    ldr     x0, =str_wifi_err_sec
+    adrp    x0, str_wifi_err_sec
+    add     x0, x0, :lo12:str_wifi_err_sec
     bl      wifi_set_status
     b       wifi_conn_fail_wipe
 wifi_conn_einval:
-    ldr     x0, =str_wifi_err_ssid
+    adrp    x0, str_wifi_err_ssid
+    add     x0, x0, :lo12:str_wifi_err_ssid
     bl      wifi_set_status
     b       wifi_conn_fail_wipe
 wifi_conn_err:
-    ldr     x0, =str_wifi_err_join
+    adrp    x0, str_wifi_err_join
+    add     x0, x0, :lo12:str_wifi_err_join
     bl      wifi_set_status
 wifi_conn_fail_wipe:
     bl      wifi_wipe_secrets
@@ -9761,34 +10840,41 @@ wifi_install_key:
     mov     x20, x1
     mov     w21, w2
     mov     w22, w3
-    ldr     x0, =wifi_key_buf
+    adrp    x0, wifi_key_buf
+    add     x0, x0, :lo12:wifi_key_buf
     mov     w1, #0
     mov     x2, #72
     bl      net_memset
-    ldr     x0, =wifi_key_buf
+    adrp    x0, wifi_key_buf
+    add     x0, x0, :lo12:wifi_key_buf
     str     w19, [x0]
     str     w21, [x0, #4]
     add     x0, x0, #8
     mov     x1, x20
     mov     x2, x21
     bl      net_memcpy
-    ldr     x0, =wifi_key_buf
+    adrp    x0, wifi_key_buf
+    add     x0, x0, :lo12:wifi_key_buf
     str     w22, [x0, #48]          // algo
     cmp     w19, #0
     b.eq    1f
     mov     w1, #2                  // primaria (grupo) [HW]
     str     w1, [x0, #52]
 1:  add     x0, x0, #64             // ea = BSSID
-    ldr     x1, =wifi_target_bssid
+    adrp    x1, wifi_target_bssid
+    add     x1, x1, :lo12:wifi_target_bssid
     mov     x2, #6
     bl      net_memcpy
-    ldr     x0, =str_iovar_wsec_key
-    ldr     x1, =wifi_key_buf
+    adrp    x0, str_iovar_wsec_key
+    add     x0, x0, :lo12:str_iovar_wsec_key
+    adrp    x1, wifi_key_buf
+    add     x1, x1, :lo12:wifi_key_buf
     mov     x2, #72
     mov     x3, #2000
     bl      wifi_drv_iovar_set
     mov     w19, w0
-    ldr     x0, =wifi_key_buf
+    adrp    x0, wifi_key_buf
+    add     x0, x0, :lo12:wifi_key_buf
     mov     x1, #72
     bl      wifi_wipe
     mov     w0, w19
@@ -9800,7 +10886,8 @@ wifi_install_key:
 // wifi_eapol_send: frame em wifi_eapol_buf, w0=len total
 wifi_eapol_send:
     mov     x1, x0
-    ldr     x0, =wifi_eapol_buf
+    adrp    x0, wifi_eapol_buf
+    add     x0, x0, :lo12:wifi_eapol_buf
     b       wifi_drv_tx
 
 // wifi_eapol_handle: x0=frame x1=len (ethertype 0x888e)
@@ -9822,7 +10909,8 @@ wifi_eapol_handle:
     lsl     w22, w0, #8
     ldrb    w0, [x21, #6]
     orr     w22, w22, w0            // key info BE
-    ldr     x0, =wifi_eapol_state
+    adrp    x0, wifi_eapol_state
+    add     x0, x0, :lo12:wifi_eapol_state
     ldr     w0, [x0]
     cmp     w0, #9
     b.eq    wifi_eapol_unexpected
@@ -9832,7 +10920,8 @@ wifi_eapol_handle:
 wifi_eapol_unexpected:
     // EAPOL sem PMK (WPA3 offload nao fez handshake):
     // falhar dito em vez de fingir ligado.
-    ldr     x0, =str_wifi_err_extsae
+    adrp    x0, str_wifi_err_extsae
+    add     x0, x0, :lo12:str_wifi_err_extsae
     bl      wifi_set_status
     bl      wifi_join_fail
     b       wifi_eapol_ret
@@ -9841,57 +10930,74 @@ wifi_eapol_ack:
     b.eq    wifi_eapol_msg1
     b       wifi_eapol_msg3
 wifi_eapol_msg1:
-    ldr     x0, =wifi_eapol_state
+    adrp    x0, wifi_eapol_state
+    add     x0, x0, :lo12:wifi_eapol_state
     ldr     w0, [x0]
     cmp     w0, #1
     b.ne    wifi_eapol_ret
     // AA = src; guardar BSSID se ainda nao tinhamos
-    ldr     x0, =wifi_target_bssid
+    adrp    x0, wifi_target_bssid
+    add     x0, x0, :lo12:wifi_target_bssid
     add     x1, x19, #6
     mov     x2, #6
     bl      net_memcpy
     add     x0, x21, #17
-    ldr     x1, =wifi_anonce
+    adrp    x1, wifi_anonce
+    add     x1, x1, :lo12:wifi_anonce
     mov     x2, #32
     bl      net_memcpy2
     add     x0, x21, #9
-    ldr     x1, =wifi_replay
+    adrp    x1, wifi_replay
+    add     x1, x1, :lo12:wifi_replay
     mov     x2, #8
     bl      net_memcpy2
-    ldr     x0, =wifi_snonce
+    adrp    x0, wifi_snonce
+    add     x0, x0, :lo12:wifi_snonce
     mov     w1, #32
     bl      entropy_fill
     // PTK
-    ldr     x0, =wifi_akm
+    adrp    x0, wifi_akm
+    add     x0, x0, :lo12:wifi_akm
     ldr     w0, [x0]
     bl      wifi_wpa_akm_info       // w0 descver w1 kdf w2 mic
     cmp     w0, #0
     b.lt    wifi_eapol_fail
-    ldr     x1, =wifi_desc_ver
+    adrp    x1, wifi_desc_ver
+    add     x1, x1, :lo12:wifi_desc_ver
     str     w0, [x1]
-    ldr     x0, =wifi_pmk
-    ldr     x1, =wifi_target_bssid
-    ldr     x2, =wifi_mac
-    ldr     x3, =wifi_anonce
-    ldr     x4, =wifi_snonce
-    ldr     x5, =wifi_ptk
+    adrp    x0, wifi_pmk
+    add     x0, x0, :lo12:wifi_pmk
+    adrp    x1, wifi_target_bssid
+    add     x1, x1, :lo12:wifi_target_bssid
+    adrp    x2, wifi_mac
+    add     x2, x2, :lo12:wifi_mac
+    adrp    x3, wifi_anonce
+    add     x3, x3, :lo12:wifi_anonce
+    adrp    x4, wifi_snonce
+    add     x4, x4, :lo12:wifi_snonce
+    adrp    x5, wifi_ptk
+    add     x5, x5, :lo12:wifi_ptk
     mov     x6, #48                 // KCK|KEK|TK 16+16+16
-    ldr     x7, =wifi_akm
+    adrp    x7, wifi_akm
+    add     x7, x7, :lo12:wifi_akm
     ldr     w7, [x7]
     bl      wifi_wpa_ptk_akm
     cbnz    w0, wifi_eapol_fail
     // construir msg2 em wifi_eapol_buf
-    ldr     x23, =wifi_eapol_buf
+    adrp    x23, wifi_eapol_buf
+    add     x23, x23, :lo12:wifi_eapol_buf
     mov     x0, x23
     mov     w1, #0
     mov     x2, #256
     bl      net_memset
     mov     x0, x23
-    ldr     x1, =wifi_target_bssid
+    adrp    x1, wifi_target_bssid
+    add     x1, x1, :lo12:wifi_target_bssid
     mov     x2, #6
     bl      net_memcpy              // dst = AP
     add     x0, x23, #6
-    ldr     x1, =wifi_mac
+    adrp    x1, wifi_mac
+    add     x1, x1, :lo12:wifi_mac
     mov     x2, #6
     bl      net_memcpy              // src = nos
     mov     w0, #0x88
@@ -9911,7 +11017,8 @@ wifi_eapol_msg1:
     mov     w0, #2
     strb    w0, [x24, #4]           // descritor RSN
     // key info: descver | pairwise(1<<3) | MIC(1<<8)
-    ldr     x0, =wifi_desc_ver
+    adrp    x0, wifi_desc_ver
+    add     x0, x0, :lo12:wifi_desc_ver
     ldr     w0, [x0]
     orr     w0, w0, #(1 << 3)
     orr     w0, w0, #(1 << 8)
@@ -9923,11 +11030,13 @@ wifi_eapol_msg1:
     mov     w0, #16
     strb    w0, [x24, #8]
     add     x0, x24, #9             // replay igual ao msg1
-    ldr     x1, =wifi_replay
+    adrp    x1, wifi_replay
+    add     x1, x1, :lo12:wifi_replay
     mov     x2, #8
     bl      net_memcpy
     add     x0, x24, #17            // SNonce
-    ldr     x1, =wifi_snonce
+    adrp    x1, wifi_snonce
+    add     x1, x1, :lo12:wifi_snonce
     mov     x2, #32
     bl      net_memcpy
     // key data len 22, RSN IE
@@ -9949,7 +11058,8 @@ wifi_eapol_msg1:
     strb    w0, [x25]
     strb    wzr, [x25, #1]         // pairwise count
     add     x25, x25, #2
-    ldr     x0, =wifi_cipher_type
+    adrp    x0, wifi_cipher_type
+    add     x0, x0, :lo12:wifi_cipher_type
     ldr     w0, [x0]
     bl      wifi_rsn_suite          // x25, tipo w0
     add     x25, x25, #4
@@ -9957,15 +11067,18 @@ wifi_eapol_msg1:
     strb    w0, [x25]
     strb    wzr, [x25, #1]         // AKM count
     add     x25, x25, #2
-    ldr     x0, =wifi_akm
+    adrp    x0, wifi_akm
+    add     x0, x0, :lo12:wifi_akm
     ldr     w0, [x0]
     bl      wifi_rsn_suite
     add     x25, x25, #4
     strb    wzr, [x25]              // RSN caps
     strb    wzr, [x25, #1]
     // MIC sobre EAPOL (117+4 bytes) com campo MIC a zero
-    ldr     x0, =wifi_ptk            // KCK
-    ldr     x1, =wifi_desc_ver
+    adrp    x0, wifi_ptk
+    add     x0, x0, :lo12:wifi_ptk            // KCK
+    adrp    x1, wifi_desc_ver
+    add     x1, x1, :lo12:wifi_desc_ver
     ldr     w1, [x1]
     mov     x2, x24
     mov     x3, #121
@@ -9976,7 +11089,8 @@ wifi_eapol_msg1:
     bl      wifi_eapol_send
     cbnz    w0, wifi_eapol_fail
     mov     w0, #3
-    ldr     x1, =wifi_eapol_state
+    adrp    x1, wifi_eapol_state
+    add     x1, x1, :lo12:wifi_eapol_state
     str     w0, [x1]                // a espera da msg3
     b       wifi_eapol_ret
 wifi_rsn_suite_ccmp:
@@ -9991,14 +11105,16 @@ wifi_rsn_suite:                     // x25=dst w0=tipo
     ret
 wifi_eapol_msg3:
     // pairwise msg3 ou rekey de grupo (pairwise bit 3)
-    ldr     x0, =wifi_eapol_state
+    adrp    x0, wifi_eapol_state
+    add     x0, x0, :lo12:wifi_eapol_state
     ldr     w0, [x0]
     cmp     w0, #3
     b.eq    1f
     cmp     w0, #5
     b.ne    wifi_eapol_ret
 1:  // verificar MIC (copia com MIC a zero)
-    ldr     x23, =wifi_eapol_buf
+    adrp    x23, wifi_eapol_buf
+    add     x23, x23, :lo12:wifi_eapol_buf
     mov     x0, x23
     mov     x1, x19
     mov     x2, x20
@@ -10021,8 +11137,10 @@ wifi_eapol_msg3:
     add     w0, w25, #14
     cmp     w0, w20
     b.gt    wifi_eapol_fail
-    ldr     x0, =wifi_ptk
-    ldr     x1, =wifi_desc_ver
+    adrp    x0, wifi_ptk
+    add     x0, x0, :lo12:wifi_ptk
+    adrp    x1, wifi_desc_ver
+    add     x1, x1, :lo12:wifi_desc_ver
     ldr     w1, [x1]
     mov     x2, x24
     mov     x3, x25
@@ -10041,12 +11159,14 @@ wifi_eapol_msg3:
     add     w0, w26, #99
     cmp     w0, w25
     b.gt    wifi_eapol_fail
-    ldr     x0, =wifi_ptk
+    adrp    x0, wifi_ptk
+    add     x0, x0, :lo12:wifi_ptk
     add     x0, x0, #16             // KEK
     mov     x1, #16
     add     x2, x21, #99
     mov     x3, x26
-    ldr     x4, =wifi_kde_buf
+    adrp    x4, wifi_kde_buf
+    add     x4, x4, :lo12:wifi_kde_buf
     bl      wifi_wpa_gtk_unwrap
     cmp     w0, #0
     b.lt    wifi_eapol_fail
@@ -10055,31 +11175,36 @@ wifi_eapol_msg3:
 wifi_eapol_install_tk:
     tst     w22, #(1 << 3)
     b.eq    wifi_eapol_msg4         // so grupo: sem TK novo
-    ldr     x0, =wifi_cipher_type
+    adrp    x0, wifi_cipher_type
+    add     x0, x0, :lo12:wifi_cipher_type
     ldr     w0, [x0]
     mov     w3, #4                  // algo AES_CCM [HW]
     cmp     w0, #8
     b.ne    1f
     mov     w3, #11                 // AES_GCM [HW]
 1:  mov     w0, #0                  // index pairwise
-    ldr     x1, =wifi_ptk
+    adrp    x1, wifi_ptk
+    add     x1, x1, :lo12:wifi_ptk
     add     x1, x1, #32             // TK
     mov     w2, #16
     bl      wifi_install_key
     cbnz    w0, wifi_eapol_fail
 wifi_eapol_msg4:
     // msg4: MIC|secure|pairwise(se aplicavel), replay da msg3
-    ldr     x23, =wifi_eapol_buf
+    adrp    x23, wifi_eapol_buf
+    add     x23, x23, :lo12:wifi_eapol_buf
     mov     x0, x23
     mov     w1, #0
     mov     x2, #256
     bl      net_memset
     mov     x0, x23
-    ldr     x1, =wifi_target_bssid
+    adrp    x1, wifi_target_bssid
+    add     x1, x1, :lo12:wifi_target_bssid
     mov     x2, #6
     bl      net_memcpy
     add     x0, x23, #6
-    ldr     x1, =wifi_mac
+    adrp    x1, wifi_mac
+    add     x1, x1, :lo12:wifi_mac
     mov     x2, #6
     bl      net_memcpy
     mov     w0, #0x88
@@ -10096,7 +11221,8 @@ wifi_eapol_msg4:
     strb    w0, [x24, #3]
     mov     w0, #2
     strb    w0, [x24, #4]
-    ldr     x0, =wifi_desc_ver
+    adrp    x0, wifi_desc_ver
+    add     x0, x0, :lo12:wifi_desc_ver
     ldr     w0, [x0]
     orr     w0, w0, #(1 << 8)       // MIC
     orr     w0, w0, #(1 << 9)       // secure
@@ -10113,8 +11239,10 @@ wifi_eapol_msg4:
     add     x1, x21, #9
     mov     x2, #8
     bl      net_memcpy
-    ldr     x0, =wifi_ptk
-    ldr     x1, =wifi_desc_ver
+    adrp    x0, wifi_ptk
+    add     x0, x0, :lo12:wifi_ptk
+    adrp    x1, wifi_desc_ver
+    add     x1, x1, :lo12:wifi_desc_ver
     ldr     w1, [x1]
     mov     x2, x24
     mov     x3, #99
@@ -10124,17 +11252,20 @@ wifi_eapol_msg4:
     mov     w0, #(14 + 99)
     bl      wifi_eapol_send
     cbnz    w0, wifi_eapol_fail
-    ldr     x0, =wifi_eapol_state
+    adrp    x0, wifi_eapol_state
+    add     x0, x0, :lo12:wifi_eapol_state
     ldr     w0, [x0]
     cmp     w0, #5
     b.eq    wifi_eapol_ret          // rekey de grupo feito
     mov     w0, #5
-    ldr     x1, =wifi_eapol_state
+    adrp    x1, wifi_eapol_state
+    add     x1, x1, :lo12:wifi_eapol_state
     str     w0, [x1]
     bl      wifi_connected_up
     b       wifi_eapol_ret
 wifi_eapol_fail:
-    ldr     x0, =str_wifi_err_eapol
+    adrp    x0, str_wifi_err_eapol
+    add     x0, x0, :lo12:str_wifi_err_eapol
     bl      wifi_set_status
     bl      wifi_join_fail
 wifi_eapol_ret:
@@ -10152,7 +11283,8 @@ wifi_kde_install:
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
-    ldr     x19, =wifi_kde_buf
+    adrp    x19, wifi_kde_buf
+    add     x19, x19, :lo12:wifi_kde_buf
     mov     w20, w26
     mov     w21, #0                 // pos
 wifi_kde_loop:
@@ -10196,7 +11328,8 @@ wifi_kde_gtk:
     mov     w0, w24
     add     x1, x23, #8
     mov     w3, #4                  // AES_CCM [HW]
-    ldr     x4, =wifi_cipher_type
+    adrp    x4, wifi_cipher_type
+    add     x4, x4, :lo12:wifi_cipher_type
     ldr     w4, [x4]
     cmp     w4, #8
     b.ne    1f
@@ -10228,7 +11361,8 @@ wifi_kde_next:
     add     w21, w21, w22
     b       wifi_kde_loop
 wifi_kde_done:
-    ldr     x0, =wifi_kde_buf
+    adrp    x0, wifi_kde_buf
+    add     x0, x0, :lo12:wifi_kde_buf
     mov     x1, #256
     bl      wifi_wipe
     ldr     x30, [sp, #48]
@@ -10244,28 +11378,33 @@ wifi_update_conn_str:
     stp     x19, x20, [sp, #-48]!
     str     x21, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x19, =wifi_conn_str
-    ldr     x0, =wifi_target_ssid
+    adrp    x19, wifi_conn_str
+    add     x19, x19, :lo12:wifi_conn_str
+    adrp    x0, wifi_target_ssid
+    add     x0, x0, :lo12:wifi_target_ssid
     mov     x1, x19
     mov     x2, #33
     bl      net_memcpy2
     mov     x0, x19
     bl      net_strlen
     add     x20, x19, x0
-    ldr     x0, =str_wifi_conn_sep
+    adrp    x0, str_wifi_conn_sep
+    add     x0, x0, :lo12:str_wifi_conn_sep
     mov     x1, x20
 1:  ldrb    w2, [x0], #1
     strb    w2, [x1], #1
     cbnz    w2, 1b
     sub     x20, x1, #1
-    ldr     x0, =net_ready
+    adrp    x0, net_ready
+    add     x0, x0, :lo12:net_ready
     ldr     w0, [x0]
     cbz     w0, wifi_conn_str_noip
     // IP decimal
     mov     w21, #0
 1:  cmp     w21, #4
     b.ge    wifi_conn_str_done
-    ldr     x0, =net_ip
+    adrp    x0, net_ip
+    add     x0, x0, :lo12:net_ip
     ldrb    w0, [x0, x21]
     mov     x1, x20
     bl      wifi_fmt_dec             // -> x0 fim
@@ -10277,7 +11416,8 @@ wifi_update_conn_str:
 2:  add     w21, w21, #1
     b       1b
 wifi_conn_str_noip:
-    ldr     x0, =str_wifi_conn_noip
+    adrp    x0, str_wifi_conn_noip
+    add     x0, x0, :lo12:str_wifi_conn_noip
     mov     x1, x20
 1:  ldrb    w2, [x0], #1
     strb    w2, [x1], #1
@@ -10320,32 +11460,42 @@ wifi_fmt_dec:                       // w0=valor x1=dst -> x0=fim
 wifi_connected_up:
     stp     x19, x30, [sp, #-16]!
     mov     w0, #1
-    ldr     x1, =wifi_connected
+    adrp    x1, wifi_connected
+    add     x1, x1, :lo12:wifi_connected
     str     w0, [x1]
     mov     w0, #2
-    ldr     x1, =net_iface_active
+    adrp    x1, net_iface_active
+    add     x1, x1, :lo12:net_iface_active
     str     w0, [x1]
     mov     w0, #5
-    ldr     x1, =wifi_state_int
+    adrp    x1, wifi_state_int
+    add     x1, x1, :lo12:wifi_state_int
     str     w0, [x1]
     mov     w0, #6                  // driver LINKED
-    ldr     x1, =wifi_drv_state
+    adrp    x1, wifi_drv_state
+    add     x1, x1, :lo12:wifi_drv_state
     str     w0, [x1]
-    ldr     x1, =wifi_reconnect_tries
+    adrp    x1, wifi_reconnect_tries
+    add     x1, x1, :lo12:wifi_reconnect_tries
     str     wzr, [x1]
-    ldr     x0, =net_mac
-    ldr     x1, =wifi_mac
+    adrp    x0, net_mac
+    add     x0, x0, :lo12:net_mac
+    adrp    x1, wifi_mac
+    add     x1, x1, :lo12:wifi_mac
     mov     x2, #6
     bl      net_memcpy
     bl      net_cfg_clear_caches
     // IP do Wi-Fi: DHCP ou estatico guardado
     mov     w0, #1                  // iface Wi-Fi
-    ldr     x1, =cfg_wifi_dhcp
+    adrp    x1, cfg_wifi_dhcp
+    add     x1, x1, :lo12:cfg_wifi_dhcp
     ldr     w1, [x1]
-    ldr     x2, =cfg_wifi_ip
+    adrp    x2, cfg_wifi_ip
+    add     x2, x2, :lo12:cfg_wifi_ip
     bl      net_apply_manual
     bl      wifi_update_conn_str
-    ldr     x0, =wifi_conn_str
+    adrp    x0, wifi_conn_str
+    add     x0, x0, :lo12:wifi_conn_str
     bl      wifi_set_status
     ldp     x19, x30, [sp], #16
     ret
@@ -10354,19 +11504,25 @@ wifi_connected_up:
 // falar com o chip). Se o Wi-Fi era o meio ativo, IP cai.
 wifi_link_down_local:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =wifi_connected
+    adrp    x0, wifi_connected
+    add     x0, x0, :lo12:wifi_connected
     str     wzr, [x0]
-    ldr     x0, =wifi_conn_str
+    adrp    x0, wifi_conn_str
+    add     x0, x0, :lo12:wifi_conn_str
     strb    wzr, [x0]
-    ldr     x0, =net_iface_active
+    adrp    x0, net_iface_active
+    add     x0, x0, :lo12:net_iface_active
     ldr     w0, [x0]
     cmp     w0, #2
     b.ne    1f
-    ldr     x0, =net_iface_active
+    adrp    x0, net_iface_active
+    add     x0, x0, :lo12:net_iface_active
     str     wzr, [x0]
-    ldr     x0, =net_ready
+    adrp    x0, net_ready
+    add     x0, x0, :lo12:net_ready
     str     wzr, [x0]
-    ldr     x0, =net_dhcp_state
+    adrp    x0, net_dhcp_state
+    add     x0, x0, :lo12:net_dhcp_state
     str     wzr, [x0]
     bl      net_cfg_clear_caches
 1:  ldp     x19, x30, [sp], #16
@@ -10378,10 +11534,12 @@ wifi_join_fail:
     bl      wifi_link_down_local
     bl      wifi_wipe_secrets
     mov     w0, #3
-    ldr     x1, =wifi_drv_state
+    adrp    x1, wifi_drv_state
+    add     x1, x1, :lo12:wifi_drv_state
     str     w0, [x1]                // UP
     mov     w0, #6
-    ldr     x1, =wifi_state_int
+    adrp    x1, wifi_state_int
+    add     x1, x1, :lo12:wifi_state_int
     str     w0, [x1]                // erro (status ja dito)
     ldp     x19, x30, [sp], #16
     ret
@@ -10391,27 +11549,34 @@ wifi_join_fail:
 wifi_disconnect_user:
     stp     x19, x30, [sp, #-16]!
     mov     w0, #1
-    ldr     x1, =wifi_user_off
+    adrp    x1, wifi_user_off
+    add     x1, x1, :lo12:wifi_user_off
     str     w0, [x1]
-    ldr     x0, =wifi_auto_pending
+    adrp    x0, wifi_auto_pending
+    add     x0, x0, :lo12:wifi_auto_pending
     str     wzr, [x0]
-    ldr     x0, =wifi_reconnect_at
+    adrp    x0, wifi_reconnect_at
+    add     x0, x0, :lo12:wifi_reconnect_at
     str     xzr, [x0]
-    ldr     x0, =wifi_driver_present
+    adrp    x0, wifi_driver_present
+    add     x0, x0, :lo12:wifi_driver_present
     ldr     w0, [x0]
     cbz     w0, 1f
     bl      wifi_drv_disconnect
 1:  bl      wifi_link_down_local
     bl      wifi_wipe_secrets
     mov     w0, #1
-    ldr     x1, =wifi_state_int
-    ldr     w2, =wifi_driver_present
+    adrp    x1, wifi_state_int
+    add     x1, x1, :lo12:wifi_state_int
+    adrp    x2, wifi_driver_present
+    add     x2, x2, :lo12:wifi_driver_present
     ldr     w2, [x2]
     cbz     w2, 1f
     str     w0, [x1]
     b       2f
 1:  str     wzr, [x1]
-2:  ldr     x0, =str_wifi_off
+2:  adrp    x0, str_wifi_off
+    add     x0, x0, :lo12:str_wifi_off
     bl      wifi_set_status
     ldp     x19, x30, [sp], #16
     ret
@@ -10419,14 +11584,17 @@ wifi_disconnect_user:
 // wifi_switch_to_ethernet: chamado de net_init com sucesso
 wifi_switch_to_ethernet:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =wifi_connected
+    adrp    x0, wifi_connected
+    add     x0, x0, :lo12:wifi_connected
     ldr     w0, [x0]
     cbz     w0, 1f
     bl      wifi_disconnect_user
-    ldr     x0, =wifi_user_off
+    adrp    x0, wifi_user_off
+    add     x0, x0, :lo12:wifi_user_off
     str     wzr, [x0]               // troca de meio, nao "off"
 1:  mov     w0, #1
-    ldr     x1, =net_iface_active
+    adrp    x1, net_iface_active
+    add     x1, x1, :lo12:net_iface_active
     str     w0, [x1]
     ldp     x19, x30, [sp], #16
     ret
@@ -10439,11 +11607,13 @@ wifi_forget:
     stp     x19, x30, [sp, #-16]!
     bl      wifi_disconnect_user
 .if PIOS_BOARD_ASM == 3
-    ldr     x0, =wifi_present
+    adrp    x0, wifi_present
+    add     x0, x0, :lo12:wifi_present
     ldr     w0, [x0]
     cbz     w0, 1f
     bl      sd_init
-    ldr     x0, =wifi_present
+    adrp    x0, wifi_present
+    add     x0, x0, :lo12:wifi_present
     str     wzr, [x0]
 1:
 .endif
@@ -10461,12 +11631,14 @@ wifi_send_frame:                    // x0=frame w1=len -> w0
     b.lt    wifi_send_err
     cmp     w20, #1514
     b.gt    wifi_send_err
-    ldr     x0, =wifi_connected
+    adrp    x0, wifi_connected
+    add     x0, x0, :lo12:wifi_connected
     ldr     w0, [x0]
     cbz     w0, wifi_send_err
     cmp     w20, #60
     b.ge    1f
-    ldr     x21, =wifi_tx_pad
+    adrp    x21, wifi_tx_pad
+    add     x21, x21, :lo12:wifi_tx_pad
     mov     x0, x21
     mov     w1, #0
     mov     x2, #60
@@ -10493,7 +11665,8 @@ wifi_send_try:
     b.ne    wifi_send_try
     b       wifi_send_err
 wifi_send_ok:
-    ldr     x0, =net_tx_count
+    adrp    x0, net_tx_count
+    add     x0, x0, :lo12:net_tx_count
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -10524,14 +11697,16 @@ wifi_rx_cb:                         // x0=frame x1=len
     mov     x1, x20
     bl      wifi_eapol_handle
     b       wifi_rx_ret
-1:  ldr     x0, =net_iface_active
+1:  adrp    x0, net_iface_active
+    add     x0, x0, :lo12:net_iface_active
     ldr     w0, [x0]
     cmp     w0, #2
     b.ne    wifi_rx_ret             // outro meio ativo: largar
     mov     x0, x19
     mov     w1, w20
     bl      net_dispatch_frame
-    ldr     x0, =net_rx_count
+    adrp    x0, net_rx_count
+    add     x0, x0, :lo12:net_rx_count
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -10548,35 +11723,42 @@ wifi_tick:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =wifi_tick_busy
+    adrp    x0, wifi_tick_busy
+    add     x0, x0, :lo12:wifi_tick_busy
     ldr     w0, [x0]
     cbnz    w0, wifi_tick_ret
     mov     w0, #1
-    ldr     x1, =wifi_tick_busy
+    adrp    x1, wifi_tick_busy
+    add     x1, x1, :lo12:wifi_tick_busy
     str     w0, [x1]
     bl      net_now_ms
     mov     x19, x0                 // agora
-    ldr     x0, =wifi_state_int
+    adrp    x0, wifi_state_int
+    add     x0, x0, :lo12:wifi_state_int
     ldr     w20, [x0]
     // throttle 2 ms salvo join/eapol (latencia handshake)
     cmp     w20, #3
     b.eq    wifi_tick_work
     cmp     w20, #4
     b.eq    wifi_tick_work
-    ldr     x0, =wifi_tick_last
+    adrp    x0, wifi_tick_last
+    add     x0, x0, :lo12:wifi_tick_last
     ldr     x1, [x0]
     sub     x1, x19, x1
     cmp     x1, #2
     b.lt    wifi_tick_done
 wifi_tick_work:
-    ldr     x0, =wifi_tick_last
+    adrp    x0, wifi_tick_last
+    add     x0, x0, :lo12:wifi_tick_last
     str     x19, [x0]
-    ldr     x0, =wifi_driver_present
+    adrp    x0, wifi_driver_present
+    add     x0, x0, :lo12:wifi_driver_present
     ldr     w0, [x0]
     cbz     w0, wifi_tick_auto
     mov     x0, #8
     bl      wifi_drv_poll           // eventos/dados/EAPOL
-    ldr     x0, =wifi_state_int
+    adrp    x0, wifi_state_int
+    add     x0, x0, :lo12:wifi_state_int
     ldr     w20, [x0]
     cmp     w20, #2
     b.eq    wifi_tick_scan
@@ -10588,19 +11770,23 @@ wifi_tick_work:
     b.eq    wifi_tick_connected
     b       wifi_tick_auto
 wifi_tick_scan:
-    ldr     x0, =wifi_scan_done
+    adrp    x0, wifi_scan_done
+    add     x0, x0, :lo12:wifi_scan_done
     ldr     w0, [x0]
     cbnz    w0, wifi_tick_scan_done
-    ldr     x0, =wifi_scan_deadline
+    adrp    x0, wifi_scan_deadline
+    add     x0, x0, :lo12:wifi_scan_deadline
     ldr     x0, [x0]
     cmp     x19, x0
     b.lt    wifi_tick_done
     // timeout: abortar escan, manter parciais
-    ldr     x0, =wifi_escan_req
+    adrp    x0, wifi_escan_req
+    add     x0, x0, :lo12:wifi_escan_req
     mov     w1, #2
     strh    w1, [x0, #4]
     mov     x1, x0
-    ldr     x0, =str_iovar_escan
+    adrp    x0, str_iovar_escan
+    add     x0, x0, :lo12:str_iovar_escan
     mov     x2, #80
     mov     x3, #500
     bl      wifi_drv_iovar_set
@@ -10608,193 +11794,241 @@ wifi_tick_scan_done:
     bl      wifi_scan_fill_tables
     mov     w21, w0
     mov     w0, #3
-    ldr     x1, =wifi_drv_state
-    ldr     x2, =wifi_connected
+    adrp    x1, wifi_drv_state
+    add     x1, x1, :lo12:wifi_drv_state
+    adrp    x2, wifi_connected
+    add     x2, x2, :lo12:wifi_connected
     ldr     w2, [x2]
     cbz     w2, 1f
     mov     w0, #6
 1:  str     w0, [x1]
     mov     w0, #1
-    ldr     x1, =wifi_state_int
-    ldr     x2, =wifi_connected
+    adrp    x1, wifi_state_int
+    add     x1, x1, :lo12:wifi_state_int
+    adrp    x2, wifi_connected
+    add     x2, x2, :lo12:wifi_connected
     ldr     w2, [x2]
     cbz     w2, 1f
     mov     w0, #5
 1:  str     w0, [x1]
     cbz     w21, 1f
-    ldr     x0, =str_wifi_scan_done
+    adrp    x0, str_wifi_scan_done
+    add     x0, x0, :lo12:str_wifi_scan_done
     bl      wifi_set_status
     b       2f
-1:  ldr     x0, =str_wifi_scan_none
+1:  adrp    x0, str_wifi_scan_none
+    add     x0, x0, :lo12:str_wifi_scan_none
     bl      wifi_set_status
 2:  // auto apos login: ligar a rede conhecida encontrada
-    ldr     x0, =wifi_auto_pending
+    adrp    x0, wifi_auto_pending
+    add     x0, x0, :lo12:wifi_auto_pending
     ldr     w0, [x0]
     cbz     w0, wifi_tick_done
     bl      wifi_auto_connect_found
     b       wifi_tick_done
 wifi_tick_join:
-    ldr     x0, =wifi_drv_link
+    adrp    x0, wifi_drv_link
+    add     x0, x0, :lo12:wifi_drv_link
     ldr     w0, [x0]
     cbnz    w0, wifi_tick_linked
-    ldr     x0, =wifi_join_result
+    adrp    x0, wifi_join_result
+    add     x0, x0, :lo12:wifi_join_result
     ldr     w0, [x0]
     cmp     w0, #-1
     b.eq    wifi_tick_join_refused
-    ldr     x0, =wifi_join_deadline
+    adrp    x0, wifi_join_deadline
+    add     x0, x0, :lo12:wifi_join_deadline
     ldr     x0, [x0]
     cmp     x19, x0
     b.lt    wifi_tick_done
-    ldr     x0, =str_wifi_err_timeout
+    adrp    x0, str_wifi_err_timeout
+    add     x0, x0, :lo12:str_wifi_err_timeout
     bl      wifi_set_status
     bl      wifi_join_fail
     b       wifi_tick_done
 wifi_tick_join_refused:
-    ldr     x0, =str_wifi_err_refused
+    adrp    x0, str_wifi_err_refused
+    add     x0, x0, :lo12:str_wifi_err_refused
     bl      wifi_set_status
     bl      wifi_join_fail
     b       wifi_tick_done
 wifi_tick_linked:
-    ldr     x0, =wifi_join_mode
+    adrp    x0, wifi_join_mode
+    add     x0, x0, :lo12:wifi_join_mode
     ldr     w0, [x0]
     cmp     w0, #2
     b.ne    1f
     mov     w0, #4                  // handshake anfitriao
-    ldr     x1, =wifi_state_int
+    adrp    x1, wifi_state_int
+    add     x1, x1, :lo12:wifi_state_int
     str     w0, [x1]
     bl      net_now_ms
-    ldr     x1, =10000
+    movz    x1, #10000
     add     x0, x0, x1
-    ldr     x1, =wifi_join_deadline
+    adrp    x1, wifi_join_deadline
+    add     x1, x1, :lo12:wifi_join_deadline
     str     x0, [x1]
-    ldr     x0, =str_wifi_handshake
+    adrp    x0, str_wifi_handshake
+    add     x0, x0, :lo12:str_wifi_handshake
     bl      wifi_set_status
     b       wifi_tick_done
 1:  cmp     w0, #1
     b.ne    2f
-    ldr     x0, =wifi_target_auth
+    adrp    x0, wifi_target_auth
+    add     x0, x0, :lo12:wifi_target_auth
     ldr     w0, [x0]
     cmp     w0, #3
     b.ne    2f
     mov     w0, #9                  // WPA3: EAPOL inesperado
-    ldr     x1, =wifi_eapol_state
+    adrp    x1, wifi_eapol_state
+    add     x1, x1, :lo12:wifi_eapol_state
     str     w0, [x1]
 2:  bl      wifi_connected_up
     b       wifi_tick_done
 wifi_tick_eapol:
-    ldr     x0, =wifi_connected
+    adrp    x0, wifi_connected
+    add     x0, x0, :lo12:wifi_connected
     ldr     w0, [x0]
     cbnz    w0, wifi_tick_done      // msg3 ja ligou
-    ldr     x0, =wifi_drv_link
+    adrp    x0, wifi_drv_link
+    add     x0, x0, :lo12:wifi_drv_link
     ldr     w0, [x0]
     cbz     w0, wifi_tick_join_refused
-    ldr     x0, =wifi_join_deadline
+    adrp    x0, wifi_join_deadline
+    add     x0, x0, :lo12:wifi_join_deadline
     ldr     x0, [x0]
     cmp     x19, x0
     b.lt    wifi_tick_done
-    ldr     x0, =str_wifi_err_eapol_to
+    adrp    x0, str_wifi_err_eapol_to
+    add     x0, x0, :lo12:str_wifi_err_eapol_to
     bl      wifi_set_status
     bl      wifi_join_fail
     b       wifi_tick_done
 wifi_tick_connected:
-    ldr     x0, =wifi_drv_link
+    adrp    x0, wifi_drv_link
+    add     x0, x0, :lo12:wifi_drv_link
     ldr     w0, [x0]
     cbz     w0, wifi_tick_link_lost
     // IP pode ter chegado por DHCP: refrescar texto
-    ldr     x0, =net_ip
+    adrp    x0, net_ip
+    add     x0, x0, :lo12:net_ip
     ldr     w0, [x0]
-    ldr     x1, =wifi_conn_ip_seen
+    adrp    x1, wifi_conn_ip_seen
+    add     x1, x1, :lo12:wifi_conn_ip_seen
     ldr     w1, [x1]
     cmp     w0, w1
     b.eq    wifi_tick_done
-    ldr     x1, =wifi_conn_ip_seen
+    adrp    x1, wifi_conn_ip_seen
+    add     x1, x1, :lo12:wifi_conn_ip_seen
     str     w0, [x1]
     bl      wifi_update_conn_str
-    ldr     x0, =wifi_conn_str
+    adrp    x0, wifi_conn_str
+    add     x0, x0, :lo12:wifi_conn_str
     bl      wifi_set_status
     b       wifi_tick_done
 wifi_tick_link_lost:
     bl      wifi_link_down_local
     bl      wifi_wipe_secrets
     mov     w0, #1
-    ldr     x1, =wifi_state_int
+    adrp    x1, wifi_state_int
+    add     x1, x1, :lo12:wifi_state_int
     str     w0, [x1]
     mov     w0, #3
-    ldr     x1, =wifi_drv_state
+    adrp    x1, wifi_drv_state
+    add     x1, x1, :lo12:wifi_drv_state
     str     w0, [x1]
-    ldr     x0, =str_wifi_lost
+    adrp    x0, str_wifi_lost
+    add     x0, x0, :lo12:str_wifi_lost
     bl      wifi_set_status
     // reconectar (max 3, backoff) se rede conhecida/sessao
-    ldr     x0, =wifi_user_off
+    adrp    x0, wifi_user_off
+    add     x0, x0, :lo12:wifi_user_off
     ldr     w0, [x0]
     cbnz    w0, wifi_tick_done
-    ldr     x0, =wifi_reconnect_tries
+    adrp    x0, wifi_reconnect_tries
+    add     x0, x0, :lo12:wifi_reconnect_tries
     ldr     w0, [x0]
     cmp     w0, #3
     b.ge    wifi_tick_done
     add     w0, w0, #1
-    ldr     x1, =wifi_reconnect_tries
+    adrp    x1, wifi_reconnect_tries
+    add     x1, x1, :lo12:wifi_reconnect_tries
     str     w0, [x1]
     mov     x1, #5000
     lsl     x1, x1, x0              // 10/20/40 s aprox
     add     x0, x19, x1
-    ldr     x1, =wifi_reconnect_at
+    adrp    x1, wifi_reconnect_at
+    add     x1, x1, :lo12:wifi_reconnect_at
     str     x0, [x1]
     b       wifi_tick_done
 wifi_tick_auto:
     // reconexao agendada?
-    ldr     x0, =wifi_reconnect_at
+    adrp    x0, wifi_reconnect_at
+    add     x0, x0, :lo12:wifi_reconnect_at
     ldr     x0, [x0]
     cbz     x0, wifi_tick_auto_login
     cmp     x19, x0
     b.lt    wifi_tick_done
-    ldr     x0, =wifi_reconnect_at
+    adrp    x0, wifi_reconnect_at
+    add     x0, x0, :lo12:wifi_reconnect_at
     str     xzr, [x0]
     bl      wifi_auto_start
     b       wifi_tick_done
 wifi_tick_auto_login:
-    ldr     x0, =wifi_in_topbar
+    adrp    x0, wifi_in_topbar
+    add     x0, x0, :lo12:wifi_in_topbar
     ldr     w0, [x0]
     cbnz    w0, wifi_tick_done      // desenho nao bloqueia
     // auto apos login: sessao nova + rede conhecida
-    ldr     x0, =session_name
+    adrp    x0, session_name
+    add     x0, x0, :lo12:session_name
     ldrb    w0, [x0]
     cbz     w0, wifi_tick_done
-    ldr     x0, =cfg_wifi_ssid
+    adrp    x0, cfg_wifi_ssid
+    add     x0, x0, :lo12:cfg_wifi_ssid
     ldrb    w0, [x0]
     cbz     w0, wifi_tick_done
-    ldr     x0, =wifi_user_off
+    adrp    x0, wifi_user_off
+    add     x0, x0, :lo12:wifi_user_off
     ldr     w0, [x0]
     cbnz    w0, wifi_tick_done
-    ldr     x0, =wifi_connected
+    adrp    x0, wifi_connected
+    add     x0, x0, :lo12:wifi_connected
     ldr     w0, [x0]
     cbnz    w0, wifi_tick_done
-    ldr     x0, =wifi_state_int
+    adrp    x0, wifi_state_int
+    add     x0, x0, :lo12:wifi_state_int
     ldr     w0, [x0]
     cmp     w0, #2
     b.ge    wifi_tick_done          // ocupado/erro: nao insistir
     cmp     w0, #6
     b.eq    wifi_tick_done
     // ja tentou nesta sessao?
-    ldr     x0, =session_name
-    ldr     x1, =wifi_auto_tried_name
+    adrp    x0, session_name
+    add     x0, x0, :lo12:session_name
+    adrp    x1, wifi_auto_tried_name
+    add     x1, x1, :lo12:wifi_auto_tried_name
     mov     x2, #32
     bl      net_mem_eq
     cbnz    w0, wifi_tick_done
     cmp     x19, #3000
     b.lt    wifi_tick_done          // deixar o ambiente arrancar
     // registar tentativa desta sessao
-    ldr     x0, =wifi_auto_tried_name
+    adrp    x0, wifi_auto_tried_name
+    add     x0, x0, :lo12:wifi_auto_tried_name
     mov     w1, #0
     mov     x2, #40
     bl      net_memset
-    ldr     x0, =wifi_auto_tried_name
-    ldr     x1, =session_name
+    adrp    x0, wifi_auto_tried_name
+    add     x0, x0, :lo12:wifi_auto_tried_name
+    adrp    x1, session_name
+    add     x1, x1, :lo12:session_name
     mov     x2, #32
     bl      net_memcpy
     bl      wifi_auto_start
 wifi_tick_done:
-    ldr     x0, =wifi_tick_busy
+    adrp    x0, wifi_tick_busy
+    add     x0, x0, :lo12:wifi_tick_busy
     str     wzr, [x0]
 wifi_tick_ret:
     ldr     x30, [sp, #32]
@@ -10806,15 +12040,18 @@ wifi_tick_ret:
 // decifrada so apos login, settings.S wifi_load_known_pass)
 wifi_auto_start:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =cfg_wifi_ssid
+    adrp    x0, cfg_wifi_ssid
+    add     x0, x0, :lo12:cfg_wifi_ssid
     ldrb    w0, [x0]
     cbz     w0, 1f
     mov     w0, #1
-    ldr     x1, =wifi_auto_pending
+    adrp    x1, wifi_auto_pending
+    add     x1, x1, :lo12:wifi_auto_pending
     str     w0, [x1]
     bl      wifi_scan_request
     cbz     w0, 1f
-    ldr     x0, =wifi_auto_pending
+    adrp    x0, wifi_auto_pending
+    add     x0, x0, :lo12:wifi_auto_pending
     str     wzr, [x0]
 1:  ldp     x19, x30, [sp], #16
     ret
@@ -10824,23 +12061,28 @@ wifi_auto_connect_found:
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
-    ldr     x0, =wifi_auto_pending
+    adrp    x0, wifi_auto_pending
+    add     x0, x0, :lo12:wifi_auto_pending
     str     wzr, [x0]
     mov     w19, #0                 // i
-1:  ldr     x0, =wifi_scan_n
+1:  adrp    x0, wifi_scan_n
+    add     x0, x0, :lo12:wifi_scan_n
     ldr     w0, [x0]
     cmp     w19, w0
     b.ge    wifi_auto_notfound
     mov     w0, #33
     mul     w0, w0, w19
-    ldr     x1, =wifi_scan_names
+    adrp    x1, wifi_scan_names
+    add     x1, x1, :lo12:wifi_scan_names
     add     x20, x1, w0, uxtw
     mov     x0, x20
-    ldr     x1, =cfg_wifi_ssid
+    adrp    x1, cfg_wifi_ssid
+    add     x1, x1, :lo12:cfg_wifi_ssid
     bl      wifi_streq
     cbz     w0, 2f
     // encontrada: auth/bssid/canal/masks da tabela
-    ldr     x0, =wifi_scan_auth
+    adrp    x0, wifi_scan_auth
+    add     x0, x0, :lo12:wifi_scan_auth
     ldrb    w21, [x0, x19]
     cmp     w21, #0
     b.eq    3f                      // aberta: sem senha
@@ -10848,16 +12090,21 @@ wifi_auto_connect_found:
     cbnz    w0, wifi_auto_nopass
 3:  mov     w0, #6
     mul     w0, w0, w19
-    ldr     x1, =wifi_scan_bssid
+    adrp    x1, wifi_scan_bssid
+    add     x1, x1, :lo12:wifi_scan_bssid
     add     x22, x1, w0, uxtw
-    ldr     x0, =wifi_scan_chan
+    adrp    x0, wifi_scan_chan
+    add     x0, x0, :lo12:wifi_scan_chan
     ldrb    w23, [x0, x19]
-    ldr     x0, =wifi_scan_akm
+    adrp    x0, wifi_scan_akm
+    add     x0, x0, :lo12:wifi_scan_akm
     ldr     w24, [x0, x19, lsl #2]
-    ldr     x0, =wifi_scan_cipher
+    adrp    x0, wifi_scan_cipher
+    add     x0, x0, :lo12:wifi_scan_cipher
     ldr     w6, [x0, x19, lsl #2]
     mov     x0, x20
-    ldr     x1, =wifi_pass_buf
+    adrp    x1, wifi_pass_buf
+    add     x1, x1, :lo12:wifi_pass_buf
     cmp     w21, #0
     b.ne    4f
     mov     x1, #0
@@ -10867,18 +12114,21 @@ wifi_auto_connect_found:
     mov     w5, w24
     bl      wifi_connect_request
     // apagar senha decifrada da RAM das Configuracoes
-    ldr     x0, =wifi_pass_buf
+    adrp    x0, wifi_pass_buf
+    add     x0, x0, :lo12:wifi_pass_buf
     mov     x1, #64
     bl      wifi_wipe
     b       wifi_auto_ret
 2:  add     w19, w19, #1
     b       1b
 wifi_auto_notfound:
-    ldr     x0, =str_wifi_auto_none
+    adrp    x0, str_wifi_auto_none
+    add     x0, x0, :lo12:str_wifi_auto_none
     bl      wifi_set_status
     b       wifi_auto_ret
 wifi_auto_nopass:
-    ldr     x0, =str_wifi_auto_nopass
+    adrp    x0, str_wifi_auto_nopass
+    add     x0, x0, :lo12:str_wifi_auto_nopass
     bl      wifi_set_status
 wifi_auto_ret:
     ldr     x30, [sp, #48]
@@ -10902,40 +12152,53 @@ wifi_streq:                         // x0=a x1=b -> w0=1/0
 wifi_status_print:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =msg_wifi_state
+    adrp    x0, msg_wifi_state
+    add     x0, x0, :lo12:msg_wifi_state
     bl      print_string
-    ldr     x0, =wifi_status_str
+    adrp    x0, wifi_status_str
+    add     x0, x0, :lo12:wifi_status_str
     ldrb    w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =wifi_status_str
+    adrp    x0, wifi_status_str
+    add     x0, x0, :lo12:wifi_status_str
     bl      print_string
     b       2f
-1:  ldr     x0, =msg_wifi_none2
+1:  adrp    x0, msg_wifi_none2
+    add     x0, x0, :lo12:msg_wifi_none2
     bl      print_string
 2:  mov     w0, #10
     bl      putc
-    ldr     x0, =wifi_driver_present
+    adrp    x0, wifi_driver_present
+    add     x0, x0, :lo12:wifi_driver_present
     ldr     w0, [x0]
     cbz     w0, wifi_status_ret
-    ldr     x0, =msg_wifi_chip2
+    adrp    x0, msg_wifi_chip2
+    add     x0, x0, :lo12:msg_wifi_chip2
     bl      print_string
-    ldr     x0, =wifi_drv_chip_id
+    adrp    x0, wifi_drv_chip_id
+    add     x0, x0, :lo12:wifi_drv_chip_id
     ldr     w0, [x0]
     bl      net_print_hex16
-    ldr     x0, =msg_wifi_family
+    adrp    x0, msg_wifi_family
+    add     x0, x0, :lo12:msg_wifi_family
     bl      print_string
-    ldr     x0, =wifi_drv_chip_family
+    adrp    x0, wifi_drv_chip_family
+    add     x0, x0, :lo12:wifi_drv_chip_family
     ldr     w0, [x0]
     bl      print_dec
-    ldr     x0, =msg_wifi_mac2
+    adrp    x0, msg_wifi_mac2
+    add     x0, x0, :lo12:msg_wifi_mac2
     bl      print_string
-    ldr     x0, =wifi_mac
+    adrp    x0, wifi_mac
+    add     x0, x0, :lo12:wifi_mac
     bl      net_print_mac
     mov     w0, #10
     bl      putc
-    ldr     x0, =msg_wifi_fwver
+    adrp    x0, msg_wifi_fwver
+    add     x0, x0, :lo12:msg_wifi_fwver
     bl      print_string
-    ldr     x0, =wifi_drv_fw_ver
+    adrp    x0, wifi_drv_fw_ver
+    add     x0, x0, :lo12:wifi_drv_fw_ver
     bl      print_string
     mov     w0, #10
     bl      putc
@@ -10957,7 +12220,8 @@ cmd_wifi:
     cbnz    w0, 1f
     mov     w19, #0                 // espera ate ~15 s
 2:  bl      wifi_tick
-    ldr     x0, =wifi_state_int
+    adrp    x0, wifi_state_int
+    add     x0, x0, :lo12:wifi_state_int
     ldr     w0, [x0]
     cmp     w0, #2
     b.ne    3f
@@ -10967,28 +12231,36 @@ cmd_wifi:
     cmp     w19, #150
     b.lt    2b
 3:  mov     w19, #0
-4:  ldr     x0, =wifi_scan_n
+4:  adrp    x0, wifi_scan_n
+    add     x0, x0, :lo12:wifi_scan_n
     ldr     w0, [x0]
     cmp     w19, w0
     b.ge    1f
     mov     w0, #33
     mul     w0, w0, w19
-    ldr     x1, =wifi_scan_names
+    adrp    x1, wifi_scan_names
+    add     x1, x1, :lo12:wifi_scan_names
     add     x0, x1, w0, uxtw
     bl      print_string
-    ldr     x0, =msg_wifi_scan_sep
+    adrp    x0, msg_wifi_scan_sep
+    add     x0, x0, :lo12:msg_wifi_scan_sep
     bl      print_string
-    ldr     x0, =wifi_scan_signal
+    adrp    x0, wifi_scan_signal
+    add     x0, x0, :lo12:wifi_scan_signal
     ldrb    w0, [x0, x19]
     bl      print_dec
-    ldr     x0, =msg_wifi_scan_pct
+    adrp    x0, msg_wifi_scan_pct
+    add     x0, x0, :lo12:msg_wifi_scan_pct
     bl      print_string
-    ldr     x0, =wifi_scan_auth
+    adrp    x0, wifi_scan_auth
+    add     x0, x0, :lo12:wifi_scan_auth
     ldrb    w0, [x0, x19]
     bl      print_dec
-    ldr     x0, =msg_wifi_scan_chan
+    adrp    x0, msg_wifi_scan_chan
+    add     x0, x0, :lo12:msg_wifi_scan_chan
     bl      print_string
-    ldr     x0, =wifi_scan_chan
+    adrp    x0, wifi_scan_chan
+    add     x0, x0, :lo12:wifi_scan_chan
     ldrb    w0, [x0, x19]
     bl      print_dec
     mov     w0, #10
@@ -11039,7 +12311,9 @@ bt_uart_init:
     mov     w0, #30                 // CTS pull-up
     mov     w1, #2
     bl      net_gpio_pull
-    ldr     x19, =NET_AUX_BASE
+    movz    x19, #(NET_AUX_BASE & 0xFFFF)
+    movk    x19, #((NET_AUX_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x19, #((NET_AUX_BASE >> 32) & 0xFFFF), lsl #32
     ldr     w1, [x19, #BT_AUX_ENABLES]
     orr     w1, w1, #1              // enable mini-UART
     str     w1, [x19, #BT_AUX_ENABLES]
@@ -11061,8 +12335,11 @@ bt_uart_init:
 
 // bt_putc: w0=byte -> w0=0 ok, 1 timeout
 bt_putc:
-    ldr     x1, =NET_AUX_BASE
-    ldr     x2, =1000000
+    movz    x1, #(NET_AUX_BASE & 0xFFFF)
+    movk    x1, #((NET_AUX_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x1, #((NET_AUX_BASE >> 32) & 0xFFFF), lsl #32
+    movz    x2, #16960
+    movk    x2, #15, lsl #16
 1:  ldr     w3, [x1, #BT_AUX_MU_LSR]
     tst     w3, #(1 << 5)           // TX FIFO aceita?
     b.ne    2f
@@ -11079,7 +12356,9 @@ bt_getc_deadline:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     x19, x0
-1:  ldr     x1, =NET_AUX_BASE
+1:  movz    x1, #(NET_AUX_BASE & 0xFFFF)
+    movk    x1, #((NET_AUX_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x1, #((NET_AUX_BASE >> 32) & 0xFFFF), lsl #32
     ldr     w2, [x1, #BT_AUX_MU_LSR]
     tst     w2, #1                  // dado disponivel?
     b.eq    2f
@@ -11097,7 +12376,9 @@ bt_getc_ret:
 
 // bt_drain_rx: descarta bytes pendentes (max 256, sem esperar)
 bt_drain_rx:
-    ldr     x1, =NET_AUX_BASE
+    movz    x1, #(NET_AUX_BASE & 0xFFFF)
+    movk    x1, #((NET_AUX_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x1, #((NET_AUX_BASE >> 32) & 0xFFFF), lsl #32
     mov     w2, #256
 1:  ldr     w3, [x1, #BT_AUX_MU_LSR]
     tst     w3, #1
@@ -11202,7 +12483,8 @@ bt_hci_skip_data:
     b       1b
 bt_hci_event:
     // codigo + comprimento + params -> bt_evt_buf
-    ldr     x19, =bt_evt_buf
+    adrp    x19, bt_evt_buf
+    add     x19, x19, :lo12:bt_evt_buf
     mov     x0, x22
     bl      bt_getc_deadline
     cmp     w0, #0
@@ -11232,7 +12514,8 @@ bt_hci_event:
     str     w1, [sp, #40]
     b       1b
 2:  add     w0, w20, #2
-    ldr     x1, =bt_evt_len
+    adrp    x1, bt_evt_len
+    add     x1, x1, :lo12:bt_evt_len
     str     w0, [x1]
     ldrb    w0, [x19]
     cmp     w0, #0x0E               // Command Complete?
@@ -11264,7 +12547,8 @@ bt_hci_ret:
 bt_probe:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =bt_present
+    adrp    x0, bt_present
+    add     x0, x0, :lo12:bt_present
     str     wzr, [x0]
     mov     w0, #128                // BT_ON
     mov     w1, #0
@@ -11277,7 +12561,8 @@ bt_probe:
     bl      net_mbox_set_expander_gpio
     ldr     w1, [sp, #24]
     orr     w0, w0, w1
-    ldr     x1, =bt_power_ok
+    adrp    x1, bt_power_ok
+    add     x1, x1, :lo12:bt_power_ok
     cmp     w0, #0
     mov     w0, #0
     b.ne    1f
@@ -11287,14 +12572,16 @@ bt_probe:
     mov     x0, #150                // arranque do chip
     bl      delay_ms
     // HCI Reset: 01 03 0C 00
-    ldr     x0, =bt_cmd_reset
+    adrp    x0, bt_cmd_reset
+    add     x0, x0, :lo12:bt_cmd_reset
     mov     w1, #4
     mov     w2, #0x0C03
     mov     w3, #2000
     bl      bt_hci_cmd
     cbnz    w0, bt_probe_fail
     // Read Local Version: 01 01 10 00
-    ldr     x0, =bt_cmd_version
+    adrp    x0, bt_cmd_version
+    add     x0, x0, :lo12:bt_cmd_version
     mov     w1, #4
     mov     w2, #0x1001
     mov     w3, #2000
@@ -11302,51 +12589,63 @@ bt_probe:
     cbnz    w0, bt_probe_fail
     // params: [2]=n cmds [3-4]=opcode [5]=status [6]=hci ver
     // [7-8]=hci rev [9]=lmp ver [10-11]=fabricante [12-13]=subver
-    ldr     x19, =bt_evt_buf
-    ldr     x0, =bt_evt_len
+    adrp    x19, bt_evt_buf
+    add     x19, x19, :lo12:bt_evt_buf
+    adrp    x0, bt_evt_len
+    add     x0, x0, :lo12:bt_evt_len
     ldr     w0, [x0]
     cmp     w0, #14
     b.lt    bt_probe_fail
     ldrb    w0, [x19, #6]
-    ldr     x1, =bt_hci_ver
+    adrp    x1, bt_hci_ver
+    add     x1, x1, :lo12:bt_hci_ver
     str     w0, [x1]
     ldrh    w0, [x19, #7]
-    ldr     x1, =bt_hci_rev
+    adrp    x1, bt_hci_rev
+    add     x1, x1, :lo12:bt_hci_rev
     str     w0, [x1]
     ldrb    w0, [x19, #9]
-    ldr     x1, =bt_lmp_ver
+    adrp    x1, bt_lmp_ver
+    add     x1, x1, :lo12:bt_lmp_ver
     str     w0, [x1]
     ldrh    w0, [x19, #10]
-    ldr     x1, =bt_manufacturer
+    adrp    x1, bt_manufacturer
+    add     x1, x1, :lo12:bt_manufacturer
     str     w0, [x1]
     ldrh    w0, [x19, #12]
-    ldr     x1, =bt_lmp_subver
+    adrp    x1, bt_lmp_subver
+    add     x1, x1, :lo12:bt_lmp_subver
     str     w0, [x1]
     // Read BD_ADDR: 01 09 10 00 (sem patchram pode vir a zero)
-    ldr     x0, =bt_cmd_bdaddr
+    adrp    x0, bt_cmd_bdaddr
+    add     x0, x0, :lo12:bt_cmd_bdaddr
     mov     w1, #4
     mov     w2, #0x1009
     mov     w3, #2000
     bl      bt_hci_cmd
     cbnz    w0, 2f                  // nao fatal
-    ldr     x0, =bt_evt_len
+    adrp    x0, bt_evt_len
+    add     x0, x0, :lo12:bt_evt_len
     ldr     w0, [x0]
     cmp     w0, #12
     b.lt    2f
     // BD_ADDR vem little-endian em params[4..9] = buf[6..11];
     // guardar em ordem de apresentacao (invertido)
     mov     w19, #0
-1:  ldr     x0, =bt_evt_buf
+1:  adrp    x0, bt_evt_buf
+    add     x0, x0, :lo12:bt_evt_buf
     mov     w1, #11
     sub     w1, w1, w19
     ldrb    w0, [x0, x1]
-    ldr     x1, =bt_bdaddr
+    adrp    x1, bt_bdaddr
+    add     x1, x1, :lo12:bt_bdaddr
     strb    w0, [x1, x19]
     add     w19, w19, #1
     cmp     w19, #6
     b.lt    1b
 2:  mov     w0, #1
-    ldr     x1, =bt_present
+    adrp    x1, bt_present
+    add     x1, x1, :lo12:bt_present
     str     w0, [x1]
     mov     w0, #0
     b       bt_probe_ret
@@ -11380,7 +12679,8 @@ bt_hci_cmd_ok:
     stp     x19, x30, [sp, #-16]!
     bl      bt_hci_cmd
     cbnz    w0, 9f
-    ldr     x0, =bt_evt_buf
+    adrp    x0, bt_evt_buf
+    add     x0, x0, :lo12:bt_evt_buf
     ldrb    w0, [x0, #5]            // status
     cbz     w0, 8f
     mov     w0, #2
@@ -11392,22 +12692,26 @@ bt_hci_cmd_ok:
 // bt_read_bdaddr -> w0=0 ok (bt_bdaddr atualizado)
 bt_read_bdaddr:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =bt_cmd_bdaddr
+    adrp    x0, bt_cmd_bdaddr
+    add     x0, x0, :lo12:bt_cmd_bdaddr
     mov     w1, #4
     mov     w2, #0x1009
     mov     w3, #2000
     bl      bt_hci_cmd_ok
     cbnz    w0, 9f
-    ldr     x0, =bt_evt_len
+    adrp    x0, bt_evt_len
+    add     x0, x0, :lo12:bt_evt_len
     ldr     w0, [x0]
     cmp     w0, #12
     b.lt    9f
     mov     w19, #0
-1:  ldr     x0, =bt_evt_buf
+1:  adrp    x0, bt_evt_buf
+    add     x0, x0, :lo12:bt_evt_buf
     mov     w1, #11
     sub     w1, w1, w19
     ldrb    w0, [x0, x1]
-    ldr     x1, =bt_bdaddr
+    adrp    x1, bt_bdaddr
+    add     x1, x1, :lo12:bt_bdaddr
     strb    w0, [x1, x19]
     add     w19, w19, #1
     cmp     w19, #6
@@ -11455,7 +12759,8 @@ bt_hcd_validate:
     b.ne    9f
     cmp     w3, #2
     b.lt    9f
-    ldr     x0, =bt_hcd_records
+    adrp    x0, bt_hcd_records
+    add     x0, x0, :lo12:bt_hcd_records
     str     w3, [x0]
     mov     w0, #0
     ret
@@ -11473,7 +12778,8 @@ bt_patchram_load:
     str     x30, [sp, #80]
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =bt_patchram_loaded
+    adrp    x0, bt_patchram_loaded
+    add     x0, x0, :lo12:bt_patchram_loaded
     ldr     w0, [x0]
     cbnz    w0, 80f                 // ja carregado
     mov     x0, x19
@@ -11481,7 +12787,8 @@ bt_patchram_load:
     bl      bt_hcd_validate
     cbnz    w0, 81f
     // Download Minidriver: 01 2E FC 00
-    ldr     x0, =bt_cmd_minidriver
+    adrp    x0, bt_cmd_minidriver
+    add     x0, x0, :lo12:bt_cmd_minidriver
     mov     w1, #4
     mov     w2, #0xFC2E
     mov     w3, #2000
@@ -11500,7 +12807,8 @@ bt_patchram_load:
     add     x0, x21, #2
     ldrb    w2, [x19, x0]           // param len
     // montar H4: 01 + registo (3+len)
-    ldr     x0, =bt_cmd_buf
+    adrp    x0, bt_cmd_buf
+    add     x0, x0, :lo12:bt_cmd_buf
     mov     w1, #1
     strb    w1, [x0]
     add     w1, w2, #3
@@ -11515,7 +12823,8 @@ bt_patchram_load:
     add     w3, w3, #1
     b       11b
 12: mov     x0, x0
-    ldr     x0, =bt_cmd_buf
+    adrp    x0, bt_cmd_buf
+    add     x0, x0, :lo12:bt_cmd_buf
     ldr     w1, [sp, #88]
     mov     w2, w23
     mov     w3, #2000
@@ -11528,7 +12837,8 @@ bt_patchram_load:
     b       1b
 2:  mov     x0, #250                // arranque do patchram
     bl      delay_ms
-    ldr     x0, =bt_cmd_reset
+    adrp    x0, bt_cmd_reset
+    add     x0, x0, :lo12:bt_cmd_reset
     mov     w1, #4
     mov     w2, #0x0C03
     mov     w3, #2000
@@ -11536,7 +12846,8 @@ bt_patchram_load:
     cbnz    w0, 84f
     bl      bt_read_bdaddr          // endereco publico real
     mov     w1, #1
-    ldr     x0, =bt_patchram_loaded
+    adrp    x0, bt_patchram_loaded
+    add     x0, x0, :lo12:bt_patchram_loaded
     str     w1, [x0]
     bl      bt_set_name_discoverable
 80: mov     w0, #0
@@ -11545,7 +12856,8 @@ bt_patchram_load:
     b       8f
 82: mov     w0, #2
     b       8f
-83: ldr     x0, =bt_patchram_fail_record
+83: adrp    x0, bt_patchram_fail_record
+    add     x0, x0, :lo12:bt_patchram_fail_record
     str     w22, [x0]
     mov     w0, #3
     b       8f
@@ -11562,7 +12874,8 @@ bt_patchram_load:
 // Falha aqui nao e fatal (devolve w0!=0, quem chama ignora).
 bt_set_name_discoverable:
     stp     x19, x30, [sp, #-16]!
-    ldr     x19, =bt_cmd_buf
+    adrp    x19, bt_cmd_buf
+    add     x19, x19, :lo12:bt_cmd_buf
     mov     x0, x19
     mov     w1, #0
     mov     x2, #252
@@ -11575,7 +12888,8 @@ bt_set_name_discoverable:
     strb    w0, [x19, #2]
     mov     w0, #248
     strb    w0, [x19, #3]
-    ldr     x0, =str_bt_name
+    adrp    x0, str_bt_name
+    add     x0, x0, :lo12:str_bt_name
     add     x1, x19, #4
     mov     w2, #0
 1:  ldrb    w3, [x0, x2]
@@ -11589,7 +12903,8 @@ bt_set_name_discoverable:
     mov     w3, #2000
     bl      bt_hci_cmd_ok
     // Write Scan Enable = 3 (inquiry+page scan)
-    ldr     x0, =bt_cmd_scan_enable
+    adrp    x0, bt_cmd_scan_enable
+    add     x0, x0, :lo12:bt_cmd_scan_enable
     mov     w1, #5
     mov     w2, #0x0C1A
     mov     w3, #2000
@@ -11606,46 +12921,58 @@ bt_load_patchram_file:
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
-    ldr     x0, =bt_patchram_loaded
+    adrp    x0, bt_patchram_loaded
+    add     x0, x0, :lo12:bt_patchram_loaded
     ldr     w0, [x0]
     cbnz    w0, 80f
-    ldr     x0, =str_bt_hcd_name
-    ldr     x1, =bt_hcd_buf
-    ldr     w2, =40960
+    adrp    x0, str_bt_hcd_name
+    add     x0, x0, :lo12:str_bt_hcd_name
+    adrp    x1, bt_hcd_buf
+    add     x1, x1, :lo12:bt_hcd_buf
+    movz    w2, #40960
     bl      fs_read_file
     cmp     w0, #0
     b.le    81f
     mov     w19, w0
-    ldr     x0, =msg_bt_patch_start
+    adrp    x0, msg_bt_patch_start
+    add     x0, x0, :lo12:msg_bt_patch_start
     bl      print_string
     mov     w0, w19
     bl      print_dec
-    ldr     x0, =msg_bt_patch_start2
+    adrp    x0, msg_bt_patch_start2
+    add     x0, x0, :lo12:msg_bt_patch_start2
     bl      print_string
-    ldr     x0, =bt_hcd_buf
+    adrp    x0, bt_hcd_buf
+    add     x0, x0, :lo12:bt_hcd_buf
     mov     w1, w19
     bl      bt_patchram_load
     mov     w20, w0
     cbnz    w0, 82f
-    ldr     x0, =msg_bt_patch_ok
+    adrp    x0, msg_bt_patch_ok
+    add     x0, x0, :lo12:msg_bt_patch_ok
     bl      print_string
-    ldr     x0, =bt_bdaddr
+    adrp    x0, bt_bdaddr
+    add     x0, x0, :lo12:bt_bdaddr
     bl      net_print_mac
     mov     w0, #'\n'
     bl      putc
 80: mov     w0, #0
     b       8f
-81: ldr     x0, =msg_bt_hcd_missing
+81: adrp    x0, msg_bt_hcd_missing
+    add     x0, x0, :lo12:msg_bt_hcd_missing
     bl      print_string
     mov     w0, #1
     b       8f
-82: ldr     x0, =msg_bt_patch_fail
+82: adrp    x0, msg_bt_patch_fail
+    add     x0, x0, :lo12:msg_bt_patch_fail
     bl      print_string
     mov     w0, w20
     bl      print_dec
-    ldr     x0, =msg_bt_patch_fail2
+    adrp    x0, msg_bt_patch_fail2
+    add     x0, x0, :lo12:msg_bt_patch_fail2
     bl      print_string
-    ldr     x0, =bt_patchram_fail_record
+    adrp    x0, bt_patchram_fail_record
+    add     x0, x0, :lo12:bt_patchram_fail_record
     ldr     w0, [x0]
     bl      print_dec
     mov     w0, #'\n'
@@ -11717,7 +13044,8 @@ bt_read_event:
     b.lt    9f
     sub     w20, w20, #1
     b       56b
-2:  ldr     x20, =bt_evt_buf
+2:  adrp    x20, bt_evt_buf
+    add     x20, x20, :lo12:bt_evt_buf
     mov     x0, x19
     bl      bt_getc_deadline
     cmp     w0, #0
@@ -11742,13 +13070,15 @@ bt_read_event:
     cmp     w0, #0
     b.lt    9f
     ldr     w1, [sp, #92]
-    ldr     x2, =bt_evt_buf
+    adrp    x2, bt_evt_buf
+    add     x2, x2, :lo12:bt_evt_buf
     add     x2, x2, #2
     strb    w0, [x2, x1]
     add     w1, w1, #1
     b       21b
 22: add     w0, w20, #2
-    ldr     x1, =bt_evt_len
+    adrp    x1, bt_evt_len
+    add     x1, x1, :lo12:bt_evt_len
     str     w0, [x1]
     ldr     w0, [sp, #88]
     b       8f
@@ -11778,13 +13108,15 @@ bt_scan_record:
     mov     x0, x19
     bl      bt_scan_find
     cbnz    x0, 2f                  // duplicado: atualizar
-    ldr     x0, =bt_scan_count
+    adrp    x0, bt_scan_count
+    add     x0, x0, :lo12:bt_scan_count
     ldr     w22, [x0]
     cmp     w22, #8
     b.ge    9f
     mov     w0, #80
     mul     w0, w22, w0
-    ldr     x25, =bt_scan_table
+    adrp    x25, bt_scan_table
+    add     x25, x25, :lo12:bt_scan_table
     add     x25, x25, x0
     mov     x0, x25
     mov     w1, #0
@@ -11795,13 +13127,15 @@ bt_scan_record:
     mov     x2, #6
     bl      net_memcpy
     add     w22, w22, #1
-    ldr     x0, =bt_scan_count
+    adrp    x0, bt_scan_count
+    add     x0, x0, :lo12:bt_scan_count
     str     w22, [x0]
     b       3f
 2:  mov     x25, x0
     b       4f
 3:  // imprimir so na primeira vez
-    ldr     x0, =msg_bt_found
+    adrp    x0, msg_bt_found
+    add     x0, x0, :lo12:msg_bt_found
     bl      print_string
     mov     w1, #5
 31: ldrb    w0, [x19, x1]
@@ -11814,7 +13148,8 @@ bt_scan_record:
     ldr     w1, [sp, #88]
     sub     w1, w1, #1
     b       31b
-32: ldr     x0, =msg_bt_class
+32: adrp    x0, msg_bt_class
+    add     x0, x0, :lo12:msg_bt_class
     bl      print_string
     mov     w0, w20
     bl      net_print_hex16
@@ -11825,7 +13160,8 @@ bt_scan_record:
     bl      print_string
     cmp     w21, #0
     b.eq    33f
-    ldr     x0, =msg_bt_rssi
+    adrp    x0, msg_bt_rssi
+    add     x0, x0, :lo12:msg_bt_rssi
     bl      print_string
     mov     w0, w21
     sxtw    x0, w0
@@ -11868,11 +13204,13 @@ bt_scan:
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
-    ldr     x0, =bt_scan_count
+    adrp    x0, bt_scan_count
+    add     x0, x0, :lo12:bt_scan_count
     str     wzr, [x0]
     bl      bt_drain_rx
     // Inquiry: 01 01 04 05 33 8B 9E 06 00 (LAP GIAC, 7.68 s)
-    ldr     x19, =bt_cmd_inquiry
+    adrp    x19, bt_cmd_inquiry
+    add     x19, x19, :lo12:bt_cmd_inquiry
     mov     w20, #0
 1:  cmp     w20, #9
     b.ge    2f
@@ -11884,14 +13222,15 @@ bt_scan:
     add     w20, w20, #1
     b       1b
 2:  bl      net_now_ms
-    ldr     x1, =12000
+    movz    x1, #12000
     add     x21, x0, x1         // prazo total
 3:  bl      uart_try_getc
     cmp     w0, #'q'
     b.eq    4f
     cmp     w0, #27
     b.ne    5f
-4:  ldr     x0, =bt_cmd_inquiry_cancel
+4:  adrp    x0, bt_cmd_inquiry_cancel
+    add     x0, x0, :lo12:bt_cmd_inquiry_cancel
     mov     w1, #4
     mov     w2, #0x0402
     mov     w3, #2000
@@ -11913,7 +13252,8 @@ bt_scan:
 6:  // params: [2]=num, cada 14B a partir de [3].
     // 0x02: addr6 psrm1 reservado2 classe3 clock2
     // 0x22: addr6 psrm1 reservado1 classe3 clock2 rssi1
-    ldr     x19, =bt_evt_buf
+    adrp    x19, bt_evt_buf
+    add     x19, x19, :lo12:bt_evt_buf
     ldrb    w20, [x19, #2]
     mov     w1, #0
     str     w20, [sp, #88]
@@ -11947,7 +13287,8 @@ bt_scan:
     b       61b
 7:  // Extended: addr[3] psrm+6 classe+8 clock+11 rssi+13
     // EIR em +14 (estruturas AD: len,tipo,dados)
-    ldr     x19, =bt_evt_buf
+    adrp    x19, bt_evt_buf
+    add     x19, x19, :lo12:bt_evt_buf
     add     x0, x19, #3
     ldrb    w3, [x0, #6]
     ldrh    w4, [x0, #11]
@@ -12003,7 +13344,8 @@ bt_scan:
 73: add     w22, w22, w0
     add     w22, w22, #1
     b       71b
-8:  ldr     x0, =bt_scan_count
+8:  adrp    x0, bt_scan_count
+    add     x0, x0, :lo12:bt_scan_count
     ldr     w0, [x0]
     b       9f
 91: mov     w0, #-1
@@ -12017,7 +13359,8 @@ bt_scan:
 
 cmd_bt_patch:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =bt_present
+    adrp    x0, bt_present
+    add     x0, x0, :lo12:bt_present
     ldr     w0, [x0]
     cbnz    w0, 1f
     bl      bt_probe
@@ -12025,32 +13368,37 @@ cmd_bt_patch:
 1:  bl      bt_load_patchram_file
     bl      bt_status_print
     b       3f
-2:  ldr     x0, =msg_bt_none
+2:  adrp    x0, msg_bt_none
+    add     x0, x0, :lo12:msg_bt_none
     bl      print_string
 3:  ldp     x29, x30, [sp], #16
     ret
 
 cmd_bt_scan:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =bt_present
+    adrp    x0, bt_present
+    add     x0, x0, :lo12:bt_present
     ldr     w0, [x0]
     cbnz    w0, 1f
     bl      bt_probe
     cbnz    w0, 3f
 1:  bl      bt_load_patchram_file   // melhor esforco
-    ldr     x0, =msg_bt_scanning
+    adrp    x0, msg_bt_scanning
+    add     x0, x0, :lo12:msg_bt_scanning
     bl      print_string
     bl      bt_scan
     mov     w19, w0
     bl      bt_scan_names           // nome remoto de cada um
-    ldr     x0, =msg_bt_scan_done
+    adrp    x0, msg_bt_scan_done
+    add     x0, x0, :lo12:msg_bt_scan_done
     bl      print_string
     mov     w0, w19
     bl      print_dec
     mov     w0, #'\n'
     bl      putc
     b       4f
-3:  ldr     x0, =msg_bt_none
+3:  adrp    x0, msg_bt_none
+    add     x0, x0, :lo12:msg_bt_none
     bl      print_string
 4:  ldp     x19, x30, [sp], #16
     ret
@@ -12158,7 +13506,8 @@ bt_send_h4:
 // bt_cmd_build: w0=opcode w1=param len -> x0=bt_cmd_buf
 // (cabecalho H4 pronto; params em bt_cmd_buf+4)
 bt_cmd_build:
-    ldr     x2, =bt_cmd_buf
+    adrp    x2, bt_cmd_buf
+    add     x2, x2, :lo12:bt_cmd_buf
     mov     w3, #1
     strb    w3, [x2]
     strb    w0, [x2, #1]
@@ -12232,8 +13581,10 @@ bt_dev_find:
 bt_bond_find:
     stp     x19, x30, [sp, #-16]!
     mov     x2, x0
-    ldr     x0, =bt_bond_table
-    ldr     x1, =bt_bond_count
+    adrp    x0, bt_bond_table
+    add     x0, x0, :lo12:bt_bond_table
+    adrp    x1, bt_bond_count
+    add     x1, x1, :lo12:bt_bond_count
     ldr     w1, [x1]
     bl      bt_dev_find
     ldp     x19, x30, [sp], #16
@@ -12243,8 +13594,10 @@ bt_bond_find:
 bt_scan_find:
     stp     x19, x30, [sp, #-16]!
     mov     x2, x0
-    ldr     x0, =bt_scan_table
-    ldr     x1, =bt_scan_count
+    adrp    x0, bt_scan_table
+    add     x0, x0, :lo12:bt_scan_table
+    adrp    x1, bt_scan_count
+    add     x1, x1, :lo12:bt_scan_count
     ldr     w1, [x1]
     bl      bt_dev_find
     ldp     x19, x30, [sp], #16
@@ -12262,13 +13615,15 @@ bt_bond_upsert:
     mov     x19, x0
     bl      bt_bond_find
     cbnz    x0, 8f
-    ldr     x0, =bt_bond_count
+    adrp    x0, bt_bond_count
+    add     x0, x0, :lo12:bt_bond_count
     ldr     w20, [x0]
     cmp     w20, #BT_MAX_DEV
     b.ge    9f
     mov     w0, #BT_DEV_SIZE
     mul     w0, w20, w0
-    ldr     x21, =bt_bond_table
+    adrp    x21, bt_bond_table
+    add     x21, x21, :lo12:bt_bond_table
     add     x21, x21, x0
     mov     x0, x21
     mov     w1, #0
@@ -12281,7 +13636,8 @@ bt_bond_upsert:
     mov     w0, #1
     strb    w0, [x21, #6]           // pareado
     add     w20, w20, #1
-    ldr     x0, =bt_bond_count
+    adrp    x0, bt_bond_count
+    add     x0, x0, :lo12:bt_bond_count
     str     w20, [x0]
     // classe/nome/RSSI do scan, se la estiver
     mov     x0, x19
@@ -12319,7 +13675,8 @@ bt_bond_upsert:
 
 // bt_bonds_notify: avisa a persistencia (weak, se existir)
 bt_bonds_notify:
-    ldr     x0, =bt_bonds_changed
+    adrp    x0, bt_bonds_changed
+    add     x0, x0, :lo12:bt_bonds_changed
     cbz     x0, 9f
     b       bt_bonds_changed
 9:  ret
@@ -12334,7 +13691,8 @@ bt_bonds_export:
     str     x30, [sp, #80]
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =bt_bond_count
+    adrp    x0, bt_bond_count
+    add     x0, x0, :lo12:bt_bond_count
     ldr     w21, [x0]
     mov     w0, #72
     mul     w0, w21, w0
@@ -12345,7 +13703,8 @@ bt_bonds_export:
     mov     w1, #0
     mov     x2, x22
     bl      net_memset
-    ldr     x0, =str_bt_bonds_magic
+    adrp    x0, str_bt_bonds_magic
+    add     x0, x0, :lo12:str_bt_bonds_magic
     mov     x1, x19
     mov     w2, #0
 1:  cmp     w2, #8
@@ -12360,7 +13719,8 @@ bt_bonds_export:
     b.ge    4f
     mov     w0, #BT_DEV_SIZE
     mul     w0, w23, w0
-    ldr     x24, =bt_bond_table
+    adrp    x24, bt_bond_table
+    add     x24, x24, :lo12:bt_bond_table
     add     x24, x24, x0            // origem
     mov     w0, #72
     mul     w0, w23, w0
@@ -12419,7 +13779,8 @@ bt_bonds_import:
     mov     w20, w1
     cmp     w20, #16
     b.lt    9f
-    ldr     x0, =str_bt_bonds_magic
+    adrp    x0, str_bt_bonds_magic
+    add     x0, x0, :lo12:str_bt_bonds_magic
     mov     x1, x19
     mov     x2, #8
     bl      net_mem_eq
@@ -12445,7 +13806,8 @@ bt_bonds_import:
     ldr     w3, [x19, x2]
     cmp     w0, w3
     b.ne    9f
-    ldr     x0, =bt_bond_table
+    adrp    x0, bt_bond_table
+    add     x0, x0, :lo12:bt_bond_table
     mov     w1, #0
     mov     x2, #(BT_MAX_DEV * BT_DEV_SIZE)
     bl      net_memset
@@ -12458,7 +13820,8 @@ bt_bonds_import:
     add     x24, x24, x0
     mov     w0, #BT_DEV_SIZE
     mul     w0, w23, w0
-    ldr     x25, =bt_bond_table
+    adrp    x25, bt_bond_table
+    add     x25, x25, :lo12:bt_bond_table
     add     x25, x25, x0
     mov     x0, x25
     mov     x1, x24
@@ -12484,7 +13847,8 @@ bt_bonds_import:
     strb    w0, [x25, #66]
     add     w23, w23, #1
     b       3b
-4:  ldr     x0, =bt_bond_count
+4:  adrp    x0, bt_bond_count
+    add     x0, x0, :lo12:bt_bond_count
     str     w21, [x0]
     mov     w0, #0
     b       7f
@@ -12519,25 +13883,35 @@ bt_class_type_name:
     b.eq    8f
     cmp     w0, #9
     b.eq    9f
-    ldr     x0, =str_bt_type_unknown
+    adrp    x0, str_bt_type_unknown
+    add     x0, x0, :lo12:str_bt_type_unknown
     ret
-1:  ldr     x0, =str_bt_type_computer
+1:  adrp    x0, str_bt_type_computer
+    add     x0, x0, :lo12:str_bt_type_computer
     ret
-2:  ldr     x0, =str_bt_type_phone
+2:  adrp    x0, str_bt_type_phone
+    add     x0, x0, :lo12:str_bt_type_phone
     ret
-3:  ldr     x0, =str_bt_type_network
+3:  adrp    x0, str_bt_type_network
+    add     x0, x0, :lo12:str_bt_type_network
     ret
-4:  ldr     x0, =str_bt_type_audio
+4:  adrp    x0, str_bt_type_audio
+    add     x0, x0, :lo12:str_bt_type_audio
     ret
-5:  ldr     x0, =str_bt_type_peripheral
+5:  adrp    x0, str_bt_type_peripheral
+    add     x0, x0, :lo12:str_bt_type_peripheral
     ret
-6:  ldr     x0, =str_bt_type_imaging
+6:  adrp    x0, str_bt_type_imaging
+    add     x0, x0, :lo12:str_bt_type_imaging
     ret
-7:  ldr     x0, =str_bt_type_wearable
+7:  adrp    x0, str_bt_type_wearable
+    add     x0, x0, :lo12:str_bt_type_wearable
     ret
-8:  ldr     x0, =str_bt_type_toy
+8:  adrp    x0, str_bt_type_toy
+    add     x0, x0, :lo12:str_bt_type_toy
     ret
-9:  ldr     x0, =str_bt_type_health
+9:  adrp    x0, str_bt_type_health
+    add     x0, x0, :lo12:str_bt_type_health
     ret
 
 // bt_set_discoverable: w0=0/1
@@ -12612,9 +13986,11 @@ bt_controller_init:
     mov     w3, #2000
     bl      bt_hci_cmd_ok
     cbnz    w0, 3f
-    ldr     x0, =bt_evt_buf
+    adrp    x0, bt_evt_buf
+    add     x0, x0, :lo12:bt_evt_buf
     ldrh    w1, [x0, #6]
-    ldr     x2, =bt_acl_mtu
+    adrp    x2, bt_acl_mtu
+    add     x2, x2, :lo12:bt_acl_mtu
     str     w1, [x2]
 3:  mov     w0, w19
     ldr     x30, [sp, #80]
@@ -12628,7 +14004,8 @@ bt_controller_init:
 // bt_power_on / bt_power_off
 bt_power_on:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =bt_enabled
+    adrp    x0, bt_enabled
+    add     x0, x0, :lo12:bt_enabled
     ldr     w0, [x0]
     cbnz    w0, 8f
     bl      bt_probe
@@ -12636,7 +14013,8 @@ bt_power_on:
     bl      bt_load_patchram_file   // melhor esforco
     bl      bt_controller_init
     mov     w0, #1
-    ldr     x1, =bt_enabled
+    adrp    x1, bt_enabled
+    add     x1, x1, :lo12:bt_enabled
     str     w0, [x1]
 8:  mov     w0, #0
     b       7f
@@ -12651,20 +14029,23 @@ bt_power_off:
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
-    ldr     x0, =bt_present
+    adrp    x0, bt_present
+    add     x0, x0, :lo12:bt_present
     ldr     w0, [x0]
     cbz     w0, 1f
     mov     w0, #0
     bl      bt_set_discoverable
     // desconectar pareados ligados
     mov     w19, #0
-2:  ldr     x0, =bt_bond_count
+2:  adrp    x0, bt_bond_count
+    add     x0, x0, :lo12:bt_bond_count
     ldr     w0, [x0]
     cmp     w19, w0
     b.ge    1f
     mov     w0, #BT_DEV_SIZE
     mul     w0, w19, w0
-    ldr     x20, =bt_bond_table
+    adrp    x20, bt_bond_table
+    add     x20, x20, :lo12:bt_bond_table
     add     x20, x20, x0
     ldrb    w0, [x20, #6]
     tst     w0, #2
@@ -12676,11 +14057,14 @@ bt_power_off:
 1:  mov     w0, #128                // BT_ON=0
     mov     w1, #0
     bl      net_mbox_set_expander_gpio
-    ldr     x0, =bt_enabled
+    adrp    x0, bt_enabled
+    add     x0, x0, :lo12:bt_enabled
     str     wzr, [x0]
-    ldr     x0, =bt_present
+    adrp    x0, bt_present
+    add     x0, x0, :lo12:bt_present
     str     wzr, [x0]
-    ldr     x0, =bt_patchram_loaded
+    adrp    x0, bt_patchram_loaded
+    add     x0, x0, :lo12:bt_patchram_loaded
     str     wzr, [x0]
     mov     w0, #0
     ldr     x30, [sp, #80]
@@ -12709,7 +14093,8 @@ bt_addr_reply_cmd:
     mov     x1, x20
     mov     x2, #6
     bl      net_memcpy
-    ldr     x0, =bt_cmd_buf
+    adrp    x0, bt_cmd_buf
+    add     x0, x0, :lo12:bt_cmd_buf
     add     w1, w21, #10
     mov     w2, w19
     mov     w3, #3000
@@ -12733,7 +14118,8 @@ bt_handle_event:
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
     // copiar evento p/ sp+96 (max 64B uteis)
-    ldr     x0, =bt_evt_buf
+    adrp    x0, bt_evt_buf
+    add     x0, x0, :lo12:bt_evt_buf
     add     x1, sp, #96
     mov     w2, #0
 1:  cmp     w2, #64
@@ -12744,21 +14130,25 @@ bt_handle_event:
     b       1b
 2:  add     x19, sp, #96            // copia
     ldrb    w20, [x19]              // codigo
-    ldr     x0, =bt_last_event
+    adrp    x0, bt_last_event
+    add     x0, x0, :lo12:bt_last_event
     str     w20, [x0]
     cmp     w20, #0x0F              // Command Status
     b.ne    10f
     ldrb    w0, [x19, #2]
-    ldr     x1, =bt_last_cmd_status
+    adrp    x1, bt_last_cmd_status
+    add     x1, x1, :lo12:bt_last_cmd_status
     str     w0, [x1]
     ldrh    w0, [x19, #5]
-    ldr     x1, =bt_last_cmd_opcode
+    adrp    x1, bt_last_cmd_opcode
+    add     x1, x1, :lo12:bt_last_cmd_opcode
     str     w0, [x1]
     b       99f
 10: cmp     w20, #0x03              // Connection Complete
     b.ne    11f
     ldrb    w0, [x19, #2]           // status
-    ldr     x1, =bt_pair_error
+    adrp    x1, bt_pair_error
+    add     x1, x1, :lo12:bt_pair_error
     str     w0, [x1]
     cbnz    w0, 99f
     add     x0, x19, #5             // addr
@@ -12777,13 +14167,15 @@ bt_handle_event:
     b.ne    12f
     ldrh    w21, [x19, #3]          // handle
     mov     w22, #0
-111:ldr     x0, =bt_bond_count
+111:adrp    x0, bt_bond_count
+    add     x0, x0, :lo12:bt_bond_count
     ldr     w0, [x0]
     cmp     w22, w0
     b.ge    99f
     mov     w0, #BT_DEV_SIZE
     mul     w0, w22, w0
-    ldr     x23, =bt_bond_table
+    adrp    x23, bt_bond_table
+    add     x23, x23, :lo12:bt_bond_table
     add     x23, x23, x0
     ldrh    w0, [x23, #64]
     cmp     w0, w21
@@ -12816,17 +14208,21 @@ bt_handle_event:
 13: cmp     w20, #0x16              // PIN Code Request
     b.ne    14f
     // params extra: pin_len + pin[16]
-    ldr     x0, =bt_cmd_buf
+    adrp    x0, bt_cmd_buf
+    add     x0, x0, :lo12:bt_cmd_buf
     add     x0, x0, #10
     mov     w1, #0
     mov     x2, #17
     bl      net_memset
-    ldr     x0, =bt_pair_pin_len
+    adrp    x0, bt_pair_pin_len
+    add     x0, x0, :lo12:bt_pair_pin_len
     ldr     w21, [x0]
-    ldr     x0, =bt_cmd_buf
+    adrp    x0, bt_cmd_buf
+    add     x0, x0, :lo12:bt_cmd_buf
     strb    w21, [x0, #10]
     add     x0, x0, #11
-    ldr     x1, =bt_pair_pin
+    adrp    x1, bt_pair_pin
+    add     x1, x1, :lo12:bt_pair_pin
     mov     x2, x21
     bl      net_memcpy
     mov     w0, #0x040D             // PIN Code Request Reply
@@ -12840,7 +14236,8 @@ bt_handle_event:
     bl      bt_bond_find
     cbz     x0, 141f
     mov     x21, x0
-    ldr     x0, =bt_cmd_buf
+    adrp    x0, bt_cmd_buf
+    add     x0, x0, :lo12:bt_cmd_buf
     add     x0, x0, #10
     add     x1, x21, #48
     mov     x2, #16
@@ -12868,7 +14265,8 @@ bt_handle_event:
     b       99f
 15: cmp     w20, #0x31              // IO Capability Request
     b.ne    16f
-    ldr     x0, =bt_cmd_buf
+    adrp    x0, bt_cmd_buf
+    add     x0, x0, :lo12:bt_cmd_buf
     mov     w1, #3                  // NoInputNoOutput
     strb    w1, [x0, #10]
     strb    wzr, [x0, #11]          // OOB nao
@@ -12882,9 +14280,11 @@ bt_handle_event:
 16: cmp     w20, #0x33              // User Confirmation Request
     b.ne    17f
     ldr     w21, [x19, #8]          // passkey numerico
-    ldr     x0, =bt_pair_passkey
+    adrp    x0, bt_pair_passkey
+    add     x0, x0, :lo12:bt_pair_passkey
     str     w21, [x0]
-    ldr     x0, =bt_pair_confirm
+    adrp    x0, bt_pair_confirm
+    add     x0, x0, :lo12:bt_pair_confirm
     cbz     x0, 161f                // sem UI: Just Works aceita
     add     x0, x19, #2
     mov     w1, w21
@@ -12899,11 +14299,13 @@ bt_handle_event:
     b       99f
 17: cmp     w20, #0x34              // User Passkey Request
     b.ne    18f
-    ldr     x0, =bt_pair_passkey_input
+    adrp    x0, bt_pair_passkey_input
+    add     x0, x0, :lo12:bt_pair_passkey_input
     ldr     w21, [x0]
     cmp     w21, #0
     b.lt    171f
-    ldr     x0, =bt_cmd_buf
+    adrp    x0, bt_cmd_buf
+    add     x0, x0, :lo12:bt_cmd_buf
     str     w21, [x0, #10]
     mov     w0, #0x042E
     add     x1, x19, #2
@@ -12918,25 +14320,30 @@ bt_handle_event:
 18: cmp     w20, #0x36              // Simple Pairing Complete
     b.ne    19f
     ldrb    w0, [x19, #2]
-    ldr     x1, =bt_pair_ssp_status
+    adrp    x1, bt_pair_ssp_status
+    add     x1, x1, :lo12:bt_pair_ssp_status
     str     w0, [x1]
-    ldr     x1, =bt_pair_error
+    adrp    x1, bt_pair_error
+    add     x1, x1, :lo12:bt_pair_error
     str     w0, [x1]
     b       99f
 19: cmp     w20, #0x06              // Authentication Complete
     b.ne    20f
     ldrb    w21, [x19, #2]           // status
-    ldr     x0, =bt_pair_error
+    adrp    x0, bt_pair_error
+    add     x0, x0, :lo12:bt_pair_error
     str     w21, [x0]
     ldrh    w22, [x19, #3]          // handle
     mov     w23, #0
-191:ldr     x0, =bt_bond_count
+191:adrp    x0, bt_bond_count
+    add     x0, x0, :lo12:bt_bond_count
     ldr     w0, [x0]
     cmp     w23, w0
     b.ge    99f
     mov     w0, #BT_DEV_SIZE
     mul     w0, w23, w0
-    ldr     x24, =bt_bond_table
+    adrp    x24, bt_bond_table
+    add     x24, x24, :lo12:bt_bond_table
     add     x24, x24, x0
     ldrh    w0, [x24, #64]
     cmp     w0, w22
@@ -12952,17 +14359,20 @@ bt_handle_event:
 20: cmp     w20, #0x08              // Encryption Change
     b.ne    21f
     ldrb    w21, [x19, #2]
-    ldr     x0, =bt_pair_error
+    adrp    x0, bt_pair_error
+    add     x0, x0, :lo12:bt_pair_error
     str     w21, [x0]
     ldrh    w22, [x19, #3]
     mov     w23, #0
-201:ldr     x0, =bt_bond_count
+201:adrp    x0, bt_bond_count
+    add     x0, x0, :lo12:bt_bond_count
     ldr     w0, [x0]
     cmp     w23, w0
     b.ge    99f
     mov     w0, #BT_DEV_SIZE
     mul     w0, w23, w0
-    ldr     x24, =bt_bond_table
+    adrp    x24, bt_bond_table
+    add     x24, x24, :lo12:bt_bond_table
     add     x24, x24, x0
     ldrh    w0, [x24, #64]
     cmp     w0, w22
@@ -13012,17 +14422,20 @@ bt_handle_event:
     b       99f
 22: cmp     w20, #0x04              // Connection Request (entrada)
     b.ne    99f
-    ldr     x0, =bt_accept_incoming
+    adrp    x0, bt_accept_incoming
+    add     x0, x0, :lo12:bt_accept_incoming
     ldr     w0, [x0]
     cbz     w0, 221f
-    ldr     x0, =bt_cmd_buf
+    adrp    x0, bt_cmd_buf
+    add     x0, x0, :lo12:bt_cmd_buf
     strb    wzr, [x0, #10]          // role: remain slave
     mov     w0, #0x0409             // Accept Connection Request
     add     x1, x19, #2
     mov     w2, #1
     bl      bt_addr_reply_cmd
     b       99f
-221:ldr     x0, =bt_cmd_buf
+221:adrp    x0, bt_cmd_buf
+    add     x0, x0, :lo12:bt_cmd_buf
     mov     w1, #0x0F               // reason: unacceptable BD_ADDR
     strb    w1, [x0, #10]
     mov     w0, #0x040A             // Reject Connection Request
@@ -13086,7 +14499,8 @@ bt_remote_name:
     cbz     x0, 1f
     ldrb    w21, [x0, #7]
     ldrh    w22, [x0, #68]
-1:  ldr     x0, =bt_cmd_buf
+1:  adrp    x0, bt_cmd_buf
+    add     x0, x0, :lo12:bt_cmd_buf
     strb    w21, [x0, #10]
     strb    wzr, [x0, #11]
     orr     w22, w22, #0x8000
@@ -13096,7 +14510,7 @@ bt_remote_name:
     bl      bt_send_h4
     cbnz    w0, 9f
     bl      net_now_ms
-    ldr     x1, =10000
+    movz    x1, #10000
     add     x20, x0, x1
 2:  mov     x0, x20
     bl      bt_read_event
@@ -13106,7 +14520,8 @@ bt_remote_name:
     bl      bt_handle_event
     cmp     w21, #0x07
     b.ne    2b
-    ldr     x0, =bt_pair_error
+    adrp    x0, bt_pair_error
+    add     x0, x0, :lo12:bt_pair_error
     // status guardado? remote name usa bt_last_event; reler:
     mov     w0, #0
     b       8f
@@ -13128,13 +14543,15 @@ bt_scan_names:
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
     mov     w19, #0
-1:  ldr     x0, =bt_scan_count
+1:  adrp    x0, bt_scan_count
+    add     x0, x0, :lo12:bt_scan_count
     ldr     w0, [x0]
     cmp     w19, w0
     b.ge    8f
     mov     w0, #BT_DEV_SIZE
     mul     w0, w19, w0
-    ldr     x20, =bt_scan_table
+    adrp    x20, bt_scan_table
+    add     x20, x20, :lo12:bt_scan_table
     add     x20, x20, x0
     ldrb    w0, [x20, #6]
     tst     w0, #4
@@ -13164,7 +14581,8 @@ bt_pair_common:
     mov     x20, x1                 // pin
     mov     w21, w2                 // exigir chave
     // PIN guardado p/ o handler (default 0000)
-    ldr     x0, =bt_pair_pin
+    adrp    x0, bt_pair_pin
+    add     x0, x0, :lo12:bt_pair_pin
     mov     w1, #0
     mov     x2, #16
     bl      net_memset
@@ -13174,30 +14592,36 @@ bt_pair_common:
     b.ge    12f
     ldrb    w0, [x20, x22]
     cbz     w0, 12f
-    ldr     x1, =bt_pair_pin
+    adrp    x1, bt_pair_pin
+    add     x1, x1, :lo12:bt_pair_pin
     strb    w0, [x1, x22]
     add     w22, w22, #1
     b       11b
 12: b       2f
-1:  ldr     x0, =str_bt_default_pin
-    ldr     x1, =bt_pair_pin
+1:  adrp    x0, str_bt_default_pin
+    add     x0, x0, :lo12:str_bt_default_pin
+    adrp    x1, bt_pair_pin
+    add     x1, x1, :lo12:bt_pair_pin
     mov     w22, #4
     mov     w0, #0
 13: cmp     w0, #4
     b.ge    2f
-    ldr     x2, =str_bt_default_pin
+    adrp    x2, str_bt_default_pin
+    add     x2, x2, :lo12:str_bt_default_pin
     ldrb    w3, [x2, x0]
     strb    w3, [x1, x0]
     add     w0, w0, #1
     b       13b
-2:  ldr     x0, =bt_pair_pin_len
+2:  adrp    x0, bt_pair_pin_len
+    add     x0, x0, :lo12:bt_pair_pin_len
     str     w22, [x0]
     // passkey numerico do PIN, se so digitos
     mov     w23, #0
     mov     w24, #0
 21: cmp     w24, w22
     b.ge    22f
-    ldr     x0, =bt_pair_pin
+    adrp    x0, bt_pair_pin
+    add     x0, x0, :lo12:bt_pair_pin
     ldrb    w0, [x0, x24]
     cmp     w0, #'0'
     b.lt    23f
@@ -13210,7 +14634,8 @@ bt_pair_common:
     add     w24, w24, #1
     b       21b
 23: mov     w23, #-1
-22: ldr     x0, =bt_pair_passkey_input
+22: adrp    x0, bt_pair_passkey_input
+    add     x0, x0, :lo12:bt_pair_passkey_input
     str     w23, [x0]
     bl      bt_power_on
     cbnz    w0, 91f
@@ -13234,9 +14659,11 @@ bt_pair_common:
     ldrb    w0, [x25, #6]
     tst     w0, #2
     b.ne    80f                     // ja ligado
-33: ldr     x0, =bt_pair_error
+33: adrp    x0, bt_pair_error
+    add     x0, x0, :lo12:bt_pair_error
     str     wzr, [x0]
-    ldr     x0, =bt_pair_ssp_status
+    adrp    x0, bt_pair_ssp_status
+    add     x0, x0, :lo12:bt_pair_ssp_status
     mov     w1, #-1
     str     w1, [x0]
     // Create Connection 0x0405: addr, packet type 0xCC18,
@@ -13255,7 +14682,8 @@ bt_pair_common:
     cbz     x0, 34f
     ldrb    w26, [x0, #7]
     ldrh    w27, [x0, #68]
-34: ldr     x0, =bt_cmd_buf
+34: adrp    x0, bt_cmd_buf
+    add     x0, x0, :lo12:bt_cmd_buf
     mov     w1, #0x18
     strb    w1, [x0, #10]
     mov     w1, #0xCC
@@ -13267,12 +14695,13 @@ bt_pair_common:
     mov     w1, #1
     strb    w1, [x0, #16]
     bl      bt_drain_rx
-    ldr     x0, =bt_cmd_buf
+    adrp    x0, bt_cmd_buf
+    add     x0, x0, :lo12:bt_cmd_buf
     mov     w1, #17
     bl      bt_send_h4
     cbnz    w0, 91f
     bl      net_now_ms
-    ldr     x1, =45000
+    movz    x1, #45000
     add     x28, x0, x1             // prazo total
     mov     w26, #0                 // fase: 0 ligar 1 auth 2 enc
 4:  // eventos podem ter sido tratados dentro de bt_hci_cmd
@@ -13306,15 +14735,18 @@ bt_pair_common:
     bl      bt_handle_event
     cmp     w27, #0x0F              // Command Status
     b.ne    41f
-    ldr     x0, =bt_last_cmd_status
+    adrp    x0, bt_last_cmd_status
+    add     x0, x0, :lo12:bt_last_cmd_status
     ldr     w0, [x0]
     cbz     w0, 4b
-    ldr     x1, =bt_pair_error
+    adrp    x1, bt_pair_error
+    add     x1, x1, :lo12:bt_pair_error
     str     w0, [x1]
     b       93f
 41: cmp     w27, #0x03              // Connection Complete
     b.ne    42f
-    ldr     x0, =bt_pair_error
+    adrp    x0, bt_pair_error
+    add     x0, x0, :lo12:bt_pair_error
     ldr     w0, [x0]
     cbnz    w0, 93f
     mov     x0, x19
@@ -13328,7 +14760,8 @@ bt_pair_common:
     b       4b
 42: cmp     w27, #0x06              // Authentication Complete
     b.ne    43f
-    ldr     x0, =bt_pair_error
+    adrp    x0, bt_pair_error
+    add     x0, x0, :lo12:bt_pair_error
     ldr     w0, [x0]
     cbnz    w0, 93f
     cbz     x25, 44f
@@ -13340,13 +14773,15 @@ bt_pair_common:
     b       4b
 43: cmp     w27, #0x08              // Encryption Change
     b.ne    45f
-    ldr     x0, =bt_pair_error
+    adrp    x0, bt_pair_error
+    add     x0, x0, :lo12:bt_pair_error
     ldr     w0, [x0]
     cbnz    w0, 93f
     b       80f
 45: cmp     w27, #0x36              // SSP Complete
     b.ne    46f
-    ldr     x0, =bt_pair_ssp_status
+    adrp    x0, bt_pair_ssp_status
+    add     x0, x0, :lo12:bt_pair_ssp_status
     ldr     w0, [x0]
     cbnz    w0, 93f
     b       4b
@@ -13434,7 +14869,7 @@ bt_disconnect:
     bl      bt_send_h4
     // esperar Disconnection Complete ate 5 s (best effort)
     bl      net_now_ms
-    ldr     x1, =5000
+    movz    x1, #5000
     add     x20, x0, x1
 1:  mov     x0, x20
     bl      bt_read_event
@@ -13467,10 +14902,12 @@ bt_unpair:
     mov     x0, x19
     bl      bt_disconnect
     // Delete Stored Link Key no controlador (best effort)
-    ldr     x0, =bt_present
+    adrp    x0, bt_present
+    add     x0, x0, :lo12:bt_present
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =bt_cmd_buf
+    adrp    x0, bt_cmd_buf
+    add     x0, x0, :lo12:bt_cmd_buf
     strb    wzr, [x0, #10]          // delete so este
     mov     w0, #0x0C12
     mov     x1, x19
@@ -13481,18 +14918,21 @@ bt_unpair:
     cbz     x0, 8f
     mov     x20, x0
     // compactar a tabela
-    ldr     x0, =bt_bond_table
+    adrp    x0, bt_bond_table
+    add     x0, x0, :lo12:bt_bond_table
     sub     x0, x20, x0
     mov     w1, #BT_DEV_SIZE
     udiv    w21, w0, w1             // indice
-    ldr     x0, =bt_bond_count
+    adrp    x0, bt_bond_count
+    add     x0, x0, :lo12:bt_bond_count
     ldr     w22, [x0]
 2:  add     w0, w21, #1
     cmp     w0, w22
     b.ge    3f
     mov     w0, #BT_DEV_SIZE
     mul     w0, w21, w0
-    ldr     x23, =bt_bond_table
+    adrp    x23, bt_bond_table
+    add     x23, x23, :lo12:bt_bond_table
     add     x23, x23, x0
     add     x24, x23, #BT_DEV_SIZE
     mov     x0, x23
@@ -13502,7 +14942,8 @@ bt_unpair:
     add     w21, w21, #1
     b       2b
 3:  sub     w22, w22, #1
-    ldr     x0, =bt_bond_count
+    adrp    x0, bt_bond_count
+    add     x0, x0, :lo12:bt_bond_count
     str     w22, [x0]
     bl      bt_bonds_notify
 8:  mov     w0, #0
@@ -13534,7 +14975,8 @@ bt_read_packet:
     b.ne    2f
     // evento: ler via bt_read_event nao da (ja consumimos o
     // 0x04); ler codigo+len+params a mao p/ bt_evt_buf
-    ldr     x20, =bt_evt_buf
+    adrp    x20, bt_evt_buf
+    add     x20, x20, :lo12:bt_evt_buf
     mov     x0, x19
     bl      bt_getc_deadline
     cmp     w0, #0
@@ -13558,13 +15000,15 @@ bt_read_packet:
     add     w22, w22, #1
     b       11b
 12: add     w0, w21, #2
-    ldr     x1, =bt_evt_len
+    adrp    x1, bt_evt_len
+    add     x1, x1, :lo12:bt_evt_len
     str     w0, [x1]
     bl      bt_handle_event
     b       1b
 2:  cmp     w0, #0x02
     b.ne    1b                      // SCO/lixo: ressincronizar
-    ldr     x20, =bt_pkt_buf
+    adrp    x20, bt_pkt_buf
+    add     x20, x20, :lo12:bt_pkt_buf
     mov     w21, #0
 21: cmp     w21, #4
     b.ge    22f
@@ -13590,7 +15034,8 @@ bt_read_packet:
     add     w21, w21, #1
     b       23b
 24: add     w0, w22, #4
-    ldr     x1, =bt_pkt_len
+    adrp    x1, bt_pkt_len
+    add     x1, x1, :lo12:bt_pkt_len
     str     w0, [x1]
     mov     w0, #2
     b       8f
@@ -13615,7 +15060,8 @@ bt_acl_send:
     mov     w20, w1
     mov     x21, x2
     mov     w22, w3
-    ldr     x23, =bt_acl_buf
+    adrp    x23, bt_acl_buf
+    add     x23, x23, :lo12:bt_acl_buf
     mov     w0, #2
     strb    w0, [x23]
     orr     w0, w19, #0x2000        // PB=10 (primeiro/nao flush)
@@ -13648,7 +15094,8 @@ bt_l2cap_signal:
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
     mov     w19, w0
-    ldr     x20, =bt_sig_buf
+    adrp    x20, bt_sig_buf
+    add     x20, x20, :lo12:bt_sig_buf
     strb    w1, [x20]
     strb    w2, [x20, #1]
     strh    w4, [x20, #2]
@@ -13682,24 +15129,27 @@ bt_l2cap_connect:
     mov     w19, w0                 // handle
     mov     w20, w1                 // psm
     mov     w21, w2                 // scid
-    ldr     x0, =bt_l2cap_id
+    adrp    x0, bt_l2cap_id
+    add     x0, x0, :lo12:bt_l2cap_id
     ldr     w22, [x0]
     add     w22, w22, #1
     and     w22, w22, #0xFF
     cbnz    w22, 1f
     mov     w22, #1
 1:  str     w22, [x0]
-    ldr     x0, =bt_sig_params
+    adrp    x0, bt_sig_params
+    add     x0, x0, :lo12:bt_sig_params
     strh    w20, [x0]
     strh    w21, [x0, #2]
     mov     w0, w19
     mov     w1, #0x02               // Connection Request
     mov     w2, w22
-    ldr     x3, =bt_sig_params
+    adrp    x3, bt_sig_params
+    add     x3, x3, :lo12:bt_sig_params
     mov     w4, #4
     bl      bt_l2cap_signal
     bl      net_now_ms
-    ldr     x1, =10000
+    movz    x1, #10000
     add     x23, x0, x1
     mov     w24, #0                 // dcid
     mov     w25, #0                 // config nosso feito
@@ -13707,7 +15157,8 @@ bt_l2cap_connect:
     bl      bt_read_packet
     cmp     w0, #0
     b.lt    9f
-    ldr     x0, =bt_pkt_buf
+    adrp    x0, bt_pkt_buf
+    add     x0, x0, :lo12:bt_pkt_buf
     ldrh    w1, [x0, #6]            // CID (dados em +8)
     cmp     w1, #1
     b.ne    2b
@@ -13718,7 +15169,8 @@ bt_l2cap_connect:
     ldrh    w1, [x0, #16]           // result
     cbnz    w1, 9f
     // Configuration Request: MTU 672
-    ldr     x0, =bt_sig_params
+    adrp    x0, bt_sig_params
+    add     x0, x0, :lo12:bt_sig_params
     strh    w24, [x0]
     strh    wzr, [x0, #2]
     mov     w1, #1                  // opcao MTU
@@ -13731,7 +15183,8 @@ bt_l2cap_connect:
     mov     w0, w19
     mov     w1, #0x04
     mov     w2, w22
-    ldr     x3, =bt_sig_params
+    adrp    x3, bt_sig_params
+    add     x3, x3, :lo12:bt_sig_params
     mov     w4, #8
     bl      bt_l2cap_signal
     b       2b
@@ -13747,14 +15200,16 @@ bt_l2cap_connect:
     ldrb    w26, [x0, #9]           // id do par
     ldrh    w27, [x0, #12]          // scid do par (=nosso dcid
                                     // na perspetiva dele)
-    ldr     x0, =bt_sig_params
+    adrp    x0, bt_sig_params
+    add     x0, x0, :lo12:bt_sig_params
     strh    w27, [x0]
     strh    wzr, [x0, #2]
     strh    wzr, [x0, #4]           // result success
     mov     w0, w19
     mov     w1, #0x05
     mov     w2, w26
-    ldr     x3, =bt_sig_params
+    adrp    x3, bt_sig_params
+    add     x3, x3, :lo12:bt_sig_params
     mov     w4, #6
     bl      bt_l2cap_signal
     b       2b
@@ -13819,7 +15274,8 @@ bt_hid_connect:
     cmp     w0, #0
     b.lt    9f
     mov     w19, w0
-    ldr     x0, =bt_hid_handle
+    adrp    x0, bt_hid_handle
+    add     x0, x0, :lo12:bt_hid_handle
     str     w19, [x0]
     mov     w0, w19
     mov     w1, #0x11               // HID control
@@ -13827,7 +15283,8 @@ bt_hid_connect:
     bl      bt_l2cap_connect
     cmp     w0, #0
     b.lt    9f
-    ldr     x1, =bt_hid_ctrl_cid
+    adrp    x1, bt_hid_ctrl_cid
+    add     x1, x1, :lo12:bt_hid_ctrl_cid
     str     w0, [x1]
     mov     w0, w19
     mov     w1, #0x13               // HID interrupt
@@ -13835,7 +15292,8 @@ bt_hid_connect:
     bl      bt_l2cap_connect
     cmp     w0, #0
     b.lt    9f
-    ldr     x1, =bt_hid_int_cid
+    adrp    x1, bt_hid_int_cid
+    add     x1, x1, :lo12:bt_hid_int_cid
     str     w0, [x1]
     mov     w0, #0
     b       8f
@@ -13863,7 +15321,8 @@ bt_hid_poll:
     bl      bt_read_packet
     cmp     w0, #0
     b.lt    9f
-    ldr     x0, =bt_pkt_buf
+    adrp    x0, bt_pkt_buf
+    add     x0, x0, :lo12:bt_pkt_buf
     ldrh    w1, [x0, #6]            // CID
     cmp     w1, #0x41               // nosso SCID interrupt
     b.ne    1b
@@ -13871,12 +15330,15 @@ bt_hid_poll:
     cmp     w21, #64
     b.le    2f
     mov     w21, #64
-2:  ldr     x0, =bt_hid_report
-    ldr     x1, =bt_pkt_buf
+2:  adrp    x0, bt_hid_report
+    add     x0, x0, :lo12:bt_hid_report
+    adrp    x1, bt_pkt_buf
+    add     x1, x1, :lo12:bt_pkt_buf
     add     x1, x1, #8
     mov     x2, x21
     bl      net_memcpy
-    ldr     x0, =bt_hid_report_len
+    adrp    x0, bt_hid_report_len
+    add     x0, x0, :lo12:bt_hid_report_len
     str     w21, [x0]
     mov     w0, w21
     b       8f
@@ -13902,7 +15364,8 @@ bt_a2dp_connect:
     cmp     w0, #0
     b.lt    9f
     mov     w19, w0
-    ldr     x0, =bt_a2dp_handle
+    adrp    x0, bt_a2dp_handle
+    add     x0, x0, :lo12:bt_a2dp_handle
     str     w19, [x0]
     mov     w0, w19
     mov     w1, #0x19               // A2DP PSM
@@ -13911,27 +15374,31 @@ bt_a2dp_connect:
     cmp     w0, #0
     b.lt    9f
     mov     w20, w0                 // dcid sinalizacao
-    ldr     x0, =bt_a2dp_cid
+    adrp    x0, bt_a2dp_cid
+    add     x0, x0, :lo12:bt_a2dp_cid
     str     w20, [x0]
     // AVDTP Discover: label1, cmd, signal 0x01
-    ldr     x0, =bt_sig_buf
+    adrp    x0, bt_sig_buf
+    add     x0, x0, :lo12:bt_sig_buf
     mov     w1, #0x10
     strb    w1, [x0]
     mov     w1, #0x01
     strb    w1, [x0, #1]
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =bt_sig_buf
+    adrp    x2, bt_sig_buf
+    add     x2, x2, :lo12:bt_sig_buf
     mov     w3, #2
     bl      bt_acl_send
     bl      net_now_ms
-    ldr     x1, =8000
+    movz    x1, #8000
     add     x21, x0, x1
 1:  mov     x0, x21
     bl      bt_read_packet
     cmp     w0, #0
     b.lt    9f
-    ldr     x0, =bt_pkt_buf
+    adrp    x0, bt_pkt_buf
+    add     x0, x0, :lo12:bt_pkt_buf
     ldrh    w1, [x0, #6]
     cmp     w1, #0x42
     b.ne    1b
@@ -13951,7 +15418,8 @@ bt_a2dp_connect:
     add     w2, w2, #8              // fim em bt_pkt_buf
     cmp     w1, w2
     b.gt    3f
-    ldr     x0, =bt_pkt_buf
+    adrp    x0, bt_pkt_buf
+    add     x0, x0, :lo12:bt_pkt_buf
     ldrb    w1, [x0, x23]
     add     w3, w23, #1
     ldrb    w3, [x0, x3]
@@ -13963,10 +15431,12 @@ bt_a2dp_connect:
 21: add     w23, w23, #2
     b       2b
 3:  cbz     w24, 9f
-    ldr     x0, =bt_a2dp_seid
+    adrp    x0, bt_a2dp_seid
+    add     x0, x0, :lo12:bt_a2dp_seid
     str     w24, [x0]
     // Get Capabilities do endpoint sink
-    ldr     x0, =bt_sig_buf
+    adrp    x0, bt_sig_buf
+    add     x0, x0, :lo12:bt_sig_buf
     mov     w1, #0x20
     strb    w1, [x0]
     mov     w1, #0x02
@@ -13975,17 +15445,19 @@ bt_a2dp_connect:
     strb    w1, [x0, #2]
     mov     w0, w19
     mov     w1, w20
-    ldr     x2, =bt_sig_buf
+    adrp    x2, bt_sig_buf
+    add     x2, x2, :lo12:bt_sig_buf
     mov     w3, #3
     bl      bt_acl_send
     bl      net_now_ms
-    ldr     x1, =8000
+    movz    x1, #8000
     add     x21, x0, x1
 4:  mov     x0, x21
     bl      bt_read_packet
     cmp     w0, #0
     b.lt    9f
-    ldr     x0, =bt_pkt_buf
+    adrp    x0, bt_pkt_buf
+    add     x0, x0, :lo12:bt_pkt_buf
     ldrh    w1, [x0, #6]
     cmp     w1, #0x42
     b.ne    4b
@@ -14002,15 +15474,19 @@ bt_a2dp_connect:
     cmp     w22, #64
     b.le    5f
     mov     w22, #64
-5:  ldr     x0, =bt_a2dp_caps
-    ldr     x1, =bt_pkt_buf
+5:  adrp    x0, bt_a2dp_caps
+    add     x0, x0, :lo12:bt_a2dp_caps
+    adrp    x1, bt_pkt_buf
+    add     x1, x1, :lo12:bt_pkt_buf
     add     x1, x1, #10
     mov     x2, x22
     bl      net_memcpy
-    ldr     x0, =bt_a2dp_caps_len
+    adrp    x0, bt_a2dp_caps_len
+    add     x0, x0, :lo12:bt_a2dp_caps_len
     str     w22, [x0]
     mov     w0, #1
-    ldr     x1, =bt_a2dp_state
+    adrp    x1, bt_a2dp_state
+    add     x1, x1, :lo12:bt_a2dp_state
     str     w0, [x1]                // 1 = sinalizacao, sem audio
     mov     w0, #3
     b       8f
@@ -14031,20 +15507,24 @@ cmd_bt_list:
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
-    ldr     x0, =msg_bt_bonds
+    adrp    x0, msg_bt_bonds
+    add     x0, x0, :lo12:msg_bt_bonds
     bl      print_string
     mov     w19, #0
-1:  ldr     x0, =bt_bond_count
+1:  adrp    x0, bt_bond_count
+    add     x0, x0, :lo12:bt_bond_count
     ldr     w0, [x0]
     cmp     w19, w0
     b.ge    2f
     mov     w0, #BT_DEV_SIZE
     mul     w0, w19, w0
-    ldr     x20, =bt_bond_table
+    adrp    x20, bt_bond_table
+    add     x20, x20, :lo12:bt_bond_table
     add     x20, x20, x0
     mov     w0, w19
     bl      print_dec
-    ldr     x0, =msg_bt_colon
+    adrp    x0, msg_bt_colon
+    add     x0, x0, :lo12:msg_bt_colon
     bl      print_string
     add     x0, x20, #16
     bl      print_string
@@ -14056,26 +15536,31 @@ cmd_bt_list:
     ldrb    w0, [x20, #6]
     tst     w0, #2
     b.eq    11f
-    ldr     x0, =msg_bt_connected
+    adrp    x0, msg_bt_connected
+    add     x0, x0, :lo12:msg_bt_connected
     bl      print_string
 11: mov     w0, #'\n'
     bl      putc
     add     w19, w19, #1
     b       1b
-2:  ldr     x0, =msg_bt_found_list
+2:  adrp    x0, msg_bt_found_list
+    add     x0, x0, :lo12:msg_bt_found_list
     bl      print_string
     mov     w19, #0
-3:  ldr     x0, =bt_scan_count
+3:  adrp    x0, bt_scan_count
+    add     x0, x0, :lo12:bt_scan_count
     ldr     w0, [x0]
     cmp     w19, w0
     b.ge    8f
     mov     w0, #BT_DEV_SIZE
     mul     w0, w19, w0
-    ldr     x20, =bt_scan_table
+    adrp    x20, bt_scan_table
+    add     x20, x20, :lo12:bt_scan_table
     add     x20, x20, x0
     mov     w0, w19
     bl      print_dec
-    ldr     x0, =msg_bt_colon
+    adrp    x0, msg_bt_colon
+    add     x0, x0, :lo12:msg_bt_colon
     bl      print_string
     add     x0, x20, #16
     bl      print_string
@@ -14084,7 +15569,8 @@ cmd_bt_list:
     ldr     w0, [x20, #8]
     bl      bt_class_type_name
     bl      print_string
-    ldr     x0, =msg_bt_rssi
+    adrp    x0, msg_bt_rssi
+    add     x0, x0, :lo12:msg_bt_rssi
     bl      print_string
     ldr     w0, [x20, #12]
     sxtw    x0, w0
@@ -14117,15 +15603,18 @@ cmd_bt_pair_index:
     str     x30, [sp, #80]
     mov     w19, w0
     mov     x20, x1
-    ldr     x0, =bt_scan_count
+    adrp    x0, bt_scan_count
+    add     x0, x0, :lo12:bt_scan_count
     ldr     w0, [x0]
     cmp     w19, w0
     b.ge    9f
     mov     w0, #BT_DEV_SIZE
     mul     w0, w19, w0
-    ldr     x21, =bt_scan_table
+    adrp    x21, bt_scan_table
+    add     x21, x21, :lo12:bt_scan_table
     add     x21, x21, x0
-    ldr     x0, =msg_bt_pairing
+    adrp    x0, msg_bt_pairing
+    add     x0, x0, :lo12:msg_bt_pairing
     bl      print_string
     add     x0, x21, #16
     bl      print_string
@@ -14136,22 +15625,27 @@ cmd_bt_pair_index:
     bl      bt_pair
     mov     w19, w0
     cbnz    w0, 1f
-    ldr     x0, =msg_bt_paired
+    adrp    x0, msg_bt_paired
+    add     x0, x0, :lo12:msg_bt_paired
     bl      print_string
     b       8f
-1:  ldr     x0, =msg_bt_pair_fail
+1:  adrp    x0, msg_bt_pair_fail
+    add     x0, x0, :lo12:msg_bt_pair_fail
     bl      print_string
     mov     w0, w19
     bl      print_dec
-    ldr     x0, =msg_bt_pair_fail2
+    adrp    x0, msg_bt_pair_fail2
+    add     x0, x0, :lo12:msg_bt_pair_fail2
     bl      print_string
-    ldr     x0, =bt_pair_error
+    adrp    x0, bt_pair_error
+    add     x0, x0, :lo12:bt_pair_error
     ldr     w0, [x0]
     bl      print_dec
     mov     w0, #'\n'
     bl      putc
     b       8f
-9:  ldr     x0, =msg_bt_no_index
+9:  adrp    x0, msg_bt_no_index
+    add     x0, x0, :lo12:msg_bt_no_index
     bl      print_string
 8:  ldr     x30, [sp, #80]
     ldp     x27, x28, [sp, #64]
@@ -14170,7 +15664,8 @@ cmd_bt_pair_line:
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
-    ldr     x19, =line_buffer
+    adrp    x19, line_buffer
+    add     x19, x19, :lo12:line_buffer
     add     x19, x19, #8            // apos "bt pair "
     ldrb    w0, [x19]
     sub     w0, w0, #'0'
@@ -14188,7 +15683,8 @@ cmd_bt_pair_line:
     mov     x1, x19
     bl      cmd_bt_pair_index
     b       8f
-9:  ldr     x0, =msg_bt_no_index
+9:  adrp    x0, msg_bt_no_index
+    add     x0, x0, :lo12:msg_bt_no_index
     bl      print_string
 8:  ldr     x30, [sp, #80]
     ldp     x27, x28, [sp, #64]
@@ -14206,26 +15702,31 @@ cmd_bt_unpair_line:
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
-    ldr     x0, =line_buffer
+    adrp    x0, line_buffer
+    add     x0, x0, :lo12:line_buffer
     ldrb    w0, [x0, #10]           // apos "bt unpair "
     sub     w0, w0, #'0'
     cmp     w0, #9
     b.gt    9f
     mov     w19, w0
-    ldr     x0, =bt_bond_count
+    adrp    x0, bt_bond_count
+    add     x0, x0, :lo12:bt_bond_count
     ldr     w0, [x0]
     cmp     w19, w0
     b.ge    9f
     mov     w0, #80
     mul     w0, w19, w0
-    ldr     x20, =bt_bond_table
+    adrp    x20, bt_bond_table
+    add     x20, x20, :lo12:bt_bond_table
     add     x20, x20, x0
     mov     x0, x20
     bl      bt_unpair
-    ldr     x0, =msg_bt_unpaired
+    adrp    x0, msg_bt_unpaired
+    add     x0, x0, :lo12:msg_bt_unpaired
     bl      print_string
     b       8f
-9:  ldr     x0, =msg_bt_no_index
+9:  adrp    x0, msg_bt_no_index
+    add     x0, x0, :lo12:msg_bt_no_index
     bl      print_string
 8:  ldr     x30, [sp, #80]
     ldp     x27, x28, [sp, #64]
@@ -14322,44 +15823,59 @@ bt_hcd_buf:     .space 40960
 bt_status_print:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =bt_present
+    adrp    x0, bt_present
+    add     x0, x0, :lo12:bt_present
     ldr     w0, [x0]
     cbz     w0, bt_status_none
-    ldr     x0, =msg_bt_ok
+    adrp    x0, msg_bt_ok
+    add     x0, x0, :lo12:msg_bt_ok
     bl      print_string
-    ldr     x0, =bt_hci_ver
+    adrp    x0, bt_hci_ver
+    add     x0, x0, :lo12:bt_hci_ver
     ldr     w0, [x0]
     bl      print_dec
-    ldr     x0, =msg_bt_rev
+    adrp    x0, msg_bt_rev
+    add     x0, x0, :lo12:msg_bt_rev
     bl      print_string
-    ldr     x0, =bt_hci_rev
+    adrp    x0, bt_hci_rev
+    add     x0, x0, :lo12:bt_hci_rev
     ldr     w0, [x0]
     bl      net_print_hex16
-    ldr     x0, =msg_bt_lmp
+    adrp    x0, msg_bt_lmp
+    add     x0, x0, :lo12:msg_bt_lmp
     bl      print_string
-    ldr     x0, =bt_lmp_ver
+    adrp    x0, bt_lmp_ver
+    add     x0, x0, :lo12:bt_lmp_ver
     ldr     w0, [x0]
     bl      print_dec
-    ldr     x0, =msg_bt_manuf
+    adrp    x0, msg_bt_manuf
+    add     x0, x0, :lo12:msg_bt_manuf
     bl      print_string
-    ldr     x0, =bt_manufacturer
+    adrp    x0, bt_manufacturer
+    add     x0, x0, :lo12:bt_manufacturer
     ldr     w0, [x0]
     bl      print_dec
-    ldr     x0, =msg_bt_addr
+    adrp    x0, msg_bt_addr
+    add     x0, x0, :lo12:msg_bt_addr
     bl      print_string
-    ldr     x0, =bt_bdaddr
+    adrp    x0, bt_bdaddr
+    add     x0, x0, :lo12:bt_bdaddr
     bl      net_print_mac
-    ldr     x0, =bt_patchram_loaded
+    adrp    x0, bt_patchram_loaded
+    add     x0, x0, :lo12:bt_patchram_loaded
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =msg_bt_patched
+    adrp    x0, msg_bt_patched
+    add     x0, x0, :lo12:msg_bt_patched
     bl      print_string
     b       bt_status_ret
-1:  ldr     x0, =msg_bt_nopatch
+1:  adrp    x0, msg_bt_nopatch
+    add     x0, x0, :lo12:msg_bt_nopatch
     bl      print_string
     b       bt_status_ret
 bt_status_none:
-    ldr     x0, =msg_bt_none
+    adrp    x0, msg_bt_none
+    add     x0, x0, :lo12:msg_bt_none
     bl      print_string
 bt_status_ret:
     ldr     x30, [sp, #16]
@@ -14368,7 +15884,8 @@ bt_status_ret:
 
 cmd_bt:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =msg_bt_start
+    adrp    x0, msg_bt_start
+    add     x0, x0, :lo12:msg_bt_start
     bl      print_string
     bl      bt_power_on
 1:  bl      bt_status_print
