@@ -563,7 +563,7 @@ ver a seção do PiOSFS v4 acima.
 | `pios-asm-pi4-v0.10-sd.img.xz` | 2.456.344 bytes | `4d9b3e39bd43f6199a0569ee5a70cecd7249a3bfe92122f8f434936b6235f4f0` |
 | `pios-asm-pi5-v0.10-sd.img.xz` | 1.312.472 bytes | `f4ea4a9588cab7c5f0a1db49612ec805563788d973878c4017dc560568acc5e4` |
 | `pios-asm-all-v0.10-sd.img.xz` | 3.031.260 bytes | `3af4502bf4c5861e61031fd097dcfb7c3d9d63be360e626dbb354c2042ce5888` |
-| `pios-asm-v0.10.zip` | ver release | hash na página da release |
+| `pios-asm-v0.10.zip` | 17.245.900 bytes | `823bdb73147016eb296e8d0f488ef24ec5d50deeeeb711136dcc7012e1f13e07` |
 
 ## Ordem de teste no Pi real
 
