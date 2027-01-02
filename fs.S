@@ -51,7 +51,7 @@
 //
 // CACHE: a tabela vive em RAM como dirents de 288B
 // (fs_table, max 65536 entradas = 18,9 MB de .bss; o teto e
-// o PIA_BASE de 128 MiB, ver linker.ld). fs_mount relê MBR +
+// o PIA_BASE de 256 MiB, ver linker.ld). fs_mount relê MBR +
 // superbloco + cabecalho do diario em cada chamada e so
 // recarrega tabela+bitmap se o seq/layout mudou (as escritas
 // proprias atualizam a cache e o seq). Bitmap nao vive inteiro
@@ -157,7 +157,8 @@
 // Utilitarios minimos (preservam x19-x28)
 // ------------------------------------------------------------
 fs_fail:                            // w0=codigo -> w0=-1
-    ldr     x1, =fs_last_error
+    adrp    x1, fs_last_error
+    add     x1, x1, :lo12:fs_last_error
     str     w0, [x1]
     mov     w0, #-1
     ret
@@ -199,7 +200,8 @@ fs_strlen:                          // x0=str -> w0=len
 // -> w0=0/-1 (erro 1 registado)
 fs_blk_read:
     stp     x19, x30, [sp, #-16]!
-    ldr     x19, =part2_lba
+    adrp    x19, part2_lba
+    add     x19, x19, :lo12:part2_lba
     ldr     w19, [x19]
     add     x0, x0, x19
     bl      sd_read_blocks
@@ -211,7 +213,8 @@ fs_blk_read:
 
 fs_blk_write:
     stp     x19, x30, [sp, #-16]!
-    ldr     x19, =part2_lba
+    adrp    x19, part2_lba
+    add     x19, x19, :lo12:part2_lba
     ldr     w19, [x19]
     add     x0, x0, x19
     bl      sd_write_blocks
@@ -235,38 +238,49 @@ fs_super_build:
     mov     w21, w2
     mov     x1, #512
     bl      fs_memzero
-    ldr     x0, =0x34305346534F4950   // "PIOSFS04"
+    movz    x0, #18768   // "PIOSFS04"
+    movk    x0, #21327, lsl #16
+    movk    x0, #21318, lsl #32
+    movk    x0, #13360, lsl #48
     str     x0, [x19]
     mov     w0, #4
     str     w0, [x19, #8]
     mov     w0, #512
     str     w0, [x19, #12]
     str     w0, [x19, #52]          // entry_size
-    ldr     x0, =fs_total_blocks
+    adrp    x0, fs_total_blocks
+    add     x0, x0, :lo12:fs_total_blocks
     ldr     x0, [x0]
     str     x0, [x19, #16]
-    ldr     x0, =fs_table_lba
+    adrp    x0, fs_table_lba
+    add     x0, x0, :lo12:fs_table_lba
     ldr     x0, [x0]
     str     x0, [x19, #24]
-    ldr     x0, =fs_slots
+    adrp    x0, fs_slots
+    add     x0, x0, :lo12:fs_slots
     ldr     w0, [x0]
     str     w0, [x19, #32]          // table_blocks
     str     w0, [x19, #36]          // max_entries
-    ldr     x0, =fs_bitmap_lba
+    adrp    x0, fs_bitmap_lba
+    add     x0, x0, :lo12:fs_bitmap_lba
     ldr     x0, [x0]
     str     x0, [x19, #40]
-    ldr     x0, =fs_bitmap_blocks
+    adrp    x0, fs_bitmap_blocks
+    add     x0, x0, :lo12:fs_bitmap_blocks
     ldr     w0, [x0]
     str     w0, [x19, #48]
-    ldr     x0, =fs_journal_lba
+    adrp    x0, fs_journal_lba
+    add     x0, x0, :lo12:fs_journal_lba
     ldr     x0, [x0]
     str     x0, [x19, #56]
-    ldr     x0, =fs_journal_blocks
+    adrp    x0, fs_journal_blocks
+    add     x0, x0, :lo12:fs_journal_blocks
     ldr     w0, [x0]
     str     w0, [x19, #64]
     str     x20, [x19, #72]         // seq
     str     w21, [x19, #80]         // n_entradas
-    ldr     x0, =fs_data_min
+    adrp    x0, fs_data_min
+    add     x0, x0, :lo12:fs_data_min
     ldr     x0, [x0]
     str     x0, [x19, #92]          // data_min (0=data_start)
     mov     x0, x19
@@ -284,15 +298,18 @@ fs_super_build:
 fs_super_parse:
     ldr     x1, [x0, #16]           // total
     cbz     x1, 9f
-    ldr     x2, =0xFFFFFFFF
+    movz    x2, #65535
+    movk    x2, #65535, lsl #16
     cmp     x1, x2
     b.hi    9f                      // LBA SD e u32
-    ldr     x3, =fs_cand_total
+    adrp    x3, fs_cand_total
+    add     x3, x3, :lo12:fs_cand_total
     str     x1, [x3]
     ldr     x1, [x0, #24]           // table_lba
     cmp     x1, #2
     b.lo    9f
-    ldr     x3, =fs_cand_table_lba
+    adrp    x3, fs_cand_table_lba
+    add     x3, x3, :lo12:fs_cand_table_lba
     str     x1, [x3]
     ldr     w1, [x0, #36]           // max_entries
     cbz     w1, 9f
@@ -301,43 +318,53 @@ fs_super_parse:
     ldr     w2, [x0, #32]           // table_blocks
     cmp     w2, w1
     b.ne    9f
-    ldr     x3, =fs_cand_max_entries
+    adrp    x3, fs_cand_max_entries
+    add     x3, x3, :lo12:fs_cand_max_entries
     str     w1, [x3]
     ldr     x2, [x0, #40]           // bitmap_lba
-    ldr     x3, =fs_cand_table_lba
+    adrp    x3, fs_cand_table_lba
+    add     x3, x3, :lo12:fs_cand_table_lba
     ldr     x3, [x3]
     add     x3, x3, w1, uxtw
     cmp     x2, x3
     b.ne    9f
-    ldr     x3, =fs_cand_bitmap_lba
+    adrp    x3, fs_cand_bitmap_lba
+    add     x3, x3, :lo12:fs_cand_bitmap_lba
     str     x2, [x3]
     ldr     w1, [x0, #48]           // bitmap_blocks
     cbz     w1, 9f
-    ldr     x3, =fs_cand_total
+    adrp    x3, fs_cand_total
+    add     x3, x3, :lo12:fs_cand_total
     ldr     x3, [x3]
     add     x3, x3, #4095
     lsr     x3, x3, #12
     cmp     x1, x3
     b.ne    9f
-    ldr     x3, =fs_cand_bitmap_blocks
+    adrp    x3, fs_cand_bitmap_blocks
+    add     x3, x3, :lo12:fs_cand_bitmap_blocks
     str     w1, [x3]
     ldr     x2, [x0, #56]           // journal_lba
-    ldr     x3, =fs_cand_bitmap_lba
+    adrp    x3, fs_cand_bitmap_lba
+    add     x3, x3, :lo12:fs_cand_bitmap_lba
     ldr     x3, [x3]
     add     x3, x3, w1, uxtw
     cmp     x2, x3
     b.ne    9f
-    ldr     x3, =fs_cand_journal_lba
+    adrp    x3, fs_cand_journal_lba
+    add     x3, x3, :lo12:fs_cand_journal_lba
     str     x2, [x3]
     ldr     w1, [x0, #64]           // journal_blocks
     cmp     w1, #67                 // hdr+alvos+64 payload+commit
     b.lo    9f
-    ldr     x3, =fs_cand_journal_blocks
+    adrp    x3, fs_cand_journal_blocks
+    add     x3, x3, :lo12:fs_cand_journal_blocks
     str     w1, [x3]
     add     x2, x2, w1, uxtw         // data_start
-    ldr     x3, =fs_cand_data_start
+    adrp    x3, fs_cand_data_start
+    add     x3, x3, :lo12:fs_cand_data_start
     str     x2, [x3]
-    ldr     x3, =fs_cand_total
+    adrp    x3, fs_cand_total
+    add     x3, x3, :lo12:fs_cand_total
     ldr     x3, [x3]
     cmp     x2, x3
     b.hs    9f
@@ -351,31 +378,40 @@ fs_super_parse:
     b.hi    9f
     b       3f
 2:  mov     x1, x2
-3:  ldr     x3, =fs_cand_data_min
+3:  adrp    x3, fs_cand_data_min
+    add     x3, x3, :lo12:fs_cand_data_min
     str     x1, [x3]
     ldr     x1, [x0, #72]           // seq
-    ldr     x3, =fs_cand_seq
+    adrp    x3, fs_cand_seq
+    add     x3, x3, :lo12:fs_cand_seq
     str     x1, [x3]
     ldr     w1, [x0, #80]           // n_entradas
-    ldr     x3, =fs_cand_n_entries
+    adrp    x3, fs_cand_n_entries
+    add     x3, x3, :lo12:fs_cand_n_entries
     str     w1, [x3]
     ldr     w1, [x0, #88]           // crc
-    ldr     x3, =fs_cand_super_crc
+    adrp    x3, fs_cand_super_crc
+    add     x3, x3, :lo12:fs_cand_super_crc
     str     w1, [x3]
     // particao tem de caber no MBR e nos LBA u32
-    ldr     x1, =part2_sectors
+    adrp    x1, part2_sectors
+    add     x1, x1, :lo12:part2_sectors
     ldr     w1, [x1]
     cbz     w1, 1f
-    ldr     x2, =fs_cand_total
+    adrp    x2, fs_cand_total
+    add     x2, x2, :lo12:fs_cand_total
     ldr     x2, [x2]
     cmp     x2, x1
     b.hi    9f
-1:  ldr     x1, =part2_lba
+1:  adrp    x1, part2_lba
+    add     x1, x1, :lo12:part2_lba
     ldr     w1, [x1]
-    ldr     x2, =fs_cand_total
+    adrp    x2, fs_cand_total
+    add     x2, x2, :lo12:fs_cand_total
     ldr     x2, [x2]
     add     x1, x1, x2
-    ldr     x2, =0x100000000
+    movz    x2, #0
+    movk    x2, #1, lsl #32
     cmp     x1, x2
     b.hi    9f
     mov     w0, #0
@@ -389,44 +425,58 @@ fs_journal_recover:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =fs_cand_journal_lba
+    adrp    x0, fs_cand_journal_lba
+    add     x0, x0, :lo12:fs_cand_journal_lba
     ldr     x19, [x0]               // journal_lba
     mov     x0, x19
     mov     w1, #1
-    ldr     x2, =fs_txn_hdr
+    adrp    x2, fs_txn_hdr
+    add     x2, x2, :lo12:fs_txn_hdr
     bl      fs_blk_read
     cbnz    w0, jr_io
-    ldr     x0, =fs_txn_hdr
+    adrp    x0, fs_txn_hdr
+    add     x0, x0, :lo12:fs_txn_hdr
     ldr     x0, [x0]
-    ldr     x1, =0x3430524A534F4950   // "PIOSJR04"
+    movz    x1, #18768   // "PIOSJR04"
+    movk    x1, #21327, lsl #16
+    movk    x1, #21066, lsl #32
+    movk    x1, #13360, lsl #48
     cmp     x0, x1
     b.ne    jr_none
-    ldr     x0, =fs_txn_hdr
+    adrp    x0, fs_txn_hdr
+    add     x0, x0, :lo12:fs_txn_hdr
     ldr     w20, [x0, #16]          // n
     cbz     w20, jr_none
     cmp     w20, #FS_TXN_MAX
     b.hi    jr_none
     add     x0, x19, #1
     mov     w1, #1
-    ldr     x2, =fs_txn_tgtblk
+    adrp    x2, fs_txn_tgtblk
+    add     x2, x2, :lo12:fs_txn_tgtblk
     bl      fs_blk_read
     cbnz    w0, jr_io
     add     x0, x19, #2
     mov     w1, w20
-    ldr     x2, =fs_txn_payload
+    adrp    x2, fs_txn_payload
+    add     x2, x2, :lo12:fs_txn_payload
     bl      fs_blk_read
     cbnz    w0, jr_io
     add     x0, x19, #2
     add     x0, x0, w20, uxtw
     mov     w1, #1
-    ldr     x2, =fs_txn_commit_blk
+    adrp    x2, fs_txn_commit_blk
+    add     x2, x2, :lo12:fs_txn_commit_blk
     bl      fs_blk_read
     cbnz    w0, jr_io
-    ldr     x0, =fs_txn_hdr
-    ldr     x1, =fs_txn_tgtblk
-    ldr     x2, =fs_txn_payload
+    adrp    x0, fs_txn_hdr
+    add     x0, x0, :lo12:fs_txn_hdr
+    adrp    x1, fs_txn_tgtblk
+    add     x1, x1, :lo12:fs_txn_tgtblk
+    adrp    x2, fs_txn_payload
+    add     x2, x2, :lo12:fs_txn_payload
     mov     w3, w20
-    ldr     x4, =fs_txn_commit_blk
+    adrp    x4, fs_txn_commit_blk
+    add     x4, x4, :lo12:fs_txn_commit_blk
     bl      fs4_journal_valid
     cbz     w0, jr_none             // rasgada: descarta
     // reaplicar payload nos alvos (idempotente)
@@ -434,14 +484,17 @@ fs_journal_recover:
 jr_apply:
     cmp     w21, w20
     b.ge    jr_clear
-    ldr     x0, =fs_txn_tgtblk
+    adrp    x0, fs_txn_tgtblk
+    add     x0, x0, :lo12:fs_txn_tgtblk
     ldr     x0, [x0, w21, uxtw #3]  // alvo relativo
-    ldr     x1, =fs_cand_total
+    adrp    x1, fs_cand_total
+    add     x1, x1, :lo12:fs_cand_total
     ldr     x1, [x1]
     cmp     x0, x1
     b.hs    jr_io                   // alvo fora da area
     mov     w1, #1
-    ldr     x2, =fs_txn_payload
+    adrp    x2, fs_txn_payload
+    add     x2, x2, :lo12:fs_txn_payload
     mov     w3, #512
     mul     w3, w21, w3
     add     x2, x2, w3, uxtw
@@ -452,18 +505,21 @@ jr_apply:
 jr_clear:
     bl      sd_flush
     cbnz    w0, jr_io
-    ldr     x0, =fs_zero_blk
+    adrp    x0, fs_zero_blk
+    add     x0, x0, :lo12:fs_zero_blk
     mov     x1, #512
     bl      fs_memzero
     add     x0, x19, #2
     add     x0, x0, w20, uxtw
     mov     w1, #1
-    ldr     x2, =fs_zero_blk
+    adrp    x2, fs_zero_blk
+    add     x2, x2, :lo12:fs_zero_blk
     bl      fs_blk_write
     cbnz    w0, jr_io
     mov     x0, x19
     mov     w1, #1
-    ldr     x2, =fs_zero_blk
+    adrp    x2, fs_zero_blk
+    add     x2, x2, :lo12:fs_zero_blk
     bl      fs_blk_write
     cbnz    w0, jr_io
     bl      sd_flush
@@ -489,59 +545,84 @@ fs_cache_load:
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
     // globais a partir dos candidatos
-    ldr     x0, =fs_cand_total
+    adrp    x0, fs_cand_total
+    add     x0, x0, :lo12:fs_cand_total
     ldr     x0, [x0]
-    ldr     x1, =fs_total_blocks
+    adrp    x1, fs_total_blocks
+    add     x1, x1, :lo12:fs_total_blocks
     str     x0, [x1]
-    ldr     x0, =fs_cand_table_lba
+    adrp    x0, fs_cand_table_lba
+    add     x0, x0, :lo12:fs_cand_table_lba
     ldr     x0, [x0]
-    ldr     x1, =fs_table_lba
+    adrp    x1, fs_table_lba
+    add     x1, x1, :lo12:fs_table_lba
     str     x0, [x1]
-    ldr     x0, =fs_cand_bitmap_lba
+    adrp    x0, fs_cand_bitmap_lba
+    add     x0, x0, :lo12:fs_cand_bitmap_lba
     ldr     x0, [x0]
-    ldr     x1, =fs_bitmap_lba
+    adrp    x1, fs_bitmap_lba
+    add     x1, x1, :lo12:fs_bitmap_lba
     str     x0, [x1]
-    ldr     x0, =fs_cand_journal_lba
+    adrp    x0, fs_cand_journal_lba
+    add     x0, x0, :lo12:fs_cand_journal_lba
     ldr     x0, [x0]
-    ldr     x1, =fs_journal_lba
+    adrp    x1, fs_journal_lba
+    add     x1, x1, :lo12:fs_journal_lba
     str     x0, [x1]
-    ldr     x0, =fs_cand_data_start
+    adrp    x0, fs_cand_data_start
+    add     x0, x0, :lo12:fs_cand_data_start
     ldr     x0, [x0]
-    ldr     x1, =fs_data_start
+    adrp    x1, fs_data_start
+    add     x1, x1, :lo12:fs_data_start
     str     x0, [x1]
-    ldr     x0, =fs_cand_data_min
+    adrp    x0, fs_cand_data_min
+    add     x0, x0, :lo12:fs_cand_data_min
     ldr     x0, [x0]
-    ldr     x1, =fs_data_min
+    adrp    x1, fs_data_min
+    add     x1, x1, :lo12:fs_data_min
     str     x0, [x1]
-    ldr     x0, =fs_cand_max_entries
+    adrp    x0, fs_cand_max_entries
+    add     x0, x0, :lo12:fs_cand_max_entries
     ldr     w0, [x0]
-    ldr     x1, =fs_slots
+    adrp    x1, fs_slots
+    add     x1, x1, :lo12:fs_slots
     str     w0, [x1]
-    ldr     x0, =fs_cand_bitmap_blocks
+    adrp    x0, fs_cand_bitmap_blocks
+    add     x0, x0, :lo12:fs_cand_bitmap_blocks
     ldr     w0, [x0]
-    ldr     x1, =fs_bitmap_blocks
+    adrp    x1, fs_bitmap_blocks
+    add     x1, x1, :lo12:fs_bitmap_blocks
     str     w0, [x1]
-    ldr     x0, =fs_cand_journal_blocks
+    adrp    x0, fs_cand_journal_blocks
+    add     x0, x0, :lo12:fs_cand_journal_blocks
     ldr     w0, [x0]
-    ldr     x1, =fs_journal_blocks
+    adrp    x1, fs_journal_blocks
+    add     x1, x1, :lo12:fs_journal_blocks
     str     w0, [x1]
-    ldr     x0, =fs_cand_seq
+    adrp    x0, fs_cand_seq
+    add     x0, x0, :lo12:fs_cand_seq
     ldr     x0, [x0]
-    ldr     x1, =fs_seq
+    adrp    x1, fs_seq
+    add     x1, x1, :lo12:fs_seq
     str     x0, [x1]
-    ldr     x0, =fs_cand_super_crc
+    adrp    x0, fs_cand_super_crc
+    add     x0, x0, :lo12:fs_cand_super_crc
     ldr     w0, [x0]
-    ldr     x1, =fs_super_crc
+    adrp    x1, fs_super_crc
+    add     x1, x1, :lo12:fs_super_crc
     str     w0, [x1]
-    ldr     x0, =part2_lba
+    adrp    x0, part2_lba
+    add     x0, x0, :lo12:part2_lba
     ldr     w0, [x0]
-    ldr     x1, =fs_cached_part2
+    adrp    x1, fs_cached_part2
+    add     x1, x1, :lo12:fs_cached_part2
     str     w0, [x1]
     // tabela em blocos de FS_STAGE_BLOCKS entradas
     mov     w19, #0                 // slot
     mov     w20, #0                 // usadas
 cl_table:
-    ldr     x0, =fs_slots
+    adrp    x0, fs_slots
+    add     x0, x0, :lo12:fs_slots
     ldr     w0, [x0]
     cmp     w19, w0
     b.ge    cl_bitmap
@@ -549,11 +630,13 @@ cl_table:
     cmp     w21, #FS_STAGE_BLOCKS
     b.le    1f
     mov     w21, #FS_STAGE_BLOCKS
-1:  ldr     x0, =fs_table_lba
+1:  adrp    x0, fs_table_lba
+    add     x0, x0, :lo12:fs_table_lba
     ldr     x0, [x0]
     add     x0, x0, w19, uxtw
     mov     w1, w21
-    ldr     x2, =fs_stage
+    adrp    x2, fs_stage
+    add     x2, x2, :lo12:fs_stage
     bl      fs_blk_read
     cbnz    w0, cl_fail
     mov     w22, #0                 // i no bloco
@@ -564,14 +647,16 @@ cl_entry:
     add     w23, w19, w22           // slot
     mov     w0, #FS_DIRENT_SIZE
     mul     w0, w23, w0
-    ldr     x24, =fs_table
+    adrp    x24, fs_table
+    add     x24, x24, :lo12:fs_table
     add     x24, x24, w0, uxtw
     mov     x0, x24
     mov     x1, #FS_DIRENT_SIZE
     bl      fs_memzero
     mov     w0, #512
     mul     w0, w22, w0
-    ldr     x1, =fs_stage
+    adrp    x1, fs_stage
+    add     x1, x1, :lo12:fs_stage
     add     x1, x1, w0, uxtw         // entrada no disco
     str     x1, [sp, #64]
     ldrb    w0, [x1]
@@ -602,13 +687,15 @@ cl_next_chunk:
     add     w19, w19, w21
     b       cl_table
 cl_bitmap:
-    ldr     x0, =fs_file_count
+    adrp    x0, fs_file_count
+    add     x0, x0, :lo12:fs_file_count
     str     w20, [x0]               // contagem real da tabela
     // livres pelo bitmap (so bits < total)
     mov     x19, #0                 // bloco bitmap
     mov     x20, #0                 // usados
 cl_bmp_chunk:
-    ldr     x0, =fs_bitmap_blocks
+    adrp    x0, fs_bitmap_blocks
+    add     x0, x0, :lo12:fs_bitmap_blocks
     ldr     w0, [x0]
     cmp     x19, x0
     b.ge    cl_done
@@ -616,18 +703,21 @@ cl_bmp_chunk:
     cmp     x21, #FS_STAGE_BLOCKS
     b.le    1f
     mov     x21, #FS_STAGE_BLOCKS
-1:  ldr     x0, =fs_bitmap_lba
+1:  adrp    x0, fs_bitmap_lba
+    add     x0, x0, :lo12:fs_bitmap_lba
     ldr     x0, [x0]
     add     x0, x0, x19
     mov     w1, w21
-    ldr     x2, =fs_stage
+    adrp    x2, fs_stage
+    add     x2, x2, :lo12:fs_stage
     bl      fs_blk_read
     cbnz    w0, cl_fail
     // bits validos neste troco: [x19*4096, min(total,...))
     lsl     x22, x19, #12           // primeiro bloco coberto
     add     x23, x21, x19
     lsl     x23, x23, #12           // fim (exclusivo) nominal
-    ldr     x0, =fs_total_blocks
+    adrp    x0, fs_total_blocks
+    add     x0, x0, :lo12:fs_total_blocks
     ldr     x0, [x0]
     cmp     x23, x0
     b.le    2f
@@ -643,32 +733,46 @@ cl_bit:
     add     x0, x24, #64
     cmp     x0, x23
     b.gt    cl_bit1
-    ldr     x1, =fs_stage
+    adrp    x1, fs_stage
+    add     x1, x1, :lo12:fs_stage
     lsr     x2, x24, #3
     ldr     x1, [x1, x2]
     // popcount por software (SWAR)
     mov     x2, x1
     lsr     x3, x2, #1
-    ldr     x4, =0x5555555555555555
+    movz    x4, #21845
+    movk    x4, #21845, lsl #16
+    movk    x4, #21845, lsl #32
+    movk    x4, #21845, lsl #48
     and     x3, x3, x4
     sub     x2, x2, x3
-    ldr     x4, =0x3333333333333333
+    movz    x4, #13107
+    movk    x4, #13107, lsl #16
+    movk    x4, #13107, lsl #32
+    movk    x4, #13107, lsl #48
     and     x3, x2, x4
     lsr     x2, x2, #2
     and     x2, x2, x4
     add     x2, x2, x3
     lsr     x3, x2, #4
     add     x2, x2, x3
-    ldr     x4, =0x0F0F0F0F0F0F0F0F
+    movz    x4, #3855
+    movk    x4, #3855, lsl #16
+    movk    x4, #3855, lsl #32
+    movk    x4, #3855, lsl #48
     and     x2, x2, x4
-    ldr     x4, =0x0101010101010101
+    movz    x4, #257
+    movk    x4, #257, lsl #16
+    movk    x4, #257, lsl #32
+    movk    x4, #257, lsl #48
     mul     x2, x2, x4
     lsr     x2, x2, #56
     add     x20, x20, x2
     add     x24, x24, #64
     b       cl_bit
 cl_bit1:
-    ldr     x1, =fs_stage
+    adrp    x1, fs_stage
+    add     x1, x1, :lo12:fs_stage
     lsr     x2, x24, #3
     ldrb    w2, [x1, x2]
     and     x3, x24, #7
@@ -681,23 +785,29 @@ cl_bmp_next:
     add     x19, x19, x21
     b       cl_bmp_chunk
 cl_done:
-    ldr     x0, =fs_total_blocks
+    adrp    x0, fs_total_blocks
+    add     x0, x0, :lo12:fs_total_blocks
     ldr     x0, [x0]
     sub     x0, x0, x20
-    ldr     x1, =fs_free_blocks
+    adrp    x1, fs_free_blocks
+    add     x1, x1, :lo12:fs_free_blocks
     str     x0, [x1]
     mov     w0, #4
-    ldr     x1, =fs_version
+    adrp    x1, fs_version
+    add     x1, x1, :lo12:fs_version
     str     w0, [x1]
     mov     w0, #1
-    ldr     x1, =fs_cache_valid
+    adrp    x1, fs_cache_valid
+    add     x1, x1, :lo12:fs_cache_valid
     str     w0, [x1]
     mov     w0, #0
     b       cl_ret
 cl_fail:
-    ldr     x0, =fs_cache_valid
+    adrp    x0, fs_cache_valid
+    add     x0, x0, :lo12:fs_cache_valid
     str     wzr, [x0]
-    ldr     x0, =fs_version
+    adrp    x0, fs_version
+    add     x0, x0, :lo12:fs_version
     str     wzr, [x0]
     mov     w0, #-1
 cl_ret:
@@ -753,16 +863,19 @@ fs_expand_if_needed:
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
     // alvo = setores do cartao - inicio da particao 2
-    ldr     x0, =sd_card_sectors
+    adrp    x0, sd_card_sectors
+    add     x0, x0, :lo12:sd_card_sectors
     ldr     x19, [x0]
     cbz     x19, ex_none            // desconhecido (sem CSD)
-    ldr     x0, =part2_lba
+    adrp    x0, part2_lba
+    add     x0, x0, :lo12:part2_lba
     ldr     w1, [x0]
     cmp     x19, x1
     b.ls    ex_none
     sub     x19, x19, x1            // x19 = alvo (blocos)
     // teto do formato/MBR/LBA u32: inicio+alvo <= 2^32 (2 TiB)
-    ldr     x2, =0x100000000
+    movz    x2, #0
+    movk    x2, #1, lsl #32
     sub     x2, x2, x1
     cmp     x19, x2
     b.ls    1f
@@ -774,13 +887,15 @@ ex_part_loop:
     b.hs    ex_part_done
     cmp     x9, #1
     b.eq    ex_part_next
-    ldr     x10, =sector_buf
+    adrp    x10, sector_buf
+    add     x10, x10, :lo12:sector_buf
     add     x10, x10, #446
     add     x10, x10, x9, lsl #4
     ldrb    w11, [x10, #4]          // tipo
     cbz     w11, ex_part_next
     ldr     w11, [x10, #8]          // LBA inicial
-    ldr     x12, =part2_lba
+    adrp    x12, part2_lba
+    add     x12, x12, :lo12:part2_lba
     ldr     w12, [x12]
     cmp     x11, x12
     b.ls    ex_part_next
@@ -792,7 +907,8 @@ ex_part_next:
     add     x9, x9, #1
     b       ex_part_loop
 ex_part_done:
-    ldr     x20, =fs_cand_total
+    adrp    x20, fs_cand_total
+    add     x20, x20, :lo12:fs_cand_total
     ldr     x20, [x20]              // x20 = total antigo
     cmp     x19, x20
     b.ls    ex_none                 // cartao nao e maior
@@ -802,7 +918,8 @@ ex_part_done:
     cmp     x21, #FS_MAX_ENTRIES
     b.ls    2f
     mov     x21, #FS_MAX_ENTRIES
-2:  ldr     x0, =fs_cand_max_entries
+2:  adrp    x0, fs_cand_max_entries
+    add     x0, x0, :lo12:fs_cand_max_entries
     ldr     w0, [x0]
     cmp     x21, x0
     b.hs    3f
@@ -814,7 +931,8 @@ ex_part_done:
     mov     x23, x20                // tabela nova
     add     x24, x23, x21           // bitmap novo
     add     x25, x24, x22           // diario novo
-    ldr     x0, =fs_cand_journal_blocks
+    adrp    x0, fs_cand_journal_blocks
+    add     x0, x0, :lo12:fs_cand_journal_blocks
     ldr     w0, [x0]
     add     x26, x25, x0            // data_start novo
     mov     x0, #1
@@ -826,28 +944,33 @@ ex_part_done:
 ex_mbr:
     // 1) alargar a particao 2 no MBR (so o campo de setores;
     // corte aqui = MBR maior + FS antigo, repete no arranque)
-    ldr     x0, =part2_sectors
+    adrp    x0, part2_sectors
+    add     x0, x0, :lo12:part2_sectors
     ldr     w0, [x0]
     cmp     x19, x0
     b.ls    ex_after_mbr
-    ldr     x0, =sector_buf
+    adrp    x0, sector_buf
+    add     x0, x0, :lo12:sector_buf
     add     x0, x0, #462            // entrada 2 do MBR
     str     w19, [x0, #12]          // setores da particao
     mov     x0, #0
     mov     w1, #1
-    ldr     x2, =sector_buf
+    adrp    x2, sector_buf
+    add     x2, x2, :lo12:sector_buf
     bl      sd_write_blocks
     cbnz    w0, ex_none
     bl      sd_flush
     cbnz    w0, ex_none
-    ldr     x0, =part2_sectors
+    adrp    x0, part2_sectors
+    add     x0, x0, :lo12:part2_sectors
     str     w19, [x0]
 ex_after_mbr:
     ldr     x0, [sp, #112]
     cbz     x0, ex_none
     // 2a) copiar a tabela antiga e zerar as entradas novas
     mov     x27, #0
-    ldr     x28, =fs_cand_max_entries
+    adrp    x28, fs_cand_max_entries
+    add     x28, x28, :lo12:fs_cand_max_entries
     ldr     w28, [x28]
 ex_tab_copy:
     cmp     x27, x28
@@ -857,23 +980,27 @@ ex_tab_copy:
     b.ls    1f
     mov     x0, #FS_STAGE_BLOCKS
 1:  str     x0, [sp, #88]
-    ldr     x0, =fs_cand_table_lba
+    adrp    x0, fs_cand_table_lba
+    add     x0, x0, :lo12:fs_cand_table_lba
     ldr     x0, [x0]
     add     x0, x0, x27
     ldr     w1, [sp, #88]
-    ldr     x2, =fs_stage
+    adrp    x2, fs_stage
+    add     x2, x2, :lo12:fs_stage
     bl      fs_blk_read
     cbnz    w0, ex_fail
     add     x0, x23, x27
     ldr     w1, [sp, #88]
-    ldr     x2, =fs_stage
+    adrp    x2, fs_stage
+    add     x2, x2, :lo12:fs_stage
     bl      fs_blk_write
     cbnz    w0, ex_fail
     ldr     x0, [sp, #88]
     add     x27, x27, x0
     b       ex_tab_copy
 ex_tab_zero:
-    ldr     x0, =fs_stage
+    adrp    x0, fs_stage
+    add     x0, x0, :lo12:fs_stage
     mov     x1, #(FS_STAGE_BLOCKS*512)
     bl      fs_memzero
     mov     x27, x28
@@ -887,7 +1014,8 @@ ex_tab_zero_loop:
 1:  str     x0, [sp, #88]
     add     x0, x23, x27
     ldr     w1, [sp, #88]
-    ldr     x2, =fs_stage
+    adrp    x2, fs_stage
+    add     x2, x2, :lo12:fs_stage
     bl      fs_blk_write
     cbnz    w0, ex_fail
     ldr     x0, [sp, #88]
@@ -906,7 +1034,8 @@ ex_bmp_loop:
     b.ls    1f
     mov     x0, #FS_STAGE_BLOCKS
 1:  str     x0, [sp, #88]           // blocos neste troco
-    ldr     x0, =fs_cand_bitmap_blocks
+    adrp    x0, fs_cand_bitmap_blocks
+    add     x0, x0, :lo12:fs_cand_bitmap_blocks
     ldr     w0, [x0]
     cmp     x27, x0
     b.hs    ex_bmp_zero_all
@@ -916,25 +1045,29 @@ ex_bmp_loop:
     b.ls    2f
     mov     x1, x2
 2:  str     x1, [sp, #96]           // read_n
-    ldr     x0, =fs_cand_bitmap_lba
+    adrp    x0, fs_cand_bitmap_lba
+    add     x0, x0, :lo12:fs_cand_bitmap_lba
     ldr     x0, [x0]
     add     x0, x0, x27
     // w1 = read_n (parte baixa de x1)
-    ldr     x2, =fs_stage
+    adrp    x2, fs_stage
+    add     x2, x2, :lo12:fs_stage
     bl      fs_blk_read
     cbnz    w0, ex_fail
     ldr     x1, [sp, #96]
     ldr     x2, [sp, #88]
     cmp     x1, x2
     b.hs    ex_bmp_apply
-    ldr     x0, =fs_stage
+    adrp    x0, fs_stage
+    add     x0, x0, :lo12:fs_stage
     add     x0, x0, x1, lsl #9
     sub     x1, x2, x1
     lsl     x1, x1, #9
     bl      fs_memzero
     b       ex_bmp_apply
 ex_bmp_zero_all:
-    ldr     x0, =fs_stage
+    adrp    x0, fs_stage
+    add     x0, x0, :lo12:fs_stage
     ldr     x1, [sp, #88]
     lsl     x1, x1, #9
     bl      fs_memzero
@@ -946,23 +1079,28 @@ ex_bmp_block:
     cmp     x0, x1
     b.hs    ex_bmp_write
     // libertar metadados antigos reutilizaveis
-    ldr     x0, =fs_stage
+    adrp    x0, fs_stage
+    add     x0, x0, :lo12:fs_stage
     ldr     x9, [sp, #104]
     add     x0, x0, x9, lsl #9
     add     x1, x27, x9
-    ldr     x2, =fs_cand_table_lba
+    adrp    x2, fs_cand_table_lba
+    add     x2, x2, :lo12:fs_cand_table_lba
     ldr     x2, [x2]
-    ldr     x3, =fs_cand_data_min
+    adrp    x3, fs_cand_data_min
+    add     x3, x3, :lo12:fs_cand_data_min
     ldr     x3, [x3]
     cmp     x2, x3
     b.hs    1f
     mov     x2, x3
-1:  ldr     x3, =fs_cand_data_start
+1:  adrp    x3, fs_cand_data_start
+    add     x3, x3, :lo12:fs_cand_data_start
     ldr     x3, [x3]
     mov     w4, #0
     bl      fs_bmp_range
     // marcar metadados novos
-    ldr     x0, =fs_stage
+    adrp    x0, fs_stage
+    add     x0, x0, :lo12:fs_stage
     ldr     x9, [sp, #104]
     add     x0, x0, x9, lsl #9
     add     x1, x27, x9
@@ -971,7 +1109,8 @@ ex_bmp_block:
     mov     w4, #1
     bl      fs_bmp_range
     // marcar cauda alem do total novo
-    ldr     x0, =fs_stage
+    adrp    x0, fs_stage
+    add     x0, x0, :lo12:fs_stage
     ldr     x9, [sp, #104]
     add     x0, x0, x9, lsl #9
     add     x1, x27, x9
@@ -986,7 +1125,8 @@ ex_bmp_block:
 ex_bmp_write:
     add     x0, x24, x27
     ldr     w1, [sp, #88]
-    ldr     x2, =fs_stage
+    adrp    x2, fs_stage
+    add     x2, x2, :lo12:fs_stage
     bl      fs_blk_write
     cbnz    w0, ex_fail
     ldr     x0, [sp, #88]
@@ -994,11 +1134,13 @@ ex_bmp_write:
     b       ex_bmp_loop
     // 2c) diario novo zerado (sem transacao pendente)
 ex_journal:
-    ldr     x0, =fs_stage
+    adrp    x0, fs_stage
+    add     x0, x0, :lo12:fs_stage
     mov     x1, #(FS_STAGE_BLOCKS*512)
     bl      fs_memzero
     mov     x27, #0
-    ldr     x28, =fs_cand_journal_blocks
+    adrp    x28, fs_cand_journal_blocks
+    add     x28, x28, :lo12:fs_cand_journal_blocks
     ldr     w28, [x28]
 ex_journal_loop:
     cmp     x27, x28
@@ -1010,7 +1152,8 @@ ex_journal_loop:
 1:  str     x0, [sp, #88]
     add     x0, x25, x27
     ldr     w1, [sp, #88]
-    ldr     x2, =fs_stage
+    adrp    x2, fs_stage
+    add     x2, x2, :lo12:fs_stage
     bl      fs_blk_write
     cbnz    w0, ex_fail
     ldr     x0, [sp, #88]
@@ -1022,11 +1165,16 @@ ex_super:
     // 3) superbloco novo: reserva (bloco 1) primeiro, flush,
     // principal (bloco 0) depois. Corte no principal rasga
     // o CRC e a montagem repoe da reserva nova.
-    ldr     x0, =fs_super_blk
+    adrp    x0, fs_super_blk
+    add     x0, x0, :lo12:fs_super_blk
     mov     x1, #512
     bl      fs_memzero
-    ldr     x9, =fs_super_blk
-    ldr     x0, =0x34305346534F4950   // "PIOSFS04"
+    adrp    x9, fs_super_blk
+    add     x9, x9, :lo12:fs_super_blk
+    movz    x0, #18768   // "PIOSFS04"
+    movk    x0, #21327, lsl #16
+    movk    x0, #21318, lsl #32
+    movk    x0, #13360, lsl #48
     str     x0, [x9]
     mov     w0, #4
     str     w0, [x9, #8]
@@ -1040,44 +1188,54 @@ ex_super:
     str     x24, [x9, #40]          // bitmap_lba novo
     str     w22, [x9, #48]          // bitmap_blocks
     str     x25, [x9, #56]          // journal_lba novo
-    ldr     x0, =fs_cand_journal_blocks
+    adrp    x0, fs_cand_journal_blocks
+    add     x0, x0, :lo12:fs_cand_journal_blocks
     ldr     w0, [x0]
     str     w0, [x9, #64]
-    ldr     x0, =fs_cand_seq
+    adrp    x0, fs_cand_seq
+    add     x0, x0, :lo12:fs_cand_seq
     ldr     x0, [x0]
     add     x0, x0, #1
     str     x0, [x9, #72]           // seq+1
-    ldr     x0, =fs_cand_n_entries
+    adrp    x0, fs_cand_n_entries
+    add     x0, x0, :lo12:fs_cand_n_entries
     ldr     w0, [x0]
     str     w0, [x9, #80]
-    ldr     x0, =fs_cand_data_min
+    adrp    x0, fs_cand_data_min
+    add     x0, x0, :lo12:fs_cand_data_min
     ldr     x0, [x0]
     str     x0, [x9, #92]           // data_min antigo
     mov     x0, x9
     mov     x1, #512
     bl      fs4_crc32
-    ldr     x9, =fs_super_blk
+    adrp    x9, fs_super_blk
+    add     x9, x9, :lo12:fs_super_blk
     str     w0, [x9, #88]
     mov     x0, #1                  // reserva primeiro
     mov     w1, #1
-    ldr     x2, =fs_super_blk
+    adrp    x2, fs_super_blk
+    add     x2, x2, :lo12:fs_super_blk
     bl      fs_blk_write
     cbnz    w0, ex_fail             // principal antigo intacto
     bl      sd_flush
     cbnz    w0, ex_fail
     mov     x0, #0                  // principal: ponto de viragem
     mov     w1, #1
-    ldr     x2, =fs_super_blk
+    adrp    x2, fs_super_blk
+    add     x2, x2, :lo12:fs_super_blk
     bl      fs_blk_write             // erro aqui: a reserva
     bl      sd_flush                // nova repoe na remontagem
     mov     w0, #1
-    ldr     x1, =fs_expanded
+    adrp    x1, fs_expanded
+    add     x1, x1, :lo12:fs_expanded
     str     w0, [x1]
-    ldr     x0, =msg_fs_expand
+    adrp    x0, msg_fs_expand
+    add     x0, x0, :lo12:msg_fs_expand
     bl      print_string
     lsr     x0, x19, #11            // blocos -> MiB
     bl      print_dec
-    ldr     x0, =msg_fs_expand2
+    adrp    x0, msg_fs_expand2
+    add     x0, x0, :lo12:msg_fs_expand2
     bl      print_string
     mov     w0, #1
     b       ex_ret
@@ -1102,10 +1260,12 @@ fs_mount:
     str     x30, [sp, #16]
     mov     x0, #0
     mov     w1, #1
-    ldr     x2, =sector_buf
+    adrp    x2, sector_buf
+    add     x2, x2, :lo12:sector_buf
     bl      sd_read_blocks
     cbnz    w0, mount_fail
-    ldr     x19, =sector_buf
+    adrp    x19, sector_buf
+    add     x19, x19, :lo12:sector_buf
     ldrb    w0, [x19, #510]
     cmp     w0, #0x55
     b.ne    mount_fail
@@ -1116,42 +1276,52 @@ fs_mount:
     ldrb    w2, [x20, #4]           // tipo
     cbz     w2, mount_fail
     ldr     w0, [x20, #8]           // LBA
-    ldr     x1, =part2_lba
+    adrp    x1, part2_lba
+    add     x1, x1, :lo12:part2_lba
     str     w0, [x1]
     ldr     w0, [x20, #12]          // setores
-    ldr     x1, =part2_sectors
+    adrp    x1, part2_sectors
+    add     x1, x1, :lo12:part2_sectors
     str     w0, [x1]
 mount_super:
     // superbloco principal
     mov     x0, #0
     mov     w1, #1
-    ldr     x2, =fs_super_blk
+    adrp    x2, fs_super_blk
+    add     x2, x2, :lo12:fs_super_blk
     bl      fs_blk_read
     cbnz    w0, mount_fail
-    ldr     x0, =fs_super_blk
+    adrp    x0, fs_super_blk
+    add     x0, x0, :lo12:fs_super_blk
     bl      fs4_super_validate
     cbnz    w0, mount_parse
     // reserva (bloco 1); repor o principal se a reserva valer
     mov     x0, #1
     mov     w1, #1
-    ldr     x2, =fs_stage
+    adrp    x2, fs_stage
+    add     x2, x2, :lo12:fs_stage
     bl      fs_blk_read
     cbnz    w0, mount_fail
-    ldr     x0, =fs_stage
+    adrp    x0, fs_stage
+    add     x0, x0, :lo12:fs_stage
     bl      fs4_super_validate
     cbz     w0, mount_badmagic
     mov     x0, #0
     mov     w1, #1
-    ldr     x2, =fs_stage
+    adrp    x2, fs_stage
+    add     x2, x2, :lo12:fs_stage
     bl      fs_blk_write
     cbnz    w0, mount_fail
     bl      sd_flush
-    ldr     x0, =fs_super_blk
-    ldr     x1, =fs_stage
+    adrp    x0, fs_super_blk
+    add     x0, x0, :lo12:fs_super_blk
+    adrp    x1, fs_stage
+    add     x1, x1, :lo12:fs_stage
     mov     x2, #512
     bl      fs_memcpy
 mount_parse:
-    ldr     x0, =fs_super_blk
+    adrp    x0, fs_super_blk
+    add     x0, x0, :lo12:fs_super_blk
     bl      fs_super_parse
     cbnz    w0, mount_fail
     bl      fs_journal_recover
@@ -1161,16 +1331,20 @@ mount_parse:
     // recuperou: super pode ter mudado (checkpoint); reler
     mov     x0, #0
     mov     w1, #1
-    ldr     x2, =fs_super_blk
+    adrp    x2, fs_super_blk
+    add     x2, x2, :lo12:fs_super_blk
     bl      fs_blk_read
     cbnz    w0, mount_fail
-    ldr     x0, =fs_super_blk
+    adrp    x0, fs_super_blk
+    add     x0, x0, :lo12:fs_super_blk
     bl      fs4_super_validate
     cbz     w0, mount_fail
-    ldr     x0, =fs_super_blk
+    adrp    x0, fs_super_blk
+    add     x0, x0, :lo12:fs_super_blk
     bl      fs_super_parse
     cbnz    w0, mount_fail
-    ldr     x0, =fs_cache_valid
+    adrp    x0, fs_cache_valid
+    add     x0, x0, :lo12:fs_cache_valid
     str     wzr, [x0]
 mount_expand:
     // diario recuperado e layout estavel: se o cartao real
@@ -1180,57 +1354,74 @@ mount_expand:
     bl      fs_expand_if_needed
     cmp     w0, #1
     b.ne    mount_cache_check
-    ldr     x0, =fs_cache_valid
+    adrp    x0, fs_cache_valid
+    add     x0, x0, :lo12:fs_cache_valid
     str     wzr, [x0]
     b       mount_super
 mount_cache_check:
-    ldr     x0, =fs_cache_valid
+    adrp    x0, fs_cache_valid
+    add     x0, x0, :lo12:fs_cache_valid
     ldr     w0, [x0]
     cbz     w0, mount_load
-    ldr     x0, =part2_lba
+    adrp    x0, part2_lba
+    add     x0, x0, :lo12:part2_lba
     ldr     w0, [x0]
-    ldr     x1, =fs_cached_part2
+    adrp    x1, fs_cached_part2
+    add     x1, x1, :lo12:fs_cached_part2
     ldr     w1, [x1]
     cmp     w0, w1
     b.ne    mount_load
-    ldr     x0, =fs_cand_seq
+    adrp    x0, fs_cand_seq
+    add     x0, x0, :lo12:fs_cand_seq
     ldr     x0, [x0]
-    ldr     x1, =fs_seq
+    adrp    x1, fs_seq
+    add     x1, x1, :lo12:fs_seq
     ldr     x1, [x1]
     cmp     x0, x1
     b.ne    mount_load
-    ldr     x0, =fs_cand_total
+    adrp    x0, fs_cand_total
+    add     x0, x0, :lo12:fs_cand_total
     ldr     x0, [x0]
-    ldr     x1, =fs_total_blocks
+    adrp    x1, fs_total_blocks
+    add     x1, x1, :lo12:fs_total_blocks
     ldr     x1, [x1]
     cmp     x0, x1
     b.ne    mount_load
-    ldr     x0, =fs_cand_max_entries
+    adrp    x0, fs_cand_max_entries
+    add     x0, x0, :lo12:fs_cand_max_entries
     ldr     w0, [x0]
-    ldr     x1, =fs_slots
+    adrp    x1, fs_slots
+    add     x1, x1, :lo12:fs_slots
     ldr     w1, [x1]
     cmp     w0, w1
     b.ne    mount_load
-    ldr     x0, =fs_cand_table_lba
+    adrp    x0, fs_cand_table_lba
+    add     x0, x0, :lo12:fs_cand_table_lba
     ldr     x0, [x0]
-    ldr     x1, =fs_table_lba
+    adrp    x1, fs_table_lba
+    add     x1, x1, :lo12:fs_table_lba
     ldr     x1, [x1]
     cmp     x0, x1
     b.ne    mount_load
-    ldr     x0, =fs_cand_journal_lba
+    adrp    x0, fs_cand_journal_lba
+    add     x0, x0, :lo12:fs_cand_journal_lba
     ldr     x0, [x0]
-    ldr     x1, =fs_journal_lba
+    adrp    x1, fs_journal_lba
+    add     x1, x1, :lo12:fs_journal_lba
     ldr     x1, [x1]
     cmp     x0, x1
     b.ne    mount_load
-    ldr     x0, =fs_cand_data_min
+    adrp    x0, fs_cand_data_min
+    add     x0, x0, :lo12:fs_cand_data_min
     ldr     x0, [x0]
-    ldr     x1, =fs_data_min
+    adrp    x1, fs_data_min
+    add     x1, x1, :lo12:fs_data_min
     ldr     x1, [x1]
     cmp     x0, x1
     b.ne    mount_load
     mov     w0, #4
-    ldr     x1, =fs_version
+    adrp    x1, fs_version
+    add     x1, x1, :lo12:fs_version
     str     w0, [x1]
     mov     w0, #0
     b       mount_done
@@ -1242,12 +1433,17 @@ mount_load:
 mount_badmagic:
     // sem magic v4 em nenhum dos superblocos: formato antigo
     // ou sem FS (nao se le nem converte)
-    ldr     x0, =fs_super_blk
+    adrp    x0, fs_super_blk
+    add     x0, x0, :lo12:fs_super_blk
     ldr     x0, [x0]
-    ldr     x1, =0x34305346534F4950
+    movz    x1, #18768
+    movk    x1, #21327, lsl #16
+    movk    x1, #21318, lsl #32
+    movk    x1, #13360, lsl #48
     cmp     x0, x1
     b.eq    mount_fail              // magic certo, CRC errado
-    ldr     x0, =fs_stage
+    adrp    x0, fs_stage
+    add     x0, x0, :lo12:fs_stage
     ldr     x0, [x0]
     cmp     x0, x1
     b.eq    mount_fail
@@ -1256,11 +1452,14 @@ mount_badmagic:
 mount_fail:
     mov     w20, #1
 mount_err:
-    ldr     x0, =fs_cache_valid
+    adrp    x0, fs_cache_valid
+    add     x0, x0, :lo12:fs_cache_valid
     str     wzr, [x0]
-    ldr     x0, =fs_version
+    adrp    x0, fs_version
+    add     x0, x0, :lo12:fs_version
     str     wzr, [x0]
-    ldr     x0, =fs_last_error
+    adrp    x0, fs_last_error
+    add     x0, x0, :lo12:fs_last_error
     mov     w1, #1
     str     w1, [x0]
     mov     w0, w20
@@ -1273,10 +1472,12 @@ fs_report_error:
     stp     x29, x30, [sp, #-16]!
     cmp     w0, #2
     b.eq    1f
-    ldr     x0, =msg_fs_fail
+    adrp    x0, msg_fs_fail
+    add     x0, x0, :lo12:msg_fs_fail
     bl      print_string
     b       2f
-1:  ldr     x0, =msg_fs_magic
+1:  adrp    x0, msg_fs_magic
+    add     x0, x0, :lo12:msg_fs_magic
     bl      print_string
 2:  ldp     x29, x30, [sp], #16
     ret
@@ -1288,8 +1489,10 @@ cmd_ls:
     str     x30, [sp, #32]
     bl      fs_mount
     cbnz    w0, ls_err
-    ldr     x19, =fs_table
-    ldr     x0, =fs_slots
+    adrp    x19, fs_table
+    add     x19, x19, :lo12:fs_table
+    adrp    x0, fs_slots
+    add     x0, x0, :lo12:fs_slots
     ldr     w20, [x0]
     mov     w21, #0
 ls_loop:
@@ -1312,11 +1515,13 @@ ls_loop:
     mov     w0, #'\n'
     bl      putc
     b       ls_next
-1:  ldr     x0, =msg_fs_tab
+1:  adrp    x0, msg_fs_tab
+    add     x0, x0, :lo12:msg_fs_tab
     bl      print_string
     ldr     x0, [x19, #256]         // tamanho u64
     bl      print_dec
-    ldr     x0, =msg_fs_bytes
+    adrp    x0, msg_fs_bytes
+    add     x0, x0, :lo12:msg_fs_bytes
     bl      print_string
 ls_next:
     add     x19, x19, #FS_DIRENT_SIZE
@@ -1324,7 +1529,8 @@ ls_next:
     b       ls_loop
 ls_check_empty:
     cbnz    w21, ls_done
-    ldr     x0, =msg_fs_empty
+    adrp    x0, msg_fs_empty
+    add     x0, x0, :lo12:msg_fs_empty
     bl      print_string
 ls_done:
     mov     w0, #0
@@ -1344,7 +1550,8 @@ cmd_cat:
     str     x30, [sp, #32]
     bl      fs_mount
     cbnz    w0, cat_err
-    ldr     x19, =line_buffer
+    adrp    x19, line_buffer
+    add     x19, x19, :lo12:line_buffer
     add     x19, x19, #4
     mov     x0, x19
     mov     w1, #0
@@ -1357,7 +1564,8 @@ cmd_cat:
     mov     w20, #0
 cat_chunk:
     mov     x0, x19
-    ldr     x1, =fs_scratch
+    adrp    x1, fs_scratch
+    add     x1, x1, :lo12:fs_scratch
     mov     w2, #512
     mov     w3, w20
     mov     w4, #1
@@ -1367,7 +1575,8 @@ cat_chunk:
     cbz     w0, cat_done
     mov     w21, w0
     add     w20, w20, w0
-    ldr     x0, =fs_scratch
+    adrp    x0, fs_scratch
+    add     x0, x0, :lo12:fs_scratch
     mov     w1, #0
 cat_byte:
     cmp     w1, w21
@@ -1396,12 +1605,14 @@ cat_done:
     mov     w0, #0
     b       cat_ret
 cat_notfound:
-    ldr     x0, =msg_fs_notfound
+    adrp    x0, msg_fs_notfound
+    add     x0, x0, :lo12:msg_fs_notfound
     bl      print_string
     mov     w0, #0
     b       cat_ret
 cat_read_err:
-    ldr     x0, =msg_fs_readerr
+    adrp    x0, msg_fs_readerr
+    add     x0, x0, :lo12:msg_fs_readerr
     bl      print_string
     mov     w0, #0
     b       cat_ret
@@ -1526,26 +1737,31 @@ fs_table:       .space FS_MAX_ENTRIES*FS_DIRENT_SIZE
 // Transacoes (diario)
 // ============================================================
 fs_txn_begin:
-    ldr     x0, =fs_txn_n
+    adrp    x0, fs_txn_n
+    add     x0, x0, :lo12:fs_txn_n
     str     wzr, [x0]
-    ldr     x0, =fs_txn_delta
+    adrp    x0, fs_txn_delta
+    add     x0, x0, :lo12:fs_txn_delta
     str     wzr, [x0]
     ret
 
 // fs_txn_staged: x0=alvo relativo -> x0=payload encenado ou 0
 fs_txn_staged:
-    ldr     x1, =fs_txn_n
+    adrp    x1, fs_txn_n
+    add     x1, x1, :lo12:fs_txn_n
     ldr     w1, [x1]
     mov     w2, #0
 1:  cmp     w2, w1
     b.ge    2f
-    ldr     x3, =fs_txn_targets
+    adrp    x3, fs_txn_targets
+    add     x3, x3, :lo12:fs_txn_targets
     ldr     x3, [x3, w2, uxtw #3]
     cmp     x3, x0
     b.eq    3f
     add     w2, w2, #1
     b       1b
-3:  ldr     x0, =fs_txn_payload
+3:  adrp    x0, fs_txn_payload
+    add     x0, x0, :lo12:fs_txn_payload
     mov     w3, #512
     mul     w3, w2, w3
     add     x0, x0, w3, uxtw
@@ -1567,24 +1783,29 @@ fs_txn_add:
     bl      fs_memcpy
     mov     w0, #0
     b       9f
-1:  ldr     x0, =fs_txn_n
+1:  adrp    x0, fs_txn_n
+    add     x0, x0, :lo12:fs_txn_n
     ldr     w0, [x0]
     cmp     w0, #(FS_TXN_MAX-2)
     b.lo    2f
     bl      fs_txn_commit_inner
     cbnz    w0, 9f
-2:  ldr     x0, =fs_txn_n
+2:  adrp    x0, fs_txn_n
+    add     x0, x0, :lo12:fs_txn_n
     ldr     w2, [x0]
-    ldr     x3, =fs_txn_targets
+    adrp    x3, fs_txn_targets
+    add     x3, x3, :lo12:fs_txn_targets
     str     x19, [x3, w2, uxtw #3]
-    ldr     x0, =fs_txn_payload
+    adrp    x0, fs_txn_payload
+    add     x0, x0, :lo12:fs_txn_payload
     mov     w3, #512
     mul     w3, w2, w3
     add     x0, x0, w3, uxtw
     mov     x1, x20
     mov     x2, #512
     bl      fs_memcpy
-    ldr     x0, =fs_txn_n
+    adrp    x0, fs_txn_n
+    add     x0, x0, :lo12:fs_txn_n
     ldr     w2, [x0]
     add     w2, w2, #1
     str     w2, [x0]
@@ -1594,7 +1815,8 @@ fs_txn_add:
     ret
 
 fs_txn_commit:
-    ldr     x0, =fs_txn_n
+    adrp    x0, fs_txn_n
+    add     x0, x0, :lo12:fs_txn_n
     ldr     w0, [x0]
     cbz     w0, 1f
     b       fs_txn_commit_inner
@@ -1607,111 +1829,142 @@ fs_txn_commit_inner:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
-    ldr     x0, =fs_txn_n
+    adrp    x0, fs_txn_n
+    add     x0, x0, :lo12:fs_txn_n
     ldr     w19, [x0]               // n encenados
     cbz     w19, ci_ok
     // superbloco novo (seq+1, n_entradas+delta)
-    ldr     x0, =fs_seq
+    adrp    x0, fs_seq
+    add     x0, x0, :lo12:fs_seq
     ldr     x20, [x0]
     add     x20, x20, #1            // seq novo
-    ldr     x0, =fs_file_count
+    adrp    x0, fs_file_count
+    add     x0, x0, :lo12:fs_file_count
     ldr     w21, [x0]
-    ldr     x0, =fs_txn_delta
+    adrp    x0, fs_txn_delta
+    add     x0, x0, :lo12:fs_txn_delta
     ldr     w0, [x0]
     add     w21, w21, w0
-    ldr     x0, =fs_super_blk
+    adrp    x0, fs_super_blk
+    add     x0, x0, :lo12:fs_super_blk
     mov     x1, x20
     mov     w2, w21
     bl      fs_super_build
     // encenar superblocos nos alvos 0 e 1 (direto, sem auto)
-    ldr     x0, =fs_txn_targets
+    adrp    x0, fs_txn_targets
+    add     x0, x0, :lo12:fs_txn_targets
     str     xzr, [x0, w19, uxtw #3]
     mov     x1, #1
     add     w2, w19, #1
     str     x1, [x0, w2, uxtw #3]
-    ldr     x0, =fs_txn_payload
+    adrp    x0, fs_txn_payload
+    add     x0, x0, :lo12:fs_txn_payload
     mov     w1, #512
     mul     w1, w19, w1
     add     x0, x0, w1, uxtw
-    ldr     x1, =fs_super_blk
+    adrp    x1, fs_super_blk
+    add     x1, x1, :lo12:fs_super_blk
     mov     x2, #512
     bl      fs_memcpy
-    ldr     x0, =fs_txn_payload
+    adrp    x0, fs_txn_payload
+    add     x0, x0, :lo12:fs_txn_payload
     add     w1, w19, #1
     mov     w2, #512
     mul     w1, w1, w2
     add     x0, x0, w1, uxtw
-    ldr     x1, =fs_super_blk
+    adrp    x1, fs_super_blk
+    add     x1, x1, :lo12:fs_super_blk
     mov     x2, #512
     bl      fs_memcpy
     add     w19, w19, #2            // total com superblocos
     // cabecalho + alvos
-    ldr     x0, =fs_txn_hdr
+    adrp    x0, fs_txn_hdr
+    add     x0, x0, :lo12:fs_txn_hdr
     mov     x1, #512
     bl      fs_memzero
-    ldr     x0, =fs_txn_tgtblk
+    adrp    x0, fs_txn_tgtblk
+    add     x0, x0, :lo12:fs_txn_tgtblk
     mov     x1, #512
     bl      fs_memzero
-    ldr     x0, =0x3430524A534F4950   // "PIOSJR04"
-    ldr     x1, =fs_txn_hdr
+    movz    x0, #18768   // "PIOSJR04"
+    movk    x0, #21327, lsl #16
+    movk    x0, #21066, lsl #32
+    movk    x0, #13360, lsl #48
+    adrp    x1, fs_txn_hdr
+    add     x1, x1, :lo12:fs_txn_hdr
     str     x0, [x1]
     str     x20, [x1, #8]
     str     w19, [x1, #16]
     mov     w0, #1
     str     w0, [x1, #20]
-    ldr     x0, =fs_txn_tgtblk
-    ldr     x1, =fs_txn_targets
+    adrp    x0, fs_txn_tgtblk
+    add     x0, x0, :lo12:fs_txn_tgtblk
+    adrp    x1, fs_txn_targets
+    add     x1, x1, :lo12:fs_txn_targets
     mov     w2, #8
     mul     w2, w19, w2
     bl      fs_memcpy
     // crc do diario: hdr + alvos + payload
     // (fs4_crc32_update: w0=crc x1=buf x2=len)
     mov     w0, #-1
-    ldr     x1, =fs_txn_hdr
+    adrp    x1, fs_txn_hdr
+    add     x1, x1, :lo12:fs_txn_hdr
     mov     x2, #512
     bl      fs4_crc32_update
-    ldr     x1, =fs_txn_tgtblk
+    adrp    x1, fs_txn_tgtblk
+    add     x1, x1, :lo12:fs_txn_tgtblk
     mov     x2, #512
     bl      fs4_crc32_update
-    ldr     x1, =fs_txn_payload
+    adrp    x1, fs_txn_payload
+    add     x1, x1, :lo12:fs_txn_payload
     mov     w2, #512
     mul     w2, w19, w2
     bl      fs4_crc32_update
     mov     w22, w0
     mvn     w22, w0
     // escrever payload, alvos, cabecalho
-    ldr     x0, =fs_journal_lba
+    adrp    x0, fs_journal_lba
+    add     x0, x0, :lo12:fs_journal_lba
     ldr     x21, [x0]
     add     x0, x21, #2
     mov     w1, w19
-    ldr     x2, =fs_txn_payload
+    adrp    x2, fs_txn_payload
+    add     x2, x2, :lo12:fs_txn_payload
     bl      fs_blk_write
     cbnz    w0, ci_fail
     add     x0, x21, #1
     mov     w1, #1
-    ldr     x2, =fs_txn_tgtblk
+    adrp    x2, fs_txn_tgtblk
+    add     x2, x2, :lo12:fs_txn_tgtblk
     bl      fs_blk_write
     cbnz    w0, ci_fail
     mov     x0, x21
     mov     w1, #1
-    ldr     x2, =fs_txn_hdr
+    adrp    x2, fs_txn_hdr
+    add     x2, x2, :lo12:fs_txn_hdr
     bl      fs_blk_write
     cbnz    w0, ci_fail
     bl      sd_flush
     cbnz    w0, ci_fail_io
     // confirmacao = ponto atomico
-    ldr     x0, =fs_txn_commit_blk
+    adrp    x0, fs_txn_commit_blk
+    add     x0, x0, :lo12:fs_txn_commit_blk
     mov     x1, #512
     bl      fs_memzero
-    ldr     x0, =0x3430434A534F4950   // "PIOSJC04"
-    ldr     x1, =fs_txn_commit_blk
+    movz    x0, #18768   // "PIOSJC04"
+    movk    x0, #21327, lsl #16
+    movk    x0, #17226, lsl #32
+    movk    x0, #13360, lsl #48
+    adrp    x1, fs_txn_commit_blk
+    add     x1, x1, :lo12:fs_txn_commit_blk
     str     x0, [x1]
     str     x20, [x1, #8]
     str     w22, [x1, #16]
     add     x0, x21, #2
     add     x0, x0, w19, uxtw
     mov     w1, #1
-    ldr     x2, =fs_txn_commit_blk
+    adrp    x2, fs_txn_commit_blk
+    add     x2, x2, :lo12:fs_txn_commit_blk
     bl      fs_blk_write
     cbnz    w0, ci_fail
     bl      sd_flush
@@ -1721,10 +1974,12 @@ fs_txn_commit_inner:
 ci_apply:
     cmp     w22, w19
     b.ge    ci_clear
-    ldr     x0, =fs_txn_targets
+    adrp    x0, fs_txn_targets
+    add     x0, x0, :lo12:fs_txn_targets
     ldr     x0, [x0, w22, uxtw #3]
     mov     w1, #1
-    ldr     x2, =fs_txn_payload
+    adrp    x2, fs_txn_payload
+    add     x2, x2, :lo12:fs_txn_payload
     mov     w3, #512
     mul     w3, w22, w3
     add     x2, x2, w3, uxtw
@@ -1735,39 +1990,49 @@ ci_apply:
 ci_clear:
     bl      sd_flush
     cbnz    w0, ci_fail_io
-    ldr     x0, =fs_zero_blk
+    adrp    x0, fs_zero_blk
+    add     x0, x0, :lo12:fs_zero_blk
     mov     x1, #512
     bl      fs_memzero
     add     x0, x21, #2
     add     x0, x0, w19, uxtw
     mov     w1, #1
-    ldr     x2, =fs_zero_blk
+    adrp    x2, fs_zero_blk
+    add     x2, x2, :lo12:fs_zero_blk
     bl      fs_blk_write
     cbnz    w0, ci_fail
     mov     x0, x21
     mov     w1, #1
-    ldr     x2, =fs_zero_blk
+    adrp    x2, fs_zero_blk
+    add     x2, x2, :lo12:fs_zero_blk
     bl      fs_blk_write
     cbnz    w0, ci_fail
     bl      sd_flush
     cbnz    w0, ci_fail_io
     // sucesso: seq/contagem/crc vivos
-    ldr     x0, =fs_seq
+    adrp    x0, fs_seq
+    add     x0, x0, :lo12:fs_seq
     str     x20, [x0]
-    ldr     x0, =fs_file_count
+    adrp    x0, fs_file_count
+    add     x0, x0, :lo12:fs_file_count
     ldr     w1, [x0]
-    ldr     x2, =fs_txn_delta
+    adrp    x2, fs_txn_delta
+    add     x2, x2, :lo12:fs_txn_delta
     ldr     w2, [x2]
     add     w1, w1, w2
     str     w1, [x0]
-    ldr     x0, =fs_super_blk
+    adrp    x0, fs_super_blk
+    add     x0, x0, :lo12:fs_super_blk
     ldr     w0, [x0, #88]
-    ldr     x1, =fs_super_crc
+    adrp    x1, fs_super_crc
+    add     x1, x1, :lo12:fs_super_crc
     str     w0, [x1]
 ci_ok:
-    ldr     x0, =fs_txn_n
+    adrp    x0, fs_txn_n
+    add     x0, x0, :lo12:fs_txn_n
     str     wzr, [x0]
-    ldr     x0, =fs_txn_delta
+    adrp    x0, fs_txn_delta
+    add     x0, x0, :lo12:fs_txn_delta
     str     wzr, [x0]
     mov     w0, #0
     b       ci_ret
@@ -1776,11 +2041,14 @@ ci_fail_io:
     bl      fs_fail
 ci_fail:
     // estado no disco pode ser qualquer fase: forcar remontagem
-    ldr     x0, =fs_cache_valid
+    adrp    x0, fs_cache_valid
+    add     x0, x0, :lo12:fs_cache_valid
     str     wzr, [x0]
-    ldr     x0, =fs_txn_n
+    adrp    x0, fs_txn_n
+    add     x0, x0, :lo12:fs_txn_n
     str     wzr, [x0]
-    ldr     x0, =fs_txn_delta
+    adrp    x0, fs_txn_delta
+    add     x0, x0, :lo12:fs_txn_delta
     str     wzr, [x0]
     mov     w0, #-1
 ci_ret:
@@ -1822,16 +2090,19 @@ ba_seg:
     b.eq    ba_bits
     // trocar de janela: encenar anterior suja
     cbz     w24, ba_load
-    ldr     x0, =fs_bitmap_lba
+    adrp    x0, fs_bitmap_lba
+    add     x0, x0, :lo12:fs_bitmap_lba
     ldr     x0, [x0]
     add     x0, x0, x23
-    ldr     x1, =fs_bmp_blk
+    adrp    x1, fs_bmp_blk
+    add     x1, x1, :lo12:fs_bmp_blk
     bl      fs_txn_add
     cbnz    w0, ba_fail
     mov     w24, #0
 ba_load:
     lsr     w23, w25, #12
-    ldr     x0, =fs_bitmap_lba
+    adrp    x0, fs_bitmap_lba
+    add     x0, x0, :lo12:fs_bitmap_lba
     ldr     x0, [x0]
     add     x0, x0, x23
     mov     x25, x25                // (preservar inicio)
@@ -1839,14 +2110,16 @@ ba_load:
     bl      fs_txn_staged
     cbz     x0, ba_load_disk
     mov     x1, x0
-    ldr     x0, =fs_bmp_blk
+    adrp    x0, fs_bmp_blk
+    add     x0, x0, :lo12:fs_bmp_blk
     mov     x2, #512
     bl      fs_memcpy
     b       ba_bits
 ba_load_disk:
     ldr     x0, [sp, #72]
     mov     w1, #1
-    ldr     x2, =fs_bmp_blk
+    adrp    x2, fs_bmp_blk
+    add     x2, x2, :lo12:fs_bmp_blk
     bl      fs_blk_read
     cbnz    w0, ba_fail
 ba_bits:
@@ -1866,7 +2139,8 @@ ba_bit:
     and     w2, w25, #4095
     lsr     w3, w2, #3
     and     w2, w2, #7
-    ldr     x4, =fs_bmp_blk
+    adrp    x4, fs_bmp_blk
+    add     x4, x4, :lo12:fs_bmp_blk
     ldrb    w5, [x4, x3]
     mov     w6, #1
     lsl     w6, w6, w2
@@ -1884,10 +2158,12 @@ ba_ext_next:
     b       ba_ext
 ba_flush:
     cbz     w24, ba_ok
-    ldr     x0, =fs_bitmap_lba
+    adrp    x0, fs_bitmap_lba
+    add     x0, x0, :lo12:fs_bitmap_lba
     ldr     x0, [x0]
     add     x0, x0, x23
-    ldr     x1, =fs_bmp_blk
+    adrp    x1, fs_bmp_blk
+    add     x1, x1, :lo12:fs_bmp_blk
     bl      fs_txn_add
     cbnz    w0, ba_fail
 ba_ok:
@@ -1956,69 +2232,83 @@ fs_alloc_plan:
     stp     x25, x26, [sp, #48]
     str     x30, [sp, #64]
     mov     w19, w0                 // restantes
-    ldr     x0, =fs_ext_new_n
+    adrp    x0, fs_ext_new_n
+    add     x0, x0, :lo12:fs_ext_new_n
     str     wzr, [x0]
     cbz     w19, ap_ok
-    ldr     x0, =fs_free_blocks
+    adrp    x0, fs_free_blocks
+    add     x0, x0, :lo12:fs_free_blocks
     ldr     x0, [x0]
     cmp     x19, x0
     b.hi    ap_full
     // varrer de data_min (apos expansao ha dados livres do
     // layout antigo antes dos metadados novos; o bitmap
     // marca os metadados, onde quer que estejam)
-    ldr     x0, =fs_data_min
+    adrp    x0, fs_data_min
+    add     x0, x0, :lo12:fs_data_min
     ldr     x20, [x0]               // bloco corrente
     cbnz    x20, 1f
-    ldr     x0, =fs_data_start
+    adrp    x0, fs_data_start
+    add     x0, x0, :lo12:fs_data_start
     ldr     x20, [x0]
 1:  mov     x21, #-1                // inicio do run livre
     mov     x22, #0                 // comprimento do run
 ap_word:
-    ldr     x0, =fs_total_blocks
+    adrp    x0, fs_total_blocks
+    add     x0, x0, :lo12:fs_total_blocks
     ldr     x0, [x0]
     cmp     x20, x0
     b.ge    ap_tail
     // ler troco do bitmap se preciso (janela fs_stage)
     lsr     x23, x20, #12           // bloco bitmap
-    ldr     x0, =fs_alloc_bmp_base
+    adrp    x0, fs_alloc_bmp_base
+    add     x0, x0, :lo12:fs_alloc_bmp_base
     ldr     x1, [x0]
     cmp     x23, x1
     b.lo    ap_reload
-    ldr     x0, =fs_alloc_bmp_count
+    adrp    x0, fs_alloc_bmp_count
+    add     x0, x0, :lo12:fs_alloc_bmp_count
     ldr     w0, [x0]
     add     x0, x1, x0
     cmp     x23, x0
     b.lo    ap_have
 ap_reload:
-    ldr     x0, =fs_bitmap_blocks
+    adrp    x0, fs_bitmap_blocks
+    add     x0, x0, :lo12:fs_bitmap_blocks
     ldr     w0, [x0]
     sub     x24, x0, x23
     cmp     x24, #FS_STAGE_BLOCKS
     b.le    1f
     mov     x24, #FS_STAGE_BLOCKS
-1:  ldr     x0, =fs_bitmap_lba
+1:  adrp    x0, fs_bitmap_lba
+    add     x0, x0, :lo12:fs_bitmap_lba
     ldr     x0, [x0]
     add     x0, x0, x23
     mov     w1, w24
-    ldr     x2, =fs_stage
+    adrp    x2, fs_stage
+    add     x2, x2, :lo12:fs_stage
     bl      fs_blk_read
     cbnz    w0, ap_fail
-    ldr     x0, =fs_alloc_bmp_base
+    adrp    x0, fs_alloc_bmp_base
+    add     x0, x0, :lo12:fs_alloc_bmp_base
     str     x23, [x0]
-    ldr     x0, =fs_alloc_bmp_count
+    adrp    x0, fs_alloc_bmp_count
+    add     x0, x0, :lo12:fs_alloc_bmp_count
     str     w24, [x0]
 ap_have:
     // palavra de 64 bits em x20 (alinhar para baixo)
     and     x24, x20, #~63          // base da palavra
     lsr     x0, x24, #12
-    ldr     x1, =fs_alloc_bmp_base
+    adrp    x1, fs_alloc_bmp_base
+    add     x1, x1, :lo12:fs_alloc_bmp_base
     ldr     x1, [x1]
     sub     x0, x0, x1              // bloco bitmap no troco
     lsl     x0, x0, #9
     and     x1, x24, #4095
     lsr     x1, x1, #3
     add     x0, x0, x1
-    ldr     x1, =fs_stage
+    adrp    x1, fs_stage
+    add     x1, x1, :lo12:fs_stage
     ldr     x25, [x1, x0]           // palavra bitmap
     // mascarar bits < x20 e >= total como usados
     and     x0, x20, #63
@@ -2028,7 +2318,8 @@ ap_have:
     sub     x1, x1, #1
     orr     x25, x25, x1
 2:  add     x0, x24, #64
-    ldr     x1, =fs_total_blocks
+    adrp    x1, fs_total_blocks
+    add     x1, x1, :lo12:fs_total_blocks
     ldr     x1, [x1]
     cmp     x0, x1
     b.le    3f
@@ -2099,10 +2390,12 @@ ap_fail:
 ap_ok:
     mov     w0, #0
 ap_ret:
-    ldr     x9, =fs_alloc_bmp_base
+    adrp    x9, fs_alloc_bmp_base
+    add     x9, x9, :lo12:fs_alloc_bmp_base
     mov     x10, #-1
     str     x10, [x9]
-    ldr     x9, =fs_alloc_bmp_count
+    adrp    x9, fs_alloc_bmp_count
+    add     x9, x9, :lo12:fs_alloc_bmp_count
     str     wzr, [x9]
     ldr     x30, [sp, #64]
     ldp     x25, x26, [sp, #48]
@@ -2118,14 +2411,16 @@ ap_close_run:
     cmp     x21, #0
     b.lt    9f
     cbz     x22, 8f
-    ldr     x0, =fs_ext_new_n
+    adrp    x0, fs_ext_new_n
+    add     x0, x0, :lo12:fs_ext_new_n
     ldr     w1, [x0]
     cmp     w1, #FS_EXT_MAX
     b.ge    7f
     cmp     x22, x19
     b.le    1f
     mov     x22, x19
-1:  ldr     x2, =fs_ext_new
+1:  adrp    x2, fs_ext_new
+    add     x2, x2, :lo12:fs_ext_new
     add     x2, x2, w1, uxtw #3
     str     w21, [x2]
     str     w22, [x2, #4]
@@ -2158,9 +2453,11 @@ fs_collect_extents:
     ldr     w22, [x19, #276]        // n_extents
     cmp     w22, #FS_EXT_MAX
     b.hi    ce_bad
-    ldr     x0, =fs_coll_ext_n
+    adrp    x0, fs_coll_ext_n
+    add     x0, x0, :lo12:fs_coll_ext_n
     str     w22, [x0]
-    ldr     x0, =fs_coll_ov_n
+    adrp    x0, fs_coll_ov_n
+    add     x0, x0, :lo12:fs_coll_ov_n
     str     wzr, [x0]
     mov     w23, #0                 // copiados
     mov     w24, #0                 // overflow visitados
@@ -2194,10 +2491,12 @@ ce_ov:
     str     w0, [x21, w24, uxtw #2]
     add     w24, w24, #1
     mov     w1, #1
-    ldr     x2, =fs_ov_blk
+    adrp    x2, fs_ov_blk
+    add     x2, x2, :lo12:fs_ov_blk
     bl      fs_blk_read             // x0 = bloco (uxtw)
     cbnz    w0, ce_fail
-    ldr     x0, =fs_ov_blk
+    adrp    x0, fs_ov_blk
+    add     x0, x0, :lo12:fs_ov_blk
     ldr     w1, [x0, #4]            // n neste bloco
     cmp     w1, #63
     b.hi    ce_bad
@@ -2205,21 +2504,25 @@ ce_ov:
     cmp     w2, w22
     b.hi    ce_bad
     add     x0, x20, w23, uxtw #3
-    ldr     x1, =fs_ov_blk
+    adrp    x1, fs_ov_blk
+    add     x1, x1, :lo12:fs_ov_blk
     add     x1, x1, #8
     lsl     x2, x1, #0
-    ldr     x3, =fs_ov_blk
+    adrp    x3, fs_ov_blk
+    add     x3, x3, :lo12:fs_ov_blk
     ldr     w2, [x3, #4]
     lsl     x2, x2, #3
     bl      fs_memcpy
-    ldr     x0, =fs_ov_blk
+    adrp    x0, fs_ov_blk
+    add     x0, x0, :lo12:fs_ov_blk
     ldr     w1, [x0, #4]
     add     w23, w23, w1
     ldr     w0, [x0]                // seguinte
     cmp     w23, w22
     b.lt    ce_ov
 ce_validate:
-    ldr     x0, =fs_coll_ov_n
+    adrp    x0, fs_coll_ov_n
+    add     x0, x0, :lo12:fs_coll_ov_n
     str     w24, [x0]
     // extents dentro da area de dados
     mov     w23, #0
@@ -2229,15 +2532,18 @@ ce_validate:
     ldr     w1, [x0]
     ldr     w2, [x0, #4]
     cbz     w2, ce_bad
-    ldr     x3, =fs_data_min
+    adrp    x3, fs_data_min
+    add     x3, x3, :lo12:fs_data_min
     ldr     x3, [x3]
     cbnz    x3, 5f
-    ldr     x3, =fs_data_start
+    adrp    x3, fs_data_start
+    add     x3, x3, :lo12:fs_data_start
     ldr     x3, [x3]
 5:  cmp     x1, x3
     b.lo    ce_bad
     add     x1, x1, x2
-    ldr     x3, =fs_total_blocks
+    adrp    x3, fs_total_blocks
+    add     x3, x3, :lo12:fs_total_blocks
     ldr     x3, [x3]
     cmp     x1, x3
     b.hi    ce_bad
@@ -2263,7 +2569,8 @@ ce_ret:
 fs_read_entry_blk:
     stp     x19, x30, [sp, #-16]!
     mov     x19, x1
-    ldr     x1, =fs_table_lba
+    adrp    x1, fs_table_lba
+    add     x1, x1, :lo12:fs_table_lba
     ldr     x1, [x1]
     sub     w0, w0, #1
     add     x0, x1, w0, uxtw
@@ -2288,7 +2595,8 @@ fs_build_entry_blk:
     str     w4, [sp, #48]
     str     w5, [sp, #52]
     mov     x21, x6
-    ldr     x0, =fs_new_entry_blk
+    adrp    x0, fs_new_entry_blk
+    add     x0, x0, :lo12:fs_new_entry_blk
     mov     x1, #512
     bl      fs_memzero
     mov     x0, x19
@@ -2296,12 +2604,14 @@ fs_build_entry_blk:
     cmp     w0, #255
     b.le    1f
     mov     w0, #255
-1:  ldr     x1, =fs_new_entry_blk
+1:  adrp    x1, fs_new_entry_blk
+    add     x1, x1, :lo12:fs_new_entry_blk
     mov     x2, x0
     mov     x0, x1
     mov     x1, x19
     bl      fs_memcpy
-    ldr     x22, =fs_new_entry_blk
+    adrp    x22, fs_new_entry_blk
+    add     x22, x22, :lo12:fs_new_entry_blk
     str     x21, [x22, #256]
     str     w20, [x22, #264]
     ldr     w0, [sp, #40]
@@ -2312,29 +2622,35 @@ fs_build_entry_blk:
     strh    w0, [x22, #270]
     ldr     w0, [sp, #52]
     strh    w0, [x22, #272]
-    ldr     x0, =fs_ext_new_n
+    adrp    x0, fs_ext_new_n
+    add     x0, x0, :lo12:fs_ext_new_n
     ldr     w0, [x0]
     str     w0, [x22, #276]
     cmp     w0, #16
     b.le    2f
     mov     w0, #16
 2:  add     x0, x22, #280
-    ldr     x1, =fs_ext_new
-    ldr     x2, =fs_ext_new_n
+    adrp    x1, fs_ext_new
+    add     x1, x1, :lo12:fs_ext_new
+    adrp    x2, fs_ext_new_n
+    add     x2, x2, :lo12:fs_ext_new_n
     ldr     w2, [x2]
     cmp     w2, #16
     b.le    3f
     mov     w2, #16
 3:  lsl     x2, x2, #3
     bl      fs_memcpy
-    ldr     x0, =fs_new_overflow
+    adrp    x0, fs_new_overflow
+    add     x0, x0, :lo12:fs_new_overflow
     ldr     w0, [x0]
     str     w0, [x22, #408]
-    ldr     x0, =fs_seq
+    adrp    x0, fs_seq
+    add     x0, x0, :lo12:fs_seq
     ldr     x0, [x0]
     add     x0, x0, #1
     str     x0, [x22, #416]
-    ldr     x0, =fs_new_crc
+    adrp    x0, fs_new_crc
+    add     x0, x0, :lo12:fs_new_crc
     ldr     w0, [x0]
     str     w0, [x22, #424]
     ldr     x30, [sp, #32]
@@ -2351,7 +2667,8 @@ fs_cache_set:
     sub     w0, w0, #1
     mov     w19, #FS_DIRENT_SIZE
     mul     w0, w0, w19
-    ldr     x19, =fs_table
+    adrp    x19, fs_table
+    add     x19, x19, :lo12:fs_table
     add     x19, x19, w0, uxtw
     mov     x20, x1
     str     w2, [sp, #40]
@@ -2373,7 +2690,8 @@ fs_cache_set:
     mov     x1, x20
     bl      fs_memcpy
     str     x21, [x19, #256]
-    ldr     x0, =fs_table
+    adrp    x0, fs_table
+    add     x0, x0, :lo12:fs_table
     sub     x0, x19, x0
     mov     x1, #FS_DIRENT_SIZE
     udiv    x0, x0, x1
@@ -2399,7 +2717,8 @@ fs_cache_clear:
     sub     w0, w0, #1
     mov     w1, #FS_DIRENT_SIZE
     mul     w0, w0, w1
-    ldr     x1, =fs_table
+    adrp    x1, fs_table
+    add     x1, x1, :lo12:fs_table
     add     x0, x1, w0, uxtw
     mov     x1, #FS_DIRENT_SIZE
     b       fs_memzero
@@ -2407,14 +2726,16 @@ fs_cache_clear:
 // fs_entry_ptr: w0=id -> x0=entrada cache ou 0
 fs_entry_ptr:
     cbz     w0, 1f
-    ldr     x1, =fs_slots
+    adrp    x1, fs_slots
+    add     x1, x1, :lo12:fs_slots
     ldr     w1, [x1]
     cmp     w0, w1
     b.hi    1f
     sub     w0, w0, #1
     mov     w1, #FS_DIRENT_SIZE
     mul     w0, w0, w1
-    ldr     x1, =fs_table
+    adrp    x1, fs_table
+    add     x1, x1, :lo12:fs_table
     add     x0, x1, w0, uxtw
     ldrb    w1, [x0]
     cbz     w1, 1f
@@ -2429,8 +2750,10 @@ fs_entry_id:
 
 // fs_free_slot -> w0=id livre ou -1 (erro 6)
 fs_free_slot:
-    ldr     x0, =fs_table
-    ldr     x1, =fs_slots
+    adrp    x0, fs_table
+    add     x0, x0, :lo12:fs_table
+    adrp    x1, fs_slots
+    add     x1, x1, :lo12:fs_slots
     ldr     w1, [x1]
     mov     w2, #0
 1:  cmp     w2, w1
@@ -2475,8 +2798,10 @@ fs_find_child:
     mov     w19, w0
     mov     x20, x1
     mov     w21, w2
-    ldr     x22, =fs_table
-    ldr     x0, =fs_slots
+    adrp    x22, fs_table
+    add     x22, x22, :lo12:fs_table
+    adrp    x0, fs_slots
+    add     x0, x0, :lo12:fs_slots
     ldr     w0, [x0]
     str     w0, [sp, #40]
 fsfc_loop:
@@ -2558,8 +2883,10 @@ fs_subtree_height:
     str     x30, [sp, #32]
     mov     w19, w0
     mov     w20, #0                 // max filho
-    ldr     x21, =fs_table
-    ldr     x0, =fs_slots
+    adrp    x21, fs_table
+    add     x21, x21, :lo12:fs_table
+    adrp    x0, fs_slots
+    add     x0, x0, :lo12:fs_slots
     ldr     w22, [x0]
 sh_loop:
     cbz     w22, sh_done
@@ -2604,7 +2931,8 @@ fs_in_trash:
     cbz     x0, 4f
     // pai chama-se Sistema e entrada Lixeira?
     mov     x1, x19
-    ldr     x2, =str_fs_lixeira
+    adrp    x2, str_fs_lixeira
+    add     x2, x2, :lo12:str_fs_lixeira
     mov     w3, #0
 2:  ldrb    w4, [x2, x3]
     cbz     w4, 3f
@@ -2616,7 +2944,8 @@ fs_in_trash:
 3:  ldrb    w5, [x1, x3]
     cbnz    w5, 5f
     // entrada e Lixeira; pai e Sistema?
-    ldr     x2, =str_fs_sistema
+    adrp    x2, str_fs_sistema
+    add     x2, x2, :lo12:str_fs_sistema
     mov     w3, #0
 6:  ldrb    w4, [x2, x3]
     cbz     w4, 7f
@@ -2661,7 +2990,8 @@ fs_owner_mode:
     str     w2, [sp, #24]
     // flags: caminho comeca "Sistema/" ou e "Sistema"
     mov     w2, #0
-    ldr     x0, =str_fs_sistema
+    adrp    x0, str_fs_sistema
+    add     x0, x0, :lo12:str_fs_sistema
     mov     w3, #0
 1:  ldrb    w4, [x0, x3]
     cbz     w4, 2f
@@ -2677,7 +3007,8 @@ fs_owner_mode:
 4:  mov     w2, #1
 3:  str     w2, [sp, #28]
     // dono = sessao (0 se invalido)
-    ldr     x0, =session_uid
+    adrp    x0, session_uid
+    add     x0, x0, :lo12:session_uid
     ldr     w0, [x0]
     cmp     w0, #0
     b.ge    5f
@@ -2688,7 +3019,8 @@ fs_owner_mode:
     cbnz    w2, om_dir
     // usuarios.db -> 600
     mov     x0, x20
-    ldr     x1, =str_fs_usuarios_db
+    adrp    x1, str_fs_usuarios_db
+    add     x1, x1, :lo12:str_fs_usuarios_db
     bl      fs_str_eq
     cbnz    w0, om_600
     // .pia -> 755
@@ -2817,7 +3149,8 @@ ri_lookup:
     b       ri_comp
 ri_done:
     mov     w0, w20
-    ldr     x0, =fs_last_error
+    adrp    x0, fs_last_error
+    add     x0, x0, :lo12:fs_last_error
     str     wzr, [x0]
     mov     w0, w20
     b       ri_ret
@@ -2995,7 +3328,8 @@ fs_protected_id:
     b.lt    prot_no
     cmp     w0, #2
     b.gt    prot_no
-    ldr     x19, =fs_prot_names
+    adrp    x19, fs_prot_names
+    add     x19, x19, :lo12:fs_prot_names
 1:  ldr     x0, [x19], #8
     cbz     x0, prot_no
     mov     x1, x20
@@ -3022,23 +3356,27 @@ prot_ret:
 // (cria Sistema/Lixeira em transacoes se faltarem)
 fs_ensure_lixeira:
     stp     x19, x30, [sp, #-32]!
-    ldr     x0, =str_fs_path_lixeira
+    adrp    x0, str_fs_path_lixeira
+    add     x0, x0, :lo12:str_fs_path_lixeira
     bl      fs_resolve_impl
     cmp     w0, #0
     b.gt    9f
-    ldr     x0, =str_fs_sistema
+    adrp    x0, str_fs_sistema
+    add     x0, x0, :lo12:str_fs_sistema
     bl      fs_resolve_impl
     cmp     w0, #0
     b.gt    1f
     mov     w0, #0
-    ldr     x1, =str_fs_sistema
+    adrp    x1, str_fs_sistema
+    add     x1, x1, :lo12:str_fs_sistema
     bl      fs_mkdir_id_impl
     cmp     w0, #0
     b.lt    9f
 1:  mov     w19, w0
     mov     x1, x19
     mov     w0, w19
-    ldr     x1, =str_fs_lixeira
+    adrp    x1, str_fs_lixeira
+    add     x1, x1, :lo12:str_fs_lixeira
     bl      fs_mkdir_id_impl
 9:  ldp     x19, x30, [sp], #32
     ret
@@ -3093,21 +3431,29 @@ fs_write_impl:
     orr     w26, w0, w1, lsl #16
     // extents antigos
     mov     w0, w24
-    ldr     x1, =fs_entry_blk
+    adrp    x1, fs_entry_blk
+    add     x1, x1, :lo12:fs_entry_blk
     bl      fs_read_entry_blk
     cbnz    w0, wi_fail
-    ldr     x0, =fs_entry_blk
-    ldr     x1, =fs_ext_old
-    ldr     x2, =fs_ov_old
+    adrp    x0, fs_entry_blk
+    add     x0, x0, :lo12:fs_entry_blk
+    adrp    x1, fs_ext_old
+    add     x1, x1, :lo12:fs_ext_old
+    adrp    x2, fs_ov_old
+    add     x2, x2, :lo12:fs_ov_old
     bl      fs_collect_extents
     cbnz    w0, wi_fail
-    ldr     x0, =fs_coll_ext_n
+    adrp    x0, fs_coll_ext_n
+    add     x0, x0, :lo12:fs_coll_ext_n
     ldr     w0, [x0]
-    ldr     x1, =fs_ext_old_n
+    adrp    x1, fs_ext_old_n
+    add     x1, x1, :lo12:fs_ext_old_n
     str     w0, [x1]
-    ldr     x0, =fs_coll_ov_n
+    adrp    x0, fs_coll_ov_n
+    add     x0, x0, :lo12:fs_coll_ov_n
     ldr     w0, [x0]
-    ldr     x1, =fs_ov_old_n
+    adrp    x1, fs_ov_old_n
+    add     x1, x1, :lo12:fs_ov_old_n
     str     w0, [x1]
     b       wi_plan
 wi_new:
@@ -3115,9 +3461,11 @@ wi_new:
     cmp     w0, #0
     b.lt    wi_fail
     mov     w24, w0
-    ldr     x0, =fs_ext_old_n
+    adrp    x0, fs_ext_old_n
+    add     x0, x0, :lo12:fs_ext_old_n
     str     wzr, [x0]
-    ldr     x0, =fs_ov_old_n
+    adrp    x0, fs_ov_old_n
+    add     x0, x0, :lo12:fs_ov_old_n
     str     wzr, [x0]
     mov     x0, x19
     mov     x1, sp
@@ -3176,14 +3524,16 @@ wi_have_plan:
     // a cauda do ultimo extent vira pool de overflow
     ldr     w0, [sp, #256]
     cbz     w0, wi_no_data
-    ldr     x1, =fs_ext_new_n
+    adrp    x1, fs_ext_new_n
+    add     x1, x1, :lo12:fs_ext_new_n
     ldr     w1, [x1]
     mov     w2, #0                  // i
     mov     w3, #0                  // acumulado
 wi_split:
     cmp     w2, w1
     b.ge    wi_split_done
-    ldr     x4, =fs_ext_new
+    adrp    x4, fs_ext_new
+    add     x4, x4, :lo12:fs_ext_new
     add     x4, x4, w2, uxtw #3
     ldr     w5, [x4, #4]
     add     w3, w3, w5
@@ -3198,7 +3548,8 @@ wi_split:
     str     w7, [sp, #268]          // pool inicio
     str     w6, [sp, #272]          // pool n
     add     w2, w2, #1
-    ldr     x4, =fs_ext_new_n
+    adrp    x4, fs_ext_new_n
+    add     x4, x4, :lo12:fs_ext_new_n
     str     w2, [x4]
     b       wi_ov_need
 wi_split_next:
@@ -3207,7 +3558,8 @@ wi_split_next:
 wi_split_done:
     str     wzr, [sp, #272]
 wi_ov_need:
-    ldr     x0, =fs_ext_new_n
+    adrp    x0, fs_ext_new_n
+    add     x0, x0, :lo12:fs_ext_new_n
     ldr     w0, [x0]
     cmp     w0, #16
     b.le    wi_ov_none
@@ -3225,7 +3577,8 @@ wi_ov_need:
     b.ge    wi_write_data
     ldr     w3, [sp, #268]
     add     w3, w3, w2
-    ldr     x4, =fs_ov_new
+    adrp    x4, fs_ov_new
+    add     x4, x4, :lo12:fs_ov_new
     str     w3, [x4, w2, uxtw #2]
     add     w2, w2, #1
     b       4b
@@ -3233,24 +3586,30 @@ wi_ov_none:
     str     wzr, [sp, #276]
     b       wi_write_data
 wi_no_data:
-    ldr     x0, =fs_ext_new_n
+    adrp    x0, fs_ext_new_n
+    add     x0, x0, :lo12:fs_ext_new_n
     str     wzr, [x0]
     str     wzr, [sp, #276]
 wi_write_data:
     ldr     w0, [sp, #276]
-    ldr     x1, =fs_ov_new_n
+    adrp    x1, fs_ov_new_n
+    add     x1, x1, :lo12:fs_ov_new_n
     str     w0, [x1]
     cbz     w0, 5f
-    ldr     x0, =fs_ov_new
+    adrp    x0, fs_ov_new
+    add     x0, x0, :lo12:fs_ov_new
     ldr     w0, [x0]
-    ldr     x1, =fs_new_overflow
+    adrp    x1, fs_new_overflow
+    add     x1, x1, :lo12:fs_new_overflow
     str     w0, [x1]
     b       6f
-5:  ldr     x0, =fs_new_overflow
+5:  adrp    x0, fs_new_overflow
+    add     x0, x0, :lo12:fs_new_overflow
     str     wzr, [x0]
 6:  // escrever dados copy-on-write nos extents
     mov     w22, #0                 // offset no buf (reusa w22)
-    ldr     x0, =fs_ext_new_n
+    adrp    x0, fs_ext_new_n
+    add     x0, x0, :lo12:fs_ext_new_n
     ldr     w23, [x0]               // n extents (reusa x23)
     mov     w24, w24                // id destino mantem
     str     w24, [sp, #280]
@@ -3258,7 +3617,8 @@ wi_write_data:
 wi_data_ext:
     cmp     w24, w23
     b.ge    wi_data_done
-    ldr     x0, =fs_ext_new
+    adrp    x0, fs_ext_new
+    add     x0, x0, :lo12:fs_ext_new
     add     x0, x0, w24, uxtw #3
     ldr     w25, [x0]               // inicio (reusa w25: dono guardado)
     str     w25, [sp, #284]
@@ -3276,16 +3636,19 @@ wi_data_blocks:
     cmp     w1, #512
     b.ge    wi_full_block
     // parcial: montar em fs_scratch
-    ldr     x0, =fs_scratch
+    adrp    x0, fs_scratch
+    add     x0, x0, :lo12:fs_scratch
     mov     x1, #512
     bl      fs_memzero
-    ldr     x0, =fs_scratch
+    adrp    x0, fs_scratch
+    add     x0, x0, :lo12:fs_scratch
     add     x1, x20, w22, uxtw
     sub     w2, w21, w22
     bl      fs_memcpy
     ldr     w0, [sp, #284]
     mov     w1, #1
-    ldr     x2, =fs_scratch
+    adrp    x2, fs_scratch
+    add     x2, x2, :lo12:fs_scratch
     bl      fs_blk_write
     cbnz    w0, wi_fail
     add     w22, w22, #512
@@ -3329,14 +3692,16 @@ wi_data_done:
     ldr     w0, [sp, #276]
     cbz     w0, wi_crc
     mov     w22, #0                 // i overflow
-    ldr     x0, =fs_ext_new_n
+    adrp    x0, fs_ext_new_n
+    add     x0, x0, :lo12:fs_ext_new_n
     ldr     w23, [x0]
     sub     w23, w23, #16           // extents alem dos inline
 wi_ov_write:
     ldr     w0, [sp, #276]
     cmp     w22, w0
     b.ge    wi_crc
-    ldr     x0, =fs_ov_blk
+    adrp    x0, fs_ov_blk
+    add     x0, x0, :lo12:fs_ov_blk
     mov     x1, #512
     bl      fs_memzero
     mov     w0, w22
@@ -3347,31 +3712,38 @@ wi_ov_write:
     b.le    8f
     mov     w1, #63
 8:  str     w1, [sp, #292]          // n neste bloco
-    ldr     x0, =fs_ov_blk
+    adrp    x0, fs_ov_blk
+    add     x0, x0, :lo12:fs_ov_blk
     str     w1, [x0, #4]
     add     w0, w22, #1
     ldr     w1, [sp, #276]
     cmp     w0, w1
     b.ge    9f
-    ldr     x1, =fs_ov_new
+    adrp    x1, fs_ov_new
+    add     x1, x1, :lo12:fs_ov_new
     ldr     w0, [x1, w0, uxtw #2]
-    ldr     x1, =fs_ov_blk
+    adrp    x1, fs_ov_blk
+    add     x1, x1, :lo12:fs_ov_blk
     str     w0, [x1]
 9:  mov     w0, w22
     mov     w1, #63
     mul     w0, w0, w1
     add     w0, w0, #16
-    ldr     x1, =fs_ext_new
+    adrp    x1, fs_ext_new
+    add     x1, x1, :lo12:fs_ext_new
     add     x1, x1, w0, uxtw #3
-    ldr     x0, =fs_ov_blk
+    adrp    x0, fs_ov_blk
+    add     x0, x0, :lo12:fs_ov_blk
     add     x0, x0, #8
     ldr     w2, [sp, #292]
     lsl     x2, x2, #3
     bl      fs_memcpy
-    ldr     x0, =fs_ov_new
+    adrp    x0, fs_ov_new
+    add     x0, x0, :lo12:fs_ov_new
     ldr     w0, [x0, w22, uxtw #2]
     mov     w1, #1
-    ldr     x2, =fs_ov_blk
+    adrp    x2, fs_ov_blk
+    add     x2, x2, :lo12:fs_ov_blk
     bl      fs_blk_write
     cbnz    w0, wi_fail
     add     w22, w22, #1
@@ -3380,20 +3752,25 @@ wi_crc:
     mov     x0, x20
     mov     w1, w21
     bl      fs4_crc32
-    ldr     x1, =fs_new_crc
+    adrp    x1, fs_new_crc
+    add     x1, x1, :lo12:fs_new_crc
     str     w0, [x1]
     bl      sd_flush
     cbnz    w0, wi_io
     // transacao: marcar novos, entrada, libertar antigos
     bl      fs_txn_begin
-    ldr     x0, =fs_ext_new
-    ldr     x1, =fs_ext_new_n
+    adrp    x0, fs_ext_new
+    add     x0, x0, :lo12:fs_ext_new
+    adrp    x1, fs_ext_new_n
+    add     x1, x1, :lo12:fs_ext_new_n
     ldr     w1, [x1]
     mov     w2, #1
     bl      fs_bmp_apply
     cbnz    w0, wi_fail
-    ldr     x0, =fs_ov_new
-    ldr     x1, =fs_ov_new_n
+    adrp    x0, fs_ov_new
+    add     x0, x0, :lo12:fs_ov_new
+    adrp    x1, fs_ov_new_n
+    add     x1, x1, :lo12:fs_ov_new_n
     ldr     w1, [x1]
     mov     w2, #1
     bl      fs_bmp_apply_ov
@@ -3407,28 +3784,35 @@ wi_crc:
     ldr     w5, [sp, #304]          // modo
     mov     w6, w21
     bl      fs_build_entry_blk
-    ldr     x0, =fs_table_lba
+    adrp    x0, fs_table_lba
+    add     x0, x0, :lo12:fs_table_lba
     ldr     x0, [x0]
     ldr     w1, [sp, #280]
     sub     w1, w1, #1
     add     x0, x0, w1, uxtw
-    ldr     x1, =fs_new_entry_blk
+    adrp    x1, fs_new_entry_blk
+    add     x1, x1, :lo12:fs_new_entry_blk
     bl      fs_txn_add
     cbnz    w0, wi_fail
     // delta de entradas se for novo
     ldr     w0, [sp, #312]
     cbz     w0, 10f
-    ldr     x0, =fs_txn_delta
+    adrp    x0, fs_txn_delta
+    add     x0, x0, :lo12:fs_txn_delta
     mov     w1, #1
     str     w1, [x0]
-10: ldr     x0, =fs_ext_old
-    ldr     x1, =fs_ext_old_n
+10: adrp    x0, fs_ext_old
+    add     x0, x0, :lo12:fs_ext_old
+    adrp    x1, fs_ext_old_n
+    add     x1, x1, :lo12:fs_ext_old_n
     ldr     w1, [x1]
     mov     w2, #0
     bl      fs_bmp_apply
     cbnz    w0, wi_fail
-    ldr     x0, =fs_ov_old
-    ldr     x1, =fs_ov_old_n
+    adrp    x0, fs_ov_old
+    add     x0, x0, :lo12:fs_ov_old
+    adrp    x1, fs_ov_old_n
+    add     x1, x1, :lo12:fs_ov_old_n
     ldr     w1, [x1]
     mov     w2, #0
     bl      fs_bmp_apply_ov
@@ -3436,25 +3820,33 @@ wi_crc:
     bl      fs_txn_commit
     cbnz    w0, wi_fail
     // livres e cache
-    ldr     x0, =fs_ext_new
-    ldr     x1, =fs_ext_new_n
+    adrp    x0, fs_ext_new
+    add     x0, x0, :lo12:fs_ext_new
+    adrp    x1, fs_ext_new_n
+    add     x1, x1, :lo12:fs_ext_new_n
     ldr     w1, [x1]
     bl      fs_extents_blocks
-    ldr     x1, =fs_ov_new_n
+    adrp    x1, fs_ov_new_n
+    add     x1, x1, :lo12:fs_ov_new_n
     ldr     w1, [x1]
     add     x0, x0, x1
-    ldr     x1, =fs_free_blocks
+    adrp    x1, fs_free_blocks
+    add     x1, x1, :lo12:fs_free_blocks
     ldr     x2, [x1]
     sub     x2, x2, x0
     str     x2, [x1]
-    ldr     x0, =fs_ext_old
-    ldr     x1, =fs_ext_old_n
+    adrp    x0, fs_ext_old
+    add     x0, x0, :lo12:fs_ext_old
+    adrp    x1, fs_ext_old_n
+    add     x1, x1, :lo12:fs_ext_old_n
     ldr     w1, [x1]
     bl      fs_extents_blocks
-    ldr     x1, =fs_ov_old_n
+    adrp    x1, fs_ov_old_n
+    add     x1, x1, :lo12:fs_ov_old_n
     ldr     w1, [x1]
     add     x0, x0, x1
-    ldr     x1, =fs_free_blocks
+    adrp    x1, fs_free_blocks
+    add     x1, x1, :lo12:fs_free_blocks
     ldr     x2, [x1]
     add     x2, x2, x0
     str     x2, [x1]
@@ -3525,8 +3917,10 @@ fs_read_impl:
     b.eq    rd_fail
     add     w0, w0, #1
     b       1b
-2:  ldr     x24, =fs_table
-    ldr     x0, =fs_slots
+2:  adrp    x24, fs_table
+    add     x24, x24, :lo12:fs_table
+    adrp    x0, fs_slots
+    add     x0, x0, :lo12:fs_slots
     ldr     w25, [x0]
 rd_scan:
     cbz     w25, rd_notfound
@@ -3568,18 +3962,23 @@ rd_have_id:
     mov     x0, x21
 3:  mov     w21, w0                 // a ler
     mov     w0, w23
-    ldr     x1, =fs_entry_blk
+    adrp    x1, fs_entry_blk
+    add     x1, x1, :lo12:fs_entry_blk
     bl      fs_read_entry_blk
     cbnz    w0, rd_fail
-    ldr     x0, =fs_entry_blk
-    ldr     x1, =fs_ext_old
-    ldr     x2, =fs_ov_old
+    adrp    x0, fs_entry_blk
+    add     x0, x0, :lo12:fs_entry_blk
+    adrp    x1, fs_ext_old
+    add     x1, x1, :lo12:fs_ext_old
+    adrp    x2, fs_ov_old
+    add     x2, x2, :lo12:fs_ov_old
     bl      fs_collect_extents
     cbnz    w0, rd_fail
     // percorrer extents em streaming
     mov     w23, #0                 // lidos
     mov     x24, #0                 // posicao no arquivo (blocos*512 aprox via bytes)
-    ldr     x0, =fs_coll_ext_n
+    adrp    x0, fs_coll_ext_n
+    add     x0, x0, :lo12:fs_coll_ext_n
     ldr     w25, [x0]
     mov     w26, #0                 // i extent
 rd_ext:
@@ -3587,7 +3986,8 @@ rd_ext:
     b.ge    rd_done
     cmp     w23, w21
     b.ge    rd_done
-    ldr     x0, =fs_ext_old
+    adrp    x0, fs_ext_old
+    add     x0, x0, :lo12:fs_ext_old
     add     x0, x0, w26, uxtw #3
     ldr     w1, [x0]                // inicio
     ldr     w2, [x0, #4]            // n blocos
@@ -3643,7 +4043,8 @@ rd_block:
     b       rd_block
 rd_partial:
     mov     w1, #1
-    ldr     x2, =fs_scratch
+    adrp    x2, fs_scratch
+    add     x2, x2, :lo12:fs_scratch
     bl      fs_blk_read
     cbnz    w0, rd_fail
     ldr     x7, [sp, #96]
@@ -3654,7 +4055,8 @@ rd_partial:
     b.le    7f
     mov     w0, w1
 7:  add     x0, x20, w23, uxtw
-    ldr     x1, =fs_scratch
+    adrp    x1, fs_scratch
+    add     x1, x1, :lo12:fs_scratch
     add     x1, x1, x7
     sub     w2, w21, w23
     mov     w3, #512
@@ -3761,11 +4163,14 @@ fs_mkdir_id_impl:
     mov     w0, #1
     str     w0, [sp, #48]
 mk_entry:
-    ldr     x0, =fs_ext_new_n
+    adrp    x0, fs_ext_new_n
+    add     x0, x0, :lo12:fs_ext_new_n
     str     wzr, [x0]
-    ldr     x0, =fs_new_overflow
+    adrp    x0, fs_new_overflow
+    add     x0, x0, :lo12:fs_new_overflow
     str     wzr, [x0]
-    ldr     x0, =fs_new_crc
+    adrp    x0, fs_new_crc
+    add     x0, x0, :lo12:fs_new_crc
     str     wzr, [x0]
     mov     x0, x20
     mov     w1, w19
@@ -3776,14 +4181,17 @@ mk_entry:
     mov     x6, #0
     bl      fs_build_entry_blk
     bl      fs_txn_begin
-    ldr     x0, =fs_table_lba
+    adrp    x0, fs_table_lba
+    add     x0, x0, :lo12:fs_table_lba
     ldr     x0, [x0]
     sub     w1, w22, #1
     add     x0, x0, w1, uxtw
-    ldr     x1, =fs_new_entry_blk
+    adrp    x1, fs_new_entry_blk
+    add     x1, x1, :lo12:fs_new_entry_blk
     bl      fs_txn_add
     cbnz    w0, mk_fail
-    ldr     x0, =fs_txn_delta
+    adrp    x0, fs_txn_delta
+    add     x0, x0, :lo12:fs_txn_delta
     mov     w1, #1
     str     w1, [x0]
     bl      fs_txn_commit
@@ -3889,30 +4297,37 @@ mv_free:
     b.gt    mv_depth
     // reler entrada, trocar nome/pai/seq, transacao
     mov     w0, w21
-    ldr     x1, =fs_entry_blk
+    adrp    x1, fs_entry_blk
+    add     x1, x1, :lo12:fs_entry_blk
     bl      fs_read_entry_blk
     cbnz    w0, mv_fail
-    ldr     x0, =fs_entry_blk
+    adrp    x0, fs_entry_blk
+    add     x0, x0, :lo12:fs_entry_blk
     mov     x1, #256
     bl      fs_memzero
     mov     x0, sp
     bl      fs_strlen
     mov     x2, x0
-    ldr     x0, =fs_entry_blk
+    adrp    x0, fs_entry_blk
+    add     x0, x0, :lo12:fs_entry_blk
     mov     x1, sp
     bl      fs_memcpy
-    ldr     x0, =fs_entry_blk
+    adrp    x0, fs_entry_blk
+    add     x0, x0, :lo12:fs_entry_blk
     str     w22, [x0, #264]
-    ldr     x1, =fs_seq
+    adrp    x1, fs_seq
+    add     x1, x1, :lo12:fs_seq
     ldr     x1, [x1]
     add     x1, x1, #1
     str     x1, [x0, #416]
     bl      fs_txn_begin
-    ldr     x0, =fs_table_lba
+    adrp    x0, fs_table_lba
+    add     x0, x0, :lo12:fs_table_lba
     ldr     x0, [x0]
     sub     w1, w21, #1
     add     x0, x0, w1, uxtw
-    ldr     x1, =fs_entry_blk
+    adrp    x1, fs_entry_blk
+    add     x1, x1, :lo12:fs_entry_blk
     bl      fs_txn_add
     cbnz    w0, mv_fail
     bl      fs_txn_commit
@@ -3975,14 +4390,17 @@ fs_delete_tree_id_impl:
     mov     w0, w19
     bl      fs_entry_ptr
     mov     x1, x0
-    ldr     x0, =str_fs_lixeira
+    adrp    x0, str_fs_lixeira
+    add     x0, x0, :lo12:str_fs_lixeira
     bl      fs_str_eq
     cbnz    w0, dt_protected
 dt_mark:
-    ldr     x0, =fs_del_mark
+    adrp    x0, fs_del_mark
+    add     x0, x0, :lo12:fs_del_mark
     mov     x1, #FS_MAX_ENTRIES
     bl      fs_memzero
-    ldr     x0, =fs_del_mark
+    adrp    x0, fs_del_mark
+    add     x0, x0, :lo12:fs_del_mark
     sub     w1, w19, #1
     mov     w2, #1
     strb    w2, [x0, x1]
@@ -3991,24 +4409,29 @@ dt_pass:
     cmp     w20, #FS_MAX_DEPTH
     b.ge    dt_collect
     mov     w21, #0                 // mudou
-    ldr     x22, =fs_table
-    ldr     x0, =fs_slots
+    adrp    x22, fs_table
+    add     x22, x22, :lo12:fs_table
+    adrp    x0, fs_slots
+    add     x0, x0, :lo12:fs_slots
     ldr     w23, [x0]
     mov     w24, #0                 // slot
 dt_scan:
     cbz     w23, dt_pass_end
     ldrb    w0, [x22]
     cbz     w0, dt_scan_next
-    ldr     x0, =fs_del_mark
+    adrp    x0, fs_del_mark
+    add     x0, x0, :lo12:fs_del_mark
     ldrb    w0, [x0, x24]
     cbnz    w0, dt_scan_next
     ldr     w0, [x22, #272]         // pai
     cbz     w0, dt_scan_next
     sub     w0, w0, #1
-    ldr     x1, =fs_del_mark
+    adrp    x1, fs_del_mark
+    add     x1, x1, :lo12:fs_del_mark
     ldrb    w0, [x1, x0]
     cbz     w0, dt_scan_next
-    ldr     x0, =fs_del_mark
+    adrp    x0, fs_del_mark
+    add     x0, x0, :lo12:fs_del_mark
     mov     w1, #1
     strb    w1, [x0, x24]
     mov     w21, #1
@@ -4025,14 +4448,17 @@ dt_collect:
     // ids marcados (ordem de slot; apagar em lotes)
     mov     w20, #0                 // n ids
     mov     w24, #0
-    ldr     x0, =fs_slots
+    adrp    x0, fs_slots
+    add     x0, x0, :lo12:fs_slots
     ldr     w23, [x0]
 1:  cmp     w24, w23
     b.ge    dt_batches
-    ldr     x0, =fs_del_mark
+    adrp    x0, fs_del_mark
+    add     x0, x0, :lo12:fs_del_mark
     ldrb    w0, [x0, x24]
     cbz     w0, 2f
-    ldr     x0, =fs_del_ids
+    adrp    x0, fs_del_ids
+    add     x0, x0, :lo12:fs_del_ids
     add     w1, w24, #1
     str     w1, [x0, w20, uxtw #2]
     add     w20, w20, #1
@@ -4053,11 +4479,13 @@ dt_save:
     cmp     w23, w22
     b.ge    dt_txn
     add     w0, w21, w23
-    ldr     x1, =fs_del_ids
+    adrp    x1, fs_del_ids
+    add     x1, x1, :lo12:fs_del_ids
     ldr     w0, [x1, w0, uxtw #2]
     mov     w1, #512
     mul     w1, w23, w1
-    ldr     x2, =fs_del_blks
+    adrp    x2, fs_del_blks
+    add     x2, x2, :lo12:fs_del_blks
     add     x1, x2, w1, uxtw
     bl      fs_read_entry_blk
     cbnz    w0, dt_fail
@@ -4065,7 +4493,8 @@ dt_save:
     b       dt_save
 dt_txn:
     bl      fs_txn_begin
-    ldr     x0, =fs_zero_blk
+    adrp    x0, fs_zero_blk
+    add     x0, x0, :lo12:fs_zero_blk
     mov     x1, #512
     bl      fs_memzero
     mov     w23, #0
@@ -4073,20 +4502,24 @@ dt_zero:
     cmp     w23, w22
     b.ge    dt_delta
     add     w0, w21, w23
-    ldr     x1, =fs_del_ids
+    adrp    x1, fs_del_ids
+    add     x1, x1, :lo12:fs_del_ids
     ldr     w0, [x1, w0, uxtw #2]
     sub     w0, w0, #1
-    ldr     x1, =fs_table_lba
+    adrp    x1, fs_table_lba
+    add     x1, x1, :lo12:fs_table_lba
     ldr     x1, [x1]
     add     x0, x1, w0, uxtw
-    ldr     x1, =fs_zero_blk
+    adrp    x1, fs_zero_blk
+    add     x1, x1, :lo12:fs_zero_blk
     bl      fs_txn_add
     cbnz    w0, dt_fail
     add     w23, w23, #1
     b       dt_zero
 dt_delta:
     neg     w0, w22
-    ldr     x1, =fs_txn_delta
+    adrp    x1, fs_txn_delta
+    add     x1, x1, :lo12:fs_txn_delta
     str     w0, [x1]
     // libertar extents/overflow de cada arquivo do lote
     mov     w23, #0
@@ -4095,24 +4528,31 @@ dt_free:
     b.ge    dt_commit
     mov     w0, #512
     mul     w0, w23, w0
-    ldr     x24, =fs_del_blks
+    adrp    x24, fs_del_blks
+    add     x24, x24, :lo12:fs_del_blks
     add     x24, x24, w0, uxtw
     ldrb    w0, [x24, #268]
     cbnz    w0, dt_free_next        // pasta: sem extents
     mov     x0, x24
-    ldr     x1, =fs_ext_old
-    ldr     x2, =fs_ov_old
+    adrp    x1, fs_ext_old
+    add     x1, x1, :lo12:fs_ext_old
+    adrp    x2, fs_ov_old
+    add     x2, x2, :lo12:fs_ov_old
     bl      fs_collect_extents
     cbnz    w0, dt_free_next        // ultra-fragmentado: vaza
-    ldr     x0, =fs_ext_old
-    ldr     x1, =fs_coll_ext_n
+    adrp    x0, fs_ext_old
+    add     x0, x0, :lo12:fs_ext_old
+    adrp    x1, fs_coll_ext_n
+    add     x1, x1, :lo12:fs_coll_ext_n
     ldr     w1, [x1]
     str     w1, [sp, #56]
     mov     w2, #0
     bl      fs_bmp_apply
     cbnz    w0, dt_fail
-    ldr     x0, =fs_ov_old
-    ldr     x1, =fs_coll_ov_n
+    adrp    x0, fs_ov_old
+    add     x0, x0, :lo12:fs_ov_old
+    adrp    x1, fs_coll_ov_n
+    add     x1, x1, :lo12:fs_coll_ov_n
     ldr     w1, [x1]
     str     w1, [sp, #60]
     mov     w2, #0
@@ -4121,12 +4561,14 @@ dt_free:
     // livres += blocos libertados (apos commit seria tarde
     // para o lote seguinte? nao: so contagem em RAM; se o
     // commit falhar a cache invalida e reconta)
-    ldr     x0, =fs_ext_old
+    adrp    x0, fs_ext_old
+    add     x0, x0, :lo12:fs_ext_old
     ldr     w1, [sp, #56]
     bl      fs_extents_blocks
     ldr     w1, [sp, #60]
     add     x0, x0, x1
-    ldr     x1, =fs_free_blocks
+    adrp    x1, fs_free_blocks
+    add     x1, x1, :lo12:fs_free_blocks
     ldr     x2, [x1]
     add     x2, x2, x0
     str     x2, [x1]
@@ -4140,7 +4582,8 @@ dt_commit:
 4:  cmp     w23, w22
     b.ge    5f
     add     w0, w21, w23
-    ldr     x1, =fs_del_ids
+    adrp    x1, fs_del_ids
+    add     x1, x1, :lo12:fs_del_ids
     ldr     w0, [x1, w0, uxtw #2]
     bl      fs_cache_clear
     add     w23, w23, #1
@@ -4241,7 +4684,8 @@ tr_check:
 tr_move:
     // caminho destino Sistema/Lixeira/<candidato>
     add     x0, sp, #512
-    ldr     x1, =str_fs_path_lixeira
+    adrp    x1, str_fs_path_lixeira
+    add     x1, x1, :lo12:str_fs_path_lixeira
     mov     x2, #16
     bl      fs_memcpy
     add     x0, sp, #512
@@ -4315,15 +4759,20 @@ fs_copy_impl:
     mov     w24, w0                 // id destino
     // extents origem
     mov     w0, w21
-    ldr     x1, =fs_entry_blk
+    adrp    x1, fs_entry_blk
+    add     x1, x1, :lo12:fs_entry_blk
     bl      fs_read_entry_blk
     cbnz    w0, cp_fail
-    ldr     x0, =fs_entry_blk
-    ldr     x1, =fs_ext_old
-    ldr     x2, =fs_ov_old
+    adrp    x0, fs_entry_blk
+    add     x0, x0, :lo12:fs_entry_blk
+    adrp    x1, fs_ext_old
+    add     x1, x1, :lo12:fs_ext_old
+    adrp    x2, fs_ov_old
+    add     x2, x2, :lo12:fs_ov_old
     bl      fs_collect_extents
     cbnz    w0, cp_fail
-    ldr     x0, =fs_coll_ext_n
+    adrp    x0, fs_coll_ext_n
+    add     x0, x0, :lo12:fs_coll_ext_n
     ldr     w0, [x0]
     str     w0, [sp, #260]
     // planear destino (dados + overflow estimado)
@@ -4359,13 +4808,15 @@ cp_alloc:
 cp_split:
     ldr     w0, [sp, #264]
     cbz     w0, cp_no_data
-    ldr     x1, =fs_ext_new_n
+    adrp    x1, fs_ext_new_n
+    add     x1, x1, :lo12:fs_ext_new_n
     ldr     w1, [x1]
     mov     w2, #0
     mov     w3, #0
 3:  cmp     w2, w1
     b.ge    4f
-    ldr     x4, =fs_ext_new
+    adrp    x4, fs_ext_new
+    add     x4, x4, :lo12:fs_ext_new
     add     x4, x4, w2, uxtw #3
     ldr     w5, [x4, #4]
     add     w3, w3, w5
@@ -4379,14 +4830,16 @@ cp_split:
     str     w7, [sp, #276]
     str     w6, [sp, #280]
     add     w2, w2, #1
-    ldr     x4, =fs_ext_new_n
+    adrp    x4, fs_ext_new_n
+    add     x4, x4, :lo12:fs_ext_new_n
     str     w2, [x4]
     b       cp_ov_need
 5:  add     w2, w2, #1
     b       3b
 4:  str     wzr, [sp, #280]
 cp_ov_need:
-    ldr     x0, =fs_ext_new_n
+    adrp    x0, fs_ext_new_n
+    add     x0, x0, :lo12:fs_ext_new_n
     ldr     w0, [x0]
     cmp     w0, #16
     b.le    cp_ov_none
@@ -4403,7 +4856,8 @@ cp_ov_need:
     b.ge    cp_stream
     ldr     w3, [sp, #276]
     add     w3, w3, w2
-    ldr     x4, =fs_ov_new
+    adrp    x4, fs_ov_new
+    add     x4, x4, :lo12:fs_ov_new
     str     w3, [x4, w2, uxtw #2]
     add     w2, w2, #1
     b       6b
@@ -4411,23 +4865,29 @@ cp_ov_none:
     str     wzr, [sp, #284]
     b       cp_stream
 cp_no_data:
-    ldr     x0, =fs_ext_new_n
+    adrp    x0, fs_ext_new_n
+    add     x0, x0, :lo12:fs_ext_new_n
     str     wzr, [x0]
     str     wzr, [sp, #284]
 cp_stream:
     ldr     w0, [sp, #284]
-    ldr     x1, =fs_ov_new_n
+    adrp    x1, fs_ov_new_n
+    add     x1, x1, :lo12:fs_ov_new_n
     str     w0, [x1]
     cbz     w0, 7f
-    ldr     x0, =fs_ov_new
+    adrp    x0, fs_ov_new
+    add     x0, x0, :lo12:fs_ov_new
     ldr     w0, [x0]
-    ldr     x1, =fs_new_overflow
+    adrp    x1, fs_new_overflow
+    add     x1, x1, :lo12:fs_new_overflow
     str     w0, [x1]
     b       8f
-7:  ldr     x0, =fs_new_overflow
+7:  adrp    x0, fs_new_overflow
+    add     x0, x0, :lo12:fs_new_overflow
     str     wzr, [x0]
 8:  // streaming bloco a bloco origem -> destino + CRC
-    mov     w25, #0xFFFFFFFF        // crc corrente
+    movz    w25, #65535        // crc corrente
+    movk    w25, #65535, lsl #16
     mov     x26, #0                 // bytes copiados
     str     wzr, [sp, #288]         // i extent origem
     str     wzr, [sp, #292]         // bloco no extent origem
@@ -4441,14 +4901,16 @@ cp_block:
     ldr     w1, [sp, #260]
     cmp     w0, w1
     b.ge    cp_pad
-    ldr     x0, =fs_ext_old
+    adrp    x0, fs_ext_old
+    add     x0, x0, :lo12:fs_ext_old
     ldr     w1, [sp, #288]
     add     x0, x0, w1, uxtw #3
     ldr     w1, [x0]
     ldr     w2, [sp, #292]
     add     w0, w1, w2
     mov     w1, #1
-    ldr     x2, =fs_scratch
+    adrp    x2, fs_scratch
+    add     x2, x2, :lo12:fs_scratch
     bl      fs_blk_read
     cbnz    w0, cp_fail
     // bytes validos neste bloco
@@ -4458,28 +4920,32 @@ cp_block:
     mov     x0, #512
 9:  str     w0, [sp, #304]
     mov     w0, w25
-    ldr     x1, =fs_scratch
+    adrp    x1, fs_scratch
+    add     x1, x1, :lo12:fs_scratch
     ldr     w2, [sp, #304]
     bl      fs4_crc32_update
     mov     w25, w0
     ldr     w0, [sp, #304]
     cmp     w0, #512
     b.ge    10f
-    ldr     x0, =fs_scratch
+    adrp    x0, fs_scratch
+    add     x0, x0, :lo12:fs_scratch
     ldr     w1, [sp, #304]
     add     x0, x0, w1, uxtw
     mov     w1, #512
     ldr     w2, [sp, #304]
     sub     x1, x1, x2
     bl      fs_memzero
-10: ldr     x0, =fs_ext_new
+10: adrp    x0, fs_ext_new
+    add     x0, x0, :lo12:fs_ext_new
     ldr     w1, [sp, #296]
     add     x0, x0, w1, uxtw #3
     ldr     w1, [x0]
     ldr     w2, [sp, #300]
     add     w0, w1, w2
     mov     w1, #1
-    ldr     x2, =fs_scratch
+    adrp    x2, fs_scratch
+    add     x2, x2, :lo12:fs_scratch
     bl      fs_blk_write
     cbnz    w0, cp_fail
     ldr     w0, [sp, #304]
@@ -4488,7 +4954,8 @@ cp_block:
     ldr     w0, [sp, #292]
     add     w0, w0, #1
     str     w0, [sp, #292]
-    ldr     x0, =fs_ext_old
+    adrp    x0, fs_ext_old
+    add     x0, x0, :lo12:fs_ext_old
     ldr     w1, [sp, #288]
     add     x0, x0, w1, uxtw #3
     ldr     w0, [x0, #4]
@@ -4502,7 +4969,8 @@ cp_block:
 11: ldr     w0, [sp, #300]
     add     w0, w0, #1
     str     w0, [sp, #300]
-    ldr     x0, =fs_ext_new
+    adrp    x0, fs_ext_new
+    add     x0, x0, :lo12:fs_ext_new
     ldr     w1, [sp, #296]
     add     x0, x0, w1, uxtw #3
     ldr     w0, [x0, #4]
@@ -4516,20 +4984,23 @@ cp_block:
     b       cp_block
 cp_pad:
     mvn     w25, w25
-    ldr     x0, =fs_new_crc
+    adrp    x0, fs_new_crc
+    add     x0, x0, :lo12:fs_new_crc
     str     w25, [x0]
     // overflow destino (como na escrita)
     ldr     w0, [sp, #284]
     cbz     w0, cp_txn
     mov     w25, #0
-    ldr     x0, =fs_ext_new_n
+    adrp    x0, fs_ext_new_n
+    add     x0, x0, :lo12:fs_ext_new_n
     ldr     w26, [x0]
     sub     w26, w26, #16
 cp_ov_write:
     ldr     w0, [sp, #284]
     cmp     w25, w0
     b.ge    cp_txn
-    ldr     x0, =fs_ov_blk
+    adrp    x0, fs_ov_blk
+    add     x0, x0, :lo12:fs_ov_blk
     mov     x1, #512
     bl      fs_memzero
     mov     w0, w25
@@ -4540,31 +5011,38 @@ cp_ov_write:
     b.le    12f
     mov     w1, #63
 12: str     w1, [sp, #304]
-    ldr     x0, =fs_ov_blk
+    adrp    x0, fs_ov_blk
+    add     x0, x0, :lo12:fs_ov_blk
     str     w1, [x0, #4]
     add     w0, w25, #1
     ldr     w1, [sp, #284]
     cmp     w0, w1
     b.ge    13f
-    ldr     x1, =fs_ov_new
+    adrp    x1, fs_ov_new
+    add     x1, x1, :lo12:fs_ov_new
     ldr     w0, [x1, w0, uxtw #2]
-    ldr     x1, =fs_ov_blk
+    adrp    x1, fs_ov_blk
+    add     x1, x1, :lo12:fs_ov_blk
     str     w0, [x1]
 13: mov     w0, w25
     mov     w1, #63
     mul     w0, w0, w1
     add     w0, w0, #16
-    ldr     x1, =fs_ext_new
+    adrp    x1, fs_ext_new
+    add     x1, x1, :lo12:fs_ext_new
     add     x1, x1, w0, uxtw #3
-    ldr     x0, =fs_ov_blk
+    adrp    x0, fs_ov_blk
+    add     x0, x0, :lo12:fs_ov_blk
     add     x0, x0, #8
     ldr     w2, [sp, #304]
     lsl     x2, x2, #3
     bl      fs_memcpy
-    ldr     x0, =fs_ov_new
+    adrp    x0, fs_ov_new
+    add     x0, x0, :lo12:fs_ov_new
     ldr     w0, [x0, w25, uxtw #2]
     mov     w1, #1
-    ldr     x2, =fs_ov_blk
+    adrp    x2, fs_ov_blk
+    add     x2, x2, :lo12:fs_ov_blk
     bl      fs_blk_write
     cbnz    w0, cp_fail
     add     w25, w25, #1
@@ -4579,14 +5057,18 @@ cp_txn:
     str     w0, [sp, #308]          // dono
     str     w2, [sp, #312]          // flags
     bl      fs_txn_begin
-    ldr     x0, =fs_ext_new
-    ldr     x1, =fs_ext_new_n
+    adrp    x0, fs_ext_new
+    add     x0, x0, :lo12:fs_ext_new
+    adrp    x1, fs_ext_new_n
+    add     x1, x1, :lo12:fs_ext_new_n
     ldr     w1, [x1]
     mov     w2, #1
     bl      fs_bmp_apply
     cbnz    w0, cp_fail
-    ldr     x0, =fs_ov_new
-    ldr     x1, =fs_ov_new_n
+    adrp    x0, fs_ov_new
+    add     x0, x0, :lo12:fs_ov_new
+    adrp    x1, fs_ov_new_n
+    add     x1, x1, :lo12:fs_ov_new_n
     ldr     w1, [x1]
     mov     w2, #1
     bl      fs_bmp_apply_ov
@@ -4599,26 +5081,33 @@ cp_txn:
     ldr     w5, [sp, #256]          // modo origem
     mov     x6, x22
     bl      fs_build_entry_blk
-    ldr     x0, =fs_table_lba
+    adrp    x0, fs_table_lba
+    add     x0, x0, :lo12:fs_table_lba
     ldr     x0, [x0]
     sub     w1, w24, #1
     add     x0, x0, w1, uxtw
-    ldr     x1, =fs_new_entry_blk
+    adrp    x1, fs_new_entry_blk
+    add     x1, x1, :lo12:fs_new_entry_blk
     bl      fs_txn_add
     cbnz    w0, cp_fail
-    ldr     x0, =fs_txn_delta
+    adrp    x0, fs_txn_delta
+    add     x0, x0, :lo12:fs_txn_delta
     mov     w1, #1
     str     w1, [x0]
     bl      fs_txn_commit
     cbnz    w0, cp_fail
-    ldr     x0, =fs_ext_new
-    ldr     x1, =fs_ext_new_n
+    adrp    x0, fs_ext_new
+    add     x0, x0, :lo12:fs_ext_new
+    adrp    x1, fs_ext_new_n
+    add     x1, x1, :lo12:fs_ext_new_n
     ldr     w1, [x1]
     bl      fs_extents_blocks
-    ldr     x1, =fs_ov_new_n
+    adrp    x1, fs_ov_new_n
+    add     x1, x1, :lo12:fs_ov_new_n
     ldr     w1, [x1]
     add     x0, x0, x1
-    ldr     x1, =fs_free_blocks
+    adrp    x1, fs_free_blocks
+    add     x1, x1, :lo12:fs_free_blocks
     ldr     x2, [x1]
     sub     x2, x2, x0
     str     x2, [x1]
@@ -4732,7 +5221,8 @@ fs_perm_id:
     ldr     w22, [x0, #272]
     b       1b
 2:  // escrever componentes da raiz (indice alto) ate 3
-    ldr     x19, =fs_perm_buf
+    adrp    x19, fs_perm_buf
+    add     x19, x19, :lo12:fs_perm_buf
     mov     w20, w20                // escrita mantem
     str     w20, [sp, #140]
     mov     x22, #0                 // pos no buf
@@ -4775,7 +5265,8 @@ pi_bad_stack:
     b       pi_ret
 pi_root:
     cbz     w20, pi_yes
-    ldr     x0, =str_fs_root
+    adrp    x0, str_fs_root
+    add     x0, x0, :lo12:str_fs_root
     mov     w1, w20
     bl      users_perm_path
     b       pi_ret
@@ -4858,8 +5349,10 @@ fs_list_dir:
     bl      fs_mount
     cbnz    w0, fld_fail
     mov     w22, #0                 // escritos/contados
-    ldr     x23, =fs_table
-    ldr     x0, =fs_slots
+    adrp    x23, fs_table
+    add     x23, x23, :lo12:fs_table
+    adrp    x0, fs_slots
+    add     x0, x0, :lo12:fs_slots
     ldr     w24, [x0]
 fld_loop:
     cbz     w24, fld_done
@@ -4995,7 +5488,8 @@ fs_create_file:
     cmp     w0, #0
     b.ge    5f
     mov     x0, x19
-    ldr     x1, =fs_scratch
+    adrp    x1, fs_scratch
+    add     x1, x1, :lo12:fs_scratch
     mov     w2, #0
     bl      fs_write_impl
     cbnz    w0, 4f
@@ -5090,7 +5584,8 @@ fs_write_wrap:                      // -> w0=0 ok, 1 falha
     mov     w0, #1
     b       4f
 2:  mov     w0, #1
-    ldr     x1, =fs_last_error
+    adrp    x1, fs_last_error
+    add     x1, x1, :lo12:fs_last_error
     str     w0, [x1]
 4:  ldr     x30, [sp, #32]
     ldr     x21, [sp, #16]
@@ -5142,7 +5637,8 @@ fs_rename_file:
     mov     x19, x0
     mov     x20, x1
     // prefixo ".lixo/"?
-    ldr     x0, =str_fs_lixo_slash
+    adrp    x0, str_fs_lixo_slash
+    add     x0, x0, :lo12:str_fs_lixo_slash
     mov     w1, #0
 1:  cmp     w1, #6
     b.ge    2f
@@ -5166,7 +5662,8 @@ fs_rename_file:
     b.lt    6f
     sub     sp, sp, #576
     mov     x0, sp
-    ldr     x1, =str_fs_path_lixeira
+    adrp    x1, str_fs_path_lixeira
+    add     x1, x1, :lo12:str_fs_path_lixeira
     mov     x2, #15
     bl      fs_memcpy
     mov     w0, #'/'
@@ -5325,12 +5822,14 @@ fs_space_info:                      // x0=out64 -> w0=0/-1
     mov     x0, x19
     mov     x1, #64
     bl      fs_memzero
-    ldr     x0, =fs_total_blocks
+    adrp    x0, fs_total_blocks
+    add     x0, x0, :lo12:fs_total_blocks
     ldr     x0, [x0]
     str     x0, [x19, #48]
     lsl     x0, x0, #9
     str     x0, [x19]               // total_bytes
-    ldr     x0, =fs_free_blocks
+    adrp    x0, fs_free_blocks
+    add     x0, x0, :lo12:fs_free_blocks
     ldr     x0, [x0]
     str     x0, [x19, #40]
     lsl     x1, x0, #9
@@ -5338,10 +5837,12 @@ fs_space_info:                      // x0=out64 -> w0=0/-1
     ldr     x0, [x19]
     sub     x0, x0, x1
     str     x0, [x19, #8]           // usado_bytes
-    ldr     x0, =fs_file_count
+    adrp    x0, fs_file_count
+    add     x0, x0, :lo12:fs_file_count
     ldr     w0, [x0]
     str     w0, [x19, #24]
-    ldr     x0, =fs_slots
+    adrp    x0, fs_slots
+    add     x0, x0, :lo12:fs_slots
     ldr     w0, [x0]
     str     w0, [x19, #28]
     mov     w0, #4
@@ -5477,8 +5978,10 @@ fs_stats:
     mov     x0, x19
     mov     x1, #56
     bl      fs_memzero
-    ldr     x20, =fs_table
-    ldr     x0, =fs_slots
+    adrp    x20, fs_table
+    add     x20, x20, :lo12:fs_table
+    adrp    x0, fs_slots
+    add     x0, x0, :lo12:fs_slots
     ldr     w21, [x0]
 st_loop:
     cbz     w21, st_done
@@ -5543,7 +6046,8 @@ fs_ext_category:
 2:  cmp     w1, #0
     b.lt    ec_none
     add     x19, x19, w1, uxtw      // ".ext"
-    ldr     x20, =fs_ext_table
+    adrp    x20, fs_ext_table
+    add     x20, x20, :lo12:fs_ext_table
 ec_loop:
     ldr     x0, [x20]
     cbz     x0, ec_none
@@ -5637,7 +6141,8 @@ cmd_write:
     str     x30, [sp, #16]
     bl      fs_mount
     cbnz    w0, wr_err
-    ldr     x19, =line_buffer
+    adrp    x19, line_buffer
+    add     x19, x19, :lo12:line_buffer
     add     x19, x19, #6            // depois de "write "
     sub     sp, sp, #320
     mov     w0, #0
@@ -5661,18 +6166,21 @@ cmd_write:
     bl      fs_write_wrap
     add     sp, sp, #320
     cbnz    w0, wr_fail
-    ldr     x0, =msg_fs_written
+    adrp    x0, msg_fs_written
+    add     x0, x0, :lo12:msg_fs_written
     bl      print_string
     mov     w0, #0
     b       wr_ret
 wr_usage_stack:
     add     sp, sp, #320
-    ldr     x0, =msg_fs_write_usage
+    adrp    x0, msg_fs_write_usage
+    add     x0, x0, :lo12:msg_fs_write_usage
     bl      print_string
     mov     w0, #0
     b       wr_ret
 wr_fail:
-    ldr     x0, =msg_fs_write_fail
+    adrp    x0, msg_fs_write_fail
+    add     x0, x0, :lo12:msg_fs_write_fail
     bl      print_string
     mov     w0, #0
     b       wr_ret
@@ -5687,17 +6195,20 @@ cmd_rm:
     stp     x19, x30, [sp, #-16]!
     bl      fs_mount
     cbnz    w0, rm_err
-    ldr     x19, =line_buffer
+    adrp    x19, line_buffer
+    add     x19, x19, :lo12:line_buffer
     add     x19, x19, #3            // depois de "rm "
     mov     x0, x19
     bl      fs_trash_path
     cbnz    w0, rm_fail
-    ldr     x0, =msg_fs_trashed
+    adrp    x0, msg_fs_trashed
+    add     x0, x0, :lo12:msg_fs_trashed
     bl      print_string
     mov     w0, #0
     b       rm_ret
 rm_fail:
-    ldr     x0, =msg_fs_notfound
+    adrp    x0, msg_fs_notfound
+    add     x0, x0, :lo12:msg_fs_notfound
     bl      print_string
     mov     w0, #0
     b       rm_ret
@@ -5713,52 +6224,62 @@ cmd_sdtest:
     str     x30, [sp, #16]
     bl      fs_mount
     cbnz    w0, sd_err
-    ldr     x0, =fs_total_blocks
+    adrp    x0, fs_total_blocks
+    add     x0, x0, :lo12:fs_total_blocks
     ldr     x0, [x0]
     mov     x1, #0x1170
     movk    x1, #1, lsl #16
     cmp     x0, x1
     b.hi    sd_refuse
-    ldr     x0, =part2_sectors
+    adrp    x0, part2_sectors
+    add     x0, x0, :lo12:part2_sectors
     ldr     w0, [x0]
     mov     w1, #0x1171
     movk    w1, #1, lsl #16
     cmp     w0, w1
     b.lo    sd_refuse
-    ldr     x0, =fs_scratch
+    adrp    x0, fs_scratch
+    add     x0, x0, :lo12:fs_scratch
     mov     w1, #0xA5
     mov     x2, #512
     bl      fs_memset
     mov     x0, #0x1170
     movk    x0, #1, lsl #16         // 70000
     mov     w1, #1
-    ldr     x2, =fs_scratch
+    adrp    x2, fs_scratch
+    add     x2, x2, :lo12:fs_scratch
     bl      fs_blk_write
     cbnz    w0, sd_fail
-    ldr     x0, =fs_scratch
+    adrp    x0, fs_scratch
+    add     x0, x0, :lo12:fs_scratch
     mov     x1, #512
     bl      fs_memzero
     mov     x0, #0x1170
     movk    x0, #1, lsl #16         // 70000
     mov     w1, #1
-    ldr     x2, =fs_scratch
+    adrp    x2, fs_scratch
+    add     x2, x2, :lo12:fs_scratch
     bl      fs_blk_read
     cbnz    w0, sd_fail
-    ldr     x0, =fs_scratch
+    adrp    x0, fs_scratch
+    add     x0, x0, :lo12:fs_scratch
     ldrb    w0, [x0]
     cmp     w0, #0xA5
     b.ne    sd_fail
-    ldr     x0, =msg_fs_sd_ok
+    adrp    x0, msg_fs_sd_ok
+    add     x0, x0, :lo12:msg_fs_sd_ok
     bl      print_string
     mov     w0, #0
     b       sd_ret
 sd_refuse:
-    ldr     x0, =msg_fs_sd_refuse
+    adrp    x0, msg_fs_sd_refuse
+    add     x0, x0, :lo12:msg_fs_sd_refuse
     bl      print_string
     mov     w0, #0
     b       sd_ret
 sd_fail:
-    ldr     x0, =msg_fs_sd_fail
+    adrp    x0, msg_fs_sd_fail
+    add     x0, x0, :lo12:msg_fs_sd_fail
     bl      print_string
     mov     w0, #0
     b       sd_ret

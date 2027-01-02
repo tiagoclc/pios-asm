@@ -393,7 +393,9 @@ ps_build_ref_list:
     cmp     w0, #0
     b.lt    3f
     PSGP    x9, h264_frames_base
-    ldr     x10, =PS_FRAME_SLOT
+    movz    x10, #(PS_FRAME_SLOT & 0xFFFF)
+    movk    x10, #((PS_FRAME_SLOT >> 16) & 0xFFFF), lsl #16
+    movk    x10, #((PS_FRAME_SLOT >> 32) & 0xFFFF), lsl #32
     madd    x9, x0, x10, x9         // base Y do slot
     PSGP    x10, h264_ref_y
     str     x9, [x10, w21, uxtw #3]

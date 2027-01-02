@@ -206,15 +206,18 @@
 .equ PPS_CHROMA_OFF2, 68
 
 .macro HGV r, v
-    ldr     x16, =\v
+    adrp    x16, \v
+    add     x16, x16, :lo12:\v
     ldr     \r, [x16]
 .endm
 .macro HSV v, r
-    ldr     x16, =\v
+    adrp    x16, \v
+    add     x16, x16, :lo12:\v
     str     \r, [x16]
 .endm
 .macro HGP r, v
-    ldr     \r, =\v
+    adrp    \r, \v
+    add     \r, \r, :lo12:\v
 .endm
 
 .section .text,"ax",@progbits
@@ -1542,7 +1545,7 @@ h264_parse_slice:
     HSV     h264_mbs_decoded, w0
     b       .Lsl_completa
 .Lsl_p:
-    HGP     x0, h264_decode_p_slice
+    ldr     x0, =h264_decode_p_slice  // fraco: 0 se ausente
     cbz     x0, .Lsl_sem_inter
     blr     x0
     cmp     w0, #0
@@ -1580,6 +1583,7 @@ h264_parse_slice:
     ldp     x23, x24, [sp, #48]
     ldp     x29, x30, [sp], #64
     ret
+    .ltorg
 
 // h264_start_picture: x22=SPS. -> w0=0/erro
 h264_start_picture:
@@ -1635,7 +1639,9 @@ h264_start_picture:
     mov     w19, #0                 // nao devia acontecer (<=4 refs)
 7:  HSV     h264_cur_slot, w19
     HGP     x0, h264_frames_base
-    ldr     x1, =H264_FRAME_SLOT
+    movz    x1, #(H264_FRAME_SLOT & 0xFFFF)
+    movk    x1, #((H264_FRAME_SLOT >> 16) & 0xFFFF), lsl #16
+    movk    x1, #((H264_FRAME_SLOT >> 32) & 0xFFFF), lsl #32
     madd    x0, x19, x1, x0
     HSV     h264_cur_y, x0
     HGV     w1, h264_stride_y
@@ -1689,7 +1695,7 @@ h264_finish_picture:
     stp     x29, x30, [sp, #-32]!
     mov     x29, sp
     stp     x19, x20, [sp, #16]
-    HGP     x0, h264_deblock_frame
+    ldr     x0, =h264_deblock_frame  // fraco: 0 se ausente
     cbz     x0, 1f
     blr     x0
     mov     w0, #1
@@ -1701,7 +1707,7 @@ h264_finish_picture:
     HGV     w0, h264_poc_cur
     HGP     x1, h264_slot_poc
     str     w0, [x1, w19, uxtw #2]
-    HGP     x0, h264_ref_marking
+    ldr     x0, =h264_ref_marking  // fraco: 0 se ausente
     cbz     x0, 2f
     blr     x0                      // frente B gere o DPB
     b       5f
@@ -1739,6 +1745,7 @@ h264_finish_picture:
     ldp     x19, x20, [sp, #16]
     ldp     x29, x30, [sp], #32
     ret
+    .ltorg
 
 // ------------------------------------------------------------
 // CAVLC

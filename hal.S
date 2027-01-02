@@ -32,6 +32,28 @@
 
 // PIOS_BOARD_ASM vem do boot.S (.include nao pre-processa).
 
+// Bases por placa: no kernel vem do boot.S; em compilacao
+// isolada (testes) derivam da placa (omissao: Pi 3).
+.ifndef PIOS_BOARD_ASM
+#ifdef PIOS_BOARD
+.equ PIOS_BOARD_ASM, PIOS_BOARD
+#else
+.equ PIOS_BOARD_ASM, 3
+#endif
+// via .include o pre-processador nao corre: montam as
+// duas linhas .equ e ganha a ultima (Pi 3); quem inclui
+// p/ outra placa define PIOS_BOARD_ASM antes.
+.endif
+.ifndef PERIPHERAL_BASE
+.if PIOS_BOARD_ASM == 4
+.equ PERIPHERAL_BASE, 0xFE000000
+.elseif PIOS_BOARD_ASM == 5
+.equ PERIPHERAL_BASE, 0x107C000000
+.else
+.equ PERIPHERAL_BASE, 0x3F000000
+.endif
+.endif
+
 // ---- campos da tabela por placa (hal_field) ----
 .equ HAL_F_PERI,   0    // base de perifericos do SoC
 .equ HAL_F_GPIO,   1
@@ -87,10 +109,12 @@
 // logo no arranque, antes de UART/framebuffer.
 // ------------------------------------------------------------
 hal_detect:
-    ldr     x1, =hal_dtb_ptr
+    adrp    x1, hal_dtb_ptr
+    add     x1, x1, :lo12:hal_dtb_ptr
     str     x0, [x1]
     mrs     x1, midr_el1
-    ldr     x2, =hal_midr
+    adrp    x2, hal_midr
+    add     x2, x2, :lo12:hal_midr
     str     x1, [x2]
     // --- 1. device tree ---
     cbz     x0, hal_detect_midr
@@ -98,14 +122,16 @@ hal_detect:
     b.ne    hal_detect_midr
     ldr     w1, [x0]                // magic (big-endian)
     rev     w1, w1
-    ldr     w2, =0xD00DFEED
+    movz    w2, #65261
+    movk    w2, #53261, lsl #16
     cmp     w1, w2
     b.ne    hal_detect_midr
     ldr     w1, [x0, #4]            // totalsize
     rev     w1, w1
     cmp     w1, #64
     b.lt    hal_detect_midr
-    ldr     w2, =0x100000           // teto 1 MiB: DT absurdo nao
+    movz    w2, #0           // teto 1 MiB: DT absurdo nao
+    movk    w2, #16, lsl #16
     cmp     w1, w2                  // pode fazer-nos ler RAM toda
     b.gt    hal_detect_midr
     mov     x9, x0                  // x9 = dtb
@@ -164,7 +190,8 @@ hal_dt_prop:
     cmp     x17, x14
     b.ge    hal_detect_midr
     // nome == "compatible"?
-    ldr     x1, =hal_str_compatible
+    adrp    x1, hal_str_compatible
+    add     x1, x1, :lo12:hal_str_compatible
     mov     x2, x17
 1:  ldrb    w3, [x1], #1
     ldrb    w4, [x2], #1
@@ -174,17 +201,20 @@ hal_dt_prop:
     // valor em x11, comprimento w15: procurar bcm2837/2711/2712
     mov     x0, x11
     mov     w1, w15
-    ldr     x2, =hal_str_bcm2837
+    adrp    x2, hal_str_bcm2837
+    add     x2, x2, :lo12:hal_str_bcm2837
     bl      hal_contains
     cbnz    w0, hal_dt_pi3
     mov     x0, x11
     mov     w1, w15
-    ldr     x2, =hal_str_bcm2711
+    adrp    x2, hal_str_bcm2711
+    add     x2, x2, :lo12:hal_str_bcm2711
     bl      hal_contains
     cbnz    w0, hal_dt_pi4
     mov     x0, x11
     mov     w1, w15
-    ldr     x2, =hal_str_bcm2712
+    adrp    x2, hal_str_bcm2712
+    add     x2, x2, :lo12:hal_str_bcm2712
     bl      hal_contains
     cbnz    w0, hal_dt_pi5
 hal_dt_skip_prop:
@@ -205,7 +235,8 @@ hal_dt_found:
     b       hal_detect_store
     // --- 2. MIDR_EL1: parte do nucleo ---
 hal_detect_midr:
-    ldr     x0, =hal_midr
+    adrp    x0, hal_midr
+    add     x0, x0, :lo12:hal_midr
     ldr     x0, [x0]
     lsr     x0, x0, #4
     and     w0, w0, #0xFFF          // PartNum
@@ -234,14 +265,17 @@ hal_midr_pi5:
     mov     w0, #5
     mov     w1, #2
 hal_detect_store:
-    ldr     x2, =hal_board
+    adrp    x2, hal_board
+    add     x2, x2, :lo12:hal_board
     str     w0, [x2]
-    ldr     x2, =hal_board_source
+    adrp    x2, hal_board_source
+    add     x2, x2, :lo12:hal_board_source
     str     w1, [x2]
     mov     w1, #PIOS_BOARD_ASM
     cmp     w0, w1
     cset    w1, ne
-    ldr     x2, =hal_board_mismatch
+    adrp    x2, hal_board_mismatch
+    add     x2, x2, :lo12:hal_board_mismatch
     str     w1, [x2]
     ret
 
@@ -282,17 +316,21 @@ hal_contains_yes:
 // hal_table_ptr -> x0 = tabela da placa detetada (ou da
 // compilacao se deteccao ainda nao correu / placa estranha)
 hal_table_ptr:
-    ldr     x0, =hal_board
+    adrp    x0, hal_board
+    add     x0, x0, :lo12:hal_board
     ldr     w0, [x0]
     cmp     w0, #4
     b.eq    1f
     cmp     w0, #5
     b.eq    2f
-    ldr     x0, =hal_table_pi3
+    adrp    x0, hal_table_pi3
+    add     x0, x0, :lo12:hal_table_pi3
     ret
-1:  ldr     x0, =hal_table_pi4
+1:  adrp    x0, hal_table_pi4
+    add     x0, x0, :lo12:hal_table_pi4
     ret
-2:  ldr     x0, =hal_table_pi5
+2:  adrp    x0, hal_table_pi5
+    add     x0, x0, :lo12:hal_table_pi5
     ret
 
 // hal_field: w0=campo HAL_F_* -> x0=valor (0 se invalido)
@@ -315,17 +353,21 @@ hal_driver_status:
     b.hs    2f
     stp     x29, x30, [sp, #-16]!
     mov     w1, w0
-    ldr     x0, =hal_board
+    adrp    x0, hal_board
+    add     x0, x0, :lo12:hal_board
     ldr     w0, [x0]
     cmp     w0, #4
     b.eq    3f
     cmp     w0, #5
     b.eq    4f
-    ldr     x0, =hal_status_pi3
+    adrp    x0, hal_status_pi3
+    add     x0, x0, :lo12:hal_status_pi3
     b       5f
-3:  ldr     x0, =hal_status_pi4
+3:  adrp    x0, hal_status_pi4
+    add     x0, x0, :lo12:hal_status_pi4
     b       5f
-4:  ldr     x0, =hal_status_pi5
+4:  adrp    x0, hal_status_pi5
+    add     x0, x0, :lo12:hal_status_pi5
 5:  ldrb    w0, [x0, w1, uxtw]
     ldp     x29, x30, [sp], #16
     ret
@@ -334,7 +376,8 @@ hal_driver_status:
 
 // hal_board_name -> x0 = "Raspberry Pi N (BCMxxxx ...)"
 hal_board_name:
-    ldr     x0, =hal_board
+    adrp    x0, hal_board
+    add     x0, x0, :lo12:hal_board
     ldr     w0, [x0]
     cmp     w0, #3
     b.eq    3f
@@ -342,52 +385,66 @@ hal_board_name:
     b.eq    4f
     cmp     w0, #5
     b.eq    5f
-    ldr     x0, =hal_name_unknown
+    adrp    x0, hal_name_unknown
+    add     x0, x0, :lo12:hal_name_unknown
     ret
-3:  ldr     x0, =hal_name_pi3
+3:  adrp    x0, hal_name_pi3
+    add     x0, x0, :lo12:hal_name_pi3
     ret
-4:  ldr     x0, =hal_name_pi4
+4:  adrp    x0, hal_name_pi4
+    add     x0, x0, :lo12:hal_name_pi4
     ret
-5:  ldr     x0, =hal_name_pi5
+5:  adrp    x0, hal_name_pi5
+    add     x0, x0, :lo12:hal_name_pi5
     ret
 
 // hal_board_source_name -> x0 = como foi detetada
 hal_board_source_name:
-    ldr     x0, =hal_board_source
+    adrp    x0, hal_board_source
+    add     x0, x0, :lo12:hal_board_source
     ldr     w0, [x0]
     cmp     w0, #1
     b.eq    1f
     cmp     w0, #2
     b.eq    2f
-    ldr     x0, =hal_src_build
+    adrp    x0, hal_src_build
+    add     x0, x0, :lo12:hal_src_build
     ret
-1:  ldr     x0, =hal_src_dt
+1:  adrp    x0, hal_src_dt
+    add     x0, x0, :lo12:hal_src_dt
     ret
-2:  ldr     x0, =hal_src_midr
+2:  adrp    x0, hal_src_midr
+    add     x0, x0, :lo12:hal_src_midr
     ret
 
 // hal_print_board: linha de diagnostico na consola serie
 // (usa print_string/print_dec de boot.S)
 hal_print_board:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =hal_msg_board
+    adrp    x0, hal_msg_board
+    add     x0, x0, :lo12:hal_msg_board
     bl      print_string
     bl      hal_board_name
     bl      print_string
-    ldr     x0, =hal_msg_via
+    adrp    x0, hal_msg_via
+    add     x0, x0, :lo12:hal_msg_via
     bl      print_string
     bl      hal_board_source_name
     bl      print_string
-    ldr     x0, =hal_msg_build
+    adrp    x0, hal_msg_build
+    add     x0, x0, :lo12:hal_msg_build
     bl      print_string
     mov     x0, #PIOS_BOARD_ASM
     bl      print_dec
-    ldr     x0, =hal_msg_close
+    adrp    x0, hal_msg_close
+    add     x0, x0, :lo12:hal_msg_close
     bl      print_string
-    ldr     x0, =hal_board_mismatch
+    adrp    x0, hal_board_mismatch
+    add     x0, x0, :lo12:hal_board_mismatch
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =hal_msg_mismatch
+    adrp    x0, hal_msg_mismatch
+    add     x0, x0, :lo12:hal_msg_mismatch
     bl      print_string
 1:  mov     w0, #'\n'
     bl      putc
@@ -410,22 +467,27 @@ hal_print_board:
 hal_mmu_init:
     stp     x19, x30, [sp, #-16]!
     // limpar L1+L2 (8 KiB)
-    ldr     x0, =hal_pg_l1
+    adrp    x0, hal_pg_l1
+    add     x0, x0, :lo12:hal_pg_l1
     mov     x1, #1024
 1:  str     xzr, [x0], #8
     subs    x1, x1, #1
     b.ne    1b
     // L2: blocos 2 MiB do primeiro GiB
-    ldr     x19, =hal_pg_l2
+    adrp    x19, hal_pg_l2
+    add     x19, x19, :lo12:hal_pg_l2
     mov     x0, #0                  // indice
 2:  lsl     x1, x0, #21             // endereco fisico
     // Pi 3: >= 0x3F000000 e periferico (Device); resto RAM.
     // Pi4/Pi5: primeiro GiB e todo RAM.
-    ldr     x2, =hal_board
+    adrp    x2, hal_board
+    add     x2, x2, :lo12:hal_board
     ldr     w2, [x2]
     cmp     w2, #3
     b.ne    3f
-    ldr     x3, =0x3F000000
+    movz    x3, #(PERIPHERAL_BASE & 0xFFFF)
+    movk    x3, #((PERIPHERAL_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x3, #((PERIPHERAL_BASE >> 32) & 0xFFFF), lsl #32
     cmp     x1, x3
     b.hs    4f
 3:  mov     x3, #0x701              // bloco Normal: AF|SH inner|attr0|01
@@ -437,8 +499,10 @@ hal_mmu_init:
     cmp     x0, #512
     b.lt    2b
     // L1[0] -> L2 (descritor de tabela)
-    ldr     x0, =hal_pg_l1
-    ldr     x1, =hal_pg_l2
+    adrp    x0, hal_pg_l1
+    add     x0, x0, :lo12:hal_pg_l1
+    adrp    x1, hal_pg_l2
+    add     x1, x1, :lo12:hal_pg_l2
     orr     x1, x1, #3
     str     x1, [x0]
     // L1[1..3]: 1-4 GiB. Pi 4: perifericos em 0xFC-0xFF
@@ -446,7 +510,8 @@ hal_mmu_init:
     mov     x2, #1
 6:  lsl     x1, x2, #30
     mov     x3, #0x701
-    ldr     x4, =hal_board
+    adrp    x4, hal_board
+    add     x4, x4, :lo12:hal_board
     ldr     w4, [x4]
     cmp     w4, #4
     b.ne    7f
@@ -460,15 +525,19 @@ hal_mmu_init:
     b.lt    6b
     // Pi 5: SoC 0x107C000000 (L1 indice 65) e RP1
     // 0x1F00000000 (indice 124), ambos Device 1 GiB.
-    ldr     x4, =hal_board
+    adrp    x4, hal_board
+    add     x4, x4, :lo12:hal_board
     ldr     w4, [x4]
     cmp     w4, #5
     b.ne    8f
-    ldr     x1, =0x107C000000
+    movz    x1, #(PERIPHERAL_BASE & 0xFFFF)
+    movk    x1, #((PERIPHERAL_BASE >> 16) & 0xFFFF), lsl #16
+    movk    x1, #((PERIPHERAL_BASE >> 32) & 0xFFFF), lsl #32
     mov     x3, #0x405
     orr     x1, x1, x3
     str     x1, [x0, #520]          // 65*8
-    ldr     x1, =0x1F00000000
+    movz    x1, #0
+    movk    x1, #31, lsl #32
     orr     x1, x1, x3
     str     x1, [x0, #992]          // 124*8
 8:  bl      hal_mmu_enable
@@ -479,11 +548,13 @@ hal_mmu_enable:
     // MAIR: attr0 Normal NC (0x44), attr1 Device-nGnRnE (0x00)
     mov     x0, #0x44
     msr     mair_el1, x0
-    ldr     x0, =hal_pg_l1
+    adrp    x0, hal_pg_l1
+    add     x0, x0, :lo12:hal_pg_l1
     msr     ttbr0_el1, x0
     // TCR: T0SZ=25 (VA39), TG0=4K, SH0=inner, IRGN/ORGN=WBWA,
     // IPS=40 bits (Pi 5/RP1 acima de 4 GiB)
-    ldr     x0, =0x0000000200003519
+    movz    x0, #13593
+    movk    x0, #2, lsl #32
     msr     tcr_el1, x0
     isb
     tlbi    vmalle1

@@ -29,6 +29,7 @@
 .equ GUI_TASK_TOP, 0x000E3D4C
 .equ GUI_TASK_BOT, 0x00072631
 .equ GUI_WIN_BODY, 0x00F2EDE3
+.equ GUI_WIN_BG, 0x00F2EDE3
 .equ GUI_WIN_BORDER, 0x000B2E3A
 .equ GUI_WIN_SHADOW, 0x0004202B
 .equ GUI_WIN_TITLE, 0x000E4A5A
@@ -51,11 +52,13 @@
 // (hal_layout da as metricas escaladas). x16/x17 = scratch
 // livres neste ficheiro e em apps.S.
 .macro SCR_W r
-    ldr     x16, =fb_width
+    adrp    x16, fb_width
+    add     x16, x16, :lo12:fb_width
     ldr     \r, [x16]
 .endm
 .macro SCR_H r
-    ldr     x16, =fb_height
+    adrp    x16, fb_height
+    add     x16, x16, :lo12:fb_height
     ldr     \r, [x16]
 .endm
 .macro CMP_SCR_W r
@@ -78,44 +81,60 @@ clip_set_full:
     // rectangulo tambem a tela toda: btn_label intersecta
     // clip_x1 mesmo com clip_on=0 (rotulos cortados fora
     // de janelas, ex. menu da barra superior)
-    ldr     x0, =clip_x0
+    adrp    x0, clip_x0
+    add     x0, x0, :lo12:clip_x0
     str     wzr, [x0]
-    ldr     x0, =clip_y0
+    adrp    x0, clip_y0
+    add     x0, x0, :lo12:clip_y0
     str     wzr, [x0]
-    ldr     x0, =fb_width
+    adrp    x0, fb_width
+    add     x0, x0, :lo12:fb_width
     ldr     w1, [x0]
-    ldr     x0, =clip_x1
+    adrp    x0, clip_x1
+    add     x0, x0, :lo12:clip_x1
     str     w1, [x0]
-    ldr     x0, =fb_height
+    adrp    x0, fb_height
+    add     x0, x0, :lo12:fb_height
     ldr     w1, [x0]
-    ldr     x0, =clip_y1
+    adrp    x0, clip_y1
+    add     x0, x0, :lo12:clip_y1
     str     w1, [x0]
-    ldr     x0, =clip_on
+    adrp    x0, clip_on
+    add     x0, x0, :lo12:clip_on
     str     wzr, [x0]
-    ldr     x0, =draw_off_x
+    adrp    x0, draw_off_x
+    add     x0, x0, :lo12:draw_off_x
     str     wzr, [x0]
-    ldr     x0, =draw_off_y
+    adrp    x0, draw_off_y
+    add     x0, x0, :lo12:draw_off_y
     str     wzr, [x0]
     ret
 // clip_set: w0=x0 w1=y0 w2=x1 w3=y1 (absolutos, x1/y1 exclusivos)
 clip_set:
-    ldr     x4, =clip_x0
+    adrp    x4, clip_x0
+    add     x4, x4, :lo12:clip_x0
     str     w0, [x4]
-    ldr     x4, =clip_y0
+    adrp    x4, clip_y0
+    add     x4, x4, :lo12:clip_y0
     str     w1, [x4]
-    ldr     x4, =clip_x1
+    adrp    x4, clip_x1
+    add     x4, x4, :lo12:clip_x1
     str     w2, [x4]
-    ldr     x4, =clip_y1
+    adrp    x4, clip_y1
+    add     x4, x4, :lo12:clip_y1
     str     w3, [x4]
-    ldr     x4, =clip_on
+    adrp    x4, clip_on
+    add     x4, x4, :lo12:clip_on
     mov     w0, #1
     str     w0, [x4]
     ret
 // draw_offset_set: w0=dx w1=dy
 draw_offset_set:
-    ldr     x2, =draw_off_x
+    adrp    x2, draw_off_x
+    add     x2, x2, :lo12:draw_off_x
     str     w0, [x2]
-    ldr     x2, =draw_off_y
+    adrp    x2, draw_off_y
+    add     x2, x2, :lo12:draw_off_y
     str     w1, [x2]
     ret
 
@@ -131,10 +150,12 @@ fill_rect:
     mov     w21, w2
     mov     w22, w3
     mov     w23, w4
-    ldr     x0, =draw_off_x
+    adrp    x0, draw_off_x
+    add     x0, x0, :lo12:draw_off_x
     ldr     w0, [x0]
     add     w19, w19, w0
-    ldr     x0, =draw_off_y
+    adrp    x0, draw_off_y
+    add     x0, x0, :lo12:draw_off_y
     ldr     w0, [x0]
     add     w20, w20, w0
     cmp     w21, #0
@@ -148,16 +169,21 @@ fill_rect:
     // y1 em pilha
     SCR_H     w0
     str     w0, [sp, #72]
-    ldr     x0, =clip_on
+    adrp    x0, clip_on
+    add     x0, x0, :lo12:clip_on
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =clip_x0
+    adrp    x0, clip_x0
+    add     x0, x0, :lo12:clip_x0
     ldr     w24, [x0]
-    ldr     x0, =clip_y0
+    adrp    x0, clip_y0
+    add     x0, x0, :lo12:clip_y0
     ldr     w25, [x0]
-    ldr     x0, =clip_x1
+    adrp    x0, clip_x1
+    add     x0, x0, :lo12:clip_x1
     ldr     w26, [x0]
-    ldr     x0, =clip_y1
+    adrp    x0, clip_y1
+    add     x0, x0, :lo12:clip_y1
     ldr     w0, [x0]
     str     w0, [sp, #72]
 1:  cmp     w24, #0
@@ -202,10 +228,12 @@ fill_rect:
     b.le    fill_done
     cmp     w22, #0
     b.le    fill_done
-    ldr     x24, =fb_ptr
+    adrp    x24, fb_ptr
+    add     x24, x24, :lo12:fb_ptr
     ldr     x24, [x24]
     cbz     x24, fill_done
-    ldr     x0, =fb_pitch
+    adrp    x0, fb_pitch
+    add     x0, x0, :lo12:fb_pitch
     ldr     w25, [x0]
     mul     w0, w20, w25
     add     x24, x24, x0
@@ -237,10 +265,12 @@ fill_done:
 // blend_pixel: w0=x w1=y w2=cor w3=alpha 0..255 (AA)
 // Respeita offset+clip+ecra. Mistura com o pixel existente.
 blend_pixel:
-    ldr     x4, =draw_off_x
+    adrp    x4, draw_off_x
+    add     x4, x4, :lo12:draw_off_x
     ldr     w4, [x4]
     add     w0, w0, w4
-    ldr     x4, =draw_off_y
+    adrp    x4, draw_off_y
+    add     x4, x4, :lo12:draw_off_y
     ldr     w4, [x4]
     add     w1, w1, w4
     cmp     w0, #0
@@ -251,22 +281,27 @@ blend_pixel:
     b.lt    9f
     CMP_SCR_H     w1
     b.ge    9f
-    ldr     x4, =clip_on
+    adrp    x4, clip_on
+    add     x4, x4, :lo12:clip_on
     ldr     w4, [x4]
     cbz     w4, 1f
-    ldr     x4, =clip_x0
+    adrp    x4, clip_x0
+    add     x4, x4, :lo12:clip_x0
     ldr     w4, [x4]
     cmp     w0, w4
     b.lt    9f
-    ldr     x4, =clip_x1
+    adrp    x4, clip_x1
+    add     x4, x4, :lo12:clip_x1
     ldr     w4, [x4]
     cmp     w0, w4
     b.ge    9f
-    ldr     x4, =clip_y0
+    adrp    x4, clip_y0
+    add     x4, x4, :lo12:clip_y0
     ldr     w4, [x4]
     cmp     w1, w4
     b.lt    9f
-    ldr     x4, =clip_y1
+    adrp    x4, clip_y1
+    add     x4, x4, :lo12:clip_y1
     ldr     w4, [x4]
     cmp     w1, w4
     b.ge    9f
@@ -275,10 +310,12 @@ blend_pixel:
     cmp     w3, #255
     b.le    2f
     mov     w3, #255
-2:  ldr     x4, =fb_ptr
+2:  adrp    x4, fb_ptr
+    add     x4, x4, :lo12:fb_ptr
     ldr     x4, [x4]
     cbz     x4, 9f
-    ldr     x5, =fb_pitch
+    adrp    x5, fb_pitch
+    add     x5, x5, :lo12:fb_pitch
     ldr     w5, [x5]
     mul     w6, w1, w5
     add     x4, x4, x6
@@ -519,10 +556,12 @@ blend_rect:
     cmp     w24, #255
     b.le    1f
     mov     w24, #255
-1:  ldr     x0, =draw_off_x
+1:  adrp    x0, draw_off_x
+    add     x0, x0, :lo12:draw_off_x
     ldr     w0, [x0]
     add     w19, w19, w0
-    ldr     x0, =draw_off_y
+    adrp    x0, draw_off_y
+    add     x0, x0, :lo12:draw_off_y
     ldr     w0, [x0]
     add     w20, w20, w0
     cmp     w21, #0
@@ -533,16 +572,21 @@ blend_rect:
     mov     w26, #0
     SCR_W     w27
     SCR_H     w28
-    ldr     x0, =clip_on
+    adrp    x0, clip_on
+    add     x0, x0, :lo12:clip_on
     ldr     w0, [x0]
     cbz     w0, 2f
-    ldr     x0, =clip_x0
+    adrp    x0, clip_x0
+    add     x0, x0, :lo12:clip_x0
     ldr     w25, [x0]
-    ldr     x0, =clip_y0
+    adrp    x0, clip_y0
+    add     x0, x0, :lo12:clip_y0
     ldr     w26, [x0]
-    ldr     x0, =clip_x1
+    adrp    x0, clip_x1
+    add     x0, x0, :lo12:clip_x1
     ldr     w27, [x0]
-    ldr     x0, =clip_y1
+    adrp    x0, clip_y1
+    add     x0, x0, :lo12:clip_y1
     ldr     w28, [x0]
 2:  cmp     w25, #0
     csel    w25, wzr, w25, lt
@@ -576,11 +620,13 @@ blend_rect:
     b.le    9f
     cmp     w22, #0
     b.le    9f
-    ldr     x0, =fb_ptr
+    adrp    x0, fb_ptr
+    add     x0, x0, :lo12:fb_ptr
     ldr     x0, [x0]
     cbz     x0, 9f
     str     x0, [sp, #80]
-    ldr     x0, =fb_pitch
+    adrp    x0, fb_pitch
+    add     x0, x0, :lo12:fb_pitch
     ldr     w0, [x0]
     str     w0, [sp, #88]
     // pre-calcular fg*a por canal e 255-a
@@ -870,7 +916,8 @@ soft_shadow_rounded:
     add     w2, w21, #4
     mov     w3, w22
     add     w4, w23, #2
-    ldr     w5, =0x00041C26
+    movz    w5, #7206
+    movk    w5, #4, lsl #16
     mov     w6, #14
     bl      blend_rounded_rect
     sub     w0, w19, #1
@@ -878,7 +925,8 @@ soft_shadow_rounded:
     add     w2, w21, #2
     mov     w3, w22
     add     w4, w23, #1
-    ldr     w5, =0x00041C26
+    movz    w5, #7206
+    movk    w5, #4, lsl #16
     mov     w6, #22
     bl      blend_rounded_rect
     mov     w0, w19
@@ -886,7 +934,8 @@ soft_shadow_rounded:
     mov     w2, w21
     mov     w3, w22
     mov     w4, w23
-    ldr     w5, =0x00041C26
+    movz    w5, #7206
+    movk    w5, #4, lsl #16
     mov     w6, #30
     bl      blend_rounded_rect
     ldr     x30, [sp, #64]
@@ -931,7 +980,8 @@ icon_tile:
     add     w2, w21, #4
     mov     w3, w21
     add     w4, w22, #2
-    ldr     w5, =0x00041C26
+    movz    w5, #7206
+    movk    w5, #4, lsl #16
     mov     w6, #16
     bl      blend_squircle_rect
     sub     w0, w19, #1
@@ -945,7 +995,8 @@ icon_tile:
     add     w2, w21, #2
     mov     w3, w21
     add     w4, w22, #1
-    ldr     w5, =0x00041C26
+    movz    w5, #7206
+    movk    w5, #4, lsl #16
     mov     w6, #26
     bl      blend_squircle_rect
     mov     w0, w19
@@ -958,7 +1009,8 @@ icon_tile:
     mov     w2, w21
     mov     w3, w21
     mov     w4, w22
-    ldr     w5, =0x00041C26
+    movz    w5, #7206
+    movk    w5, #4, lsl #16
     mov     w6, #34
     bl      blend_squircle_rect
     // corpo gradiente squircle
@@ -990,7 +1042,8 @@ icon_tile:
     sub     w2, w2, w27
     lsr     w3, w21, #4
     add     w3, w3, #1
-    ldr     w4, =GUI_WHITE
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     mov     w5, #46
     mov     w6, #6
     mul     w6, w25, w6
@@ -1026,7 +1079,7 @@ icon_tile:
     mov     w3, #18
     udiv    w3, w21, w3
     add     w3, w3, #1
-    ldr     w4, =0x00000000
+    movz    w4, #0
     mov     w5, #5
     mul     w5, w25, w5
     add     w5, w5, #5
@@ -1039,7 +1092,8 @@ icon_tile:
     sub     w2, w21, w22
     sub     w2, w2, w22
     mov     w3, #1
-    ldr     w4, =0x00FFFFFF
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     mov     w5, #100
     bl      blend_rect
     add     w0, w19, w22
@@ -1048,7 +1102,7 @@ icon_tile:
     sub     w2, w21, w22
     sub     w2, w2, w22
     mov     w3, #1
-    ldr     w4, =0x00000000
+    movz    w4, #0
     mov     w5, #60
     bl      blend_rect
     ldr     x30, [sp, #80]
@@ -1135,7 +1189,8 @@ col_mix:
 // col_lighten: w0=cor w1=quantidade 0..255 -> w0 (para branco)
 col_lighten:
     mov     w2, w1
-    ldr     w1, =0x00FFFFFF
+    movz    w1, #65535
+    movk    w1, #255, lsl #16
     b       col_mix
 // col_darken: w0=cor w1=quantidade 0..255 -> w0 (para preto)
 col_darken:
@@ -1181,7 +1236,8 @@ shape_inset_fp:
     lsl     w3, w0, #6              // dy*64
     udiv    w4, w3, w1              // idx 0..63
     msub    w5, w4, w1, w3          // resto
-    ldr     x6, =squircle_table
+    adrp    x6, squircle_table
+    add     x6, x6, :lo12:squircle_table
     ldrh    w7, [x6, w4, uxtw #1]   // tabela[idx]
     add     w4, w4, #1
     ldrh    w8, [x6, w4, uxtw #1]   // tabela[idx+1]
@@ -1223,10 +1279,12 @@ grad_row_fill:
     mov     w22, w3                 // Rfp
     mov     w23, w4                 // Gfp
     mov     w24, w5                 // Bfp
-    ldr     x0, =draw_off_x
+    adrp    x0, draw_off_x
+    add     x0, x0, :lo12:draw_off_x
     ldr     w0, [x0]
     add     w19, w19, w0
-    ldr     x0, =draw_off_y
+    adrp    x0, draw_off_y
+    add     x0, x0, :lo12:draw_off_y
     ldr     w0, [x0]
     add     w20, w20, w0
     cmp     w21, #0
@@ -1237,20 +1295,25 @@ grad_row_fill:
     b.ge    9f
     mov     w25, #0                 // lim x0
     SCR_W     w26          // lim x1
-    ldr     x0, =clip_on
+    adrp    x0, clip_on
+    add     x0, x0, :lo12:clip_on
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =clip_y0
+    adrp    x0, clip_y0
+    add     x0, x0, :lo12:clip_y0
     ldr     w0, [x0]
     cmp     w20, w0
     b.lt    9f
-    ldr     x0, =clip_y1
+    adrp    x0, clip_y1
+    add     x0, x0, :lo12:clip_y1
     ldr     w0, [x0]
     cmp     w20, w0
     b.ge    9f
-    ldr     x0, =clip_x0
+    adrp    x0, clip_x0
+    add     x0, x0, :lo12:clip_x0
     ldr     w25, [x0]
-    ldr     x0, =clip_x1
+    adrp    x0, clip_x1
+    add     x0, x0, :lo12:clip_x1
     ldr     w26, [x0]
 1:  cmp     w25, #0
     csel    w25, wzr, w25, lt
@@ -1268,10 +1331,12 @@ grad_row_fill:
     sub     w21, w26, w19
 3:  cmp     w21, #0
     b.le    9f
-    ldr     x0, =fb_ptr
+    adrp    x0, fb_ptr
+    add     x0, x0, :lo12:fb_ptr
     ldr     x0, [x0]
     cbz     x0, 9f
-    ldr     x1, =fb_pitch
+    adrp    x1, fb_pitch
+    add     x1, x1, :lo12:fb_pitch
     ldr     w1, [x1]
     mul     w2, w20, w1
     add     x0, x0, x2
@@ -1284,7 +1349,8 @@ grad_row_fill:
     add     w3, w19, w2
     and     w3, w3, #3
     orr     w3, w3, w1
-    ldr     x4, =bayer4
+    adrp    x4, bayer4
+    add     x4, x4, :lo12:bayer4
     ldrb    w3, [x4, x3]
     lsl     w3, w3, #4
     add     w3, w3, #8              // limiar de dither
@@ -1661,7 +1727,8 @@ ssaa_draw:
     b.le    2f
 1:  mov     w25, #3
 2:  // procurar na cache
-    ldr     x0, =ssaa_tick
+    adrp    x0, ssaa_tick
+    add     x0, x0, :lo12:ssaa_tick
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -1674,8 +1741,10 @@ ssaa_draw:
 ssaa_find:
     cmp     w27, #SSAA_SLOTS
     b.ge    ssaa_found
-    ldr     x0, =ssaa_cache
-    ldr     w1, =SSAA_SLOT_STRIDE
+    adrp    x0, ssaa_cache
+    add     x0, x0, :lo12:ssaa_cache
+    movz    w1, #128
+    movk    w1, #1, lsl #16
     mul     w1, w27, w1
     add     x0, x0, w1, uxtw        // slot
     ldr     w1, [x0]                // valid
@@ -1746,40 +1815,58 @@ ssaa_found:
     // guardar estado de desenho
     // Estado guardado em variaveis ssaa_save_* (sem reentrancia:
     // callbacks de icone nao chamam ssaa_draw).
-    ldr     x0, =ssaa_save_fb
-    ldr     x1, =fb_ptr
+    adrp    x0, ssaa_save_fb
+    add     x0, x0, :lo12:ssaa_save_fb
+    adrp    x1, fb_ptr
+    add     x1, x1, :lo12:fb_ptr
     ldr     x1, [x1]
     str     x1, [x0]
-    ldr     x0, =ssaa_save_pitch
-    ldr     x1, =fb_pitch
+    adrp    x0, ssaa_save_pitch
+    add     x0, x0, :lo12:ssaa_save_pitch
+    adrp    x1, fb_pitch
+    add     x1, x1, :lo12:fb_pitch
     ldr     w1, [x1]
     str     w1, [x0]
-    ldr     x0, =ssaa_save_offx
-    ldr     x1, =draw_off_x
+    adrp    x0, ssaa_save_offx
+    add     x0, x0, :lo12:ssaa_save_offx
+    adrp    x1, draw_off_x
+    add     x1, x1, :lo12:draw_off_x
     ldr     w1, [x1]
     str     w1, [x0]
-    ldr     x0, =ssaa_save_offy
-    ldr     x1, =draw_off_y
+    adrp    x0, ssaa_save_offy
+    add     x0, x0, :lo12:ssaa_save_offy
+    adrp    x1, draw_off_y
+    add     x1, x1, :lo12:draw_off_y
     ldr     w1, [x1]
     str     w1, [x0]
-    ldr     x0, =ssaa_save_clip
-    ldr     x1, =clip_on
+    adrp    x0, ssaa_save_clip
+    add     x0, x0, :lo12:ssaa_save_clip
+    adrp    x1, clip_on
+    add     x1, x1, :lo12:clip_on
     ldr     w1, [x1]
     str     w1, [x0]
-    ldr     x0, =ssaa_save_cx0
-    ldr     x1, =clip_x0
+    adrp    x0, ssaa_save_cx0
+    add     x0, x0, :lo12:ssaa_save_cx0
+    adrp    x1, clip_x0
+    add     x1, x1, :lo12:clip_x0
     ldr     w1, [x1]
     str     w1, [x0]
-    ldr     x0, =ssaa_save_cy0
-    ldr     x1, =clip_y0
+    adrp    x0, ssaa_save_cy0
+    add     x0, x0, :lo12:ssaa_save_cy0
+    adrp    x1, clip_y0
+    add     x1, x1, :lo12:clip_y0
     ldr     w1, [x1]
     str     w1, [x0]
-    ldr     x0, =ssaa_save_cx1
-    ldr     x1, =clip_x1
+    adrp    x0, ssaa_save_cx1
+    add     x0, x0, :lo12:ssaa_save_cx1
+    adrp    x1, clip_x1
+    add     x1, x1, :lo12:clip_x1
     ldr     w1, [x1]
     str     w1, [x0]
-    ldr     x0, =ssaa_save_cy1
-    ldr     x1, =clip_y1
+    adrp    x0, ssaa_save_cy1
+    add     x0, x0, :lo12:ssaa_save_cy1
+    adrp    x1, clip_y1
+    add     x1, x1, :lo12:clip_y1
     ldr     w1, [x1]
     str     w1, [x0]
     mov     w27, #0                 // passagem 0=preto 1=branco
@@ -1787,17 +1874,23 @@ ssaa_pass:
     cmp     w27, #2
     b.ge    ssaa_reduce
     cbz     w27, 1f
-    ldr     x0, =ssaa_buf_white
+    adrp    x0, ssaa_buf_white
+    add     x0, x0, :lo12:ssaa_buf_white
     b       2f
-1:  ldr     x0, =ssaa_buf_black
-2:  ldr     x1, =fb_ptr
+1:  adrp    x0, ssaa_buf_black
+    add     x0, x0, :lo12:ssaa_buf_black
+2:  adrp    x1, fb_ptr
+    add     x1, x1, :lo12:fb_ptr
     str     x0, [x1]
     mov     w0, #SSAA_HI_PITCH
-    ldr     x1, =fb_pitch
+    adrp    x1, fb_pitch
+    add     x1, x1, :lo12:fb_pitch
     str     w0, [x1]
-    ldr     x1, =draw_off_x
+    adrp    x1, draw_off_x
+    add     x1, x1, :lo12:draw_off_x
     str     wzr, [x1]
-    ldr     x1, =draw_off_y
+    adrp    x1, draw_off_y
+    add     x1, x1, :lo12:draw_off_y
     str     wzr, [x1]
     ldr     w0, [sp, #96]
     ldr     w1, [sp, #104]
@@ -1815,7 +1908,8 @@ ssaa_pass:
     mov     w0, #0
     mov     w1, #0
     cbz     w27, 1f
-    ldr     w4, =0x00FFFFFF
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     b       2f
 1:  mov     w4, #0
 2:  bl      fill_rect
@@ -1829,41 +1923,59 @@ ssaa_pass:
     b       ssaa_pass
 ssaa_reduce:
     // repor estado de desenho
-    ldr     x0, =ssaa_save_fb
+    adrp    x0, ssaa_save_fb
+    add     x0, x0, :lo12:ssaa_save_fb
     ldr     x0, [x0]
-    ldr     x1, =fb_ptr
+    adrp    x1, fb_ptr
+    add     x1, x1, :lo12:fb_ptr
     str     x0, [x1]
-    ldr     x0, =ssaa_save_pitch
+    adrp    x0, ssaa_save_pitch
+    add     x0, x0, :lo12:ssaa_save_pitch
     ldr     w0, [x0]
-    ldr     x1, =fb_pitch
+    adrp    x1, fb_pitch
+    add     x1, x1, :lo12:fb_pitch
     str     w0, [x1]
-    ldr     x0, =ssaa_save_offx
+    adrp    x0, ssaa_save_offx
+    add     x0, x0, :lo12:ssaa_save_offx
     ldr     w0, [x0]
-    ldr     x1, =draw_off_x
+    adrp    x1, draw_off_x
+    add     x1, x1, :lo12:draw_off_x
     str     w0, [x1]
-    ldr     x0, =ssaa_save_offy
+    adrp    x0, ssaa_save_offy
+    add     x0, x0, :lo12:ssaa_save_offy
     ldr     w0, [x0]
-    ldr     x1, =draw_off_y
+    adrp    x1, draw_off_y
+    add     x1, x1, :lo12:draw_off_y
     str     w0, [x1]
-    ldr     x0, =ssaa_save_clip
+    adrp    x0, ssaa_save_clip
+    add     x0, x0, :lo12:ssaa_save_clip
     ldr     w0, [x0]
-    ldr     x1, =clip_on
+    adrp    x1, clip_on
+    add     x1, x1, :lo12:clip_on
     str     w0, [x1]
-    ldr     x0, =ssaa_save_cx0
+    adrp    x0, ssaa_save_cx0
+    add     x0, x0, :lo12:ssaa_save_cx0
     ldr     w0, [x0]
-    ldr     x1, =clip_x0
+    adrp    x1, clip_x0
+    add     x1, x1, :lo12:clip_x0
     str     w0, [x1]
-    ldr     x0, =ssaa_save_cy0
+    adrp    x0, ssaa_save_cy0
+    add     x0, x0, :lo12:ssaa_save_cy0
     ldr     w0, [x0]
-    ldr     x1, =clip_y0
+    adrp    x1, clip_y0
+    add     x1, x1, :lo12:clip_y0
     str     w0, [x1]
-    ldr     x0, =ssaa_save_cx1
+    adrp    x0, ssaa_save_cx1
+    add     x0, x0, :lo12:ssaa_save_cx1
     ldr     w0, [x0]
-    ldr     x1, =clip_x1
+    adrp    x1, clip_x1
+    add     x1, x1, :lo12:clip_x1
     str     w0, [x1]
-    ldr     x0, =ssaa_save_cy1
+    adrp    x0, ssaa_save_cy1
+    add     x0, x0, :lo12:ssaa_save_cy1
     ldr     w0, [x0]
-    ldr     x1, =clip_y1
+    adrp    x1, clip_y1
+    add     x1, x1, :lo12:clip_y1
     str     w0, [x1]
     // cabecalho do slot
     mov     w0, #1
@@ -1925,9 +2037,11 @@ ssaa_red_sx:
     mul     w2, w2, w3
     add     w3, w15, w1
     add     w2, w2, w3, lsl #2      // offset bytes
-    ldr     x3, =ssaa_buf_black
+    adrp    x3, ssaa_buf_black
+    add     x3, x3, :lo12:ssaa_buf_black
     ldr     w4, [x3, x2]            // Cb (premultiplicado)
-    ldr     x3, =ssaa_buf_white
+    adrp    x3, ssaa_buf_white
+    add     x3, x3, :lo12:ssaa_buf_white
     ldr     w5, [x3, x2]            // Cw
     lsr     w6, w4, #16
     and     w6, w6, #255
@@ -1994,12 +2108,14 @@ ssaa_blit:
     ldr     w24, [x26, #52]
     ldr     w0, [x19]
     sub     w0, w0, w22
-    ldr     x1, =draw_off_x
+    adrp    x1, draw_off_x
+    add     x1, x1, :lo12:draw_off_x
     ldr     w1, [x1]
     add     w20, w0, w1             // dx absoluto
     ldr     w0, [x19, #4]
     sub     w0, w0, w22
-    ldr     x1, =draw_off_y
+    adrp    x1, draw_off_y
+    add     x1, x1, :lo12:draw_off_y
     ldr     w1, [x1]
     add     w21, w0, w1             // dy absoluto
     // limites
@@ -2010,17 +2126,22 @@ ssaa_blit:
     str     w0, [sp, #84]           // lim x1
     SCR_H     w0
     str     w0, [sp, #88]           // lim y1
-    ldr     x0, =clip_on
+    adrp    x0, clip_on
+    add     x0, x0, :lo12:clip_on
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =clip_x0
+    adrp    x0, clip_x0
+    add     x0, x0, :lo12:clip_x0
     ldr     w27, [x0]
-    ldr     x0, =clip_y0
+    adrp    x0, clip_y0
+    add     x0, x0, :lo12:clip_y0
     ldr     w28, [x0]
-    ldr     x0, =clip_x1
+    adrp    x0, clip_x1
+    add     x0, x0, :lo12:clip_x1
     ldr     w0, [x0]
     str     w0, [sp, #84]
-    ldr     x0, =clip_y1
+    adrp    x0, clip_y1
+    add     x0, x0, :lo12:clip_y1
     ldr     w0, [x0]
     str     w0, [sp, #88]
 1:  cmp     w27, #0
@@ -2037,11 +2158,13 @@ ssaa_blit:
     b.le    1f
     SCR_H     w0
     str     w0, [sp, #88]
-1:  ldr     x0, =fb_ptr
+1:  adrp    x0, fb_ptr
+    add     x0, x0, :lo12:fb_ptr
     ldr     x0, [x0]
     cbz     x0, ssaa_done
     str     x0, [sp, #96]           // fb (reutiliza area)
-    ldr     x0, =fb_pitch
+    adrp    x0, fb_pitch
+    add     x0, x0, :lo12:fb_pitch
     ldr     w0, [x0]
     str     w0, [sp, #108]          // pitch (fb ocupa 96..103)
     mov     w25, #0                 // cy
@@ -2141,17 +2264,18 @@ ssaa_done:
 
 // ssaa_invalidate_all: limpa a cache (ex.: tema/cores mudam)
 ssaa_invalidate_all:
-    ldr     x0, =ssaa_cache
+    adrp    x0, ssaa_cache
+    add     x0, x0, :lo12:ssaa_cache
     mov     w1, #0
 1:  cmp     w1, #SSAA_SLOTS
     b.ge    2f
-    ldr     w2, =SSAA_SLOT_STRIDE
+    movz    w2, #128
+    movk    w2, #1, lsl #16
     mul     w2, w1, w2
     str     wzr, [x0, x2]
     add     w1, w1, #1
     b       1b
 2:  ret
-.ltorg
 
 
 // ============================================================
@@ -2176,6 +2300,8 @@ ssaa_invalidate_all:
 //           23 imagem 24 email 25 ajustes (sliders)
 //           26 volume- 27 volume+ 28 tela cheia 29 rodar
 //           30 apresentacao 31 cinza 32 frame 33 juntar
+//           34 cadeado 35 estrela 36 casa 37 globo
+//           38 historico 39 livro (Navegador, v0.13)
 //   Tamanhos consistentes: altura 36 (padrao), 30/26
 //   (compacto), >=48 (grande, fonte titulo); raio squircle
 //   ~30% da altura (max 16), gradiente subtil com dither,
@@ -2208,17 +2334,21 @@ ssaa_invalidate_all:
 
 // btn_register: w0=x w1=y w2=w w3=h (coords de desenho)
 btn_register:
-    ldr     x4, =btn_reg_n
+    adrp    x4, btn_reg_n
+    add     x4, x4, :lo12:btn_reg_n
     ldr     w5, [x4]
     cmp     w5, #128
     b.ge    9f
-    ldr     x6, =draw_off_x
+    adrp    x6, draw_off_x
+    add     x6, x6, :lo12:draw_off_x
     ldr     w6, [x6]
     add     w0, w0, w6
-    ldr     x6, =draw_off_y
+    adrp    x6, draw_off_y
+    add     x6, x6, :lo12:draw_off_y
     ldr     w6, [x6]
     add     w1, w1, w6
-    ldr     x6, =btn_reg
+    adrp    x6, btn_reg
+    add     x6, x6, :lo12:btn_reg
     add     x6, x6, w5, uxtw #4
     str     w0, [x6]
     str     w1, [x6, #4]
@@ -2229,18 +2359,23 @@ btn_register:
 9:  ret
 
 btn_registry_clear:
-    ldr     x0, =btn_reg_n
+    adrp    x0, btn_reg_n
+    add     x0, x0, :lo12:btn_reg_n
     str     wzr, [x0]
     ret
 
 // btn_hover_update: -> w0=1 se o botao sob o cursor mudou
 btn_hover_update:
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w0, [x0]
-    ldr     x1, =mouse_y
+    adrp    x1, mouse_y
+    add     x1, x1, :lo12:mouse_y
     ldr     w1, [x1]
-    ldr     x2, =btn_reg
-    ldr     x3, =btn_reg_n
+    adrp    x2, btn_reg
+    add     x2, x2, :lo12:btn_reg
+    adrp    x3, btn_reg_n
+    add     x3, x3, :lo12:btn_reg_n
     ldr     w3, [x3]
     mov     w4, #0                  // i
     mov     w5, #0                  // assinatura
@@ -2265,7 +2400,8 @@ btn_hover_update:
     b       2f
 3:  add     w4, w4, #1
     b       1b
-2:  ldr     x0, =btn_hover_sig
+2:  adrp    x0, btn_hover_sig
+    add     x0, x0, :lo12:btn_hover_sig
     ldr     w1, [x0]
     cmp     w1, w5
     b.eq    9f
@@ -2277,27 +2413,32 @@ btn_hover_update:
 
 // btn_auto_state: w0=x w1=y w2=w w3=h -> w0=estado 0/1/2
 btn_auto_state:
-    ldr     x4, =draw_off_x
+    adrp    x4, draw_off_x
+    add     x4, x4, :lo12:draw_off_x
     ldr     w4, [x4]
     add     w0, w0, w4
-    ldr     x4, =draw_off_y
+    adrp    x4, draw_off_y
+    add     x4, x4, :lo12:draw_off_y
     ldr     w4, [x4]
     add     w1, w1, w4
-    ldr     x4, =mouse_x
+    adrp    x4, mouse_x
+    add     x4, x4, :lo12:mouse_x
     ldr     w4, [x4]
     cmp     w4, w0
     b.lt    9f
     add     w5, w0, w2
     cmp     w4, w5
     b.ge    9f
-    ldr     x4, =mouse_y
+    adrp    x4, mouse_y
+    add     x4, x4, :lo12:mouse_y
     ldr     w4, [x4]
     cmp     w4, w1
     b.lt    9f
     add     w5, w1, w3
     cmp     w4, w5
     b.ge    9f
-    ldr     x4, =mouse_is_down
+    adrp    x4, mouse_is_down
+    add     x4, x4, :lo12:mouse_is_down
     ldr     w4, [x4]
     cbz     w4, 1f
     mov     w0, #BTN_PRESSED
@@ -2386,6 +2527,18 @@ btn_draw_icon:
     b.eq    bi_frame
     cmp     w22, #33
     b.eq    bi_join
+    cmp     w22, #34
+    b.eq    bi_lock
+    cmp     w22, #35
+    b.eq    bi_star
+    cmp     w22, #36
+    b.eq    bi_home
+    cmp     w22, #37
+    b.eq    bi_globe
+    cmp     w22, #38
+    b.eq    bi_history
+    cmp     w22, #39
+    b.eq    bi_book
     b       bi_done
 bi_folder:
     sub     w0, w19, #8
@@ -2437,7 +2590,8 @@ bi_dup:
     mov     w2, #11
     mov     w3, #13
     mov     w4, #2
-    ldr     w5, =GUI_ACCENT2
+    movz    w5, #35642
+    movk    w5, #232, lsl #16
     bl      fill_squircle_rect
     b       bi_done
 bi_refresh:
@@ -2658,7 +2812,8 @@ bi_save:
     sub     w1, w20, #8
     mov     w2, #8
     mov     w3, #6
-    ldr     w4, =GUI_WHITE
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     mov     w5, #120
     bl      blend_rect
     b       bi_done
@@ -2810,13 +2965,15 @@ bi_image:
     add     w0, w19, #4
     sub     w1, w20, #3
     mov     w2, #3
-    ldr     w3, =GUI_ACCENT_L
+    movz    w3, #45916
+    movk    w3, #255, lsl #16
     bl      fill_circle
     sub     w0, w19, #2
     add     w1, w20, #1
     mov     w2, #6
     mov     w3, #6
-    ldr     w4, =GUI_WHITE
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     bl      fill_tri_up
     b       bi_done
 bi_mail:
@@ -2831,13 +2988,15 @@ bi_mail:
     sub     w1, w20, #5
     mov     w2, w19
     add     w3, w20, #2
-    ldr     w4, =GUI_ACCENT2
+    movz    w4, #35642
+    movk    w4, #232, lsl #16
     bl      draw_line
     add     w0, w19, #7
     sub     w1, w20, #5
     mov     w2, w19
     add     w3, w20, #2
-    ldr     w4, =GUI_ACCENT2
+    movz    w4, #35642
+    movk    w4, #232, lsl #16
     bl      draw_line
     b       bi_done
 bi_sliders:
@@ -3019,7 +3178,8 @@ bi_slideshow:
     mov     w1, w20
     mov     w2, #7
     mov     w3, #10
-    ldr     w4, =GUI_WHITE
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     bl      fill_tri_right
     b       bi_done
 bi_grayscale:
@@ -3033,7 +3193,8 @@ bi_grayscale:
     sub     w1, w20, #8
     mov     w2, #8
     mov     w3, #16
-    ldr     w4, =GUI_WHITE
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     mov     w5, #110
     bl      blend_rect
     b       bi_done
@@ -3083,8 +3244,290 @@ bi_join:
     mov     w2, #10
     mov     w3, #10
     mov     w4, #3
-    ldr     w5, =GUI_ACCENT2
+    movz    w5, #35642
+    movk    w5, #232, lsl #16
     bl      fill_squircle_rect
+    b       bi_done
+bi_lock:        // cadeado: arco + corpo + buraco
+    sub     w0, w19, #4
+    sub     w1, w20, #1
+    sub     w2, w19, #4
+    sub     w3, w20, #6
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #4
+    sub     w1, w20, #6
+    sub     w2, w19, #2
+    sub     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #2
+    sub     w1, w20, #8
+    add     w2, w19, #2
+    sub     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #2
+    sub     w1, w20, #8
+    add     w2, w19, #4
+    sub     w3, w20, #6
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #4
+    sub     w1, w20, #6
+    add     w2, w19, #4
+    sub     w3, w20, #1
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #7
+    sub     w1, w20, #1
+    mov     w2, #14
+    mov     w3, #9
+    mov     w4, #2
+    mov     w5, w21
+    bl      fill_squircle_rect
+    mov     w0, w19
+    add     w1, w20, #3
+    mov     w2, #2
+    movz    x3, #0xEDE3
+    movk    x3, #0x00F2, lsl #16
+    bl      fill_circle
+    b       bi_done
+bi_star:        // estrela de favorito (contorno)
+    mov     w0, w19
+    sub     w1, w20, #8
+    sub     w2, w19, #2
+    sub     w3, w20, #3
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #2
+    sub     w1, w20, #3
+    sub     w2, w19, #8
+    sub     w3, w20, #3
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #8
+    sub     w1, w20, #3
+    sub     w2, w19, #4
+    add     w3, w20, #1
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #4
+    add     w1, w20, #1
+    sub     w2, w19, #6
+    add     w3, w20, #7
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #6
+    add     w1, w20, #7
+    mov     w2, w19
+    add     w3, w20, #3
+    mov     w4, w21
+    bl      draw_line
+    mov     w0, w19
+    add     w1, w20, #3
+    add     w2, w19, #6
+    add     w3, w20, #7
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #6
+    add     w1, w20, #7
+    add     w2, w19, #4
+    add     w3, w20, #1
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #4
+    add     w1, w20, #1
+    add     w2, w19, #8
+    sub     w3, w20, #3
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #8
+    sub     w1, w20, #3
+    add     w2, w19, #2
+    sub     w3, w20, #3
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #2
+    sub     w1, w20, #3
+    mov     w2, w19
+    sub     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    b       bi_done
+bi_home:        // casa (pagina inicial)
+    mov     w0, w19
+    sub     w1, w20, #8
+    mov     w2, #8
+    mov     w3, #7
+    mov     w4, w21
+    bl      fill_tri_up
+    sub     w0, w19, #6
+    sub     w1, w20, #2
+    mov     w2, #12
+    mov     w3, #10
+    mov     w4, #2
+    mov     w5, w21
+    bl      fill_squircle_rect
+    sub     w0, w19, #2
+    add     w1, w20, #3
+    mov     w2, #4
+    mov     w3, #5
+    movz    x4, #0xEDE3
+    movk    x4, #0x00F2, lsl #16
+    bl      fill_rect
+    b       bi_done
+bi_globe:       // globo: circulo + meridiano + paralelos
+    sub     w0, w19, #5
+    sub     w1, w20, #8
+    add     w2, w19, #5
+    sub     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #5
+    sub     w1, w20, #8
+    add     w2, w19, #8
+    sub     w3, w20, #5
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #8
+    sub     w1, w20, #5
+    add     w2, w19, #8
+    add     w3, w20, #5
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #8
+    add     w1, w20, #5
+    add     w2, w19, #5
+    add     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #5
+    add     w1, w20, #8
+    sub     w2, w19, #5
+    add     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #5
+    add     w1, w20, #8
+    sub     w2, w19, #8
+    add     w3, w20, #5
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #8
+    add     w1, w20, #5
+    sub     w2, w19, #8
+    sub     w3, w20, #5
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #8
+    sub     w1, w20, #5
+    sub     w2, w19, #5
+    sub     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    mov     w0, w19
+    sub     w1, w20, #8
+    mov     w2, w19
+    add     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #8
+    mov     w1, w20
+    add     w2, w19, #8
+    mov     w3, w20
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #6
+    sub     w1, w20, #4
+    add     w2, w19, #6
+    sub     w3, w20, #4
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #6
+    add     w1, w20, #4
+    add     w2, w19, #6
+    add     w3, w20, #4
+    mov     w4, w21
+    bl      draw_line
+    b       bi_done
+bi_history:     // relogio com seta (historico)
+    sub     w0, w19, #2
+    sub     w1, w20, #8
+    add     w2, w19, #5
+    sub     w3, w20, #7
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #5
+    sub     w1, w20, #7
+    add     w2, w19, #8
+    sub     w3, w20, #2
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #8
+    sub     w1, w20, #2
+    add     w2, w19, #7
+    add     w3, w20, #5
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #7
+    add     w1, w20, #5
+    add     w2, w19, #1
+    add     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    add     w0, w19, #1
+    add     w1, w20, #8
+    sub     w2, w19, #6
+    add     w3, w20, #5
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #6
+    add     w1, w20, #5
+    sub     w2, w19, #8
+    sub     w3, w20, #2
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #8
+    sub     w1, w20, #2
+    sub     w2, w19, #8
+    sub     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    sub     w0, w19, #8
+    sub     w1, w20, #8
+    sub     w2, w19, #2
+    sub     w3, w20, #8
+    mov     w4, w21
+    bl      draw_line
+    mov     w0, w19
+    mov     w1, w20
+    mov     w2, w19
+    sub     w3, w20, #5
+    mov     w4, w21
+    bl      draw_line
+    mov     w0, w19
+    mov     w1, w20
+    add     w2, w19, #4
+    add     w3, w20, #2
+    mov     w4, w21
+    bl      draw_line
+    b       bi_done
+bi_book:        // livro (favoritos)
+    sub     w0, w19, #7
+    sub     w1, w20, #8
+    mov     w2, #14
+    mov     w3, #16
+    mov     w4, #2
+    mov     w5, w21
+    bl      fill_squircle_rect
+    mov     w0, w19
+    sub     w1, w20, #8
+    mov     w2, w19
+    add     w3, w20, #8
+    movz    x4, #0xEDE3
+    movk    x4, #0x00F2, lsl #16
+    bl      draw_line
     b       bi_done
 bi_done:
     ldr     x30, [sp, #32]
@@ -3107,19 +3550,24 @@ btn_render:
     // clip de entrada guardado e reposto em btn_done: a face
     // (SSAA) e o rotulo nao podem deixar clip residual nem
     // pisar os registos guardados do chamador
-    ldr     x1, =clip_on
+    adrp    x1, clip_on
+    add     x1, x1, :lo12:clip_on
     ldr     w1, [x1]
     str     w1, [sp, #112]
-    ldr     x1, =clip_x0
+    adrp    x1, clip_x0
+    add     x1, x1, :lo12:clip_x0
     ldr     w1, [x1]
     str     w1, [sp, #116]
-    ldr     x1, =clip_y0
+    adrp    x1, clip_y0
+    add     x1, x1, :lo12:clip_y0
     ldr     w1, [x1]
     str     w1, [sp, #120]
-    ldr     x1, =clip_x1
+    adrp    x1, clip_x1
+    add     x1, x1, :lo12:clip_x1
     ldr     w1, [x1]
     str     w1, [sp, #124]
-    ldr     x1, =clip_y1
+    adrp    x1, clip_y1
+    add     x1, x1, :lo12:clip_y1
     ldr     w1, [x1]
     str     w1, [sp, #128]
     ldr     w20, [x19]              // x
@@ -3163,40 +3611,54 @@ btn_render:
     cmp     w26, #BTN_GHOST_LIGHT
     b.eq    6f
     // primario
-    ldr     w0, =0x003FA9C4
+    movz    w0, #43460
+    movk    w0, #63, lsl #16
     str     w0, [x19, #24]
-    ldr     w0, =0x0017708A
+    movz    w0, #28810
+    movk    w0, #23, lsl #16
     str     w0, [x19, #28]
-    ldr     w0, =GUI_WHITE
+    movz    w0, #65535
+    movk    w0, #255, lsl #16
     str     w0, [x19, #32]
     b       btn_colors_done
-2:  ldr     w0, =0x00FFFFFF
+2:  movz    w0, #65535
+    movk    w0, #255, lsl #16
     str     w0, [x19, #24]
-    ldr     w0, =0x00E7DFCE
+    movz    w0, #57294
+    movk    w0, #231, lsl #16
     str     w0, [x19, #28]
-    ldr     w0, =0x0017323B
+    movz    w0, #12859
+    movk    w0, #23, lsl #16
     str     w0, [x19, #32]
     b       btn_colors_done
-3:  ldr     w0, =0x00E87A64
+3:  movz    w0, #31332
+    movk    w0, #232, lsl #16
     str     w0, [x19, #24]
-    ldr     w0, =0x00C93E2B
+    movz    w0, #15915
+    movk    w0, #201, lsl #16
     str     w0, [x19, #28]
-    ldr     w0, =GUI_WHITE
+    movz    w0, #65535
+    movk    w0, #255, lsl #16
     str     w0, [x19, #32]
     b       btn_colors_done
-4:  ldr     w0, =0x00FFC65C
+4:  movz    w0, #50780
+    movk    w0, #255, lsl #16
     str     w0, [x19, #24]
-    ldr     w0, =0x00E88B3A
+    movz    w0, #35642
+    movk    w0, #232, lsl #16
     str     w0, [x19, #28]
-    ldr     w0, =0x003A2408
+    movz    w0, #9224
+    movk    w0, #58, lsl #16
     str     w0, [x19, #32]
     b       btn_colors_done
-5:  ldr     w0, =GUI_WHITE
+5:  movz    w0, #65535
+    movk    w0, #255, lsl #16
     str     w0, [x19, #24]
     str     w0, [x19, #28]
     str     w0, [x19, #32]
     b       btn_colors_done
-6:  ldr     w0, =0x0017323B
+6:  movz    w0, #12859
+    movk    w0, #23, lsl #16
     str     w0, [x19, #24]
     str     w0, [x19, #28]
     str     w0, [x19, #32]
@@ -3229,16 +3691,19 @@ btn_colors_done:
     str     w0, [x19, #28]
     b       4f
 3:  ldr     w0, [x19, #24]
-    ldr     w1, =0x00CFC8B8
+    movz    w1, #51384
+    movk    w1, #207, lsl #16
     mov     w2, #170
     bl      col_mix
     str     w0, [x19, #24]
     ldr     w0, [x19, #28]
-    ldr     w1, =0x00B9B2A4
+    movz    w1, #45732
+    movk    w1, #185, lsl #16
     mov     w2, #170
     bl      col_mix
     str     w0, [x19, #28]
-    ldr     w0, =0x007A8A8E
+    movz    w0, #35470
+    movk    w0, #122, lsl #16
     str     w0, [x19, #32]
 4:  // raio squircle ~30% da altura, 6..16
     mov     w0, #30
@@ -3268,7 +3733,8 @@ btn_colors_done:
     add     w2, w22, #4
     add     w3, w23, #4
     add     w4, w26, #2
-    ldr     w5, =GUI_ACCENT2
+    movz    w5, #35642
+    movk    w5, #232, lsl #16
     bl      fill_squircle_rect
 1:  // sombra leve
     ldr     w24, [sp, #80]
@@ -3291,7 +3757,8 @@ btn_colors_done:
 1:  mov     w2, w22
     mov     w3, w23
     mov     w4, w26
-    ldr     w5, =0x00041C26
+    movz    w5, #7206
+    movk    w5, #4, lsl #16
     mov     w6, #36
     cmp     w24, #BTN_HOVER
     b.ne    1f
@@ -3355,7 +3822,8 @@ btn_face:
     mov     w4, #6
     udiv    w3, w3, w4
     add     w3, w3, #1              // altura da faixa
-    ldr     w4, =GUI_WHITE
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     mov     w5, w25
     bl      blend_rect
     add     w28, w28, #1
@@ -3469,7 +3937,8 @@ btn_label_ok:
     // intersectando com o clip atual e repondo-o no fim
     str     w1, [sp, #132]          // y do texto
     add     w0, w20, #8
-    ldr     x1, =draw_off_x         // clip e absoluto; botao
+    adrp    x1, draw_off_x
+    add     x1, x1, :lo12:draw_off_x         // clip e absoluto; botao
     ldr     w1, [x1]                // pode ser relativo (.pia)
     add     w0, w0, w1
     ldr     w1, [sp, #116]
@@ -3477,7 +3946,8 @@ btn_label_ok:
     b.ge    1f
     mov     w0, w1
 1:  mov     w1, w21
-    ldr     x2, =draw_off_y
+    adrp    x2, draw_off_y
+    add     x2, x2, :lo12:draw_off_y
     ldr     w2, [x2]
     add     w1, w1, w2
     ldr     w2, [sp, #120]
@@ -3486,7 +3956,8 @@ btn_label_ok:
     mov     w1, w2
 1:  add     w2, w20, w22
     sub     w2, w2, #8
-    ldr     x3, =draw_off_x
+    adrp    x3, draw_off_x
+    add     x3, x3, :lo12:draw_off_x
     ldr     w3, [x3]
     add     w2, w2, w3
     ldr     w3, [sp, #124]
@@ -3494,7 +3965,8 @@ btn_label_ok:
     b.le    1f
     mov     w2, w3
 1:  add     w3, w21, w23
-    ldr     x4, =draw_off_y
+    adrp    x4, draw_off_y
+    add     x4, x4, :lo12:draw_off_y
     ldr     w4, [x4]
     add     w3, w3, w4
     ldr     w4, [sp, #128]
@@ -3511,19 +3983,24 @@ btn_label_ok:
 btn_done:
     // repor clip de entrada (rectangulo + ligado/desligado)
     ldr     w0, [sp, #116]
-    ldr     x1, =clip_x0
+    adrp    x1, clip_x0
+    add     x1, x1, :lo12:clip_x0
     str     w0, [x1]
     ldr     w0, [sp, #120]
-    ldr     x1, =clip_y0
+    adrp    x1, clip_y0
+    add     x1, x1, :lo12:clip_y0
     str     w0, [x1]
     ldr     w0, [sp, #124]
-    ldr     x1, =clip_x1
+    adrp    x1, clip_x1
+    add     x1, x1, :lo12:clip_x1
     str     w0, [x1]
     ldr     w0, [sp, #128]
-    ldr     x1, =clip_y1
+    adrp    x1, clip_y1
+    add     x1, x1, :lo12:clip_y1
     str     w0, [x1]
     ldr     w0, [sp, #112]
-    ldr     x1, =clip_on
+    adrp    x1, clip_on
+    add     x1, x1, :lo12:clip_on
     str     w0, [x1]
     ldr     x30, [sp, #96]
     ldp     x27, x28, [sp, #64]
@@ -3596,7 +4073,6 @@ draw_button_c:
     ldp     x29, x30, [sp], #16
     add     sp, sp, #80
     ret
-.ltorg
 
 
 // draw_text_xy: w0=x w1=y x2=string w3=cor w4=fundo (escala 1, 8x16)
@@ -3654,8 +4130,10 @@ draw_slider:
     mov     w2, w21
     mov     w3, #10
     mov     w4, #5
-    ldr     w5, =0x00D8DEDE
-    ldr     w6, =0x00B9C6C9
+    movz    w5, #57054
+    movk    w5, #216, lsl #16
+    movz    w6, #50889
+    movk    w6, #185, lsl #16
     bl      gradient_rounded_rect
     // preenchimento
     sub     w0, w21, #20
@@ -3668,8 +4146,10 @@ draw_slider:
     add     w1, w20, #12
     mov     w3, #10
     mov     w4, #5
-    ldr     w5, =0x00FFB35C
-    ldr     w6, =0x00E88B3A
+    movz    w5, #45916
+    movk    w5, #255, lsl #16
+    movz    w6, #35642
+    movk    w6, #232, lsl #16
     bl      gradient_rounded_rect
     // manipulo
     ldr     w0, [sp, #40]
@@ -3677,21 +4157,24 @@ draw_slider:
     sub     w0, w0, #2
     add     w1, w20, #19
     mov     w2, #13
-    ldr     w3, =0x00041C26
+    movz    w3, #7206
+    movk    w3, #4, lsl #16
     bl      fill_circle
     ldr     w0, [sp, #40]
     add     w0, w19, w0
     sub     w0, w0, #2
     add     w1, w20, #17
     mov     w2, #13
-    ldr     w3, =0x00FFFFFF
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      fill_circle
     ldr     w0, [sp, #40]
     add     w0, w19, w0
     sub     w0, w0, #6
     add     w1, w20, #12
     mov     w2, #5
-    ldr     w3, =0x00F2F2F2
+    movz    w3, #62194
+    movk    w3, #242, lsl #16
     bl      fill_circle
     ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
@@ -3732,7 +4215,8 @@ draw_switch_pill:
     str     w0, [sp, #8]
     mov     w0, #30
     str     w0, [sp, #12]
-    ldr     x0, =switch_pill_cb
+    adrp    x0, switch_pill_cb
+    add     x0, x0, :lo12:switch_pill_cb
     str     x0, [sp, #16]
     str     w2, [sp, #24]
     str     wzr, [sp, #28]
@@ -3760,16 +4244,20 @@ switch_pill_cb:
     lsr     w21, w1, #8             // SS
     mov     w22, w2                 // origem
     // cores do trilho interpoladas
-    ldr     w0, =0x00C9D4D8
-    ldr     w1, =0x0035A468
+    movz    w0, #54488
+    movk    w0, #201, lsl #16
+    movz    w1, #42088
+    movk    w1, #53, lsl #16
     mov     w2, w19
     cmp     w2, #255
     b.le    1f
     mov     w2, #255
 1:  bl      col_mix
     mov     w23, w0                 // topo
-    ldr     w0, =0x009FB0B4
-    ldr     w1, =0x001E7A4F
+    movz    w0, #45236
+    movk    w0, #159, lsl #16
+    movz    w1, #31311
+    movk    w1, #30, lsl #16
     mov     w2, w19
     cmp     w2, #255
     b.le    1f
@@ -3786,7 +4274,8 @@ switch_pill_cb:
     mul     w3, w3, w21
     mov     w4, #17
     mul     w4, w4, w21
-    ldr     w5, =0x00FFB35C
+    movz    w5, #45916
+    movk    w5, #255, lsl #16
     mov     w6, #80
     bl      blend_squircle_rect
 1:  // sombra suave do trilho
@@ -3798,7 +4287,8 @@ switch_pill_cb:
     mul     w3, w3, w21
     mov     w4, #15
     mul     w4, w4, w21
-    ldr     w5, =0x00041C26
+    movz    w5, #7206
+    movk    w5, #4, lsl #16
     mov     w6, #36
     bl      blend_squircle_rect
     // trilho pilula: raio = metade da altura
@@ -3828,14 +4318,16 @@ switch_pill_cb:
     add     w1, w26, w21, lsl #1
     mov     w2, #12
     mul     w2, w2, w21
-    ldr     w3, =0x00041C26
+    movz    w3, #7206
+    movk    w3, #4, lsl #16
     bl      fill_circle
     // botao branco
     mov     w0, w25
     mov     w1, w26
     mov     w2, #12
     mul     w2, w2, w21
-    ldr     w3, =0x00FFFFFF
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      fill_circle
     // brilho do botao
     sub     w0, w25, w21, lsl #2
@@ -3843,7 +4335,8 @@ switch_pill_cb:
     sub     w1, w1, w21
     mov     w2, #5
     mul     w2, w2, w21
-    ldr     w3, =0x00F2F2F2
+    movz    w3, #62194
+    movk    w3, #242, lsl #16
     bl      fill_circle
     ldr     x30, [sp, #64]
     ldp     x25, x26, [sp, #48]
@@ -3859,22 +4352,34 @@ font_p_tables:
     b.eq    1f
     cmp     w0, #2
     b.eq    2f
-    ldr     x0, =font_p0_adv
-    ldr     x1, =font_p0_off
-    ldr     x2, =font_p0_bmp
-    ldr     x3, =font_p0_h
+    adrp    x0, font_p0_adv
+    add     x0, x0, :lo12:font_p0_adv
+    adrp    x1, font_p0_off
+    add     x1, x1, :lo12:font_p0_off
+    adrp    x2, font_p0_bmp
+    add     x2, x2, :lo12:font_p0_bmp
+    adrp    x3, font_p0_h
+    add     x3, x3, :lo12:font_p0_h
     ldr     w3, [x3]
     ret
-1:  ldr     x0, =font_p1_adv
-    ldr     x1, =font_p1_off
-    ldr     x2, =font_p1_bmp
-    ldr     x3, =font_p1_h
+1:  adrp    x0, font_p1_adv
+    add     x0, x0, :lo12:font_p1_adv
+    adrp    x1, font_p1_off
+    add     x1, x1, :lo12:font_p1_off
+    adrp    x2, font_p1_bmp
+    add     x2, x2, :lo12:font_p1_bmp
+    adrp    x3, font_p1_h
+    add     x3, x3, :lo12:font_p1_h
     ldr     w3, [x3]
     ret
-2:  ldr     x0, =font_p2_adv
-    ldr     x1, =font_p2_off
-    ldr     x2, =font_p2_bmp
-    ldr     x3, =font_p2_h
+2:  adrp    x0, font_p2_adv
+    add     x0, x0, :lo12:font_p2_adv
+    adrp    x1, font_p2_off
+    add     x1, x1, :lo12:font_p2_off
+    adrp    x2, font_p2_bmp
+    add     x2, x2, :lo12:font_p2_bmp
+    adrp    x3, font_p2_h
+    add     x3, x3, :lo12:font_p2_h
     ldr     w3, [x3]
     ret
 
@@ -4045,7 +4550,8 @@ dtp_col:
     lsl     w3, w2, #4
     orr     w3, w3, w2              // alfa 0..255 (n*17)
     add     w0, w19, w1
-    ldr     x4, =draw_off_x
+    adrp    x4, draw_off_x
+    add     x4, x4, :lo12:draw_off_x
     ldr     w4, [x4]
     add     w0, w0, w4
     cmp     w0, #0
@@ -4054,36 +4560,44 @@ dtp_col:
     b.ge    dtp_skip
     ldr     w1, [sp, #88]
     add     w1, w20, w1
-    ldr     x4, =draw_off_y
+    adrp    x4, draw_off_y
+    add     x4, x4, :lo12:draw_off_y
     ldr     w4, [x4]
     add     w1, w1, w4
     cmp     w1, #0
     b.lt    dtp_skip
     CMP_SCR_H     w1
     b.ge    dtp_skip
-    ldr     x4, =clip_on
+    adrp    x4, clip_on
+    add     x4, x4, :lo12:clip_on
     ldr     w4, [x4]
     cbz     w4, 3f
-    ldr     x4, =clip_x0
+    adrp    x4, clip_x0
+    add     x4, x4, :lo12:clip_x0
     ldr     w4, [x4]
     cmp     w0, w4
     b.lt    dtp_skip
-    ldr     x4, =clip_x1
+    adrp    x4, clip_x1
+    add     x4, x4, :lo12:clip_x1
     ldr     w4, [x4]
     cmp     w0, w4
     b.ge    dtp_skip
-    ldr     x4, =clip_y0
+    adrp    x4, clip_y0
+    add     x4, x4, :lo12:clip_y0
     ldr     w4, [x4]
     cmp     w1, w4
     b.lt    dtp_skip
-    ldr     x4, =clip_y1
+    adrp    x4, clip_y1
+    add     x4, x4, :lo12:clip_y1
     ldr     w4, [x4]
     cmp     w1, w4
     b.ge    dtp_skip
-3:  ldr     x4, =fb_ptr
+3:  adrp    x4, fb_ptr
+    add     x4, x4, :lo12:fb_ptr
     ldr     x4, [x4]
     cbz     x4, dtp_skip
-    ldr     x5, =fb_pitch
+    adrp    x5, fb_pitch
+    add     x5, x5, :lo12:fb_pitch
     ldr     w5, [x5]
     mul     w6, w1, w5
     add     x4, x4, x6
@@ -4205,10 +4719,12 @@ draw_text_mono_xy:
     str     x30, [sp, #64]
     mov     w19, w0                 // x
     mov     w20, w1                 // y
-    ldr     x0, =draw_off_x
+    adrp    x0, draw_off_x
+    add     x0, x0, :lo12:draw_off_x
     ldr     w0, [x0]
     add     w19, w19, w0
-    ldr     x0, =draw_off_y
+    adrp    x0, draw_off_y
+    add     x0, x0, :lo12:draw_off_y
     ldr     w0, [x0]
     add     w20, w20, w0
     mov     x21, x2                 // str
@@ -4222,7 +4738,8 @@ draw_text_loop:
     cmp     w24, #126
     b.gt    draw_text_loop
     sub     w0, w24, #32
-    ldr     x25, =font_data
+    adrp    x25, font_data
+    add     x25, x25, :lo12:font_data
     add     x25, x25, x0, lsl #4
     mov     w26, #0                 // gy
 draw_glyph_row:
@@ -4252,31 +4769,38 @@ draw_glyph_col:
     b.lt    3f
     CMP_SCR_H     w7
     b.ge    3f
-    ldr     x5, =clip_on
+    adrp    x5, clip_on
+    add     x5, x5, :lo12:clip_on
     ldr     w5, [x5]
     cbz     w5, 4f
     add     w7, w19, w1
-    ldr     x5, =clip_x0
+    adrp    x5, clip_x0
+    add     x5, x5, :lo12:clip_x0
     ldr     w5, [x5]
     cmp     w7, w5
     b.lt    3f
-    ldr     x5, =clip_x1
+    adrp    x5, clip_x1
+    add     x5, x5, :lo12:clip_x1
     ldr     w5, [x5]
     cmp     w7, w5
     b.ge    3f
     add     w7, w20, w26
-    ldr     x5, =clip_y0
+    adrp    x5, clip_y0
+    add     x5, x5, :lo12:clip_y0
     ldr     w5, [x5]
     cmp     w7, w5
     b.lt    3f
-    ldr     x5, =clip_y1
+    adrp    x5, clip_y1
+    add     x5, x5, :lo12:clip_y1
     ldr     w5, [x5]
     cmp     w7, w5
     b.ge    3f
-4:  ldr     x5, =fb_ptr
+4:  adrp    x5, fb_ptr
+    add     x5, x5, :lo12:fb_ptr
     ldr     x5, [x5]
     cbz     x5, draw_text_done
-    ldr     x6, =fb_pitch
+    adrp    x6, fb_pitch
+    add     x6, x6, :lo12:fb_pitch
     ldr     w6, [x6]
     add     w7, w20, w26
     mul     w7, w7, w6
@@ -4322,7 +4846,8 @@ dts_loop:
     cmp     w24, #126
     b.gt    dts_loop
     sub     w0, w24, #32
-    ldr     x25, =font_data
+    adrp    x25, font_data
+    add     x25, x25, :lo12:font_data
     add     x25, x25, x0, lsl #4
     mov     w26, #0                 // gy
 dts_row:
@@ -4408,16 +4933,19 @@ draw_win_button:
     mov     w3, #28
     bl      btn_auto_state
     mov     w24, w0                 // estado
-    ldr     x0, =win_focused
+    adrp    x0, win_focused
+    add     x0, x0, :lo12:win_focused
     ldr     w25, [x0]
     cbnz    w25, 1f
     mov     w0, w22
-    ldr     w1, =0x009FB0B4
+    movz    w1, #45236
+    movk    w1, #159, lsl #16
     mov     w2, #200
     bl      col_mix
     mov     w22, w0
     mov     w0, w23
-    ldr     w1, =0x007E9296
+    movz    w1, #37526
+    movk    w1, #126, lsl #16
     mov     w2, #200
     bl      col_mix
     mov     w23, w0
@@ -4438,7 +4966,8 @@ draw_win_button:
     mov     w0, w19
     add     w1, w20, #2
     mov     w2, #11
-    ldr     w3, =0x00041C26
+    movz    w3, #7206
+    movk    w3, #4, lsl #16
     bl      fill_circle
     mov     w0, w19
     mov     w1, w20
@@ -4455,7 +4984,8 @@ draw_win_button:
     mov     w2, #12
     mov     w3, #7
     mov     w4, #3
-    ldr     w5, =GUI_WHITE
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     mov     w6, #70
     bl      blend_squircle_rect
     // simbolo
@@ -4465,7 +4995,8 @@ draw_win_button:
     b.eq    dwb_close
     cmp     w21, #3
     b.eq    dwb_default
-    ldr     x0, =win_draw_max
+    adrp    x0, win_draw_max
+    add     x0, x0, :lo12:win_draw_max
     ldr     w0, [x0]
     cbnz    w0, dwb_restore
     // maximizar: quadrado oco arredondado
@@ -4474,7 +5005,8 @@ draw_win_button:
     mov     w2, #10
     mov     w3, #10
     mov     w4, #2
-    ldr     w5, =GUI_WHITE
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     bl      fill_squircle_rect
     sub     w0, w19, #3
     sub     w1, w20, #3
@@ -4490,7 +5022,8 @@ dwb_restore:
     mov     w2, #7
     mov     w3, #7
     mov     w4, #2
-    ldr     w5, =GUI_WHITE
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     bl      fill_squircle_rect
     sub     w0, w19, #6
     sub     w1, w20, #1
@@ -4504,7 +5037,8 @@ dwb_restore:
     mov     w2, #7
     mov     w3, #7
     mov     w4, #2
-    ldr     w5, =GUI_WHITE
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     bl      fill_squircle_rect
     sub     w0, w19, #4
     add     w1, w20, #1
@@ -4517,7 +5051,8 @@ dwb_default:                        // tamanho padrao: anel+ponto
     mov     w0, w19
     mov     w1, w20
     mov     w2, #6
-    ldr     w3, =GUI_WHITE
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      fill_circle
     mov     w0, w19
     mov     w1, w20
@@ -4527,7 +5062,8 @@ dwb_default:                        // tamanho padrao: anel+ponto
     mov     w0, w19
     mov     w1, w20
     mov     w2, #2
-    ldr     w3, =GUI_WHITE
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      fill_circle
     b       dwb_done
 dwb_min:
@@ -4536,7 +5072,8 @@ dwb_min:
     mov     w2, #10
     mov     w3, #3
     mov     w4, #1
-    ldr     w5, =GUI_WHITE
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     bl      fill_squircle_rect
     b       dwb_done
 dwb_close:
@@ -4544,13 +5081,15 @@ dwb_close:
     sub     w1, w20, #4
     add     w2, w19, #4
     add     w3, w20, #4
-    ldr     w4, =GUI_WHITE
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     bl      draw_line
     add     w0, w19, #4
     sub     w1, w20, #4
     sub     w2, w19, #4
     add     w3, w20, #4
-    ldr     w4, =GUI_WHITE
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     bl      draw_line
 dwb_done:
     ldr     x30, [sp, #64]
@@ -4589,15 +5128,18 @@ draw_window:
     mov     w2, w21
     mov     w3, w22
     mov     w4, #14
-    ldr     w5, =GUI_WIN_BORDER
+    movz    w5, #11834
+    movk    w5, #11, lsl #16
     bl      fill_squircle_rect
     add     w0, w19, #1
     add     w1, w20, #1
     sub     w2, w21, #2
     sub     w3, w22, #2
     mov     w4, #13
-    ldr     w5, =0x00FFFFFF
-    ldr     w6, =GUI_WIN_BODY
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
+    movz    w6, #60899
+    movk    w6, #242, lsl #16
     bl      gradient_squircle_rect
     // barra de titulo
     add     w0, w19, #1
@@ -4612,7 +5154,8 @@ draw_window:
     add     w1, w20, #27
     sub     w2, w21, #2
     mov     w3, #8
-    ldr     w4, =0x00FFFFFF
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     bl      fill_rect
     // brilho do titulo em rampa + separador ambar
     mov     w26, #0
@@ -4624,7 +5167,8 @@ draw_window:
     add     w1, w1, w2
     sub     w2, w21, #20
     mov     w3, #4
-    ldr     w4, =GUI_WHITE
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
     mov     w5, #36
     mov     w6, #9
     mul     w6, w26, w6
@@ -4636,60 +5180,76 @@ draw_window:
     add     w1, w20, #27
     sub     w2, w21, #2
     mov     w3, #1
-    ldr     w4, =GUI_ACCENT2
+    movz    w4, #35642
+    movk    w4, #232, lsl #16
     bl      fill_rect
     // titulo (win_title_dx: deslocamento p/ icone .pia)
     add     w0, w19, #93
-    ldr     x1, =win_title_dx
+    adrp    x1, win_title_dx
+    add     x1, x1, :lo12:win_title_dx
     ldr     w1, [x1]
     add     w0, w0, w1
     add     w1, w20, #6
     mov     x2, x23
-    ldr     w3, =GUI_WIN_BORDER
+    movz    w3, #11834
+    movk    w3, #11, lsl #16
     mov     w4, #90
     // sombra do titulo via texto escuro deslocado (blend nao
     // se aplica a texto; cor escura translucida aproximada)
-    ldr     w3, =0x000B2E3A
+    movz    w3, #11834
+    movk    w3, #11, lsl #16
     bl      draw_text_t
     add     w0, w19, #92
-    ldr     x1, =win_title_dx
+    adrp    x1, win_title_dx
+    add     x1, x1, :lo12:win_title_dx
     ldr     w1, [x1]
     add     w0, w0, w1
     add     w1, w20, #5
     mov     x2, x23
-    ldr     x3, =win_focused
+    adrp    x3, win_focused
+    add     x3, x3, :lo12:win_focused
     ldr     w3, [x3]
     cbz     w3, 1f
-    ldr     w3, =GUI_WHITE
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     b       2f
-1:  ldr     w3, =0x00D8E2E4
+1:  movz    w3, #58084
+    movk    w3, #216, lsl #16
 2:  bl      draw_text_t
     // botoes: esquerda min/padrao/max, direita fechar
     add     w27, w20, #14
     add     w0, w19, #18
     mov     w1, w27
     mov     w2, #0
-    ldr     w3, =GUI_ACCENT2
-    ldr     w4, =0x00B96A1E
+    movz    w3, #35642
+    movk    w3, #232, lsl #16
+    movz    w4, #27166
+    movk    w4, #185, lsl #16
     bl      draw_win_button
     add     w0, w19, #46
     mov     w1, w27
     mov     w2, #3
-    ldr     w3, =0x0035A4BC
-    ldr     w4, =0x001E6E7A
+    movz    w3, #42172
+    movk    w3, #53, lsl #16
+    movz    w4, #28282
+    movk    w4, #30, lsl #16
     bl      draw_win_button
     add     w0, w19, #74
     mov     w1, w27
     mov     w2, #1
-    ldr     w3, =0x001E7A4F
-    ldr     w4, =0x00145A3A
+    movz    w3, #31311
+    movk    w3, #30, lsl #16
+    movz    w4, #23098
+    movk    w4, #20, lsl #16
     bl      draw_win_button
     add     w0, w19, w21
     sub     w0, w0, #18
     mov     w1, w27
     mov     w2, #2
-    ldr     w3, =GUI_CLOSE
-    ldr     w4, =GUI_CLOSE_DARK
+    movz    w3, #20285
+    movk    w3, #217, lsl #16
+    movz    w4, #13348
+    movk    w4, #169, lsl #16
     bl      draw_win_button
     // grip de redimensionar
     mov     w26, #0
@@ -4707,7 +5267,8 @@ draw_window:
     add     w3, w20, w3
     add     w3, w3, w22
     sub     w3, w3, #14
-    ldr     w4, =0x009FB0B4
+    movz    w4, #45236
+    movk    w4, #159, lsl #16
     bl      draw_line
     add     w26, w26, #1
     b       1b
@@ -4758,17 +5319,20 @@ wp_strcpy255:
 
 wp_maybe_save:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =wp_restoring
+    adrp    x0, wp_restoring
+    add     x0, x0, :lo12:wp_restoring
     ldr     w0, [x0]
     cbz     w0, 1f
     mov     w0, #1
-    ldr     x1, =wp_last_save_ok
+    adrp    x1, wp_last_save_ok
+    add     x1, x1, :lo12:wp_last_save_ok
     str     w0, [x1]
     b       2f
 1:  bl      settings_save           // w0=0 se gravou
     cmp     w0, #0
     cset    w0, eq
-    ldr     x1, =wp_last_save_ok
+    adrp    x1, wp_last_save_ok
+    add     x1, x1, :lo12:wp_last_save_ok
     str     w0, [x1]
 2:  ldp     x29, x30, [sp], #16
     ret
@@ -4819,11 +5383,13 @@ wp_clamp:
 
 // wp_px: w0=x w1=y (ja clampados) -> w0=cor de md_img_buf
 wp_px:
-    ldr     x2, =md_img_w
+    adrp    x2, md_img_w
+    add     x2, x2, :lo12:md_img_w
     ldr     w2, [x2]
     mul     w1, w1, w2
     add     w1, w1, w0
-    ldr     x2, =md_img_buf
+    adrp    x2, md_img_buf
+    add     x2, x2, :lo12:md_img_buf
     ldr     w0, [x2, w1, uxtw #2]
     ret
 
@@ -4842,13 +5408,15 @@ wp_sample:
     and     w22, w22, #255          // fy
     // p00
     mov     w0, w19
-    ldr     x1, =md_img_w
+    adrp    x1, md_img_w
+    add     x1, x1, :lo12:md_img_w
     ldr     w1, [x1]
     sub     w1, w1, #1
     bl      wp_clamp
     str     w0, [sp, #72]           // cx0
     mov     w0, w20
-    ldr     x1, =md_img_h
+    adrp    x1, md_img_h
+    add     x1, x1, :lo12:md_img_h
     ldr     w1, [x1]
     sub     w1, w1, #1
     bl      wp_clamp
@@ -4858,13 +5426,15 @@ wp_sample:
     mov     w23, w0                 // p00
     // p10
     add     w0, w19, #1
-    ldr     x1, =md_img_w
+    adrp    x1, md_img_w
+    add     x1, x1, :lo12:md_img_w
     ldr     w1, [x1]
     sub     w1, w1, #1
     bl      wp_clamp
     str     w0, [sp, #72]
     mov     w0, w20
-    ldr     x1, =md_img_h
+    adrp    x1, md_img_h
+    add     x1, x1, :lo12:md_img_h
     ldr     w1, [x1]
     sub     w1, w1, #1
     bl      wp_clamp
@@ -4874,13 +5444,15 @@ wp_sample:
     mov     w24, w0                 // p10
     // p01
     mov     w0, w19
-    ldr     x1, =md_img_w
+    adrp    x1, md_img_w
+    add     x1, x1, :lo12:md_img_w
     ldr     w1, [x1]
     sub     w1, w1, #1
     bl      wp_clamp
     str     w0, [sp, #72]
     add     w0, w20, #1
-    ldr     x1, =md_img_h
+    adrp    x1, md_img_h
+    add     x1, x1, :lo12:md_img_h
     ldr     w1, [x1]
     sub     w1, w1, #1
     bl      wp_clamp
@@ -4890,13 +5462,15 @@ wp_sample:
     mov     w25, w0                 // p01
     // p11
     add     w0, w19, #1
-    ldr     x1, =md_img_w
+    adrp    x1, md_img_w
+    add     x1, x1, :lo12:md_img_w
     ldr     w1, [x1]
     sub     w1, w1, #1
     bl      wp_clamp
     str     w0, [sp, #72]
     add     w0, w20, #1
-    ldr     x1, =md_img_h
+    adrp    x1, md_img_h
+    add     x1, x1, :lo12:md_img_h
     ldr     w1, [x1]
     sub     w1, w1, #1
     bl      wp_clamp
@@ -4927,9 +5501,11 @@ wp_scale_cover:
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
-    ldr     x0, =md_img_w
+    adrp    x0, md_img_w
+    add     x0, x0, :lo12:md_img_w
     ldr     w27, [x0]               // sw
-    ldr     x0, =md_img_h
+    adrp    x0, md_img_h
+    add     x0, x0, :lo12:md_img_h
     ldr     w28, [x0]               // sh
     // passo (px fonte por px destino, 16.16) = min(sw/1024, sh/768)
     lsl     w0, w27, #6             // sw*65536/1024
@@ -4959,7 +5535,8 @@ wp_scale_cover:
     sub     w22, w22, #32768         // sx inicial
     add     w23, w23, w0
     sub     w23, w23, #32768         // sy inicial (corrente)
-    ldr     x19, =wp_cache          // destino
+    adrp    x19, wp_cache
+    add     x19, x19, :lo12:wp_cache          // destino
     mov     w20, #0                 // y
 wp_sc_row:
     cmp     w20, #768
@@ -5082,29 +5659,35 @@ wp_load_scale:
     cbnz    w0, wp_ls_fail
     b       2f
 1:  mov     x0, x19
-    ldr     x1, =md_file_buf
-    ldr     w2, =2097152
+    adrp    x1, md_file_buf
+    add     x1, x1, :lo12:md_file_buf
+    movz    w2, #0
+    movk    w2, #32, lsl #16
     bl      fs_read_file
     cmp     w0, #0
     b.le    wp_ls_fail
-    ldr     x1, =md_file_len
+    adrp    x1, md_file_len
+    add     x1, x1, :lo12:md_file_len
     str     w0, [x1]
 2:  bl      md_decode_image
     cbnz    w0, wp_ls_fail
-    ldr     x0, =md_img_w
+    adrp    x0, md_img_w
+    add     x0, x0, :lo12:md_img_w
     ldr     w0, [x0]
     cmp     w0, #1
     b.lt    wp_ls_fail
     cmp     w0, #1024
     b.gt    wp_ls_fail
-    ldr     x0, =md_img_h
+    adrp    x0, md_img_h
+    add     x0, x0, :lo12:md_img_h
     ldr     w0, [x0]
     cmp     w0, #1
     b.lt    wp_ls_fail
     cmp     w0, #768
     b.gt    wp_ls_fail
     bl      wp_scale_cover
-    ldr     x0, =md_img_ok
+    adrp    x0, md_img_ok
+    add     x0, x0, :lo12:md_img_ok
     str     wzr, [x0]               // buffers da app Imagens usados
     mov     w0, #0
     b       wp_ls_ret
@@ -5128,11 +5711,13 @@ wp_render_builtin:
     str     x30, [sp, #64]
     cmp     w0, #3
     b.ne    1f
-    ldr     x0, =wp_str_exemplo
+    adrp    x0, wp_str_exemplo
+    add     x0, x0, :lo12:wp_str_exemplo
     mov     w1, #1
     bl      wp_load_scale
     b       wp_rb_ret
-1:  ldr     x1, =wp_builtin_table
+1:  adrp    x1, wp_builtin_table
+    add     x1, x1, :lo12:wp_builtin_table
     mov     w2, #24
     mul     w2, w0, w2
     add     x1, x1, w2, uxtw
@@ -5143,38 +5728,50 @@ wp_render_builtin:
     ldr     w25, [x1, #16]          // destaque
     ldr     w26, [x1, #20]          // estilo
     // guardar fb/offset/clip e apontar para a cache
-    ldr     x0, =fb_ptr
+    adrp    x0, fb_ptr
+    add     x0, x0, :lo12:fb_ptr
     ldr     x0, [x0]
     str     x0, [sp, #72]
-    ldr     x0, =fb_pitch
+    adrp    x0, fb_pitch
+    add     x0, x0, :lo12:fb_pitch
     ldr     w0, [x0]
     str     w0, [sp, #80]
-    ldr     x0, =draw_off_x
+    adrp    x0, draw_off_x
+    add     x0, x0, :lo12:draw_off_x
     ldr     w0, [x0]
     str     w0, [sp, #84]
-    ldr     x0, =draw_off_y
+    adrp    x0, draw_off_y
+    add     x0, x0, :lo12:draw_off_y
     ldr     w0, [x0]
     str     w0, [sp, #88]
-    ldr     x0, =clip_on
+    adrp    x0, clip_on
+    add     x0, x0, :lo12:clip_on
     ldr     w0, [x0]
     str     w0, [sp, #92]
-    ldr     x0, =fb_width
+    adrp    x0, fb_width
+    add     x0, x0, :lo12:fb_width
     ldr     w0, [x0]
     str     w0, [sp, #96]
-    ldr     x0, =fb_height
+    adrp    x0, fb_height
+    add     x0, x0, :lo12:fb_height
     ldr     w0, [x0]
     str     w0, [sp, #100]
     mov     w0, #1024               // cache desenhada a 1024x768
-    ldr     x1, =fb_width           // (buffer ja dimensionado 4K)
+    adrp    x1, fb_width
+    add     x1, x1, :lo12:fb_width           // (buffer ja dimensionado 4K)
     str     w0, [x1]
     mov     w0, #768
-    ldr     x1, =fb_height
+    adrp    x1, fb_height
+    add     x1, x1, :lo12:fb_height
     str     w0, [x1]
-    ldr     x0, =wp_cache
-    ldr     x1, =fb_ptr
+    adrp    x0, wp_cache
+    add     x0, x0, :lo12:wp_cache
+    adrp    x1, fb_ptr
+    add     x1, x1, :lo12:fb_ptr
     str     x0, [x1]
     mov     w0, #4096
-    ldr     x1, =fb_pitch
+    adrp    x1, fb_pitch
+    add     x1, x1, :lo12:fb_pitch
     str     w0, [x1]
     bl      clip_set_full
     mov     w0, #0
@@ -5268,7 +5865,8 @@ wp_rb_noite:
     mov     w2, #2
     b       4f
 3:  mov     w2, #1
-4:  ldr     w3, =GUI_WHITE
+4:  movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      fill_circle
     add     w19, w19, #1
     b       1b
@@ -5298,7 +5896,8 @@ wp_rb_ambar:
     mov     w0, #512
     mov     w1, #408
     mov     w2, #112
-    ldr     w3, =0x00FFD9A0
+    movz    w3, #55712
+    movk    w3, #255, lsl #16
     bl      fill_circle
     mov     w0, #170
     mov     w1, #830
@@ -5329,25 +5928,32 @@ wp_rb_vinheta:
 2:
     // restaurar fb/offset/clip
     ldr     x0, [sp, #72]
-    ldr     x1, =fb_ptr
+    adrp    x1, fb_ptr
+    add     x1, x1, :lo12:fb_ptr
     str     x0, [x1]
     ldr     w0, [sp, #80]
-    ldr     x1, =fb_pitch
+    adrp    x1, fb_pitch
+    add     x1, x1, :lo12:fb_pitch
     str     w0, [x1]
     ldr     w0, [sp, #84]
-    ldr     x1, =draw_off_x
+    adrp    x1, draw_off_x
+    add     x1, x1, :lo12:draw_off_x
     str     w0, [x1]
     ldr     w0, [sp, #88]
-    ldr     x1, =draw_off_y
+    adrp    x1, draw_off_y
+    add     x1, x1, :lo12:draw_off_y
     str     w0, [x1]
     ldr     w0, [sp, #92]
-    ldr     x1, =clip_on
+    adrp    x1, clip_on
+    add     x1, x1, :lo12:clip_on
     str     w0, [x1]
     ldr     w0, [sp, #96]
-    ldr     x1, =fb_width
+    adrp    x1, fb_width
+    add     x1, x1, :lo12:fb_width
     str     w0, [x1]
     ldr     w0, [sp, #100]
-    ldr     x1, =fb_height
+    adrp    x1, fb_height
+    add     x1, x1, :lo12:fb_height
     str     w0, [x1]
     mov     w0, #0
 wp_rb_ret:
@@ -5360,12 +5966,15 @@ wp_rb_ret:
 
 // wp_blit_cache: cache -> framebuffer (pitch real)
 wp_blit_cache:
-    ldr     x0, =fb_ptr
+    adrp    x0, fb_ptr
+    add     x0, x0, :lo12:fb_ptr
     ldr     x0, [x0]
     cbz     x0, 9f
-    ldr     x1, =fb_pitch
+    adrp    x1, fb_pitch
+    add     x1, x1, :lo12:fb_pitch
     ldr     w1, [x1]
-    ldr     x2, =wp_cache
+    adrp    x2, wp_cache
+    add     x2, x2, :lo12:wp_cache
     mov     w3, #0                  // linha
 1:  cmp     w3, #768
     b.ge    9f
@@ -5391,11 +6000,14 @@ wp_blit_cache:
 // wp_set_default: voltar ao fundo padrao (tema). -> w0=0
 wp_set_default:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =wp_kind
+    adrp    x0, wp_kind
+    add     x0, x0, :lo12:wp_kind
     str     wzr, [x0]
-    ldr     x0, =wp_cache_valid
+    adrp    x0, wp_cache_valid
+    add     x0, x0, :lo12:wp_cache_valid
     str     wzr, [x0]
-    ldr     x0, =wp_path
+    adrp    x0, wp_path
+    add     x0, x0, :lo12:wp_path
     strb    wzr, [x0]
     bl      wp_maybe_save
     mov     w0, #0
@@ -5413,13 +6025,17 @@ wp_set_builtin:
     bl      wp_render_builtin
     cbnz    w0, 8f
     mov     w0, #1
-    ldr     x1, =wp_kind
+    adrp    x1, wp_kind
+    add     x1, x1, :lo12:wp_kind
     str     w0, [x1]
-    ldr     x1, =wp_builtin
+    adrp    x1, wp_builtin
+    add     x1, x1, :lo12:wp_builtin
     str     w19, [x1]
-    ldr     x1, =wp_cache_valid
+    adrp    x1, wp_cache_valid
+    add     x1, x1, :lo12:wp_cache_valid
     str     w0, [x1]
-    ldr     x1, =wp_path
+    adrp    x1, wp_path
+    add     x1, x1, :lo12:wp_path
     strb    wzr, [x1]
     bl      wp_maybe_save
     mov     w0, #0
@@ -5432,26 +6048,33 @@ wp_set_builtin:
 // Em falha mantem o fundo anterior (cache intacta).
 wp_set_file:
     stp     x19, x30, [sp, #-16]!
-    ldr     x1, =wp_tmp_path
+    adrp    x1, wp_tmp_path
+    add     x1, x1, :lo12:wp_tmp_path
     mov     x19, x0
     mov     x0, x1
     mov     x1, x19
     bl      wp_strcpy255
-    ldr     x0, =wp_tmp_path
+    adrp    x0, wp_tmp_path
+    add     x0, x0, :lo12:wp_tmp_path
     ldrb    w0, [x0]
     cbz     w0, 8f
-    ldr     x0, =wp_tmp_path
+    adrp    x0, wp_tmp_path
+    add     x0, x0, :lo12:wp_tmp_path
     mov     w1, #0                  // so PiOSFS, sem embutido
     bl      wp_load_scale
     cbnz    w0, 8f
     mov     w0, #2
-    ldr     x1, =wp_kind
+    adrp    x1, wp_kind
+    add     x1, x1, :lo12:wp_kind
     str     w0, [x1]
     mov     w0, #1
-    ldr     x1, =wp_cache_valid
+    adrp    x1, wp_cache_valid
+    add     x1, x1, :lo12:wp_cache_valid
     str     w0, [x1]
-    ldr     x0, =wp_path
-    ldr     x1, =wp_tmp_path
+    adrp    x0, wp_path
+    add     x0, x0, :lo12:wp_path
+    adrp    x1, wp_tmp_path
+    add     x1, x1, :lo12:wp_tmp_path
     bl      wp_strcpy255
     bl      wp_maybe_save
     mov     w0, #0
@@ -5467,26 +6090,33 @@ wp_set_file:
 // quando a imagem veio de uma pasta).
 wp_set_current_image:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =md_img_ok
+    adrp    x0, md_img_ok
+    add     x0, x0, :lo12:md_img_ok
     ldr     w0, [x0]
     cbz     w0, 8f
-    ldr     x0, =md_img_w
+    adrp    x0, md_img_w
+    add     x0, x0, :lo12:md_img_w
     ldr     w0, [x0]
     cmp     w0, #1
     b.lt    8f
-    ldr     x0, =md_img_h
+    adrp    x0, md_img_h
+    add     x0, x0, :lo12:md_img_h
     ldr     w0, [x0]
     cmp     w0, #1
     b.lt    8f
     bl      wp_scale_cover
     mov     w0, #2
-    ldr     x1, =wp_kind
+    adrp    x1, wp_kind
+    add     x1, x1, :lo12:wp_kind
     str     w0, [x1]
     mov     w0, #1
-    ldr     x1, =wp_cache_valid
+    adrp    x1, wp_cache_valid
+    add     x1, x1, :lo12:wp_cache_valid
     str     w0, [x1]
-    ldr     x0, =wp_path
-    ldr     x1, =md_file_name
+    adrp    x0, wp_path
+    add     x0, x0, :lo12:wp_path
+    adrp    x1, md_file_name
+    add     x1, x1, :lo12:md_file_name
     bl      wp_strcpy255
     bl      wp_maybe_save
     mov     w0, #0
@@ -5500,16 +6130,21 @@ wp_set_current_image:
 wp_restore:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    ldr     x0, =wp_kind
+    adrp    x0, wp_kind
+    add     x0, x0, :lo12:wp_kind
     ldr     w19, [x0]
-    ldr     x0, =wp_builtin
+    adrp    x0, wp_builtin
+    add     x0, x0, :lo12:wp_builtin
     ldr     w20, [x0]
     mov     w0, #1
-    ldr     x1, =wp_restoring
+    adrp    x1, wp_restoring
+    add     x1, x1, :lo12:wp_restoring
     str     w0, [x1]
-    ldr     x1, =wp_kind
+    adrp    x1, wp_kind
+    add     x1, x1, :lo12:wp_kind
     str     wzr, [x1]
-    ldr     x1, =wp_cache_valid
+    adrp    x1, wp_cache_valid
+    add     x1, x1, :lo12:wp_cache_valid
     str     wzr, [x1]
     cmp     w19, #1
     b.ne    1f
@@ -5519,18 +6154,23 @@ wp_restore:
     b       9f
 1:  cmp     w19, #2
     b.ne    3f
-    ldr     x0, =wp_path
+    adrp    x0, wp_path
+    add     x0, x0, :lo12:wp_path
     bl      wp_set_file
     cbnz    w0, 3f
     b       9f
 3:  // padrao (inclui arquivo que sumiu)
-    ldr     x0, =wp_kind
+    adrp    x0, wp_kind
+    add     x0, x0, :lo12:wp_kind
     str     wzr, [x0]
-    ldr     x0, =wp_cache_valid
+    adrp    x0, wp_cache_valid
+    add     x0, x0, :lo12:wp_cache_valid
     str     wzr, [x0]
-    ldr     x0, =wp_path
+    adrp    x0, wp_path
+    add     x0, x0, :lo12:wp_path
     strb    wzr, [x0]
-9:  ldr     x0, =wp_restoring
+9:  adrp    x0, wp_restoring
+    add     x0, x0, :lo12:wp_restoring
     str     wzr, [x0]
     ldp     x19, x20, [sp], #32
     ldr     x30, [sp, #-16]
@@ -5543,7 +6183,8 @@ wp_builtin_name:
     cmp     w0, #WP_BUILTIN_N
     b.lt    2f
 1:  mov     w0, #0
-2:  ldr     x1, =wp_builtin_names
+2:  adrp    x1, wp_builtin_names
+    add     x1, x1, :lo12:wp_builtin_names
     ldr     x0, [x1, w0, uxtw #3]
     ret
 
@@ -5553,21 +6194,25 @@ gui_draw_desktop:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     // plano de fundo incluido/imagem: blit da cache (v0.7)
-    ldr     x0, =wp_kind
+    adrp    x0, wp_kind
+    add     x0, x0, :lo12:wp_kind
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =wp_cache_valid
+    adrp    x0, wp_cache_valid
+    add     x0, x0, :lo12:wp_cache_valid
     ldr     w0, [x0]
     cbz     w0, 1f
     bl      wp_blit_cache
     b       gui_desk_brand
 1:  // gradiente vertical conforme o tema (Configuracoes>Aspeto)
-    ldr     x0, =cfg_theme
+    adrp    x0, cfg_theme
+    add     x0, x0, :lo12:cfg_theme
     ldr     w0, [x0]
     cmp     w0, #2
     b.le    1f
     mov     w0, #0
-1:  ldr     x1, =desk_themes
+1:  adrp    x1, desk_themes
+    add     x1, x1, :lo12:desk_themes
     lsl     w0, w0, #4
     add     x1, x1, w0, uxtw
     ldr     w19, [x1]               // topo
@@ -5616,24 +6261,27 @@ gui_draw_desktop:
     mov     w0, #760
     mov     w1, #250
     mov     w2, #5
-    ldr     w3, =GUI_ACCENT2
+    movz    w3, #35642
+    movk    w3, #232, lsl #16
     bl      fill_circle
     mov     w0, #820
     mov     w1, #330
     mov     w2, #3
-    ldr     w3, =GUI_ACCENT_L
+    movz    w3, #45916
+    movk    w3, #255, lsl #16
     bl      fill_circle
     mov     w0, #180
     mov     w1, #640
     mov     w2, #4
-    ldr     w3, =GUI_ACCENT2
+    movz    w3, #35642
+    movk    w3, #232, lsl #16
     bl      fill_circle
     // vinheta suave em baixo (profundidade sem bandas)
     mov     w0, #0
     mov     w1, #560
     SCR_W     w2
     mov     w3, #208
-    ldr     w4, =0x00000000
+    movz    w4, #0
     mov     w5, #26
     bl      blend_rect
 gui_desk_brand:
@@ -5655,12 +6303,14 @@ gui_draw_clock:
     str     x30, [sp, #48]
     sub     sp, sp, #32
     bl      uptime_seconds          // x0 (so p/ o tick de 1 s)
-    ldr     x1, =gui_last_clock
+    adrp    x1, gui_last_clock
+    add     x1, x1, :lo12:gui_last_clock
     str     w0, [x1]
     bl      clock_now               // w0=hora w1=min w2=seg
     mov     w19, w0                 // hora
     mov     w22, w1                 // minuto
-    ldr     x0, =cfg_hora12
+    adrp    x0, cfg_hora12
+    add     x0, x0, :lo12:cfg_hora12
     ldr     w0, [x0]
     cbz     w0, 1f
     cmp     w19, #12
@@ -5671,30 +6321,36 @@ gui_draw_clock:
 1:
     // capsula do relogio a direita dentro do dock
     // (x calculado por dock_rebuild: dock_clock_x)
-    ldr     x0, =dock_clock_x
+    adrp    x0, dock_clock_x
+    add     x0, x0, :lo12:dock_clock_x
     ldr     w23, [x0]
     mov     w0, w23
     mov     w1, #700
     mov     w2, #128
     mov     w3, #44
     mov     w4, #22
-    ldr     w5, =GUI_TEAL_L
-    ldr     w6, =0x000B3542
+    movz    w5, #28810
+    movk    w5, #23, lsl #16
+    movz    w6, #13634
+    movk    w6, #11, lsl #16
     bl      gradient_rounded_rect
     add     w0, w23, #2
     mov     w1, #702
     mov     w2, #124
     mov     w3, #40
     mov     w4, #20
-    ldr     w5, =0x000A2E3A
-    ldr     w6, =0x00072631
+    movz    w5, #11834
+    movk    w5, #10, lsl #16
+    movz    w6, #9777
+    movk    w6, #7, lsl #16
     bl      gradient_rounded_rect
     add     w0, w23, #14
     mov     w1, #704
     mov     w2, #100
     mov     w3, #10
     mov     w4, #5
-    ldr     w5, =GUI_WHITE
+    movz    w5, #65535
+    movk    w5, #255, lsl #16
     mov     w6, #30
     bl      blend_rounded_rect
     // construir "HH:MM" em sp
@@ -5724,7 +6380,8 @@ gui_draw_clock:
     add     w0, w23, w1
     mov     w1, #714
     mov     x2, x20
-    ldr     w3, =GUI_WHITE
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      draw_text_t
     add     sp, sp, #32
     ldr     x30, [sp, #48]
@@ -5736,19 +6393,24 @@ gui_draw_clock:
 // ---- Cursor: bitmap 12x19, save/restore 16x24 ----
 cursor_save:
     // guarda fundo sob (mouse_x,mouse_y) em cursor_bg
-    ldr     x0, =fb_ptr
+    adrp    x0, fb_ptr
+    add     x0, x0, :lo12:fb_ptr
     ldr     x0, [x0]
     cbz     x0, 9f
-    ldr     x1, =fb_pitch
+    adrp    x1, fb_pitch
+    add     x1, x1, :lo12:fb_pitch
     ldr     w1, [x1]
-    ldr     x2, =mouse_y
+    adrp    x2, mouse_y
+    add     x2, x2, :lo12:mouse_y
     ldr     w2, [x2]
     mul     w2, w2, w1
     add     x0, x0, x2
-    ldr     x2, =mouse_x
+    adrp    x2, mouse_x
+    add     x2, x2, :lo12:mouse_x
     ldr     w2, [x2]
     add     x0, x0, w2, uxtw #2
-    ldr     x3, =cursor_bg
+    adrp    x3, cursor_bg
+    add     x3, x3, :lo12:cursor_bg
     mov     w4, #0
 1:  cmp     w4, #24
     b.ge    9f
@@ -5765,19 +6427,24 @@ cursor_save:
 9:  ret
 
 cursor_restore:
-    ldr     x0, =fb_ptr
+    adrp    x0, fb_ptr
+    add     x0, x0, :lo12:fb_ptr
     ldr     x0, [x0]
     cbz     x0, 9f
-    ldr     x1, =fb_pitch
+    adrp    x1, fb_pitch
+    add     x1, x1, :lo12:fb_pitch
     ldr     w1, [x1]
-    ldr     x2, =cursor_saved_y
+    adrp    x2, cursor_saved_y
+    add     x2, x2, :lo12:cursor_saved_y
     ldr     w2, [x2]
     mul     w2, w2, w1
     add     x0, x0, x2
-    ldr     x2, =cursor_saved_x
+    adrp    x2, cursor_saved_x
+    add     x2, x2, :lo12:cursor_saved_x
     ldr     w2, [x2]
     add     x0, x0, w2, uxtw #2
-    ldr     x3, =cursor_bg
+    adrp    x3, cursor_bg
+    add     x3, x3, :lo12:cursor_bg
     mov     w4, #0
 1:  cmp     w4, #24
     b.ge    9f
@@ -5799,19 +6466,24 @@ cursor_draw:
     stp     x23, x24, [sp, #32]
     str     x30, [sp, #48]
     bl      cursor_save
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w0, [x0]
-    ldr     x1, =cursor_saved_x
+    adrp    x1, cursor_saved_x
+    add     x1, x1, :lo12:cursor_saved_x
     str     w0, [x1]
-    ldr     x0, =mouse_y
+    adrp    x0, mouse_y
+    add     x0, x0, :lo12:mouse_y
     ldr     w0, [x0]
-    ldr     x1, =cursor_saved_y
+    adrp    x1, cursor_saved_y
+    add     x1, x1, :lo12:cursor_saved_y
     str     w0, [x1]
     // sombra suave AA (blend) deslocada 2px
     mov     w22, #0
 1:  cmp     w22, #19
     b.ge    2f
-    ldr     x21, =cursor_bitmap
+    adrp    x21, cursor_bitmap
+    add     x21, x21, :lo12:cursor_bitmap
     ldrh    w23, [x21, w22, uxtw #1]
     mov     w24, #0
 3:  cmp     w24, #12
@@ -5821,15 +6493,18 @@ cursor_draw:
     lsr     w1, w23, w0
     and     w1, w1, #1
     cbz     w1, 5f
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w0, [x0]
     add     w0, w0, w24
     add     w0, w0, #2
-    ldr     x1, =mouse_y
+    adrp    x1, mouse_y
+    add     x1, x1, :lo12:mouse_y
     ldr     w1, [x1]
     add     w1, w1, w22
     add     w1, w1, #2
-    ldr     w2, =GUI_WIN_SHADOW
+    movz    w2, #8235
+    movk    w2, #4, lsl #16
     mov     w3, #110
     bl      blend_pixel
 5:  add     w24, w24, #1
@@ -5837,19 +6512,24 @@ cursor_draw:
 4:  add     w22, w22, #1
     b       1b
 2:  // desenhar seta: cada linha, mascara de 12 bits (bit11 = esquerda)
-    ldr     x19, =fb_ptr
+    adrp    x19, fb_ptr
+    add     x19, x19, :lo12:fb_ptr
     ldr     x19, [x19]
     cbz     x19, cursor_draw_done
-    ldr     x0, =fb_pitch
+    adrp    x0, fb_pitch
+    add     x0, x0, :lo12:fb_pitch
     ldr     w20, [x0]
-    ldr     x0, =mouse_y
+    adrp    x0, mouse_y
+    add     x0, x0, :lo12:mouse_y
     ldr     w0, [x0]
     mul     w0, w0, w20
     add     x19, x19, x0
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w0, [x0]
     add     x19, x19, w0, uxtw #2
-    ldr     x21, =cursor_bitmap
+    adrp    x21, cursor_bitmap
+    add     x21, x21, :lo12:cursor_bitmap
     mov     w22, #0                 // linha
 cursor_row:
     cmp     w22, #19
@@ -5896,10 +6576,12 @@ cursor_col:
     lsr     w2, w2, w0
     and     w2, w2, #1
     cbz     w2, cursor_black
-    ldr     w2, =GUI_WHITE
+    movz    w2, #65535
+    movk    w2, #255, lsl #16
     b       cursor_px
 cursor_black:
-    ldr     w2, =GUI_BLACK
+    movz    w2, #7716
+    movk    w2, #16, lsl #16
 cursor_px:
     str     w2, [x19, w24, uxtw #2]
 cursor_skip:
@@ -5923,7 +6605,8 @@ gui_move:
     mov     w19, w0
     mov     w20, w1
     bl      cursor_restore
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w1, [x0]
     add     w1, w1, w19
     cmp     w1, #0
@@ -5933,7 +6616,8 @@ gui_move:
     b.le    1f
     mov     w1, #1008
 1:  str     w1, [x0]
-    ldr     x0, =mouse_y
+    adrp    x0, mouse_y
+    add     x0, x0, :lo12:mouse_y
     ldr     w1, [x0]
     add     w1, w1, w20
     cmp     w1, #0
@@ -5943,7 +6627,8 @@ gui_move:
     b.le    1f
     mov     w1, #744
 1:  str     w1, [x0]
-    ldr     x0, =mouse_is_down
+    adrp    x0, mouse_is_down
+    add     x0, x0, :lo12:mouse_is_down
     ldr     w0, [x0]
     bl      pia_wm_sync_mouse       // posicao p/ ler_rato (.pia)
     bl      wm_mouse_move           // arrastar/redimensionar?
@@ -5951,7 +6636,8 @@ gui_move:
     bl      dock_hover_update       // magnificacao estilo macOS
     bl      btn_hover_update        // hover de botoes
     cbnz    w0, 2f
-    ldr     x0, =mouse_y
+    adrp    x0, mouse_y
+    add     x0, x0, :lo12:mouse_y
     ldr     w0, [x0]
     cmp     w0, #TOPBAR_H
     b.ge    1f                      // fora da barra: sem redesenho
@@ -5964,17 +6650,21 @@ gui_move:
 gui_main:
     stp     x29, x30, [sp, #-32]!
     str     x19, [sp, #16]
-    ldr     x0, =gui_active
+    adrp    x0, gui_active
+    add     x0, x0, :lo12:gui_active
     mov     w1, #1
     str     w1, [x0]
     bl      apps_init_state
     mov     w1, #512
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     str     w1, [x0]
     mov     w1, #384
-    ldr     x0, =mouse_y
+    adrp    x0, mouse_y
+    add     x0, x0, :lo12:mouse_y
     str     w1, [x0]
-    ldr     x0, =session_uid
+    adrp    x0, session_uid
+    add     x0, x0, :lo12:session_uid
     ldr     w0, [x0]
     cmp     w0, #0
     b.ge    1f
@@ -5982,28 +6672,33 @@ gui_main:
     b       2f
 1:  bl      gui_draw_desktop
 2:  bl      cursor_draw
-    ldr     x0, =gui_ready
+    adrp    x0, gui_ready
+    add     x0, x0, :lo12:gui_ready
     mov     w1, #1
     str     w1, [x0]
 gui_loop:
     // contadores p/ estimativa de CPU do Monitor (apps.S):
     // total de iteracoes vs iteracoes sem trabalho (idle)
-    ldr     x0, =gui_total_iters
+    adrp    x0, gui_total_iters
+    add     x0, x0, :lo12:gui_total_iters
     ldr     x1, [x0]
     add     x1, x1, #1
     str     x1, [x0]
-    ldr     x0, =login_active
+    adrp    x0, login_active
+    add     x0, x0, :lo12:login_active
     ldr     w0, [x0]
     cbnz    w0, gui_input           // login: nada por cima/baixo
     bl      wm_periodic_tick        // media/mail tick + animacao
     bl      uptime_seconds
-    ldr     x1, =gui_last_clock
+    adrp    x1, gui_last_clock
+    add     x1, x1, :lo12:gui_last_clock
     ldr     w1, [x1]
     cmp     w0, w1
     b.eq    gui_input
     bl      apps_tick
 gui_input:
-    ldr     x0, =cfg_net_on
+    adrp    x0, cfg_net_on
+    add     x0, x0, :lo12:cfg_net_on
     ldr     w0, [x0]
     cbz     w0, 1f
     bl      net_poll
@@ -6011,7 +6706,8 @@ gui_input:
     bl      uart_try_getc
     cmp     w0, #0
     b.ge    1f
-    ldr     x0, =gui_idle_iters
+    adrp    x0, gui_idle_iters
+    add     x0, x0, :lo12:gui_idle_iters
     ldr     x1, [x0]
     add     x1, x1, #1
     str     x1, [x0]
@@ -6024,7 +6720,8 @@ gui_input:
     b       gui_loop
 gui_escape:
     // ESC [ A/B/C/D = setas; ESC sozinho = largar foco
-    ldr     x19, =200000
+    movz    x19, #3392
+    movk    x19, #3, lsl #16
 1:  bl      uart_try_getc
     cmp     w0, #0
     b.ge    2f
@@ -6034,8 +6731,17 @@ gui_escape:
     bl      gui_key
     b       gui_loop
 2:  cmp     w0, #'['
-    b.ne    gui_loop
-    ldr     x19, =200000
+    b.eq    8f
+    // ESC + letra = Alt+letra (300+letra, pish/browser)
+    cmp     w0, #'a'
+    b.lt    gui_loop
+    cmp     w0, #'z'
+    b.gt    gui_loop
+    add     w0, w0, #300
+    bl      gui_key
+    b       gui_loop
+8:  movz    x19, #3392
+    movk    x19, #3, lsl #16
 1:  bl      uart_try_getc
     cmp     w0, #0
     b.ge    2f
@@ -6050,7 +6756,86 @@ gui_escape:
     b.eq    5f
     cmp     w0, #'D'
     b.eq    6f
+    cmp     w0, #'H'
+    b.eq    10f
+    cmp     w0, #'F'
+    b.eq    11f
+    // CSI numerico: 1~/2~/3~/4~/5~/6~/7~/8~ e
+    // 1;5C/D (Ctrl+setas), 1;3C/D (Alt+setas -> Ctrl+setas)
+    cmp     w0, #'1'
+    b.lt    gui_loop
+    cmp     w0, #'8'
+    b.gt    gui_loop
+    sub     w19, w0, #'0'           // primeiro digito
+    movz    x20, #3392
+    movk    x20, #3, lsl #16
+12: bl      uart_try_getc
+    cmp     w0, #0
+    b.ge    13f
+    subs    x20, x20, #1
+    b.ne    12b
     b       gui_loop
+13: cmp     w0, #'~'
+    b.eq    14f
+    cmp     w0, #';'
+    b.ne    gui_loop
+    // modificador: ler digito + letra final
+    movz    x20, #3392
+    movk    x20, #3, lsl #16
+12: bl      uart_try_getc
+    cmp     w0, #0
+    b.ge    13f
+    subs    x20, x20, #1
+    b.ne    12b
+    b       gui_loop
+13: movz    x20, #3392
+    movk    x20, #3, lsl #16
+12: bl      uart_try_getc
+    cmp     w0, #0
+    b.ge    13f
+    subs    x20, x20, #1
+    b.ne    12b
+    b       gui_loop
+13: cmp     w0, #'C'
+    b.eq    15f
+    cmp     w0, #'D'
+    b.eq    16f
+    cmp     w0, #'A'
+    b.eq    3f
+    cmp     w0, #'B'
+    b.eq    4f
+    cmp     w0, #'H'
+    b.eq    10f
+    cmp     w0, #'F'
+    b.eq    11f
+    b       gui_loop
+15: mov     w0, #271                // Ctrl+direita
+    b       7f
+16: mov     w0, #270                // Ctrl+esquerda
+    b       7f
+14: cmp     w19, #3
+    b.eq    17f
+    cmp     w19, #5
+    b.eq    18f
+    cmp     w19, #6
+    b.eq    19f
+    cmp     w19, #2
+    b.eq    gui_loop                // Insert: sem acao
+    cmp     w19, #4
+    b.eq    11f
+    cmp     w19, #8
+    b.eq    11f
+    b       10f                      // 1~/7~ Home
+17: mov     w0, #262                // Delete
+    b       7f
+18: mov     w0, #263                // PgUp
+    b       7f
+19: mov     w0, #264                // PgDn
+    b       7f
+10: mov     w0, #260                // Home
+    b       7f
+11: mov     w0, #261                // End
+    b       7f
 3:  mov     w0, #256
     b       7f
 4:  mov     w0, #257
@@ -6061,9 +6846,11 @@ gui_escape:
 7:  bl      gui_key
     b       gui_loop
 gui_exit:
-    ldr     x0, =gui_ready
+    adrp    x0, gui_ready
+    add     x0, x0, :lo12:gui_ready
     str     wzr, [x0]
-    ldr     x0, =gui_active
+    adrp    x0, gui_active
+    add     x0, x0, :lo12:gui_active
     str     wzr, [x0]
     bl      fb_clear
     ldr     x19, [sp, #16]
@@ -6073,7 +6860,7 @@ gui_exit:
 .section .rodata,"a",@progbits
 gui_str_x:      .asciz "X"
 gui_str_win1:   .asciz "Terminal"
-gui_str_win1a:  .asciz "PiOS-ASM v0.12 - GUI em assembly"
+gui_str_win1a:  .asciz "PiOS-ASM v0.13 - GUI em assembly"
 gui_str_win1b:  .asciz "m mover janela - r redimensionar - z min - x max"
 gui_str_win1c:  .asciz "Ctrl-T ou ` : alternar apps (alt+tab serie)"
 gui_str_win1d:  .asciz "Dock embaixo; l gaveta; espaco: clique; q sai."
@@ -6209,13 +6996,17 @@ menu_ctx_open:
 1:  cmp     w22, #1
     b.ge    1f
     mov     w22, #1
-1:  ldr     x0, =menu_ctx_items
+1:  adrp    x0, menu_ctx_items
+    add     x0, x0, :lo12:menu_ctx_items
     str     x21, [x0]
-    ldr     x0, =menu_ctx_n
+    adrp    x0, menu_ctx_n
+    add     x0, x0, :lo12:menu_ctx_n
     str     w22, [x0]
-    ldr     x0, =menu_ctx_ctx
+    adrp    x0, menu_ctx_ctx
+    add     x0, x0, :lo12:menu_ctx_ctx
     str     w4, [x0]
-    ldr     x0, =menu_ctx_arg
+    adrp    x0, menu_ctx_arg
+    add     x0, x0, :lo12:menu_ctx_arg
     str     w5, [x0]
     mov     w25, #180               // largura minima
     mov     w26, #0
@@ -6237,7 +7028,8 @@ menu_ctx_open:
 1:  mov     w0, #30
     mul     w0, w22, w0
     add     w0, w0, #12             // altura
-    ldr     x1, =menu_ctx_h
+    adrp    x1, menu_ctx_h
+    add     x1, x1, :lo12:menu_ctx_h
     str     w0, [x1]
     add     w1, w19, w25
     cmp     w1, #1016
@@ -6255,13 +7047,17 @@ menu_ctx_open:
 1:  cmp     w20, #8
     b.ge    1f
     mov     w20, #8
-1:  ldr     x0, =menu_ctx_x
+1:  adrp    x0, menu_ctx_x
+    add     x0, x0, :lo12:menu_ctx_x
     str     w19, [x0]
-    ldr     x0, =menu_ctx_y
+    adrp    x0, menu_ctx_y
+    add     x0, x0, :lo12:menu_ctx_y
     str     w20, [x0]
-    ldr     x0, =menu_ctx_w
+    adrp    x0, menu_ctx_w
+    add     x0, x0, :lo12:menu_ctx_w
     str     w25, [x0]
-    ldr     x0, =menu_ctx_open_flag
+    adrp    x0, menu_ctx_open_flag
+    add     x0, x0, :lo12:menu_ctx_open_flag
     mov     w1, #1
     str     w1, [x0]
     ldr     x30, [sp, #64]
@@ -6272,29 +7068,35 @@ menu_ctx_open:
     ret
 
 menu_ctx_close:
-    ldr     x0, =menu_ctx_open_flag
+    adrp    x0, menu_ctx_open_flag
+    add     x0, x0, :lo12:menu_ctx_open_flag
     str     wzr, [x0]
     ret
 
 menu_ctx_is_open:
-    ldr     x0, =menu_ctx_open_flag
+    adrp    x0, menu_ctx_open_flag
+    add     x0, x0, :lo12:menu_ctx_open_flag
     ldr     w0, [x0]
     ret
 
 menu_ctx_click:                     // w0=px w1=py -> id/-2/-1
-    ldr     x2, =menu_ctx_open_flag
+    adrp    x2, menu_ctx_open_flag
+    add     x2, x2, :lo12:menu_ctx_open_flag
     ldr     w2, [x2]
     cbz     w2, 9f
-    ldr     x2, =menu_ctx_x
+    adrp    x2, menu_ctx_x
+    add     x2, x2, :lo12:menu_ctx_x
     ldr     w2, [x2]
     sub     w0, w0, w2
     cmp     w0, #0
     b.lt    8f
-    ldr     x2, =menu_ctx_w
+    adrp    x2, menu_ctx_w
+    add     x2, x2, :lo12:menu_ctx_w
     ldr     w2, [x2]
     cmp     w0, w2
     b.ge    8f
-    ldr     x2, =menu_ctx_y
+    adrp    x2, menu_ctx_y
+    add     x2, x2, :lo12:menu_ctx_y
     ldr     w2, [x2]
     sub     w1, w1, w2
     sub     w1, w1, #6
@@ -6302,13 +7104,15 @@ menu_ctx_click:                     // w0=px w1=py -> id/-2/-1
     b.lt    8f
     mov     w2, #30
     udiv    w1, w1, w2
-    ldr     x2, =menu_ctx_n
+    adrp    x2, menu_ctx_n
+    add     x2, x2, :lo12:menu_ctx_n
     ldr     w2, [x2]
     cmp     w1, w2
     b.ge    8f
     mov     w2, #16
     mul     w2, w1, w2
-    ldr     x3, =menu_ctx_items
+    adrp    x3, menu_ctx_items
+    add     x3, x3, :lo12:menu_ctx_items
     ldr     x3, [x3]
     add     x3, x3, w2, uxtw
     ldr     w2, [x3, #12]           // desativado?
@@ -6316,14 +7120,16 @@ menu_ctx_click:                     // w0=px w1=py -> id/-2/-1
     ldr     w0, [x3, #8]
     b       7f
 8:  mov     w0, #-2
-7:  ldr     x2, =menu_ctx_open_flag
+7:  adrp    x2, menu_ctx_open_flag
+    add     x2, x2, :lo12:menu_ctx_open_flag
     str     wzr, [x2]
     ret
 9:  mov     w0, #-1
     ret
 
 menu_ctx_draw:
-    ldr     x0, =menu_ctx_open_flag
+    adrp    x0, menu_ctx_open_flag
+    add     x0, x0, :lo12:menu_ctx_open_flag
     ldr     w0, [x0]
     cbz     w0, 9f
     stp     x19, x20, [sp, #-96]!
@@ -6331,25 +7137,32 @@ menu_ctx_draw:
     stp     x23, x24, [sp, #32]
     stp     x25, x26, [sp, #48]
     str     x30, [sp, #64]
-    ldr     x0, =menu_ctx_open_flag
+    adrp    x0, menu_ctx_open_flag
+    add     x0, x0, :lo12:menu_ctx_open_flag
     ldr     w0, [x0]
     cbz     w0, 9f
     // offset zero (coordenadas absolutas)
-    ldr     x0, =draw_off_x
+    adrp    x0, draw_off_x
+    add     x0, x0, :lo12:draw_off_x
     ldr     w25, [x0]
     str     wzr, [x0]
-    ldr     x0, =draw_off_y
+    adrp    x0, draw_off_y
+    add     x0, x0, :lo12:draw_off_y
     ldr     w26, [x0]
     str     wzr, [x0]
     str     w25, [sp, #80]
     str     w26, [sp, #84]
-    ldr     x0, =menu_ctx_x
+    adrp    x0, menu_ctx_x
+    add     x0, x0, :lo12:menu_ctx_x
     ldr     w19, [x0]
-    ldr     x0, =menu_ctx_y
+    adrp    x0, menu_ctx_y
+    add     x0, x0, :lo12:menu_ctx_y
     ldr     w20, [x0]
-    ldr     x0, =menu_ctx_w
+    adrp    x0, menu_ctx_w
+    add     x0, x0, :lo12:menu_ctx_w
     ldr     w21, [x0]
-    ldr     x0, =menu_ctx_h
+    adrp    x0, menu_ctx_h
+    add     x0, x0, :lo12:menu_ctx_h
     ldr     w22, [x0]
     // sombra + cartao
     add     w0, w19, #4
@@ -6357,18 +7170,22 @@ menu_ctx_draw:
     mov     w2, w21
     mov     w3, w22
     mov     w4, #14
-    ldr     w5, =GUI_WIN_SHADOW
+    movz    w5, #8235
+    movk    w5, #4, lsl #16
     bl      fill_rounded_rect
     mov     w0, w19
     mov     w1, w20
     mov     w2, w21
     mov     w3, w22
     mov     w4, #14
-    ldr     w5, =GUI_WIN_BODY
+    movz    w5, #60899
+    movk    w5, #242, lsl #16
     bl      fill_rounded_rect
-    ldr     x0, =menu_ctx_items
+    adrp    x0, menu_ctx_items
+    add     x0, x0, :lo12:menu_ctx_items
     ldr     x23, [x0]
-    ldr     x0, =menu_ctx_n
+    adrp    x0, menu_ctx_n
+    add     x0, x0, :lo12:menu_ctx_n
     ldr     w24, [x0]
     mov     w25, #0                 // i
 1:  cmp     w25, w24
@@ -6378,14 +7195,16 @@ menu_ctx_draw:
     add     x0, x23, w0, uxtw
     str     x0, [sp, #72]
     // realce sob o rato
-    ldr     x1, =mouse_x
+    adrp    x1, mouse_x
+    add     x1, x1, :lo12:mouse_x
     ldr     w1, [x1]
     sub     w1, w1, w19
     cmp     w1, #0
     b.lt    2f
     cmp     w1, w21
     b.ge    2f
-    ldr     x1, =mouse_y
+    adrp    x1, mouse_y
+    add     x1, x1, :lo12:mouse_y
     ldr     w1, [x1]
     sub     w1, w1, w20
     sub     w1, w1, #6
@@ -6407,14 +7226,17 @@ menu_ctx_draw:
     sub     w2, w21, #12
     mov     w3, #30
     mov     w4, #9
-    ldr     w5, =0x00F6D9B8
+    movz    w5, #55736
+    movk    w5, #246, lsl #16
     bl      fill_rounded_rect
 2:  ldr     x0, [sp, #72]
     ldr     w3, [x0, #12]
     cbz     w3, 3f
-    ldr     w3, =0x009AA5A8
+    movz    w3, #42408
+    movk    w3, #154, lsl #16
     b       4f
-3:  ldr     w3, =0x0017323B
+3:  movz    w3, #12859
+    movk    w3, #23, lsl #16
 4:  add     w0, w19, #18
     mov     w1, #30
     mul     w1, w25, w1
@@ -6427,10 +7249,12 @@ menu_ctx_draw:
     add     w25, w25, #1
     b       1b
 8:  ldr     w0, [sp, #80]
-    ldr     x1, =draw_off_x
+    adrp    x1, draw_off_x
+    add     x1, x1, :lo12:draw_off_x
     str     w0, [x1]
     ldr     w0, [sp, #84]
-    ldr     x1, =draw_off_y
+    adrp    x1, draw_off_y
+    add     x1, x1, :lo12:draw_off_y
     str     w0, [x1]
     ldr     x30, [sp, #64]
     ldp     x25, x26, [sp, #48]
@@ -6481,7 +7305,8 @@ menubar_draw:
     add     w0, w24, #12
     add     w1, w20, #7
     ldr     x2, [sp, #56]
-    ldr     w3, =GUI_WHITE
+    movz    w3, #65535
+    movk    w3, #255, lsl #16
     bl      draw_text_t
     ldr     w0, [sp, #64]
     add     w24, w24, w0
@@ -6528,11 +7353,13 @@ menubar_click:
     add     x0, x21, w0, uxtw
     ldr     x2, [x0, #8]
     ldr     w3, [x0, #16]
-    ldr     x0, =mouse_x
+    adrp    x0, mouse_x
+    add     x0, x0, :lo12:mouse_x
     ldr     w0, [x0]
     sub     w0, w0, w19
     add     w0, w0, w23
-    ldr     x1, =mouse_y
+    adrp    x1, mouse_y
+    add     x1, x1, :lo12:mouse_y
     ldr     w1, [x1]
     add     w1, w1, #24
     mov     w4, w25

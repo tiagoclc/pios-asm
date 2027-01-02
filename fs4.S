@@ -50,7 +50,8 @@ fs4_crc32_update:                   // w0=crc corrente (sem xor
 2:  and     w5, w0, #1
     lsr     w0, w0, #1
     cbz     w5, 3f
-    ldr     w5, =0xEDB88320
+    movz    w5, #33568
+    movk    w5, #60856, lsl #16
     eor     w0, w0, w5
 3:  subs    w4, w4, #1
     b.ne    2b
@@ -144,7 +145,8 @@ nv_loop:
     b.hs    9f
     mov     w4, #3
     and     w5, w3, #7
-    ldr     w6, =0x10000
+    movz    w6, #0
+    movk    w6, #1, lsl #16
     b       nv_cont
 nv_2:
     mov     w4, #1
@@ -154,7 +156,7 @@ nv_2:
 nv_3:
     mov     w4, #2
     and     w5, w3, #0x0F
-    ldr     w6, =0x800
+    movz    w6, #2048
 nv_cont:
     add     w7, w2, w4
     cmp     w7, w1
@@ -175,13 +177,14 @@ nv_cont:
     b       1b
 2:  cmp     w5, w6
     b.lo    9f                      // overlong
-    ldr     w7, =0x10FFFF
+    movz    w7, #65535
+    movk    w7, #16, lsl #16
     cmp     w5, w7
     b.hi    9f
-    ldr     w7, =0xD800
+    movz    w7, #55296
     cmp     w5, w7
     b.lo    3f
-    ldr     w7, =0xDFFF
+    movz    w7, #57343
     cmp     w5, w7
     b.ls    9f                      // surrogate
 3:  add     w2, w2, w4
@@ -201,7 +204,10 @@ fs4_super_validate:
     str     x30, [sp, #16]
     mov     x19, x0
     ldr     x0, [x19]
-    ldr     x1, =0x34305346534F4950   // "PIOSFS04"
+    movz    x1, #18768   // "PIOSFS04"
+    movk    x1, #21327, lsl #16
+    movk    x1, #21318, lsl #32
+    movk    x1, #13360, lsl #48
     cmp     x0, x1
     b.ne    9f
     ldr     w0, [x19, #8]
@@ -219,7 +225,8 @@ fs4_super_validate:
     mov     x2, #88
     bl      fs4_crc32_update
     mov     w20, w0
-    ldr     x1, =fs4_zero4
+    adrp    x1, fs4_zero4
+    add     x1, x1, :lo12:fs4_zero4
     mov     x2, #4
     mov     w0, w20
     bl      fs4_crc32_update
@@ -252,7 +259,10 @@ fs4_journal_valid:
     cmp     w22, #64                // alvos u64 num bloco
     b.hi    9f
     ldr     x0, [x19]
-    ldr     x1, =0x3430524A534F4950   // "PIOSJR04"
+    movz    x1, #18768   // "PIOSJR04"
+    movk    x1, #21327, lsl #16
+    movk    x1, #21066, lsl #32
+    movk    x1, #13360, lsl #48
     cmp     x0, x1
     b.ne    9f
     ldr     w0, [x19, #16]          // n no cabecalho
@@ -262,7 +272,10 @@ fs4_journal_valid:
     cmp     w0, #1
     b.ne    9f
     ldr     x0, [x23]
-    ldr     x1, =0x3430434A534F4950   // "PIOSJC04"
+    movz    x1, #18768   // "PIOSJC04"
+    movk    x1, #21327, lsl #16
+    movk    x1, #17226, lsl #32
+    movk    x1, #13360, lsl #48
     cmp     x0, x1
     b.ne    9f
     ldr     x0, [x19, #8]           // seq cabecalho
@@ -310,7 +323,8 @@ fs4_sha256:
     mov     x19, x0                 // dados
     mov     x20, x1                 // len
     mov     x21, x2                 // out
-    ldr     x0, =sha256_h0
+    adrp    x0, sha256_h0
+    add     x0, x0, :lo12:sha256_h0
     add     x1, sp, #16
     mov     w2, #8
 1:  ldr     w3, [x0], #4
@@ -445,7 +459,8 @@ sha_round:
     // temp1 = h+S1+ch+K[t]+W[t]
     add     w3, w3, w15
     add     w3, w3, w4
-    ldr     x4, =sha256_k
+    adrp    x4, sha256_k
+    add     x4, x4, :lo12:sha256_k
     ldr     w4, [x4, w2, uxtw #2]
     add     w3, w3, w4
     ldr     w4, [sp, w2, uxtw #2]

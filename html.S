@@ -41,10 +41,17 @@
 //   Formularios: button/input/select/textarea viram texto
 //     marcador (sem interacao). video/audio/iframe/object/
 //     embed/svg/canvas: caixa marcador com alt/src.
-// FORA (nao fingido): CSS de <style>/classes/folhas
-//   externas, flex/grid/float/position, JavaScript,
-//   animacoes, fontes web, rowspan, imagens inline no meio
-//   da linha (viram bloco), formularios funcionais.
+// v0.13 (Navegador; so com html_css_enabled/html_forms_enabled,
+//   o e-mail mantem o comportamento antigo): CSS de <style>/
+//   classes/id/folhas externas via web_css.S (cascata real;
+//   flex/grid caem p/ bloco, sem fingir), formularios GET/POST
+//   basicos (texto/senha/checkbox/radio/submit/select/
+//   textarea/hidden; file desativado, multipart recusado),
+//   zoom de texto (html_zoom_pct, 3 tamanhos de fonte),
+//   localizar (html_find_set) e ancoras por id.
+// FORA (nao fingido): flex/grid/float/position, JavaScript
+//   (js.S, executado pelo browser.S), animacoes, fontes web,
+//   rowspan, imagens inline no meio da linha (viram bloco).
 //
 // INTERFACE PUBLICA (ligacao interna; um documento de
 // cada vez, como o resto do sistema):
@@ -240,52 +247,53 @@ html_hexval:
 // (codepoint invalido/fora -> '?', pontuacao comum mapeada)
 html_utf8_encode:
     // mapeamentos para o que a fonte Latin-1 tem
-    ldr     w2, =0x2018
+    movz    w2, #8216
     cmp     w0, w2
     b.eq    html_enc_apos
-    ldr     w2, =0x2019
+    movz    w2, #8217
     cmp     w0, w2
     b.eq    html_enc_apos
-    ldr     w2, =0x201C
+    movz    w2, #8220
     cmp     w0, w2
     b.eq    html_enc_quot
-    ldr     w2, =0x201D
+    movz    w2, #8221
     cmp     w0, w2
     b.eq    html_enc_quot
-    ldr     w2, =0x2013
+    movz    w2, #8211
     cmp     w0, w2
     b.eq    html_enc_dash
-    ldr     w2, =0x2014
+    movz    w2, #8212
     cmp     w0, w2
     b.eq    html_enc_dash
-    ldr     w2, =0x2026
+    movz    w2, #8230
     cmp     w0, w2
     b.eq    html_enc_ellipsis
-    ldr     w2, =0x2022
+    movz    w2, #8226
     cmp     w0, w2
     b.eq    html_enc_bullet
-    ldr     w2, =0x20AC
+    movz    w2, #8364
     cmp     w0, w2
     b.eq    html_enc_euro
-    ldr     w2, =0x2713
+    movz    w2, #10003
     cmp     w0, w2
     b.eq    html_enc_check
-    ldr     w2, =0x2192
+    movz    w2, #8594
     cmp     w0, w2
     b.eq    html_enc_arrow
     cmp     w0, #0xA0
     b.eq    html_enc_space
-    ldr     w2, =0x200B
+    movz    w2, #8203
     cmp     w0, w2
     b.eq    html_enc_none
-    ldr     w2, =0xFEFF
+    movz    w2, #65279
     cmp     w0, w2
     b.eq    html_enc_none
     cmp     w0, #0x80
     b.lt    html_enc_1
     cmp     w0, #0x800
     b.lt    html_enc_2
-    ldr     w2, =0x10000
+    movz    w2, #0
+    movk    w2, #1, lsl #16
     cmp     w0, w2
     b.lt    html_enc_3
     // 4 bytes
@@ -611,7 +619,8 @@ hdt_col:
     sub     w4, w26, w4
     lsr     w4, w4, #2              // (h-gy)/4
     add     w0, w0, w4
-3:  ldr     x4, =draw_off_x
+3:  adrp    x4, draw_off_x
+    add     x4, x4, :lo12:draw_off_x
     ldr     w4, [x4]
     add     w0, w0, w4
     cmp     w0, #0
@@ -620,36 +629,44 @@ hdt_col:
     b.ge    hdt_skip
     ldr     w1, [sp, #108]
     add     w1, w20, w1
-    ldr     x4, =draw_off_y
+    adrp    x4, draw_off_y
+    add     x4, x4, :lo12:draw_off_y
     ldr     w4, [x4]
     add     w1, w1, w4
     cmp     w1, #0
     b.lt    hdt_skip
     cmp     w1, #768
     b.ge    hdt_skip
-    ldr     x4, =clip_on
+    adrp    x4, clip_on
+    add     x4, x4, :lo12:clip_on
     ldr     w4, [x4]
     cbz     w4, 4f
-    ldr     x4, =clip_x0
+    adrp    x4, clip_x0
+    add     x4, x4, :lo12:clip_x0
     ldr     w4, [x4]
     cmp     w0, w4
     b.lt    hdt_skip
-    ldr     x4, =clip_x1
+    adrp    x4, clip_x1
+    add     x4, x4, :lo12:clip_x1
     ldr     w4, [x4]
     cmp     w0, w4
     b.ge    hdt_skip
-    ldr     x4, =clip_y0
+    adrp    x4, clip_y0
+    add     x4, x4, :lo12:clip_y0
     ldr     w4, [x4]
     cmp     w1, w4
     b.lt    hdt_skip
-    ldr     x4, =clip_y1
+    adrp    x4, clip_y1
+    add     x4, x4, :lo12:clip_y1
     ldr     w4, [x4]
     cmp     w1, w4
     b.ge    hdt_skip
-4:  ldr     x4, =fb_ptr
+4:  adrp    x4, fb_ptr
+    add     x4, x4, :lo12:fb_ptr
     ldr     x4, [x4]
     cbz     x4, hdt_skip
-    ldr     x5, =fb_pitch
+    adrp    x5, fb_pitch
+    add     x5, x5, :lo12:fb_pitch
     ldr     w5, [x5]
     mul     w6, w1, w5
     add     x4, x4, x6
@@ -774,7 +791,8 @@ html_parse_color:
     b       html_col_ok
 html_col_rgb:
     mov     x0, x19
-    ldr     x1, =html_str_rgb
+    adrp    x1, html_str_rgb
+    add     x1, x1, :lo12:html_str_rgb
     bl      html_prefix_ci
     cbz     w0, html_col_name
     add     x19, x19, #3
@@ -815,7 +833,8 @@ html_col_rgb:
     mov     w0, w22
     b       html_col_ok
 html_col_name:
-    ldr     x20, =html_color_names
+    adrp    x20, html_color_names
+    add     x20, x20, :lo12:html_color_names
 1:  ldr     x1, [x20]
     cbz     x1, html_col_bad
     mov     x0, x19
@@ -897,7 +916,8 @@ html_entity:
     b       1b
 2:  cbz     w22, html_ent_bad
     // procurar na tabela (nome, codepoint)
-    ldr     x23, =html_entities
+    adrp    x23, html_entities
+    add     x23, x23, :lo12:html_entities
 4:  ldr     x0, [x23]
     cbz     x0, html_ent_bad
     mov     w24, #0
@@ -989,7 +1009,8 @@ html_tag_id:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     x19, x0
-    ldr     x20, =html_tag_names
+    adrp    x20, html_tag_names
+    add     x20, x20, :lo12:html_tag_names
 1:  ldr     x1, [x20]
     cbz     x1, 9f
     mov     x0, x19
@@ -1039,7 +1060,8 @@ html_scan_tag:
     b.lt    html_scan_notag
     cmp     w0, #'z'
     b.gt    html_scan_notag
-    ldr     x23, =html_tag_name
+    adrp    x23, html_tag_name
+    add     x23, x23, :lo12:html_tag_name
     mov     w24, #0
 2:  add     x0, x22, w24, uxtw
     cmp     x0, x20
@@ -1095,7 +1117,8 @@ html_scan_tag:
     cmp     w0, #'/'
     b.ne    13f
     mov     w21, #4
-13: ldr     x0, =html_tag_name
+13: adrp    x0, html_tag_name
+    add     x0, x0, :lo12:html_tag_name
     bl      html_tag_id
     mov     w1, w0
     mov     w0, w21
@@ -1105,7 +1128,8 @@ html_scan_tag:
     b       html_scan_ret
 html_scan_unclosed:
     // sem '>': trata o resto como tag
-    ldr     x0, =html_tag_name
+    adrp    x0, html_tag_name
+    add     x0, x0, :lo12:html_tag_name
     bl      html_tag_id
     mov     w1, w0
     mov     w0, w21
@@ -1145,7 +1169,8 @@ html_scan_bang:
     b       html_scan_comment
 1:  // CDATA: conteudo e texto (tipo 5, x2..x3 texto)
     mov     x0, x19
-    ldr     x1, =html_str_cdata
+    adrp    x1, html_str_cdata
+    add     x1, x1, :lo12:html_str_cdata
     bl      html_prefix_ci
     cbz     w0, html_scan_decl
     add     x22, x19, #9
@@ -1213,9 +1238,11 @@ html_attr:
     stp     x25, x26, [sp, #48]
     str     x30, [sp, #64]
     mov     x19, x0                 // nome pedido
-    ldr     x0, =h_tag_ptr
+    adrp    x0, h_tag_ptr
+    add     x0, x0, :lo12:h_tag_ptr
     ldr     x20, [x0]               // cursor
-    ldr     x0, =h_tag_end
+    adrp    x0, h_tag_end
+    add     x0, x0, :lo12:h_tag_end
     ldr     x21, [x0]               // fim
     // saltar nome da tag
 1:  cmp     x20, x21
@@ -1336,7 +1363,8 @@ html_attr_cmp:
     b       1b
 html_attr_yes:
     // copiar valor descodificando entidades
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     mov     w1, #0                  // escrito
     cbz     x24, 9f
 1:  cmp     x24, x25
@@ -1348,7 +1376,8 @@ html_attr_yes:
     b.ne    2f
     add     x0, x24, #1
     mov     x1, x25
-    ldr     x2, =html_attr_buf
+    adrp    x2, html_attr_buf
+    add     x2, x2, :lo12:html_attr_buf
     add     x2, x2, w1, uxtw
     str     w1, [sp, #72]
     bl      html_entity
@@ -1356,7 +1385,8 @@ html_attr_yes:
     mov     w3, w1                  // consumidos apos '&'
     b       4f
 3:  ldr     w1, [sp, #72]
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     mov     w2, #'&'
     strb    w2, [x0, x1]
     add     w1, w1, #1
@@ -1368,17 +1398,20 @@ html_attr_yes:
     add     x24, x24, w3, uxtw
     add     w1, w2, w0
     b       1b
-2:  ldr     x0, =html_attr_buf
+2:  adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     strb    w2, [x0, x1]
     add     w1, w1, #1
     add     x24, x24, #1
     b       1b
-9:  ldr     x0, =html_attr_buf
+9:  adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     strb    wzr, [x0, x1]
     mov     w0, #1
     b       html_attr_ret
 html_attr_no:
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     strb    wzr, [x0]
     mov     w0, #0
 html_attr_ret:
@@ -1447,19 +1480,23 @@ html_parse_dim:
 html_parse_align:
     stp     x19, x30, [sp, #-16]!
     mov     x19, x0
-    ldr     x1, =html_str_center
+    adrp    x1, html_str_center
+    add     x1, x1, :lo12:html_str_center
     bl      html_prefix_ci
     cbnz    w0, 1f
     mov     x0, x19
-    ldr     x1, =html_str_right
+    adrp    x1, html_str_right
+    add     x1, x1, :lo12:html_str_right
     bl      html_prefix_ci
     cbnz    w0, 2f
     mov     x0, x19
-    ldr     x1, =html_str_left
+    adrp    x1, html_str_left
+    add     x1, x1, :lo12:html_str_left
     bl      html_prefix_ci
     cbnz    w0, 3f
     mov     x0, x19
-    ldr     x1, =html_str_justify
+    adrp    x1, html_str_justify
+    add     x1, x1, :lo12:html_str_justify
     bl      html_prefix_ci
     cbnz    w0, 3f
     mov     w0, #-1
@@ -1507,7 +1544,8 @@ html_resolve_url:
 1:  ldrb    w0, [x19]
     cmp     w0, #'#'
     b.eq    html_res_copy
-    ldr     x0, =html_base_buf
+    adrp    x0, html_base_buf
+    add     x0, x0, :lo12:html_base_buf
     ldrb    w0, [x0]
     cbz     w0, html_res_copy
     // //host: esquema da base + resto
@@ -1517,7 +1555,8 @@ html_resolve_url:
     ldrb    w0, [x19, #1]
     cmp     w0, #'/'
     b.ne    3f
-    ldr     x0, =html_base_buf
+    adrp    x0, html_base_buf
+    add     x0, x0, :lo12:html_base_buf
     mov     w22, #0
 4:  ldrb    w1, [x0, x22]
     cbz     w1, html_res_copy
@@ -1533,7 +1572,8 @@ html_resolve_url:
     b.ge    7f
     cmp     w1, w21
     b.ge    9f
-    ldr     x0, =html_base_buf
+    adrp    x0, html_base_buf
+    add     x0, x0, :lo12:html_base_buf
     ldrb    w2, [x0, x1]
     strb    w2, [x20, x1]
     add     w1, w1, #1
@@ -1545,7 +1585,8 @@ html_resolve_url:
     bl      html_strcpy
     b       html_res_ret
 3:  // relativo: base ate ultima '/' (ou raiz se url comeca /)
-    ldr     x22, =html_base_buf
+    adrp    x22, html_base_buf
+    add     x22, x22, :lo12:html_base_buf
     mov     x0, x22
     bl      html_strlen
     mov     w1, w0                  // len base
@@ -1606,7 +1647,8 @@ html_res_ret:
     ret
 
 html_set_base:
-    ldr     x1, =html_base_buf
+    adrp    x1, html_base_buf
+    add     x1, x1, :lo12:html_base_buf
     mov     x2, x0
     mov     x0, x1
     mov     x1, x2
@@ -1617,23 +1659,31 @@ html_set_base:
 // entrada 40B: tag@0 estilo@4 tamanho@5 alinh@6 cor@8
 // fundo@12 link@16 recuo@20 aux@24 (contador ol/tipo lista)
 html_cur_defaults:
-    ldr     x0, =h_style
+    adrp    x0, h_style
+    add     x0, x0, :lo12:h_style
     str     wzr, [x0]
-    ldr     x0, =h_size
+    adrp    x0, h_size
+    add     x0, x0, :lo12:h_size
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =h_align
+    adrp    x0, h_align
+    add     x0, x0, :lo12:h_align
     str     wzr, [x0]
-    ldr     x0, =h_color
-    ldr     w1, =0x0017323B
+    adrp    x0, h_color
+    add     x0, x0, :lo12:h_color
+    movz    w1, #12859
+    movk    w1, #23, lsl #16
     str     w1, [x0]
-    ldr     x0, =h_bg
+    adrp    x0, h_bg
+    add     x0, x0, :lo12:h_bg
     mov     w1, #-1
     str     w1, [x0]
-    ldr     x0, =h_link
+    adrp    x0, h_link
+    add     x0, x0, :lo12:h_link
     mov     w1, #-1
     str     w1, [x0]
-    ldr     x0, =h_indent
+    adrp    x0, h_indent
+    add     x0, x0, :lo12:h_indent
     str     wzr, [x0]
     ret
 
@@ -1643,77 +1693,102 @@ html_cur_defaults:
 // html_apply_current). Convencao simples: chamador modifica
 // h_* primeiro, depois html_push(tag) guarda esse estado.
 html_push:
-    ldr     x1, =h_stack_n
+    stp     x19, x30, [sp, #-16]!
+    mov     w19, w0
+    bl      hcss_push_pending       // slot CSS do nivel atual
+    mov     w0, w19
+    adrp    x1, h_stack_n
+    add     x1, x1, :lo12:h_stack_n
     ldr     w2, [x1]
     cmp     w2, #HTML_STACK_MAX
     b.ge    9f
-    ldr     x3, =h_stack
+    adrp    x3, h_stack
+    add     x3, x3, :lo12:h_stack
     mov     w4, #40
     mul     w4, w2, w4
     add     x3, x3, w4, uxtw
     str     w0, [x3]
-    ldr     x4, =h_style
+    adrp    x4, h_style
+    add     x4, x4, :lo12:h_style
     ldr     w4, [x4]
     strb    w4, [x3, #4]
-    ldr     x4, =h_size
+    adrp    x4, h_size
+    add     x4, x4, :lo12:h_size
     ldr     w4, [x4]
     strb    w4, [x3, #5]
-    ldr     x4, =h_align
+    adrp    x4, h_align
+    add     x4, x4, :lo12:h_align
     ldr     w4, [x4]
     strb    w4, [x3, #6]
-    ldr     x4, =h_color
+    adrp    x4, h_color
+    add     x4, x4, :lo12:h_color
     ldr     w4, [x4]
     str     w4, [x3, #8]
-    ldr     x4, =h_bg
+    adrp    x4, h_bg
+    add     x4, x4, :lo12:h_bg
     ldr     w4, [x4]
     str     w4, [x3, #12]
-    ldr     x4, =h_link
+    adrp    x4, h_link
+    add     x4, x4, :lo12:h_link
     ldr     w4, [x3, #16]
-    ldr     x4, =h_link
+    adrp    x4, h_link
+    add     x4, x4, :lo12:h_link
     ldr     w4, [x4]
     str     w4, [x3, #16]
-    ldr     x4, =h_indent
+    adrp    x4, h_indent
+    add     x4, x4, :lo12:h_indent
     ldr     w4, [x4]
     str     w4, [x3, #20]
     str     wzr, [x3, #24]
     add     w2, w2, #1
     str     w2, [x1]
     mov     x0, x3
+    ldp     x19, x30, [sp], #16
     ret
 9:  mov     x0, #0
+    ldp     x19, x30, [sp], #16
     ret
 
 // html_restore_top: h_* = topo da pilha ou omissoes
 html_restore_top:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =h_stack_n
+    adrp    x0, h_stack_n
+    add     x0, x0, :lo12:h_stack_n
     ldr     w0, [x0]
     cbz     w0, 1f
     sub     w0, w0, #1
-    ldr     x1, =h_stack
+    adrp    x1, h_stack
+    add     x1, x1, :lo12:h_stack
     mov     w2, #40
     mul     w2, w0, w2
     add     x1, x1, w2, uxtw
     ldrb    w2, [x1, #4]
-    ldr     x3, =h_style
+    adrp    x3, h_style
+    add     x3, x3, :lo12:h_style
     str     w2, [x3]
     ldrb    w2, [x1, #5]
-    ldr     x3, =h_size
+    adrp    x3, h_size
+    add     x3, x3, :lo12:h_size
     str     w2, [x3]
     ldrb    w2, [x1, #6]
-    ldr     x3, =h_align
+    adrp    x3, h_align
+    add     x3, x3, :lo12:h_align
     str     w2, [x3]
     ldr     w2, [x1, #8]
-    ldr     x3, =h_color
+    adrp    x3, h_color
+    add     x3, x3, :lo12:h_color
     str     w2, [x3]
     ldr     w2, [x1, #12]
-    ldr     x3, =h_bg
+    adrp    x3, h_bg
+    add     x3, x3, :lo12:h_bg
     str     w2, [x3]
     ldr     w2, [x1, #16]
-    ldr     x3, =h_link
+    adrp    x3, h_link
+    add     x3, x3, :lo12:h_link
     str     w2, [x3]
     ldr     w2, [x1, #20]
-    ldr     x3, =h_indent
+    adrp    x3, h_indent
+    add     x3, x3, :lo12:h_indent
     str     w2, [x3]
     b       9f
 1:  bl      html_cur_defaults
@@ -1726,18 +1801,21 @@ html_pop_tag:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     w19, w0
-    ldr     x0, =h_stack_n
+    adrp    x0, h_stack_n
+    add     x0, x0, :lo12:h_stack_n
     ldr     w20, [x0]
 1:  cbz     w20, 8f
     sub     w20, w20, #1
-    ldr     x1, =h_stack
+    adrp    x1, h_stack
+    add     x1, x1, :lo12:h_stack
     mov     w2, #40
     mul     w2, w20, w2
     ldr     w2, [x1, x2]
     cmp     w2, w19
     b.ne    1b
     // achou em w20: pilha fica com w20 entradas
-    ldr     x0, =h_stack_n
+    adrp    x0, h_stack_n
+    add     x0, x0, :lo12:h_stack_n
     str     w20, [x0]
     bl      html_restore_top
     mov     w0, #1
@@ -1749,9 +1827,11 @@ html_pop_tag:
 
 // html_stack_has: w0=tag -> w0=1 se na pilha
 html_stack_has:
-    ldr     x1, =h_stack_n
+    adrp    x1, h_stack_n
+    add     x1, x1, :lo12:h_stack_n
     ldr     w1, [x1]
-    ldr     x2, =h_stack
+    adrp    x2, h_stack
+    add     x2, x2, :lo12:h_stack
 1:  cbz     w1, 8f
     sub     w1, w1, #1
     mov     w3, #40
@@ -1766,67 +1846,84 @@ html_stack_has:
 
 // html_reset_line_ctx: linha nova no recuo atual
 html_reset_line_ctx:
-    ldr     x0, =h_doc_x
+    adrp    x0, h_doc_x
+    add     x0, x0, :lo12:h_doc_x
     ldr     w0, [x0]
-    ldr     x1, =h_indent
+    adrp    x1, h_indent
+    add     x1, x1, :lo12:h_indent
     ldr     w1, [x1]
     add     w0, w0, w1
-    ldr     x1, =h_line_x0
+    adrp    x1, h_line_x0
+    add     x1, x1, :lo12:h_line_x0
     str     w0, [x1]
-    ldr     x1, =h_wrap_x0
+    adrp    x1, h_wrap_x0
+    add     x1, x1, :lo12:h_wrap_x0
     str     w0, [x1]
     ret
 
 // html_avail_w: -> w0 largura util da linha atual
 html_avail_w:
-    ldr     x0, =h_in_cell
+    adrp    x0, h_in_cell
+    add     x0, x0, :lo12:h_in_cell
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =h_cell_x
+    adrp    x0, h_cell_x
+    add     x0, x0, :lo12:h_cell_x
     ldr     w0, [x0]
-    ldr     x1, =h_cell_w
+    adrp    x1, h_cell_w
+    add     x1, x1, :lo12:h_cell_w
     ldr     w1, [x1]
     add     w0, w0, w1
     sub     w0, w0, #6
-    ldr     x1, =h_line_x0
+    adrp    x1, h_line_x0
+    add     x1, x1, :lo12:h_line_x0
     ldr     w1, [x1]
     sub     w0, w0, w1
     ret
-1:  ldr     x0, =h_doc_x
+1:  adrp    x0, h_doc_x
+    add     x0, x0, :lo12:h_doc_x
     ldr     w0, [x0]
-    ldr     x1, =h_doc_w
+    adrp    x1, h_doc_w
+    add     x1, x1, :lo12:h_doc_w
     ldr     w1, [x1]
     add     w0, w0, w1
-    ldr     x1, =h_line_x0
+    adrp    x1, h_line_x0
+    add     x1, x1, :lo12:h_line_x0
     ldr     w1, [x1]
     sub     w0, w0, w1
     ret
 
 // html_screen_y: w0=y documento -> w0=y ecra
 html_screen_y:
-    ldr     x1, =h_doc_y
+    adrp    x1, h_doc_y
+    add     x1, x1, :lo12:h_doc_y
     ldr     w1, [x1]
     add     w0, w0, w1
-    ldr     x1, =h_scroll
+    adrp    x1, h_scroll
+    add     x1, x1, :lo12:h_scroll
     ldr     w1, [x1]
     sub     w0, w0, w1
     ret
 
 // html_visible_y: w0=y ecra w1=h -> w0=1 se vale desenhar
 html_visible_y:
-    ldr     x2, =h_draw
+    adrp    x2, h_draw
+    add     x2, x2, :lo12:h_draw
     ldr     w2, [x2]
     cbz     w2, 8f
     add     w2, w0, w1
-    ldr     x3, =h_doc_y
+    adrp    x3, h_doc_y
+    add     x3, x3, :lo12:h_doc_y
     ldr     w3, [x3]
     sub     w3, w3, #64
     cmp     w2, w3
     b.lt    8f
-    ldr     x3, =html_view_h
+    adrp    x3, html_view_h
+    add     x3, x3, :lo12:html_view_h
     ldr     w3, [x3]
     cbz     w3, 7f
-    ldr     x4, =h_doc_y
+    adrp    x4, h_doc_y
+    add     x4, x4, :lo12:h_doc_y
     ldr     w4, [x4]
     add     w3, w3, w4
     add     w3, w3, #64
@@ -1848,37 +1945,44 @@ html_flush_line:
     stp     x25, x26, [sp, #48]
     str     x30, [sp, #64]
     mov     w19, w0                 // forcar
-    ldr     x0, =h_line_n
+    adrp    x0, h_line_n
+    add     x0, x0, :lo12:h_line_n
     ldr     w20, [x0]
     cbnz    w20, 1f
     cbz     w19, html_flush_ret
-    ldr     x0, =h_size
-    ldr     w0, [x0]
+    bl      h_eff_size              // zoom de texto
+    mov     w0, w1
     bl      html_line_height
-    ldr     x1, =h_cur_y
+    adrp    x1, h_cur_y
+    add     x1, x1, :lo12:h_cur_y
     ldr     w2, [x1]
     add     w2, w2, w0
     str     w2, [x1]
     b       html_flush_ret
-1:  ldr     x0, =h_line_h
+1:  adrp    x0, h_line_h
+    add     x0, x0, :lo12:h_line_h
     ldr     w21, [x0]               // altura linha
-    ldr     x0, =h_cur_y
+    adrp    x0, h_cur_y
+    add     x0, x0, :lo12:h_cur_y
     ldr     w22, [x0]               // y documento
     mov     w0, w22
     bl      html_screen_y
     mov     w23, w0                 // y ecra
     // x inicial conforme alinhamento
-    ldr     x0, =h_line_x0
+    adrp    x0, h_line_x0
+    add     x0, x0, :lo12:h_line_x0
     ldr     w24, [x0]
     bl      html_avail_w
     mov     w25, w0                 // disponivel
-    ldr     x0, =h_line_w
+    adrp    x0, h_line_w
+    add     x0, x0, :lo12:h_line_w
     ldr     w0, [x0]
     sub     w0, w25, w0             // sobra
     cmp     w0, #0
     b.ge    2f
     mov     w0, #0
-2:  ldr     x1, =h_line_align
+2:  adrp    x1, h_line_align
+    add     x1, x1, :lo12:h_line_align
     ldr     w1, [x1]
     cmp     w1, #1
     b.ne    3f
@@ -1889,30 +1993,36 @@ html_flush_line:
     b.ne    4f
     add     w24, w24, w0
 4:  // barra de citacao
-    ldr     x0, =h_quote_depth
+    adrp    x0, h_quote_depth
+    add     x0, x0, :lo12:h_quote_depth
     ldr     w0, [x0]
     cbz     w0, 5f
     mov     w0, w23
     mov     w1, w21
     bl      html_visible_y
     cbz     w0, 5f
-    ldr     x0, =h_doc_x
+    adrp    x0, h_doc_x
+    add     x0, x0, :lo12:h_doc_x
     ldr     w0, [x0]
-    ldr     x1, =h_indent
+    adrp    x1, h_indent
+    add     x1, x1, :lo12:h_indent
     ldr     w1, [x1]
     add     w0, w0, w1
     sub     w0, w0, #14
     mov     w1, w23
     mov     w2, #3
     mov     w3, w21
-    ldr     w4, =0x00E88B3A
+    movz    w4, #35642
+    movk    w4, #232, lsl #16
     bl      fill_rect
-5:  mov     w26, #0                 // i token
+5:  bl      html_find_scan_line     // conta/marca ocorrencias
+    mov     w26, #0                 // i token
     str     w24, [sp, #72]          // x cursor
 html_flush_tok:
     cmp     w26, w20
     b.ge    html_flush_done
-    ldr     x19, =h_tokens
+    adrp    x19, h_tokens
+    add     x19, x19, :lo12:h_tokens
     lsl     w0, w26, #7             // 128B
     add     x19, x19, w0, uxtw
     ldr     w0, [x19, #96]          // espaco antes
@@ -1933,7 +2043,30 @@ html_flush_tok:
     mov     w3, w21
     ldr     w4, [x19, #88]
     bl      fill_rect
-1:  // texto (base alinhada em baixo da linha)
+1:  // destaque do localizar (ambar atras do token)
+    ldr     w0, [x19, #104]
+    cbz     w0, 11f
+    mov     w0, w23
+    mov     w1, w21
+    bl      html_visible_y
+    cbz     w0, 11f
+    ldr     w0, [sp, #72]
+    mov     w1, w23
+    ldr     w2, [x19, #76]
+    mov     w3, w21
+    movz    w4, #57482
+    movk    w4, #255, lsl #16
+    bl      fill_rect
+11: // caixa de controlo de formulario (fundo/borda/cursor)
+    ldr     w0, [x19, #100]
+    cmp     w0, #0
+    b.lt    12f
+    ldr     w1, [sp, #72]
+    mov     w2, w23
+    ldr     w3, [x19, #76]
+    mov     w4, w21
+    bl      html_ctrl_draw_box
+12: // texto (base alinhada em baixo da linha)
     ldrb    w0, [x19, #81]
     bl      html_font_height
     sub     w1, w21, w0
@@ -1988,11 +2121,21 @@ html_flush_tok:
     mov     w3, #1
     ldr     w4, [x19, #84]
     bl      fill_rect
-2:  // caixa de link (uniao)
+2:  // caixa de controlo (uniao, p/ clique)
+    ldr     w0, [x19, #100]
+    cmp     w0, #0
+    b.lt    21f
+    ldr     w1, [sp, #72]
+    mov     w2, w23
+    ldr     w3, [x19, #76]
+    mov     w4, w21
+    bl      html_ctrl_record_box
+21: // caixa de link (uniao)
     ldr     w0, [x19, #92]
     cmp     w0, #0
     b.lt    4f
-    ldr     x1, =html_links
+    adrp    x1, html_links
+    add     x1, x1, :lo12:html_links
     mov     w2, #224
     mul     w2, w0, w2
     add     x1, x1, w2, uxtw
@@ -2043,22 +2186,29 @@ html_flush_tok:
     add     w26, w26, #1
     b       html_flush_tok
 html_flush_done:
-    ldr     x0, =h_cur_y
+    adrp    x0, h_cur_y
+    add     x0, x0, :lo12:h_cur_y
     ldr     w1, [x0]
     add     w1, w1, w21
     str     w1, [x0]
-    ldr     x0, =h_line_n
+    adrp    x0, h_line_n
+    add     x0, x0, :lo12:h_line_n
     str     wzr, [x0]
-    ldr     x0, =h_line_w
+    adrp    x0, h_line_w
+    add     x0, x0, :lo12:h_line_w
     str     wzr, [x0]
-    ldr     x0, =h_line_h
+    adrp    x0, h_line_h
+    add     x0, x0, :lo12:h_line_h
     str     wzr, [x0]
     // linhas seguintes no recuo de continuacao
-    ldr     x0, =h_wrap_x0
+    adrp    x0, h_wrap_x0
+    add     x0, x0, :lo12:h_wrap_x0
     ldr     w0, [x0]
-    ldr     x1, =h_line_x0
+    adrp    x1, h_line_x0
+    add     x1, x1, :lo12:h_line_x0
     str     w0, [x1]
-    ldr     x0, =h_pending_space
+    adrp    x0, h_pending_space
+    add     x0, x0, :lo12:h_pending_space
     str     wzr, [x0]
 html_flush_ret:
     ldr     x30, [sp, #64]
@@ -2072,23 +2222,33 @@ html_flush_ret:
 html_block_break:
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
+    adrp    x0, html_zoom_pct
+    add     x0, x0, :lo12:html_zoom_pct      // folga escala com zoom
+    ldr     w0, [x0]
+    mul     w19, w19, w0
+    mov     w0, #100
+    udiv    w19, w19, w0
     mov     w0, #0
     bl      html_flush_line
-    ldr     x0, =h_cur_y
+    adrp    x0, h_cur_y
+    add     x0, x0, :lo12:h_cur_y
     ldr     w0, [x0]
     cbz     w0, 9f                  // topo: sem folga
-    ldr     x0, =h_gap_done
+    adrp    x0, h_gap_done
+    add     x0, x0, :lo12:h_gap_done
     ldr     w1, [x0]
     cmp     w1, w19
     b.ge    9f
     sub     w2, w19, w1
     str     w19, [x0]
-    ldr     x0, =h_cur_y
+    adrp    x0, h_cur_y
+    add     x0, x0, :lo12:h_cur_y
     ldr     w1, [x0]
     add     w1, w1, w2
     str     w1, [x0]
 9:  bl      html_reset_line_ctx
-    ldr     x0, =h_pending_space
+    adrp    x0, h_pending_space
+    add     x0, x0, :lo12:h_pending_space
     str     wzr, [x0]
     ldp     x19, x30, [sp], #16
     ret
@@ -2106,16 +2266,17 @@ html_add_token:
     mov     w21, w2
     mov     w22, w3
     cbz     w20, html_tok_ret
-    ldr     x0, =h_gap_done
+    adrp    x0, h_gap_done
+    add     x0, x0, :lo12:h_gap_done
     str     wzr, [x0]
 html_tok_loop:
     // medir (ou largura forcada so no primeiro pedaco)
     cmp     w22, #0
     b.ge    1f
     mov     x0, x19
-    ldr     x1, =h_size
-    ldr     w1, [x1]
-    ldr     x2, =h_style
+    bl      h_eff_size              // w1=tamanho (zoom)
+    adrp    x2, h_style
+    add     x2, x2, :lo12:h_style
     ldr     w2, [x2]
     and     w2, w2, #HTML_ST_BOLD
     bl      html_text_width
@@ -2126,11 +2287,12 @@ html_tok_loop:
 2:  // espaco antes (so se linha nao vazia)
     mov     w24, #0
     cbz     w21, 3f
-    ldr     x0, =h_line_n
+    adrp    x0, h_line_n
+    add     x0, x0, :lo12:h_line_n
     ldr     w0, [x0]
     cbz     w0, 3f
-    ldr     x0, =h_size
-    ldr     w0, [x0]
+    bl      h_eff_size              // zoom de texto
+    mov     w0, w1
     cmp     w0, #0
     b.eq    4f
     cmp     w0, #2
@@ -2142,14 +2304,16 @@ html_tok_loop:
 5:  mov     w24, #7
 3:  bl      html_avail_w
     mov     w25, w0
-    ldr     x0, =h_line_w
+    adrp    x0, h_line_w
+    add     x0, x0, :lo12:h_line_w
     ldr     w0, [x0]
     add     w1, w0, w24
     add     w1, w1, w23
     cmp     w1, w25
     b.le    html_tok_fit
     // nao cabe: quebrar linha se tiver conteudo
-    ldr     x0, =h_line_n
+    adrp    x0, h_line_n
+    add     x0, x0, :lo12:h_line_n
     ldr     w0, [x0]
     cbz     w0, html_tok_split
     mov     w0, #0
@@ -2163,7 +2327,8 @@ html_tok_split:
     // maior prefixo que cabe (pelo menos 1 carater)
     mov     w26, #0                 // bytes prefixo
     mov     x0, x19
-    ldr     x1, =h_tok_scratch
+    adrp    x1, h_tok_scratch
+    add     x1, x1, :lo12:h_tok_scratch
 1:  cmp     w26, w20
     b.ge    2f
     add     x2, x19, w26, uxtw
@@ -2179,16 +2344,18 @@ html_tok_split:
 3:  cmp     w0, w26
     b.ge    4f
     ldrb    w1, [x19, x0]
-    ldr     x2, =h_tok_scratch
+    adrp    x2, h_tok_scratch
+    add     x2, x2, :lo12:h_tok_scratch
     strb    w1, [x2, x0]
     add     w0, w0, #1
     b       3b
-4:  ldr     x2, =h_tok_scratch
+4:  adrp    x2, h_tok_scratch
+    add     x2, x2, :lo12:h_tok_scratch
     strb    wzr, [x2, x26]
     mov     x0, x2
-    ldr     x1, =h_size
-    ldr     w1, [x1]
-    ldr     x2, =h_style
+    bl      h_eff_size
+    adrp    x2, h_style
+    add     x2, x2, :lo12:h_style
     ldr     w2, [x2]
     and     w2, w2, #HTML_ST_BOLD
     bl      html_text_width
@@ -2212,18 +2379,21 @@ html_tok_split:
 3:  cmp     w0, w26
     b.ge    4f
     ldrb    w1, [x19, x0]
-    ldr     x2, =h_tok_scratch
+    adrp    x2, h_tok_scratch
+    add     x2, x2, :lo12:h_tok_scratch
     strb    w1, [x2, x0]
     add     w0, w0, #1
     b       3b
-4:  ldr     x2, =h_tok_scratch
+4:  adrp    x2, h_tok_scratch
+    add     x2, x2, :lo12:h_tok_scratch
     strb    wzr, [x2, x26]
     // guardar resto
     add     x19, x19, w26, uxtw
     sub     w20, w20, w26
     str     x19, [sp, #72]
     str     w20, [sp, #76]
-    ldr     x0, =h_tok_scratch
+    adrp    x0, h_tok_scratch
+    add     x0, x0, :lo12:h_tok_scratch
     mov     w1, w26
     mov     w2, w21
     mov     w3, #-1
@@ -2235,7 +2405,8 @@ html_tok_split:
     bl      html_flush_line
     b       html_tok_loop
 html_tok_fit:
-    ldr     x0, =h_line_n
+    adrp    x0, h_line_n
+    add     x0, x0, :lo12:h_line_n
     ldr     w26, [x0]
     cmp     w26, #HTML_MAX_TOKENS
     b.lt    1f
@@ -2243,7 +2414,8 @@ html_tok_fit:
     bl      html_flush_line
     mov     w26, #0
     mov     w24, #0
-1:  ldr     x0, =h_tokens
+1:  adrp    x0, h_tokens
+    add     x0, x0, :lo12:h_tokens
     lsl     w1, w26, #7
     add     x0, x0, w1, uxtw        // token
     mov     w1, #0
@@ -2258,54 +2430,70 @@ html_tok_fit:
 3:  strb    wzr, [x0, x1]
     str     w20, [x0, #72]
     str     w23, [x0, #76]
-    ldr     x1, =h_style
+    adrp    x1, h_style
+    add     x1, x1, :lo12:h_style
     ldr     w1, [x1]
     strb    w1, [x0, #80]
-    ldr     x1, =h_size
-    ldr     w1, [x1]
+    bl      h_eff_size
     strb    w1, [x0, #81]
-    ldr     x1, =h_color
+    adrp    x1, h_color
+    add     x1, x1, :lo12:h_color
     ldr     w1, [x1]
     str     w1, [x0, #84]
-    ldr     x1, =h_bg
+    adrp    x1, h_bg
+    add     x1, x1, :lo12:h_bg
     ldr     w1, [x1]
     // code inline: fundo claro se sem fundo proprio
-    ldr     x2, =h_style
+    adrp    x2, h_style
+    add     x2, x2, :lo12:h_style
     ldr     w2, [x2]
     tst     w2, #HTML_ST_CODE
     b.eq    4f
     cmp     w1, #0
     b.ge    4f
-    ldr     w1, =0x00EDE6D6
+    movz    w1, #59094
+    movk    w1, #237, lsl #16
 4:  str     w1, [x0, #88]
-    ldr     x1, =h_link
+    adrp    x1, h_link
+    add     x1, x1, :lo12:h_link
     ldr     w1, [x1]
     str     w1, [x0, #92]
     str     w24, [x0, #96]
+    adrp    x1, h_pending_control
+    add     x1, x1, :lo12:h_pending_control
+    ldr     w1, [x1]
+    str     w1, [x0, #100]          // controlo de formulario
+    str     wzr, [x0, #104]         // destaque localizar
     // linha: largura/altura/alinhamento
-    ldr     x0, =h_line_w
+    adrp    x0, h_line_w
+    add     x0, x0, :lo12:h_line_w
     ldr     w1, [x0]
     add     w1, w1, w24
     add     w1, w1, w23
     str     w1, [x0]
-    ldr     x0, =h_size
-    ldr     w0, [x0]
+    bl      h_eff_size              // zoom de texto
+    mov     w0, w1
     bl      html_line_height
-    ldr     x1, =h_line_h
+    adrp    x1, h_line_h
+    add     x1, x1, :lo12:h_line_h
     ldr     w2, [x1]
     cmp     w0, w2
     b.le    5f
     str     w0, [x1]
 5:  cbz     w26, 6f
     b       7f
-6:  ldr     x0, =h_align
+6:  adrp    x0, h_align
+    add     x0, x0, :lo12:h_align
     ldr     w0, [x0]
-    ldr     x1, =h_line_align
+    adrp    x1, h_line_align
+    add     x1, x1, :lo12:h_line_align
     str     w0, [x1]
 7:  add     w26, w26, #1
-    ldr     x0, =h_line_n
+    adrp    x0, h_line_n
+    add     x0, x0, :lo12:h_line_n
     str     w26, [x0]
-    ldr     x0, =h_pending_space
+    adrp    x0, h_pending_space
+    add     x0, x0, :lo12:h_pending_space
     str     wzr, [x0]
 html_tok_ret:
     ldr     x30, [sp, #64]
@@ -2318,16 +2506,20 @@ html_tok_ret:
 // html_flush_word: emite h_word_buf como token
 html_flush_word:
     stp     x29, x30, [sp, #-16]!
-    ldr     x0, =h_word_len
+    adrp    x0, h_word_len
+    add     x0, x0, :lo12:h_word_len
     ldr     w1, [x0]
     cbz     w1, 9f
-    ldr     x0, =h_word_buf
+    adrp    x0, h_word_buf
+    add     x0, x0, :lo12:h_word_buf
     strb    wzr, [x0, x1]
-    ldr     x2, =h_pending_space
+    adrp    x2, h_pending_space
+    add     x2, x2, :lo12:h_pending_space
     ldr     w2, [x2]
     mov     w3, #-1
     bl      html_add_token
-    ldr     x0, =h_word_len
+    adrp    x0, h_word_len
+    add     x0, x0, :lo12:h_word_len
     str     wzr, [x0]
 9:  ldp     x29, x30, [sp], #16
     ret
@@ -2339,14 +2531,16 @@ html_word_put:
     str     x30, [sp, #16]
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =h_word_len
+    adrp    x0, h_word_len
+    add     x0, x0, :lo12:h_word_len
     ldr     w1, [x0]
     add     w2, w1, w20
     cmp     w2, #150
     b.lt    1f
     bl      html_flush_word
     mov     w1, #0
-1:  ldr     x0, =h_word_buf
+1:  adrp    x0, h_word_buf
+    add     x0, x0, :lo12:h_word_buf
     add     x0, x0, w1, uxtw
     mov     w2, #0
 2:  cmp     w2, w20
@@ -2356,7 +2550,8 @@ html_word_put:
     add     w2, w2, #1
     b       2b
 3:  add     w1, w1, w20
-    ldr     x0, =h_word_len
+    adrp    x0, h_word_len
+    add     x0, x0, :lo12:h_word_len
     str     w1, [x0]
     ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
@@ -2371,7 +2566,8 @@ html_add_text:
     mov     x19, x0
     mov     x20, x1
     // titulo: capturar
-    ldr     x0, =h_in_title
+    adrp    x0, h_in_title
+    add     x0, x0, :lo12:h_in_title
     ldr     w0, [x0]
     cbz     w0, html_text_loop
 1:  cmp     x19, x20
@@ -2381,13 +2577,15 @@ html_add_text:
     b.ne    2f
     add     x0, x19, #1
     mov     x1, x20
-    ldr     x2, =h_ent_buf
+    adrp    x2, h_ent_buf
+    add     x2, x2, :lo12:h_ent_buf
     bl      html_entity
     cbz     w1, 2f
     add     x19, x19, #1
     add     x19, x19, w1, uxtw
     mov     w21, w0
-    ldr     x22, =h_ent_buf
+    adrp    x22, h_ent_buf
+    add     x22, x22, :lo12:h_ent_buf
     b       3f
 2:  mov     x0, x19
     mov     x1, x20
@@ -2396,19 +2594,22 @@ html_add_text:
     add     x19, x19, w1, uxtw
     // recodificar (normaliza Latin-1 cru p/ UTF-8)
     mov     x1, x22
-    ldr     x22, =h_ent_buf
+    adrp    x22, h_ent_buf
+    add     x22, x22, :lo12:h_ent_buf
     mov     x1, x22
     bl      html_utf8_encode
     mov     w21, w0
 3:  mov     w0, #0
 4:  cmp     w0, w21
     b.ge    1b
-    ldr     x1, =html_title_len
+    adrp    x1, html_title_len
+    add     x1, x1, :lo12:html_title_len
     ldr     w2, [x1]
     cmp     w2, #150
     b.ge    1b
     ldrb    w3, [x22, x0]
-    ldr     x4, =html_title_buf
+    adrp    x4, html_title_buf
+    add     x4, x4, :lo12:html_title_buf
     strb    w3, [x4, x2]
     add     w2, w2, #1
     str     w2, [x1]
@@ -2423,13 +2624,15 @@ html_text_loop:
     b.ne    html_text_char
     add     x0, x19, #1
     mov     x1, x20
-    ldr     x2, =h_ent_buf
+    adrp    x2, h_ent_buf
+    add     x2, x2, :lo12:h_ent_buf
     bl      html_entity
     cbz     w1, html_text_char
     add     x19, x19, #1
     add     x19, x19, w1, uxtw
     // entidade pode ser espaco (nbsp vira espaco)
-    ldr     x22, =h_ent_buf
+    adrp    x22, h_ent_buf
+    add     x22, x22, :lo12:h_ent_buf
     ldrb    w2, [x22]
     cmp     w2, #' '
     b.ne    1f
@@ -2457,7 +2660,8 @@ html_text_char:
     b.eq    html_text_space
     cmp     w0, #0xA0
     b.eq    html_text_space
-    ldr     x22, =h_ent_buf
+    adrp    x22, h_ent_buf
+    add     x22, x22, :lo12:h_ent_buf
     mov     x1, x22
     bl      html_utf8_encode
     mov     x1, x22
@@ -2467,7 +2671,8 @@ html_text_char:
     bl      html_word_put
     b       html_text_loop
 html_text_newline:
-    ldr     x0, =h_pre_depth
+    adrp    x0, h_pre_depth
+    add     x0, x0, :lo12:h_pre_depth
     ldr     w0, [x0]
     cbz     w0, html_text_space
     bl      html_flush_word
@@ -2475,22 +2680,26 @@ html_text_newline:
     bl      html_flush_line
     b       html_text_loop
 html_text_space:
-    ldr     x0, =h_pre_depth
+    adrp    x0, h_pre_depth
+    add     x0, x0, :lo12:h_pre_depth
     ldr     w0, [x0]
     cbz     w0, 1f
     // pre: espacos viram token proprio (largura fixa)
     bl      html_flush_word
-    ldr     x0, =html_str_space
+    adrp    x0, html_str_space
+    add     x0, x0, :lo12:html_str_space
     mov     w1, #1
     mov     w2, #0
     mov     w3, #5
     bl      html_add_token
     b       html_text_loop
 1:  bl      html_flush_word
-    ldr     x0, =h_line_n
+    adrp    x0, h_line_n
+    add     x0, x0, :lo12:h_line_n
     ldr     w0, [x0]
     cbz     w0, html_text_loop       // inicio de linha: ignora
-    ldr     x0, =h_pending_space
+    adrp    x0, h_pending_space
+    add     x0, x0, :lo12:h_pending_space
     mov     w1, #1
     str     w1, [x0]
     b       html_text_loop
@@ -2546,7 +2755,8 @@ html_style_decl:
     b       8b
 9:  mov     x23, x19                // valor fim
     // copiar nome minusculas p/ h_style_name, valor p/ buf
-    ldr     x24, =h_style_name
+    adrp    x24, h_style_name
+    add     x24, x24, :lo12:h_style_name
     mov     w0, #0
 10: add     x1, x20, w0, uxtw
     cmp     x1, x21
@@ -2564,7 +2774,8 @@ html_style_decl:
     add     w0, w1, #1
     b       10b
 11: strb    wzr, [x24, x0]
-    ldr     x24, =h_style_val
+    adrp    x24, h_style_val
+    add     x24, x24, :lo12:h_style_val
     mov     w0, #0
 12: add     x1, x22, w0, uxtw
     cmp     x1, x23
@@ -2577,118 +2788,162 @@ html_style_decl:
     b       12b
 13: strb    wzr, [x24, x0]
     // despachar por nome
-    ldr     x0, =h_style_name
-    ldr     x1, =html_css_color
+    adrp    x0, h_style_name
+    add     x0, x0, :lo12:h_style_name
+    adrp    x1, html_css_color
+    add     x1, x1, :lo12:html_css_color
     bl      html_streq_ci
     cbnz    w0, html_css_do_color
-    ldr     x0, =h_style_name
-    ldr     x1, =html_css_bg
+    adrp    x0, h_style_name
+    add     x0, x0, :lo12:h_style_name
+    adrp    x1, html_css_bg
+    add     x1, x1, :lo12:html_css_bg
     bl      html_streq_ci
     cbnz    w0, html_css_do_bg
-    ldr     x0, =h_style_name
-    ldr     x1, =html_css_bg2
+    adrp    x0, h_style_name
+    add     x0, x0, :lo12:h_style_name
+    adrp    x1, html_css_bg2
+    add     x1, x1, :lo12:html_css_bg2
     bl      html_streq_ci
     cbnz    w0, html_css_do_bg
-    ldr     x0, =h_style_name
-    ldr     x1, =html_css_weight
+    adrp    x0, h_style_name
+    add     x0, x0, :lo12:h_style_name
+    adrp    x1, html_css_weight
+    add     x1, x1, :lo12:html_css_weight
     bl      html_streq_ci
     cbnz    w0, html_css_do_weight
-    ldr     x0, =h_style_name
-    ldr     x1, =html_css_fstyle
+    adrp    x0, h_style_name
+    add     x0, x0, :lo12:h_style_name
+    adrp    x1, html_css_fstyle
+    add     x1, x1, :lo12:html_css_fstyle
     bl      html_streq_ci
     cbnz    w0, html_css_do_fstyle
-    ldr     x0, =h_style_name
-    ldr     x1, =html_css_decor
+    adrp    x0, h_style_name
+    add     x0, x0, :lo12:h_style_name
+    adrp    x1, html_css_decor
+    add     x1, x1, :lo12:html_css_decor
     bl      html_streq_ci
     cbnz    w0, html_css_do_decor
-    ldr     x0, =h_style_name
-    ldr     x1, =html_css_fsize
+    adrp    x0, h_style_name
+    add     x0, x0, :lo12:h_style_name
+    adrp    x1, html_css_fsize
+    add     x1, x1, :lo12:html_css_fsize
     bl      html_streq_ci
     cbnz    w0, html_css_do_fsize
-    ldr     x0, =h_style_name
-    ldr     x1, =html_css_align
+    adrp    x0, h_style_name
+    add     x0, x0, :lo12:h_style_name
+    adrp    x1, html_css_align
+    add     x1, x1, :lo12:html_css_align
     bl      html_streq_ci
     cbnz    w0, html_css_do_align
-    ldr     x0, =h_style_name
-    ldr     x1, =html_css_display
+    adrp    x0, h_style_name
+    add     x0, x0, :lo12:h_style_name
+    adrp    x1, html_css_display
+    add     x1, x1, :lo12:html_css_display
     bl      html_streq_ci
     cbnz    w0, html_css_do_display
-    ldr     x0, =h_style_name
-    ldr     x1, =html_css_vis
+    adrp    x0, h_style_name
+    add     x0, x0, :lo12:h_style_name
+    adrp    x1, html_css_vis
+    add     x1, x1, :lo12:html_css_vis
     bl      html_streq_ci
     cbnz    w0, html_css_do_vis
-    ldr     x0, =h_style_name
-    ldr     x1, =html_css_ml
+    adrp    x0, h_style_name
+    add     x0, x0, :lo12:h_style_name
+    adrp    x1, html_css_ml
+    add     x1, x1, :lo12:html_css_ml
     bl      html_streq_ci
     cbnz    w0, html_css_do_ml
-    ldr     x0, =h_style_name
-    ldr     x1, =html_css_pl
+    adrp    x0, h_style_name
+    add     x0, x0, :lo12:h_style_name
+    adrp    x1, html_css_pl
+    add     x1, x1, :lo12:html_css_pl
     bl      html_streq_ci
     cbnz    w0, html_css_do_ml
     b       html_style_decl
 html_css_do_color:
-    ldr     x0, =h_style_val
+    adrp    x0, h_style_val
+    add     x0, x0, :lo12:h_style_val
     bl      html_parse_color
     cbz     w1, html_style_decl
-    ldr     x1, =h_color
+    adrp    x1, h_color
+    add     x1, x1, :lo12:h_color
     str     w0, [x1]
     b       html_style_decl
 html_css_do_bg:
-    ldr     x0, =h_style_val
+    adrp    x0, h_style_val
+    add     x0, x0, :lo12:h_style_val
     bl      html_parse_color
     cbz     w1, html_style_decl
-    ldr     x1, =h_bg
+    adrp    x1, h_bg
+    add     x1, x1, :lo12:h_bg
     str     w0, [x1]
     b       html_style_decl
 html_css_do_weight:
-    ldr     x0, =h_style_val
-    ldr     x1, =html_str_bold
+    adrp    x0, h_style_val
+    add     x0, x0, :lo12:h_style_val
+    adrp    x1, html_str_bold
+    add     x1, x1, :lo12:html_str_bold
     bl      html_prefix_ci
     cbnz    w0, 1f
-    ldr     x0, =h_style_val
+    adrp    x0, h_style_val
+    add     x0, x0, :lo12:h_style_val
     bl      html_parse_uint
     cmp     w0, #600
     b.lt    html_style_decl
-1:  ldr     x0, =h_style
+1:  adrp    x0, h_style
+    add     x0, x0, :lo12:h_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_BOLD
     str     w1, [x0]
     b       html_style_decl
 html_css_do_fstyle:
-    ldr     x0, =h_style_val
-    ldr     x1, =html_str_italic
+    adrp    x0, h_style_val
+    add     x0, x0, :lo12:h_style_val
+    adrp    x1, html_str_italic
+    add     x1, x1, :lo12:html_str_italic
     bl      html_prefix_ci
     cbnz    w0, 1f
-    ldr     x0, =h_style_val
-    ldr     x1, =html_str_oblique
+    adrp    x0, h_style_val
+    add     x0, x0, :lo12:h_style_val
+    adrp    x1, html_str_oblique
+    add     x1, x1, :lo12:html_str_oblique
     bl      html_prefix_ci
     cbz     w0, html_style_decl
-1:  ldr     x0, =h_style
+1:  adrp    x0, h_style
+    add     x0, x0, :lo12:h_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_ITALIC
     str     w1, [x0]
     b       html_style_decl
 html_css_do_decor:
-    ldr     x0, =h_style_val
-    ldr     x1, =html_str_underline
+    adrp    x0, h_style_val
+    add     x0, x0, :lo12:h_style_val
+    adrp    x1, html_str_underline
+    add     x1, x1, :lo12:html_str_underline
     bl      html_prefix_ci
     cbz     w0, 1f
-    ldr     x0, =h_style
+    adrp    x0, h_style
+    add     x0, x0, :lo12:h_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_UNDER
     str     w1, [x0]
     b       html_style_decl
-1:  ldr     x0, =h_style_val
-    ldr     x1, =html_str_linethrough
+1:  adrp    x0, h_style_val
+    add     x0, x0, :lo12:h_style_val
+    adrp    x1, html_str_linethrough
+    add     x1, x1, :lo12:html_str_linethrough
     bl      html_prefix_ci
     cbz     w0, html_style_decl
-    ldr     x0, =h_style
+    adrp    x0, h_style
+    add     x0, x0, :lo12:h_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_STRIKE
     str     w1, [x0]
     b       html_style_decl
 html_css_do_fsize:
-    ldr     x0, =h_style_val
+    adrp    x0, h_style_val
+    add     x0, x0, :lo12:h_style_val
     mov     w1, #16
     bl      html_parse_dim
     cmp     w0, #0
@@ -2702,49 +2957,64 @@ html_css_do_fsize:
 2:  mov     w0, #0
     b       4f
 3:  mov     w0, #1
-4:  ldr     x1, =h_size
+4:  adrp    x1, h_size
+    add     x1, x1, :lo12:h_size
     str     w0, [x1]
     b       html_style_decl
-1:  ldr     x0, =h_style_val
-    ldr     x1, =html_str_small
+1:  adrp    x0, h_style_val
+    add     x0, x0, :lo12:h_style_val
+    adrp    x1, html_str_small
+    add     x1, x1, :lo12:html_str_small
     bl      html_prefix_ci
     cbz     w0, 5f
-    ldr     x0, =h_size
+    adrp    x0, h_size
+    add     x0, x0, :lo12:h_size
     str     wzr, [x0]
     b       html_style_decl
-5:  ldr     x0, =h_style_val
-    ldr     x1, =html_str_large
+5:  adrp    x0, h_style_val
+    add     x0, x0, :lo12:h_style_val
+    adrp    x1, html_str_large
+    add     x1, x1, :lo12:html_str_large
     bl      html_prefix_ci
     cbz     w0, html_style_decl
-    ldr     x0, =h_size
+    adrp    x0, h_size
+    add     x0, x0, :lo12:h_size
     mov     w1, #2
     str     w1, [x0]
     b       html_style_decl
 html_css_do_align:
-    ldr     x0, =h_style_val
+    adrp    x0, h_style_val
+    add     x0, x0, :lo12:h_style_val
     bl      html_parse_align
     cmp     w0, #0
     b.lt    html_style_decl
-    ldr     x1, =h_align
+    adrp    x1, h_align
+    add     x1, x1, :lo12:h_align
     str     w0, [x1]
     b       html_style_decl
 html_css_do_display:
-    ldr     x0, =h_style_val
-    ldr     x1, =html_str_none
+    adrp    x0, h_style_val
+    add     x0, x0, :lo12:h_style_val
+    adrp    x1, html_str_none
+    add     x1, x1, :lo12:html_str_none
     bl      html_prefix_ci
     cbz     w0, html_style_decl
     mov     w26, #1
     b       html_style_decl
 html_css_do_vis:
-    ldr     x0, =h_style_val
-    ldr     x1, =html_str_hidden
+    adrp    x0, h_style_val
+    add     x0, x0, :lo12:h_style_val
+    adrp    x1, html_str_hidden
+    add     x1, x1, :lo12:html_str_hidden
     bl      html_prefix_ci
     cbz     w0, html_style_decl
     mov     w26, #1
     b       html_style_decl
 html_css_do_ml:
-    ldr     x0, =h_style_val
-    ldr     x1, =h_doc_w
+    adrp    x0, h_style_val
+    add     x0, x0, :lo12:h_style_val
+    adrp    x1, h_doc_w
+    add     x1, x1, :lo12:h_doc_w
     ldr     w1, [x1]
     bl      html_parse_dim
     cmp     w0, #0
@@ -2752,7 +3022,8 @@ html_css_do_ml:
     cmp     w0, #200
     b.le    1f
     mov     w0, #200
-1:  ldr     x1, =h_indent
+1:  adrp    x1, h_indent
+    add     x1, x1, :lo12:h_indent
     ldr     w2, [x1]
     add     w2, w2, w0
     str     w2, [x1]
@@ -2772,48 +3043,73 @@ html_apply_common_attrs:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     w19, #0
-    ldr     x0, =html_at_align
+    adrp    x0, html_at_align
+    add     x0, x0, :lo12:html_at_align
     bl      html_attr
     cbz     w0, 1f
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     bl      html_parse_align
     cmp     w0, #0
     b.lt    1f
-    ldr     x1, =h_align
+    adrp    x1, h_align
+    add     x1, x1, :lo12:h_align
     str     w0, [x1]
-1:  ldr     x0, =html_at_bgcolor
+1:  adrp    x0, html_at_bgcolor
+    add     x0, x0, :lo12:html_at_bgcolor
     bl      html_attr
     cbz     w0, 2f
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     bl      html_parse_color
     cbz     w1, 2f
-    ldr     x1, =h_bg
+    adrp    x1, h_bg
+    add     x1, x1, :lo12:h_bg
     str     w0, [x1]
-2:  ldr     x0, =html_at_color
+2:  adrp    x0, html_at_color
+    add     x0, x0, :lo12:html_at_color
     bl      html_attr
     cbz     w0, 3f
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     bl      html_parse_color
     cbz     w1, 3f
-    ldr     x1, =h_color
+    adrp    x1, h_color
+    add     x1, x1, :lo12:h_color
     str     w0, [x1]
-3:  ldr     x0, =html_at_hidden
+3:  adrp    x0, html_at_hidden
+    add     x0, x0, :lo12:html_at_hidden
     bl      html_attr
     cbz     w0, 4f
     mov     w19, #1
-4:  ldr     x0, =html_at_style
+4:  adrp    x0, html_css_enabled
+    add     x0, x0, :lo12:html_css_enabled
+    ldr     w0, [x0]
+    cbnz    w0, 6f                  // CSS: inline vai na cascata
+    adrp    x0, html_at_style
+    add     x0, x0, :lo12:html_at_style
     bl      html_attr
     cbz     w0, 5f
     // copiar style (html_attr_buf e reutilizado no parse? nao)
-    ldr     x0, =h_style_copy
-    ldr     x1, =html_attr_buf
+    adrp    x0, h_style_copy
+    add     x0, x0, :lo12:h_style_copy
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
     mov     w2, #512
     bl      html_strcpy
-    ldr     x0, =h_style_copy
+    adrp    x0, h_style_copy
+    add     x0, x0, :lo12:h_style_copy
     bl      html_apply_style
     cbz     w0, 5f
     mov     w19, #1
-5:  mov     w0, w19
+5:  bl      html_anchor_record      // id= p/ #fragmento
+    mov     w0, w19
+    b       7f
+6:  bl      hcss_apply_current      // web_css: cascata+heranca
+    orr     w19, w19, w0
+    bl      html_anchor_record
+    mov     w0, w19
+7:
     ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #32
     ret
@@ -2823,18 +3119,21 @@ html_add_link:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
     mov     x19, x0
-    ldr     x0, =html_link_n
+    adrp    x0, html_link_n
+    add     x0, x0, :lo12:html_link_n
     ldr     w20, [x0]
     cmp     w20, #HTML_MAX_LINKS
     b.ge    8f
-    ldr     x0, =html_links
+    adrp    x0, html_links
+    add     x0, x0, :lo12:html_links
     mov     w1, #224
     mul     w1, w20, w1
     add     x0, x0, w1, uxtw
     mov     x1, x19
     mov     w2, #192
     bl      html_strcpy
-    ldr     x0, =html_links
+    adrp    x0, html_links
+    add     x0, x0, :lo12:html_links
     mov     w1, #224
     mul     w1, w20, w1
     add     x0, x0, w1, uxtw
@@ -2844,7 +3143,8 @@ html_add_link:
     str     wzr, [x0, #200]
     str     wzr, [x0, #204]
     add     w1, w20, #1
-    ldr     x0, =html_link_n
+    adrp    x0, html_link_n
+    add     x0, x0, :lo12:html_link_n
     str     w1, [x0]
     mov     w0, w20
     b       9f
@@ -2854,20 +3154,24 @@ html_add_link:
     ret
 
 html_link_count:
-    ldr     x0, =html_link_n
+    adrp    x0, html_link_n
+    add     x0, x0, :lo12:html_link_n
     ldr     w0, [x0]
     ret
 
 html_image_count:
-    ldr     x0, =html_image_n
+    adrp    x0, html_image_n
+    add     x0, x0, :lo12:html_image_n
     ldr     w0, [x0]
     ret
 
 // html_link_at: w0=x w1=y -> x0=url ou 0
 html_link_at:
-    ldr     x2, =html_link_n
+    adrp    x2, html_link_n
+    add     x2, x2, :lo12:html_link_n
     ldr     w2, [x2]
-    ldr     x3, =html_links
+    adrp    x3, html_links
+    add     x3, x3, :lo12:html_links
 1:  cbz     w2, 8f
     sub     w2, w2, #1
     mov     w4, #224
@@ -2897,13 +3201,15 @@ html_link_at:
 // html_image_at: w0=i -> x0=src x1=alt w2=x w3=y w4=w w5=h
 // entrada 384B: src[256]@0 alt[96]@256 x@352 y@356 w@360 h@364
 html_image_at:
-    ldr     x1, =html_image_n
+    adrp    x1, html_image_n
+    add     x1, x1, :lo12:html_image_n
     ldr     w1, [x1]
     cmp     w0, w1
     b.ge    8f
     cmp     w0, #0
     b.lt    8f
-    ldr     x1, =html_images
+    adrp    x1, html_images
+    add     x1, x1, :lo12:html_images
     mov     w2, #384
     mul     w2, w0, w2
     add     x1, x1, w2, uxtw
@@ -2941,9 +3247,11 @@ html_placeholder_box:
     cmp     w22, #420
     b.le    1f
     mov     w22, #420
-1:  ldr     x0, =h_line_x0
+1:  adrp    x0, h_line_x0
+    add     x0, x0, :lo12:h_line_x0
     ldr     w23, [x0]
-    ldr     x0, =h_cur_y
+    adrp    x0, h_cur_y
+    add     x0, x0, :lo12:h_cur_y
     ldr     w0, [x0]
     bl      html_screen_y
     mov     w24, w0
@@ -2955,38 +3263,44 @@ html_placeholder_box:
     mov     w1, w24
     mov     w2, w22
     mov     w3, w21
-    ldr     w4, =0x00EFE9DA
+    movz    w4, #59866
+    movk    w4, #239, lsl #16
     bl      fill_rect
     mov     w0, w23
     mov     w1, w24
     mov     w2, w22
     mov     w3, #1
-    ldr     w4, =0x00B4A888
+    movz    w4, #43144
+    movk    w4, #180, lsl #16
     bl      fill_rect
     mov     w0, w23
     add     w1, w24, w21
     sub     w1, w1, #1
     mov     w2, w22
     mov     w3, #1
-    ldr     w4, =0x00B4A888
+    movz    w4, #43144
+    movk    w4, #180, lsl #16
     bl      fill_rect
     mov     w0, w23
     mov     w1, w24
     mov     w2, #1
     mov     w3, w21
-    ldr     w4, =0x00B4A888
+    movz    w4, #43144
+    movk    w4, #180, lsl #16
     bl      fill_rect
     add     w0, w23, w22
     sub     w0, w0, #1
     mov     w1, w24
     mov     w2, #1
     mov     w3, w21
-    ldr     w4, =0x00B4A888
+    movz    w4, #43144
+    movk    w4, #180, lsl #16
     bl      fill_rect
     add     w0, w23, #10
     add     w1, w24, #8
     mov     x2, x19
-    ldr     w3, =0x0017323B
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     mov     w4, #1
     mov     w5, #HTML_ST_BOLD
     bl      html_draw_text
@@ -2994,7 +3308,8 @@ html_placeholder_box:
     ldrb    w0, [x20]
     cbz     w0, 5f
     // detalhe truncado a largura (aprox 7px/car)
-    ldr     x0, =h_tok_scratch
+    adrp    x0, h_tok_scratch
+    add     x0, x0, :lo12:h_tok_scratch
     mov     x1, x20
     sub     w2, w22, #20
     mov     w3, #7
@@ -3006,17 +3321,21 @@ html_placeholder_box:
     bl      html_strcpy
     add     w0, w23, #10
     add     w1, w24, #30
-    ldr     x2, =h_tok_scratch
-    ldr     w3, =0x005F747A
+    adrp    x2, h_tok_scratch
+    add     x2, x2, :lo12:h_tok_scratch
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     mov     w4, #0
     mov     w5, #0
     bl      html_draw_text
-5:  ldr     x0, =h_cur_y
+5:  adrp    x0, h_cur_y
+    add     x0, x0, :lo12:h_cur_y
     ldr     w1, [x0]
     add     w1, w1, w21
     add     w1, w1, #6
     str     w1, [x0]
-    ldr     x0, =h_gap_done
+    adrp    x0, h_gap_done
+    add     x0, x0, :lo12:h_gap_done
     mov     w1, #6
     str     w1, [x0]
     bl      html_reset_line_ctx
@@ -3034,51 +3353,67 @@ html_do_img:
     stp     x25, x26, [sp, #48]
     str     x30, [sp, #64]
     // src/alt/width/height -> buffers proprios
-    ldr     x0, =html_at_src
+    adrp    x0, html_at_src
+    add     x0, x0, :lo12:html_at_src
     bl      html_attr
-    ldr     x0, =h_img_src
-    ldr     x1, =html_attr_buf
+    adrp    x0, h_img_src
+    add     x0, x0, :lo12:h_img_src
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
     mov     w2, #512
     bl      html_strcpy
-    ldr     x0, =html_at_alt
+    adrp    x0, html_at_alt
+    add     x0, x0, :lo12:html_at_alt
     bl      html_attr
-    ldr     x0, =h_img_alt
-    ldr     x1, =html_attr_buf
+    adrp    x0, h_img_alt
+    add     x0, x0, :lo12:h_img_alt
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
     mov     w2, #160
     bl      html_strcpy
     mov     w19, #-1                // w attr
     mov     w20, #-1                // h attr
-    ldr     x0, =html_at_width
+    adrp    x0, html_at_width
+    add     x0, x0, :lo12:html_at_width
     bl      html_attr
     cbz     w0, 1f
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     bl      html_avail_w
     mov     w1, w0
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     bl      html_parse_dim
     mov     w19, w0
-1:  ldr     x0, =html_at_height
+1:  adrp    x0, html_at_height
+    add     x0, x0, :lo12:html_at_height
     bl      html_attr
     cbz     w0, 2f
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     mov     w1, #480
     bl      html_parse_dim
     mov     w20, w0
 2:  // resolver relativo
-    ldr     x0, =h_img_src
-    ldr     x1, =h_img_url
+    adrp    x0, h_img_src
+    add     x0, x0, :lo12:h_img_src
+    adrp    x1, h_img_url
+    add     x1, x1, :lo12:h_img_url
     mov     w2, #512
     bl      html_resolve_url
     // medir pelo gancho
     mov     w21, #0                 // w natural
     mov     w22, #0                 // h natural
-    ldr     x0, =html_img_hook
+    adrp    x0, html_img_hook
+    add     x0, x0, :lo12:html_img_hook
     ldr     x0, [x0]
     cbz     x0, 3f
     mov     x23, x0
     mov     w0, #0
-    ldr     x1, =h_img_url
-    ldr     x2, =h_img_alt
+    adrp    x1, h_img_url
+    add     x1, x1, :lo12:h_img_url
+    adrp    x2, h_img_alt
+    add     x2, x2, :lo12:h_img_alt
     blr     x23
     mov     w21, w0
     mov     w22, w1
@@ -3127,42 +3462,50 @@ html_do_img:
     cmp     w19, w0
     b.le    13f
     mov     w19, w0
-13: ldr     x0, =h_line_x0
+13: adrp    x0, h_line_x0
+    add     x0, x0, :lo12:h_line_x0
     ldr     w24, [x0]               // x
     // alinhamento da imagem na linha
-    ldr     x0, =h_align
+    adrp    x0, h_align
+    add     x0, x0, :lo12:h_align
     ldr     w0, [x0]
     cbz     w0, 14f
     bl      html_avail_w
     sub     w0, w0, w19
     cmp     w0, #0
     b.le    14f
-    ldr     x1, =h_align
+    adrp    x1, h_align
+    add     x1, x1, :lo12:h_align
     ldr     w1, [x1]
     cmp     w1, #1
     b.ne    15f
     lsr     w0, w0, #1
 15: add     w24, w24, w0
-14: ldr     x0, =h_cur_y
+14: adrp    x0, h_cur_y
+    add     x0, x0, :lo12:h_cur_y
     ldr     w0, [x0]
     bl      html_screen_y
     mov     w25, w0                 // y ecra
     // registar imagem
-    ldr     x0, =html_image_n
+    adrp    x0, html_image_n
+    add     x0, x0, :lo12:html_image_n
     ldr     w26, [x0]
     cmp     w26, #HTML_MAX_IMAGES
     b.ge    16f
-    ldr     x0, =html_images
+    adrp    x0, html_images
+    add     x0, x0, :lo12:html_images
     mov     w1, #384
     mul     w1, w26, w1
     add     x0, x0, w1, uxtw
     str     x0, [sp, #72]
-    ldr     x1, =h_img_url
+    adrp    x1, h_img_url
+    add     x1, x1, :lo12:h_img_url
     mov     w2, #256
     bl      html_strcpy
     ldr     x0, [sp, #72]
     add     x0, x0, #256
-    ldr     x1, =h_img_alt
+    adrp    x1, h_img_alt
+    add     x1, x1, :lo12:h_img_alt
     mov     w2, #96
     bl      html_strcpy
     ldr     x0, [sp, #72]
@@ -3171,14 +3514,17 @@ html_do_img:
     str     w19, [x0, #360]
     str     w20, [x0, #364]
     add     w26, w26, #1
-    ldr     x0, =html_image_n
+    adrp    x0, html_image_n
+    add     x0, x0, :lo12:html_image_n
     str     w26, [x0]
 16: // caixa de link sobre a imagem
-    ldr     x0, =h_link
+    adrp    x0, h_link
+    add     x0, x0, :lo12:h_link
     ldr     w0, [x0]
     cmp     w0, #0
     b.lt    17f
-    ldr     x1, =html_links
+    adrp    x1, html_links
+    add     x1, x1, :lo12:html_links
     mov     w2, #224
     mul     w2, w0, w2
     add     x1, x1, w2, uxtw
@@ -3194,7 +3540,8 @@ html_do_img:
     mov     w1, w20
     bl      html_visible_y
     cbz     w0, 20f
-    ldr     x0, =html_img_hook
+    adrp    x0, html_img_hook
+    add     x0, x0, :lo12:html_img_hook
     ldr     x0, [x0]
     cbz     x0, 18f
     mov     x23, x0
@@ -3203,7 +3550,8 @@ html_do_img:
     mov     w2, w25
     mov     w3, w19
     mov     w4, w20
-    ldr     x5, =h_img_url
+    adrp    x5, h_img_url
+    add     x5, x5, :lo12:h_img_url
     blr     x23
     cbz     w0, 20f
 18: // marcador: moldura + alt/src
@@ -3211,58 +3559,70 @@ html_do_img:
     mov     w1, w25
     mov     w2, w19
     mov     w3, w20
-    ldr     w4, =0x00EFE9DA
+    movz    w4, #59866
+    movk    w4, #239, lsl #16
     bl      fill_rect
     mov     w0, w24
     mov     w1, w25
     mov     w2, w19
     mov     w3, #1
-    ldr     w4, =0x00B4A888
+    movz    w4, #43144
+    movk    w4, #180, lsl #16
     bl      fill_rect
     mov     w0, w24
     add     w1, w25, w20
     sub     w1, w1, #1
     mov     w2, w19
     mov     w3, #1
-    ldr     w4, =0x00B4A888
+    movz    w4, #43144
+    movk    w4, #180, lsl #16
     bl      fill_rect
     mov     w0, w24
     mov     w1, w25
     mov     w2, #1
     mov     w3, w20
-    ldr     w4, =0x00B4A888
+    movz    w4, #43144
+    movk    w4, #180, lsl #16
     bl      fill_rect
     add     w0, w24, w19
     sub     w0, w0, #1
     mov     w1, w25
     mov     w2, #1
     mov     w3, w20
-    ldr     w4, =0x00B4A888
+    movz    w4, #43144
+    movk    w4, #180, lsl #16
     bl      fill_rect
-    ldr     x0, =h_img_alt
+    adrp    x0, h_img_alt
+    add     x0, x0, :lo12:h_img_alt
     ldrb    w0, [x0]
     cbz     w0, 19f
     add     w0, w24, #10
     add     w1, w25, #8
-    ldr     x2, =h_img_alt
-    ldr     w3, =0x0017323B
+    adrp    x2, h_img_alt
+    add     x2, x2, :lo12:h_img_alt
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     mov     w4, #1
     mov     w5, #0
     bl      html_draw_text
     b       20f
 19: add     w0, w24, #10
     add     w1, w25, #8
-    ldr     x2, =html_str_image
-    ldr     w3, =0x005F747A
+    adrp    x2, html_str_image
+    add     x2, x2, :lo12:html_str_image
+    movz    w3, #29818
+    movk    w3, #95, lsl #16
     mov     w4, #1
     mov     w5, #0
     bl      html_draw_text
-20: ldr     x0, =h_cur_y
+20: adrp    x0, h_cur_y
+    add     x0, x0, :lo12:h_cur_y
     ldr     w1, [x0]
     add     w1, w1, w20
     add     w1, w1, #6
     str     w1, [x0]
-    ldr     x0, =h_gap_done
+    adrp    x0, h_gap_done
+    add     x0, x0, :lo12:h_gap_done
     mov     w1, #6
     str     w1, [x0]
     bl      html_reset_line_ctx
@@ -3285,12 +3645,14 @@ html_table_prescan:
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
     // col_len[8] em [sp,88..] nao cabe; usar globais h_col_len
-    ldr     x2, =h_col_len
+    adrp    x2, h_col_len
+    add     x2, x2, :lo12:h_col_len
     mov     w3, #0
 1:  cmp     w3, #8
     b.ge    2f
     str     wzr, [x2, w3, uxtw #2]
-    ldr     x4, =h_col_hint
+    adrp    x4, h_col_hint
+    add     x4, x4, :lo12:h_col_hint
     str     wzr, [x4, w3, uxtw #2]
     add     w3, w3, #1
     b       1b
@@ -3321,7 +3683,8 @@ html_pre_loop:
     b.eq    1f
     cmp     w0, #9
     b.eq    1f
-    ldr     x0, =h_col_len
+    adrp    x0, h_col_len
+    add     x0, x0, :lo12:h_col_len
     ldr     w1, [x0, w23, uxtw #2]
     cmp     w1, #400
     b.ge    1f
@@ -3335,9 +3698,11 @@ html_pre_tag:
     bl      html_scan_tag
     mov     x19, x4
     // guardar tag p/ atributos
-    ldr     x4, =h_tag_ptr
+    adrp    x4, h_tag_ptr
+    add     x4, x4, :lo12:h_tag_ptr
     str     x2, [x4]
-    ldr     x4, =h_tag_end
+    adrp    x4, h_tag_end
+    add     x4, x4, :lo12:h_tag_end
     str     x3, [x4]
     cmp     w0, #3
     b.eq    html_pre_loop
@@ -3378,10 +3743,12 @@ html_pre_tag:
     b.le    6f
     mov     w22, w25
 6:  // colspan salta colunas
-    ldr     x0, =html_at_colspan
+    adrp    x0, html_at_colspan
+    add     x0, x0, :lo12:html_at_colspan
     bl      html_attr
     cbz     w0, 7f
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     bl      html_parse_uint
     cmp     w0, #1
     b.le    7f
@@ -3398,16 +3765,20 @@ html_pre_tag:
     b.gt    html_pre_loop
     cmp     w23, #8
     b.ge    html_pre_loop
-    ldr     x0, =html_at_width
+    adrp    x0, html_at_width
+    add     x0, x0, :lo12:html_at_width
     bl      html_attr
     cbz     w0, html_pre_loop
-    ldr     x0, =h_doc_w
+    adrp    x0, h_doc_w
+    add     x0, x0, :lo12:h_doc_w
     ldr     w1, [x0]
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     bl      html_parse_dim
     cmp     w0, #24
     b.lt    html_pre_loop
-    ldr     x0, =h_col_hint
+    adrp    x0, h_col_hint
+    add     x0, x0, :lo12:h_col_hint
     str     w0, [x0, w23, uxtw #2]
     b       html_pre_loop
 html_pre_done:
@@ -3417,24 +3788,28 @@ html_pre_done:
 1:  cmp     w22, #8
     b.le    2f
     mov     w22, #8
-2:  ldr     x0, =h_col_n
+2:  adrp    x0, h_col_n
+    add     x0, x0, :lo12:h_col_n
     str     w22, [x0]
     // pesos: dica ou 40+min(len,120)*2
     mov     w23, #0                 // soma pesos
     mov     w24, #0
 3:  cmp     w24, w22
     b.ge    4f
-    ldr     x0, =h_col_hint
+    adrp    x0, h_col_hint
+    add     x0, x0, :lo12:h_col_hint
     ldr     w0, [x0, w24, uxtw #2]
     cbnz    w0, 5f
-    ldr     x0, =h_col_len
+    adrp    x0, h_col_len
+    add     x0, x0, :lo12:h_col_len
     ldr     w0, [x0, w24, uxtw #2]
     cmp     w0, #120
     b.le    6f
     mov     w0, #120
 6:  lsl     w0, w0, #1
     add     w0, w0, #40
-5:  ldr     x1, =h_col_w
+5:  adrp    x1, h_col_w
+    add     x1, x1, :lo12:h_col_w
     str     w0, [x1, w24, uxtw #2]   // peso temporario
     add     w23, w23, w0
     add     w24, w24, #1
@@ -3448,14 +3823,16 @@ html_pre_done:
     mov     w26, #0                 // soma atribuida
 8:  cmp     w24, w22
     b.ge    9f
-    ldr     x0, =h_col_w
+    adrp    x0, h_col_w
+    add     x0, x0, :lo12:h_col_w
     ldr     w0, [x0, w24, uxtw #2]
     mul     w0, w0, w25
     udiv    w0, w0, w23
     cmp     w0, #44
     b.ge    10f
     mov     w0, #44
-10: ldr     x1, =h_col_w
+10: adrp    x1, h_col_w
+    add     x1, x1, :lo12:h_col_w
     str     w0, [x1, w24, uxtw #2]
     add     w26, w26, w0
     add     w24, w24, #1
@@ -3465,7 +3842,8 @@ html_pre_done:
     b.ge    11f
     sub     w0, w25, w26
     sub     w1, w22, #1
-    ldr     x2, =h_col_w
+    adrp    x2, h_col_w
+    add     x2, x2, :lo12:h_col_w
     ldr     w3, [x2, w1, uxtw #2]
     add     w3, w3, w0
     str     w3, [x2, w1, uxtw #2]
@@ -3480,31 +3858,38 @@ html_pre_done:
 // html_cell_finish: fecha celula aberta (se houver)
 html_cell_finish:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =h_in_cell
+    adrp    x0, h_in_cell
+    add     x0, x0, :lo12:h_in_cell
     ldr     w0, [x0]
     cbz     w0, 9f
     bl      html_flush_word
     mov     w0, #0
     bl      html_flush_line
-    ldr     x0, =h_cur_y
+    adrp    x0, h_cur_y
+    add     x0, x0, :lo12:h_cur_y
     ldr     w0, [x0]
-    ldr     x1, =h_row_y
+    adrp    x1, h_row_y
+    add     x1, x1, :lo12:h_row_y
     ldr     w1, [x1]
     sub     w0, w0, w1
     add     w0, w0, #6              // respiro inferior
     cmp     w0, #28
     b.ge    1f
     mov     w0, #28
-1:  ldr     x1, =h_row_h
+1:  adrp    x1, h_row_h
+    add     x1, x1, :lo12:h_row_h
     ldr     w2, [x1]
     cmp     w0, w2
     b.le    2f
     str     w0, [x1]
-2:  ldr     x0, =h_in_cell
+2:  adrp    x0, h_in_cell
+    add     x0, x0, :lo12:h_in_cell
     str     wzr, [x0]
-    ldr     x0, =h_row_y
+    adrp    x0, h_row_y
+    add     x0, x0, :lo12:h_row_y
     ldr     w0, [x0]
-    ldr     x1, =h_cur_y
+    adrp    x1, h_cur_y
+    add     x1, x1, :lo12:h_cur_y
     str     w0, [x1]
 9:  ldp     x19, x30, [sp], #16
     ret
@@ -3515,12 +3900,15 @@ html_row_finish:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     bl      html_cell_finish
-    ldr     x0, =h_row_started
+    adrp    x0, h_row_started
+    add     x0, x0, :lo12:h_row_started
     ldr     w0, [x0]
     cbz     w0, 9f
-    ldr     x0, =h_row_y
+    adrp    x0, h_row_y
+    add     x0, x0, :lo12:h_row_y
     ldr     w19, [x0]
-    ldr     x0, =h_row_h
+    adrp    x0, h_row_h
+    add     x0, x0, :lo12:h_row_h
     ldr     w20, [x0]
     cmp     w20, #28
     b.ge    1f
@@ -3534,57 +3922,70 @@ html_row_finish:
     bl      html_visible_y
     cbz     w0, 5f
     // bordas: horizontal inferior + verticais
-    ldr     x0, =h_table_x
+    adrp    x0, h_table_x
+    add     x0, x0, :lo12:h_table_x
     ldr     w0, [x0]
     add     w1, w22, w20
     sub     w1, w1, #1
     mov     w2, #0
-    ldr     x3, =h_col_n
+    adrp    x3, h_col_n
+    add     x3, x3, :lo12:h_col_n
     ldr     w3, [x3]
     mov     w4, #0
 2:  cmp     w4, w3
     b.ge    3f
-    ldr     x5, =h_col_w
+    adrp    x5, h_col_w
+    add     x5, x5, :lo12:h_col_w
     ldr     w5, [x5, w4, uxtw #2]
     add     w2, w2, w5
     add     w4, w4, #1
     b       2b
 3:  mov     w3, #1
-    ldr     w4, =0x00D8D2C4
+    movz    w4, #53956
+    movk    w4, #216, lsl #16
     str     w2, [sp, #40]
     bl      fill_rect
     // verticais
-    ldr     x0, =h_table_x
+    adrp    x0, h_table_x
+    add     x0, x0, :lo12:h_table_x
     ldr     w19, [x0]
     mov     w20, #0
-4:  ldr     x0, =h_col_n
+4:  adrp    x0, h_col_n
+    add     x0, x0, :lo12:h_col_n
     ldr     w0, [x0]
     cmp     w20, w0
     b.gt    5f
     mov     w0, w19
     mov     w1, w22
     mov     w2, #1
-    ldr     x3, =h_row_h
+    adrp    x3, h_row_h
+    add     x3, x3, :lo12:h_row_h
     ldr     w3, [x3]
     cmp     w3, #28
     b.ge    6f
     mov     w3, #28
-6:  ldr     w4, =0x00D8D2C4
+6:  movz    w4, #53956
+    movk    w4, #216, lsl #16
     bl      fill_rect
     cmp     w20, #8
     b.ge    5f
-    ldr     x0, =h_col_w
+    adrp    x0, h_col_w
+    add     x0, x0, :lo12:h_col_w
     ldr     w0, [x0, w20, uxtw #2]
     add     w19, w19, w0
     add     w20, w20, #1
     b       4b
-5:  ldr     x0, =h_cur_y
+5:  adrp    x0, h_cur_y
+    add     x0, x0, :lo12:h_cur_y
     str     w21, [x0]
-    ldr     x0, =h_row_started
+    adrp    x0, h_row_started
+    add     x0, x0, :lo12:h_row_started
     str     wzr, [x0]
-    ldr     x0, =h_col_idx
+    adrp    x0, h_col_idx
+    add     x0, x0, :lo12:h_col_idx
     str     wzr, [x0]
-    ldr     x0, =h_row_h
+    adrp    x0, h_row_h
+    add     x0, x0, :lo12:h_row_h
     str     wzr, [x0]
     bl      html_reset_line_ctx
 9:  ldr     x30, [sp, #32]
@@ -3595,17 +3996,23 @@ html_row_finish:
 // ---------- despacho de tags ----------
 html_recount:
     // pre/quote/title/head a partir da pilha
-    ldr     x0, =h_pre_depth
+    adrp    x0, h_pre_depth
+    add     x0, x0, :lo12:h_pre_depth
     str     wzr, [x0]
-    ldr     x0, =h_quote_depth
+    adrp    x0, h_quote_depth
+    add     x0, x0, :lo12:h_quote_depth
     str     wzr, [x0]
-    ldr     x0, =h_in_title
+    adrp    x0, h_in_title
+    add     x0, x0, :lo12:h_in_title
     str     wzr, [x0]
-    ldr     x0, =h_in_head
+    adrp    x0, h_in_head
+    add     x0, x0, :lo12:h_in_head
     str     wzr, [x0]
-    ldr     x1, =h_stack_n
+    adrp    x1, h_stack_n
+    add     x1, x1, :lo12:h_stack_n
     ldr     w1, [x1]
-    ldr     x2, =h_stack
+    adrp    x2, h_stack
+    add     x2, x2, :lo12:h_stack
 1:  cbz     w1, 9f
     sub     w1, w1, #1
     mov     w3, #40
@@ -3613,24 +4020,28 @@ html_recount:
     ldr     w3, [x2, x3]
     cmp     w3, #19
     b.ne    2f
-    ldr     x0, =h_pre_depth
+    adrp    x0, h_pre_depth
+    add     x0, x0, :lo12:h_pre_depth
     ldr     w4, [x0]
     add     w4, w4, #1
     str     w4, [x0]
 2:  cmp     w3, #20
     b.ne    3f
-    ldr     x0, =h_quote_depth
+    adrp    x0, h_quote_depth
+    add     x0, x0, :lo12:h_quote_depth
     ldr     w4, [x0]
     add     w4, w4, #1
     str     w4, [x0]
 3:  cmp     w3, #4
     b.ne    4f
-    ldr     x0, =h_in_title
+    adrp    x0, h_in_title
+    add     x0, x0, :lo12:h_in_title
     mov     w4, #1
     str     w4, [x0]
 4:  cmp     w3, #2
     b.ne    1b
-    ldr     x0, =h_in_head
+    adrp    x0, h_in_head
+    add     x0, x0, :lo12:h_in_head
     mov     w4, #1
     str     w4, [x0]
     b       1b
@@ -3662,6 +4073,9 @@ html_open_tag:
     str     x30, [sp, #32]
     mov     w19, w0
     bl      html_flush_word
+    adrp    x0, hcss_pending_valid
+    add     x0, x0, :lo12:hcss_pending_valid
+    str     wzr, [x0]
     // voids especiais primeiro
     cmp     w19, #39
     b.eq    html_tag_br
@@ -3712,7 +4126,7 @@ html_open_tag:
     cmp     w19, #55
     b.eq    html_tag_block4
     cmp     w19, #51
-    b.eq    html_tag_block4
+    b.eq    html_tag_form
     cmp     w19, #53
     b.eq    html_tag_block4
     cmp     w19, #54
@@ -3736,84 +4150,112 @@ html_open_tag:
     cmp     w19, #26
     b.le    html_tag_heading
 html_tag_inline:
-    // ajustes inline por id
+    cmp     w19, #46                // button
+    b.ne    1f
+    adrp    x0, html_forms_enabled
+    add     x0, x0, :lo12:html_forms_enabled
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    bl      html_form_button
+    b       html_tag_skip
+1:  // ajustes inline por id
     cmp     w19, #11
     b.ne    1f
-    ldr     x0, =h_style
+    adrp    x0, h_style
+    add     x0, x0, :lo12:h_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_BOLD
     str     w1, [x0]
 1:  cmp     w19, #12
     b.ne    2f
-    ldr     x0, =h_style
+    adrp    x0, h_style
+    add     x0, x0, :lo12:h_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_ITALIC
     str     w1, [x0]
 2:  cmp     w19, #13
     b.ne    3f
-    ldr     x0, =h_style
+    adrp    x0, h_style
+    add     x0, x0, :lo12:h_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_UNDER
     str     w1, [x0]
 3:  cmp     w19, #14
     b.ne    4f
-    ldr     x0, =h_style
+    adrp    x0, h_style
+    add     x0, x0, :lo12:h_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_STRIKE
     str     w1, [x0]
 4:  cmp     w19, #15
     b.ne    5f
-    ldr     x0, =h_size
+    adrp    x0, h_size
+    add     x0, x0, :lo12:h_size
     str     wzr, [x0]
 5:  cmp     w19, #16
     b.ne    6f
-    ldr     x0, =h_size
+    adrp    x0, h_size
+    add     x0, x0, :lo12:h_size
     mov     w1, #2
     str     w1, [x0]
 6:  cmp     w19, #17
     b.ne    7f
-    ldr     x0, =h_size
+    adrp    x0, h_size
+    add     x0, x0, :lo12:h_size
     str     wzr, [x0]
 7:  cmp     w19, #18
     b.ne    8f
-    ldr     x0, =h_style
+    adrp    x0, h_style
+    add     x0, x0, :lo12:h_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_CODE
     str     w1, [x0]
-    ldr     x0, =h_size
+    adrp    x0, h_size
+    add     x0, x0, :lo12:h_size
     str     wzr, [x0]
 8:  cmp     w19, #44
     b.ne    9f
-    ldr     x0, =h_bg
-    ldr     w1, =0x00FFF2A8
+    adrp    x0, h_bg
+    add     x0, x0, :lo12:h_bg
+    movz    w1, #62120
+    movk    w1, #255, lsl #16
     str     w1, [x0]
 9:  cmp     w19, #3                 // body
     b.ne    10f
-    ldr     x0, =html_at_bgcolor
+    adrp    x0, html_at_bgcolor
+    add     x0, x0, :lo12:html_at_bgcolor
     bl      html_attr
     cbz     w0, 11f
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     bl      html_parse_color
     cbz     w1, 11f
-    ldr     x1, =html_bg_color
+    adrp    x1, html_bg_color
+    add     x1, x1, :lo12:html_bg_color
     str     w0, [x1]
-    ldr     x1, =h_bg
+    adrp    x1, h_bg
+    add     x1, x1, :lo12:h_bg
     mov     w0, #-1                 // fundo do doc, nao do texto
     str     w0, [x1]
-11: ldr     x0, =html_at_text
+11: adrp    x0, html_at_text
+    add     x0, x0, :lo12:html_at_text
     bl      html_attr
     cbz     w0, 10f
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     bl      html_parse_color
     cbz     w1, 10f
-    ldr     x1, =h_color
+    adrp    x1, h_color
+    add     x1, x1, :lo12:h_color
     str     w0, [x1]
 10: cmp     w19, #42                // font size=
     b.ne    12f
-    ldr     x0, =html_at_size
+    adrp    x0, html_at_size
+    add     x0, x0, :lo12:html_at_size
     bl      html_attr
     cbz     w0, 12f
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     ldrb    w1, [x0]
     cmp     w1, #'+'
     b.eq    12f
@@ -3829,25 +4271,34 @@ html_tag_inline:
 13: mov     w0, #0
     b       15f
 14: mov     w0, #1
-15: ldr     x1, =h_size
+15: adrp    x1, h_size
+    add     x1, x1, :lo12:h_size
     str     w0, [x1]
 12: cmp     w19, #10                // a href
     b.ne    16f
-    ldr     x0, =html_at_href
+    adrp    x0, html_at_href
+    add     x0, x0, :lo12:html_at_href
     bl      html_attr
     cbz     w0, 16f
-    ldr     x0, =html_attr_buf
-    ldr     x1, =h_link_url
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
+    adrp    x1, h_link_url
+    add     x1, x1, :lo12:h_link_url
     mov     w2, #512
     bl      html_resolve_url
-    ldr     x0, =h_link_url
+    adrp    x0, h_link_url
+    add     x0, x0, :lo12:h_link_url
     bl      html_add_link
-    ldr     x1, =h_link
+    adrp    x1, h_link
+    add     x1, x1, :lo12:h_link
     str     w0, [x1]
-    ldr     x0, =h_color
-    ldr     w1, =0x000E5A8A
+    adrp    x0, h_color
+    add     x0, x0, :lo12:h_color
+    movz    w1, #23178
+    movk    w1, #14, lsl #16
     str     w1, [x0]
-    ldr     x0, =h_style
+    adrp    x0, h_style
+    add     x0, x0, :lo12:h_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_UNDER
     str     w1, [x0]
@@ -3858,15 +4309,18 @@ html_tag_inline:
     bl      html_recount
     cmp     w19, #45                // q: aspas
     b.ne    html_tag_ret
-    ldr     x0, =html_str_quot
+    adrp    x0, html_str_quot
+    add     x0, x0, :lo12:html_str_quot
     mov     w1, #1
     bl      html_word_put
     b       html_tag_ret
 html_tag_skip_push:
     // display:none etc: nao empilha, salta subarvore
-    ldr     x0, =h_skip_tag
+    adrp    x0, h_skip_tag
+    add     x0, x0, :lo12:h_skip_tag
     str     w19, [x0]
-    ldr     x0, =h_skip_depth
+    adrp    x0, h_skip_depth
+    add     x0, x0, :lo12:h_skip_depth
     mov     w1, #1
     str     w1, [x0]
     bl      html_restore_top
@@ -3894,11 +4348,13 @@ html_tag_transparent:
 html_tag_quote:
     mov     w0, #8
     bl      html_block_break
-    ldr     x0, =h_indent
+    adrp    x0, h_indent
+    add     x0, x0, :lo12:h_indent
     ldr     w1, [x0]
     add     w1, w1, #20
     str     w1, [x0]
-    ldr     x0, =h_style
+    adrp    x0, h_style
+    add     x0, x0, :lo12:h_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_ITALIC
     str     w1, [x0]
@@ -3912,9 +4368,11 @@ html_tag_quote:
 html_tag_pre:
     mov     w0, #8
     bl      html_block_break
-    ldr     x0, =h_size
+    adrp    x0, h_size
+    add     x0, x0, :lo12:h_size
     str     wzr, [x0]
-    ldr     x0, =h_style
+    adrp    x0, h_style
+    add     x0, x0, :lo12:h_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_CODE
     str     w1, [x0]
@@ -3928,7 +4386,8 @@ html_tag_pre:
 html_tag_center:
     mov     w0, #4
     bl      html_block_break
-    ldr     x0, =h_align
+    adrp    x0, h_align
+    add     x0, x0, :lo12:h_align
     mov     w1, #1
     str     w1, [x0]
     bl      html_apply_common_attrs
@@ -3940,7 +4399,8 @@ html_tag_center:
 html_tag_dt:
     mov     w0, #4
     bl      html_block_break
-    ldr     x0, =h_style
+    adrp    x0, h_style
+    add     x0, x0, :lo12:h_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_BOLD
     str     w1, [x0]
@@ -3953,7 +4413,8 @@ html_tag_dt:
 html_tag_dd:
     mov     w0, #2
     bl      html_block_break
-    ldr     x0, =h_indent
+    adrp    x0, h_indent
+    add     x0, x0, :lo12:h_indent
     ldr     w1, [x0]
     add     w1, w1, #24
     str     w1, [x0]
@@ -3964,12 +4425,21 @@ html_tag_dd:
     bl      html_reset_line_ctx
     b       html_tag_ret
 html_tag_textarea:
-    mov     w0, #6
+    adrp    x0, html_forms_enabled
+    add     x0, x0, :lo12:html_forms_enabled
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    bl      html_form_textarea
+    b       html_tag_ret
+1:  mov     w0, #6
     bl      html_block_break
-    ldr     x0, =h_size
+    adrp    x0, h_size
+    add     x0, x0, :lo12:h_size
     str     wzr, [x0]
-    ldr     x0, =h_bg
-    ldr     w1, =0x00FFFDF4
+    adrp    x0, h_bg
+    add     x0, x0, :lo12:h_bg
+    movz    w1, #65012
+    movk    w1, #255, lsl #16
     str     w1, [x0]
     mov     w0, w19
     bl      html_push
@@ -3979,7 +4449,8 @@ html_tag_heading:
     mov     w0, #10
     bl      html_block_break
     sub     w20, w19, #20           // nivel 1..6
-    ldr     x0, =h_style
+    adrp    x0, h_style
+    add     x0, x0, :lo12:h_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_BOLD
     str     w1, [x0]
@@ -3987,20 +4458,25 @@ html_tag_heading:
     b.le    1f
     cmp     w20, #4
     b.le    2f
-    ldr     x0, =h_size
+    adrp    x0, h_size
+    add     x0, x0, :lo12:h_size
     str     wzr, [x0]
     b       3f
-1:  ldr     x0, =h_size
+1:  adrp    x0, h_size
+    add     x0, x0, :lo12:h_size
     mov     w1, #2
     str     w1, [x0]
     b       3f
-2:  ldr     x0, =h_size
+2:  adrp    x0, h_size
+    add     x0, x0, :lo12:h_size
     mov     w1, #1
     str     w1, [x0]
 3:  cmp     w20, #6
     b.ne    4f
-    ldr     x0, =h_color
-    ldr     w1, =0x005F747A
+    adrp    x0, h_color
+    add     x0, x0, :lo12:h_color
+    movz    w1, #29818
+    movk    w1, #95, lsl #16
     str     w1, [x0]
 4:  bl      html_apply_common_attrs
     cbnz    w0, html_tag_skip_push
@@ -4011,7 +4487,8 @@ html_tag_heading:
 html_tag_list:
     mov     w0, #6
     bl      html_block_break
-    ldr     x0, =h_indent
+    adrp    x0, h_indent
+    add     x0, x0, :lo12:h_indent
     ldr     w1, [x0]
     add     w1, w1, #24
     str     w1, [x0]
@@ -4023,10 +4500,12 @@ html_tag_list:
     mov     x20, x0                 // entrada
     cmp     w19, #28
     b.ne    1f
-    ldr     x0, =html_at_start
+    adrp    x0, html_at_start
+    add     x0, x0, :lo12:html_at_start
     bl      html_attr
     cbz     w0, 2f
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     bl      html_parse_uint
     sub     w0, w0, #1
     str     w0, [x20, #24]
@@ -4042,13 +4521,15 @@ html_tag_li:
     mov     w0, w19
     bl      html_push
     // marcador: pai ul/ol mais proximo
-    ldr     x0, =h_stack_n
+    adrp    x0, h_stack_n
+    add     x0, x0, :lo12:h_stack_n
     ldr     w20, [x0]
     mov     w21, #0                 // tipo pai
     mov     x22, #0                 // entrada pai
 1:  cbz     w20, 2f
     sub     w20, w20, #1
-    ldr     x0, =h_stack
+    adrp    x0, h_stack
+    add     x0, x0, :lo12:h_stack
     mov     w1, #40
     mul     w1, w20, w1
     add     x0, x0, w1, uxtw
@@ -4060,23 +4541,28 @@ html_tag_li:
 3:  mov     w21, w1
     mov     x22, x0
 2:  // geometria: marcador em indent-24, texto indent+4
-    ldr     x0, =h_doc_x
+    adrp    x0, h_doc_x
+    add     x0, x0, :lo12:h_doc_x
     ldr     w0, [x0]
-    ldr     x1, =h_indent
+    adrp    x1, h_indent
+    add     x1, x1, :lo12:h_indent
     ldr     w1, [x1]
     add     w0, w0, w1
     sub     w0, w0, #24
     cmp     w21, #0
     b.ne    4f
     add     w0, w0, #24              // li solto
-4:  ldr     x1, =h_line_x0
+4:  adrp    x1, h_line_x0
+    add     x1, x1, :lo12:h_line_x0
     str     w0, [x1]
     add     w0, w0, #28
-    ldr     x1, =h_wrap_x0
+    adrp    x1, h_wrap_x0
+    add     x1, x1, :lo12:h_wrap_x0
     str     w0, [x1]
     cmp     w21, #28
     b.eq    5f
-    ldr     x0, =html_str_bullet
+    adrp    x0, html_str_bullet
+    add     x0, x0, :lo12:html_str_bullet
     mov     w1, #3                  // bytes UTF-8 do bullet
     mov     w2, #0
     mov     w3, #28
@@ -4086,7 +4572,8 @@ html_tag_li:
     add     w0, w0, #1
     str     w0, [x22, #24]
     // "N." em h_tok_scratch
-    ldr     x1, =h_tok_scratch
+    adrp    x1, h_tok_scratch
+    add     x1, x1, :lo12:h_tok_scratch
     mov     w2, #0
     // converter (ate 3 digitos chegam; mais trunca visual)
     mov     w3, w0
@@ -4117,33 +4604,42 @@ html_tag_li:
     strb    w3, [x1, x2]
     add     w2, w2, #1
     strb    wzr, [x1, x2]
-    ldr     x0, =h_tok_scratch
+    adrp    x0, h_tok_scratch
+    add     x0, x0, :lo12:h_tok_scratch
     mov     w1, w2
     mov     w2, #0
     mov     w3, #28
     bl      html_add_token
     b       html_tag_ret
 html_tag_table:
-    ldr     x0, =h_in_table
+    adrp    x0, h_in_table
+    add     x0, x0, :lo12:h_in_table
     ldr     w0, [x0]
     cbnz    w0, html_tag_block4     // aninhada: achata
     mov     w0, #8
     bl      html_block_break
-    ldr     x0, =h_next_ptr
+    adrp    x0, h_next_ptr
+    add     x0, x0, :lo12:h_next_ptr
     ldr     x0, [x0]
-    ldr     x1, =h_src_end
+    adrp    x1, h_src_end
+    add     x1, x1, :lo12:h_src_end
     ldr     x1, [x1]
     bl      html_table_prescan
-    ldr     x0, =h_line_x0
+    adrp    x0, h_line_x0
+    add     x0, x0, :lo12:h_line_x0
     ldr     w0, [x0]
-    ldr     x1, =h_table_x
+    adrp    x1, h_table_x
+    add     x1, x1, :lo12:h_table_x
     str     w0, [x1]
-    ldr     x0, =h_in_table
+    adrp    x0, h_in_table
+    add     x0, x0, :lo12:h_in_table
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =h_row_started
+    adrp    x0, h_row_started
+    add     x0, x0, :lo12:h_row_started
     str     wzr, [x0]
-    ldr     x0, =h_in_cell
+    adrp    x0, h_in_cell
+    add     x0, x0, :lo12:h_in_cell
     str     wzr, [x0]
     bl      html_apply_common_attrs
     cbnz    w0, html_tag_skip_push
@@ -4151,50 +4647,65 @@ html_tag_table:
     bl      html_push
     b       html_tag_ret
 html_tag_tr:
-    ldr     x0, =h_in_table
+    adrp    x0, h_in_table
+    add     x0, x0, :lo12:h_in_table
     ldr     w0, [x0]
     cbz    w0, html_tag_block4
     bl      html_row_finish
-    ldr     x0, =h_cur_y
+    adrp    x0, h_cur_y
+    add     x0, x0, :lo12:h_cur_y
     ldr     w0, [x0]
-    ldr     x1, =h_row_y
+    adrp    x1, h_row_y
+    add     x1, x1, :lo12:h_row_y
     str     w0, [x1]
-    ldr     x0, =h_row_started
+    adrp    x0, h_row_started
+    add     x0, x0, :lo12:h_row_started
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =h_col_idx
+    adrp    x0, h_col_idx
+    add     x0, x0, :lo12:h_col_idx
     str     wzr, [x0]
-    ldr     x0, =h_row_h
+    adrp    x0, h_row_h
+    add     x0, x0, :lo12:h_row_h
     str     wzr, [x0]
     bl      html_apply_common_attrs
     mov     w0, w19
     bl      html_push
     b       html_tag_ret
 html_tag_td:
-    ldr     x0, =h_in_table
+    adrp    x0, h_in_table
+    add     x0, x0, :lo12:h_in_table
     ldr     w0, [x0]
     cbz    w0, html_tag_block4
-    ldr     x0, =h_row_started
+    adrp    x0, h_row_started
+    add     x0, x0, :lo12:h_row_started
     ldr     w0, [x0]
     cbnz    w0, 1f
-    ldr     x0, =h_cur_y
+    adrp    x0, h_cur_y
+    add     x0, x0, :lo12:h_cur_y
     ldr     w0, [x0]
-    ldr     x1, =h_row_y
+    adrp    x1, h_row_y
+    add     x1, x1, :lo12:h_row_y
     str     w0, [x1]
-    ldr     x0, =h_row_started
+    adrp    x0, h_row_started
+    add     x0, x0, :lo12:h_row_started
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =h_col_idx
+    adrp    x0, h_col_idx
+    add     x0, x0, :lo12:h_col_idx
     str     wzr, [x0]
-    ldr     x0, =h_row_h
+    adrp    x0, h_row_h
+    add     x0, x0, :lo12:h_row_h
     str     wzr, [x0]
 1:  bl      html_cell_finish
     // colspan
     mov     w20, #1
-    ldr     x0, =html_at_colspan
+    adrp    x0, html_at_colspan
+    add     x0, x0, :lo12:html_at_colspan
     bl      html_attr
     cbz     w0, 2f
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     bl      html_parse_uint
     cmp     w0, #1
     b.lt    2f
@@ -4202,11 +4713,14 @@ html_tag_td:
     b.le    3f
     mov     w0, #8
 3:  mov     w20, w0
-2:  ldr     x0, =h_cell_span
+2:  adrp    x0, h_cell_span
+    add     x0, x0, :lo12:h_cell_span
     str     w20, [x0]
-    ldr     x0, =h_col_idx
+    adrp    x0, h_col_idx
+    add     x0, x0, :lo12:h_col_idx
     ldr     w21, [x0]
-    ldr     x0, =h_col_n
+    adrp    x0, h_col_n
+    add     x0, x0, :lo12:h_col_n
     ldr     w0, [x0]
     cmp     w21, w0
     b.lt    4f
@@ -4215,12 +4729,14 @@ html_tag_td:
     b.ge    4f
     mov     w21, #0
 4:  // cell_x/w somando colunas
-    ldr     x0, =h_table_x
+    adrp    x0, h_table_x
+    add     x0, x0, :lo12:h_table_x
     ldr     w22, [x0]
     mov     w0, #0
 5:  cmp     w0, w21
     b.ge    6f
-    ldr     x1, =h_col_w
+    adrp    x1, h_col_w
+    add     x1, x1, :lo12:h_col_w
     ldr     w1, [x1, w0, uxtw #2]
     add     w22, w22, w1
     add     w0, w0, #1
@@ -4231,7 +4747,8 @@ html_tag_td:
     b.ge    8f
     cmp     w1, #8
     b.ge    8f
-    ldr     x2, =h_col_w
+    adrp    x2, h_col_w
+    add     x2, x2, :lo12:h_col_w
     ldr     w2, [x2, w1, uxtw #2]
     // somar em [sp,40]
     str     w0, [sp, #40]
@@ -4247,34 +4764,45 @@ html_tag_td:
     cmp     w0, #44
     b.ge    9f
     mov     w0, #44
-9:  ldr     x1, =h_cell_x
+9:  adrp    x1, h_cell_x
+    add     x1, x1, :lo12:h_cell_x
     str     w22, [x1]
-    ldr     x1, =h_cell_w
+    adrp    x1, h_cell_w
+    add     x1, x1, :lo12:h_cell_w
     str     w0, [x1]
-    ldr     x1, =h_in_cell
+    adrp    x1, h_in_cell
+    add     x1, x1, :lo12:h_in_cell
     mov     w0, #1
     str     w0, [x1]
-    ldr     x0, =h_row_y
+    adrp    x0, h_row_y
+    add     x0, x0, :lo12:h_row_y
     ldr     w0, [x0]
     add     w0, w0, #4
-    ldr     x1, =h_cur_y
+    adrp    x1, h_cur_y
+    add     x1, x1, :lo12:h_cur_y
     str     w0, [x1]
     add     w0, w22, #6
-    ldr     x1, =h_line_x0
+    adrp    x1, h_line_x0
+    add     x1, x1, :lo12:h_line_x0
     str     w0, [x1]
-    ldr     x1, =h_wrap_x0
+    adrp    x1, h_wrap_x0
+    add     x1, x1, :lo12:h_wrap_x0
     str     w0, [x1]
     cmp     w19, #36                // th
     b.ne    10f
-    ldr     x0, =h_style
+    adrp    x0, h_style
+    add     x0, x0, :lo12:h_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_BOLD
     str     w1, [x0]
-    ldr     x0, =h_align
+    adrp    x0, h_align
+    add     x0, x0, :lo12:h_align
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =h_bg
-    ldr     w1, =0x00EDE6D6
+    adrp    x0, h_bg
+    add     x0, x0, :lo12:h_bg
+    movz    w1, #59094
+    movk    w1, #237, lsl #16
     str     w1, [x0]
 10: bl      html_apply_common_attrs
     cbnz    w0, html_tag_skip_push
@@ -4284,10 +4812,12 @@ html_tag_td:
 html_tag_caption:
     mov     w0, #4
     bl      html_block_break
-    ldr     x0, =h_align
+    adrp    x0, h_align
+    add     x0, x0, :lo12:h_align
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =h_style
+    adrp    x0, h_style
+    add     x0, x0, :lo12:h_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_ITALIC
     str     w1, [x0]
@@ -4303,24 +4833,29 @@ html_tag_br:
 html_tag_hr:
     mov     w0, #8
     bl      html_block_break
-    ldr     x0, =h_cur_y
+    adrp    x0, h_cur_y
+    add     x0, x0, :lo12:h_cur_y
     ldr     w0, [x0]
     bl      html_screen_y
     mov     w20, w0
     mov     w1, #2
     bl      html_visible_y
     cbz     w0, 1f
-    ldr     x0, =h_line_x0
+    adrp    x0, h_line_x0
+    add     x0, x0, :lo12:h_line_x0
     ldr     w0, [x0]
     mov     w1, w20
     bl      html_avail_w
     mov     w2, w0
-    ldr     x0, =h_line_x0
+    adrp    x0, h_line_x0
+    add     x0, x0, :lo12:h_line_x0
     ldr     w0, [x0]
     mov     w3, #2
-    ldr     w4, =0x00D8D2C4
+    movz    w4, #53956
+    movk    w4, #216, lsl #16
     bl      fill_rect
-1:  ldr     x0, =h_cur_y
+1:  adrp    x0, h_cur_y
+    add     x0, x0, :lo12:h_cur_y
     ldr     w1, [x0]
     add     w1, w1, #10
     str     w1, [x0]
@@ -4330,49 +4865,73 @@ html_tag_img:
     bl      html_do_img
     b       html_tag_ret
 html_tag_input:
-    ldr     x0, =html_at_type
+    adrp    x0, html_forms_enabled
+    add     x0, x0, :lo12:html_forms_enabled
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    bl      html_form_input
+    b       html_tag_ret
+1:  adrp    x0, html_at_type
+    add     x0, x0, :lo12:html_at_type
     bl      html_attr
-    ldr     x0, =h_img_alt
-    ldr     x1, =html_attr_buf
+    adrp    x0, h_img_alt
+    add     x0, x0, :lo12:h_img_alt
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
     mov     w2, #160
     bl      html_strcpy
-    ldr     x0, =html_at_value
+    adrp    x0, html_at_value
+    add     x0, x0, :lo12:html_at_value
     bl      html_attr
     cbnz    w0, 1f
-    ldr     x0, =html_at_placeholder
+    adrp    x0, html_at_placeholder
+    add     x0, x0, :lo12:html_at_placeholder
     bl      html_attr
-1:  ldr     x0, =h_img_src
-    ldr     x1, =html_attr_buf
+1:  adrp    x0, h_img_src
+    add     x0, x0, :lo12:h_img_src
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
     mov     w2, #512
     bl      html_strcpy
-    ldr     x0, =h_img_alt
-    ldr     x1, =html_str_checkbox
+    adrp    x0, h_img_alt
+    add     x0, x0, :lo12:h_img_alt
+    adrp    x1, html_str_checkbox
+    add     x1, x1, :lo12:html_str_checkbox
     bl      html_streq_ci
     cbnz    w0, 2f
-    ldr     x0, =h_img_alt
-    ldr     x1, =html_str_radio
+    adrp    x0, h_img_alt
+    add     x0, x0, :lo12:h_img_alt
+    adrp    x1, html_str_radio
+    add     x1, x1, :lo12:html_str_radio
     bl      html_streq_ci
     cbnz    w0, 3f
-    ldr     x0, =h_img_alt
-    ldr     x1, =html_str_hidden
+    adrp    x0, h_img_alt
+    add     x0, x0, :lo12:h_img_alt
+    adrp    x1, html_str_hidden
+    add     x1, x1, :lo12:html_str_hidden
     bl      html_streq_ci
     cbnz    w0, html_tag_ret
     // "[ valor ]" ou "[________]"
-    ldr     x0, =h_tok_scratch
+    adrp    x0, h_tok_scratch
+    add     x0, x0, :lo12:h_tok_scratch
     mov     w1, #'['
     strb    w1, [x0]
     mov     w1, #' '
     strb    w1, [x0, #1]
-    ldr     x1, =h_img_src
+    adrp    x1, h_img_src
+    add     x1, x1, :lo12:h_img_src
     ldrb    w1, [x1]
     cbz     w1, 4f
     add     x0, x0, #2
-    ldr     x1, =h_img_src
+    adrp    x1, h_img_src
+    add     x1, x1, :lo12:h_img_src
     mov     w2, #60
     bl      html_strcpy
-    ldr     x0, =h_tok_scratch
+    adrp    x0, h_tok_scratch
+    add     x0, x0, :lo12:h_tok_scratch
     bl      html_strlen
-    ldr     x1, =h_tok_scratch
+    adrp    x1, h_tok_scratch
+    add     x1, x1, :lo12:h_tok_scratch
     mov     w2, #' '
     strb    w2, [x1, x0]
     add     w0, w0, #1
@@ -4381,64 +4940,88 @@ html_tag_input:
     add     w0, w0, #1
     strb    wzr, [x1, x0]
     b       5f
-4:  ldr     x0, =h_tok_scratch
-    ldr     x1, =html_str_inputbox
+4:  adrp    x0, h_tok_scratch
+    add     x0, x0, :lo12:h_tok_scratch
+    adrp    x1, html_str_inputbox
+    add     x1, x1, :lo12:html_str_inputbox
     mov     w2, #72
     bl      html_strcpy
-5:  ldr     x0, =h_tok_scratch
+5:  adrp    x0, h_tok_scratch
+    add     x0, x0, :lo12:h_tok_scratch
     bl      html_strlen
     mov     w1, w0
-    ldr     x0, =h_tok_scratch
+    adrp    x0, h_tok_scratch
+    add     x0, x0, :lo12:h_tok_scratch
     mov     w2, #1
     mov     w3, #-1
     bl      html_add_token
     b       html_tag_ret
-2:  ldr     x0, =html_str_cbbox
+2:  adrp    x0, html_str_cbbox
+    add     x0, x0, :lo12:html_str_cbbox
     mov     w1, #3
     mov     w2, #1
     mov     w3, #-1
     bl      html_add_token
     b       html_tag_ret
-3:  ldr     x0, =html_str_radiobox
+3:  adrp    x0, html_str_radiobox
+    add     x0, x0, :lo12:html_str_radiobox
     mov     w1, #3
     mov     w2, #1
     mov     w3, #-1
     bl      html_add_token
     b       html_tag_ret
 html_tag_meta:
-    ldr     x0, =html_tag_name
-    ldr     x1, =html_str_base
+    adrp    x0, html_tag_name
+    add     x0, x0, :lo12:html_tag_name
+    adrp    x1, html_str_base
+    add     x1, x1, :lo12:html_str_base
     bl      html_streq_ci
     cbz     w0, html_tag_ret
-    ldr     x0, =html_at_href
+    adrp    x0, html_at_href
+    add     x0, x0, :lo12:html_at_href
     bl      html_attr
     cbz     w0, html_tag_ret
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     bl      html_set_base
     b       html_tag_ret
 html_tag_select:
-    ldr     x0, =html_str_selectbox
+    adrp    x0, html_forms_enabled
+    add     x0, x0, :lo12:html_forms_enabled
+    ldr     w0, [x0]
+    cbz     w0, 1f
+    bl      html_form_select
+    b       html_tag_skip
+1:  adrp    x0, html_str_selectbox
+    add     x0, x0, :lo12:html_str_selectbox
     mov     w1, #12
     mov     w2, #1
     mov     w3, #-1
     bl      html_add_token
     b       html_tag_skip
 html_tag_embed:
-    ldr     x0, =html_at_src
+    adrp    x0, html_at_src
+    add     x0, x0, :lo12:html_at_src
     bl      html_attr
-    ldr     x0, =h_img_src
-    ldr     x1, =html_attr_buf
+    adrp    x0, h_img_src
+    add     x0, x0, :lo12:h_img_src
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
     mov     w2, #512
     bl      html_strcpy
-    ldr     x0, =html_str_embed
-    ldr     x1, =h_img_src
+    adrp    x0, html_str_embed
+    add     x0, x0, :lo12:html_str_embed
+    adrp    x1, h_img_src
+    add     x1, x1, :lo12:h_img_src
     mov     w2, #64
     bl      html_placeholder_box
     b       html_tag_skip
 html_tag_skip:
-    ldr     x0, =h_skip_tag
+    adrp    x0, h_skip_tag
+    add     x0, x0, :lo12:h_skip_tag
     str     w19, [x0]
-    ldr     x0, =h_skip_depth
+    adrp    x0, h_skip_depth
+    add     x0, x0, :lo12:h_skip_depth
     mov     w1, #1
     str     w1, [x0]
 html_tag_ret:
@@ -4453,33 +5036,45 @@ html_close_tag:
     str     x30, [sp, #16]
     mov     w19, w0
     bl      html_flush_word
-    cmp     w19, #35
+    cmp     w19, #51                // </form>
+    b.ne    1f
+    adrp    x0, html_cur_form
+    add     x0, x0, :lo12:html_cur_form
+    mov     w1, #-1
+    str     w1, [x0]
+1:  cmp     w19, #35
     b.eq    1f
     cmp     w19, #36
     b.ne    2f
-1:  ldr     x0, =h_in_table
+1:  adrp    x0, h_in_table
+    add     x0, x0, :lo12:h_in_table
     ldr     w0, [x0]
     cbz     w0, 2f
     bl      html_cell_finish
-    ldr     x0, =h_col_idx
+    adrp    x0, h_col_idx
+    add     x0, x0, :lo12:h_col_idx
     ldr     w1, [x0]
-    ldr     x2, =h_cell_span
+    adrp    x2, h_cell_span
+    add     x2, x2, :lo12:h_cell_span
     ldr     w2, [x2]
     add     w1, w1, w2
     str     w1, [x0]
 2:  cmp     w19, #34
     b.ne    3f
-    ldr     x0, =h_in_table
+    adrp    x0, h_in_table
+    add     x0, x0, :lo12:h_in_table
     ldr     w0, [x0]
     cbz     w0, 3f
     bl      html_row_finish
 3:  cmp     w19, #33
     b.ne    4f
-    ldr     x0, =h_in_table
+    adrp    x0, h_in_table
+    add     x0, x0, :lo12:h_in_table
     ldr     w0, [x0]
     cbz     w0, 4f
     bl      html_row_finish
-    ldr     x0, =h_in_table
+    adrp    x0, h_in_table
+    add     x0, x0, :lo12:h_in_table
     str     wzr, [x0]
 4:  mov     w0, w19
     bl      html_pop_tag
@@ -4530,12 +5125,18 @@ html_close_tag:
     bl      html_block_break
 6:  cmp     w19, #45                // q fecha aspas
     b.ne    7f
-    ldr     x0, =html_str_quot
+    adrp    x0, html_str_quot
+    add     x0, x0, :lo12:html_str_quot
     mov     w1, #1
     bl      html_word_put
 7:  cmp     w19, #46                // button fecha ]
     b.ne    9f
-    ldr     x0, =html_str_rbracket
+    adrp    x0, html_forms_enabled
+    add     x0, x0, :lo12:html_forms_enabled
+    ldr     w0, [x0]
+    cbnz    w0, 9f
+    adrp    x0, html_str_rbracket
+    add     x0, x0, :lo12:html_str_rbracket
     mov     w1, #1
     mov     w2, #1
     mov     w3, #-1
@@ -4558,57 +5159,81 @@ html_layout:
     bl      html_strlen
     mov     x20, x0
 1:  add     x20, x19, x20           // fim
-    ldr     x0, =h_src_end
+    adrp    x0, h_src_end
+    add     x0, x0, :lo12:h_src_end
     str     x20, [x0]
-    ldr     x0, =h_doc_w
+    adrp    x0, h_doc_w
+    add     x0, x0, :lo12:h_doc_w
     str     w2, [x0]
-    ldr     x0, =h_doc_x
+    adrp    x0, h_doc_x
+    add     x0, x0, :lo12:h_doc_x
     str     w3, [x0]
-    ldr     x0, =h_doc_y
+    adrp    x0, h_doc_y
+    add     x0, x0, :lo12:h_doc_y
     str     w4, [x0]
-    ldr     x0, =h_scroll
+    adrp    x0, h_scroll
+    add     x0, x0, :lo12:h_scroll
     str     w5, [x0]
-    ldr     x0, =h_draw
+    adrp    x0, h_draw
+    add     x0, x0, :lo12:h_draw
     str     w6, [x0]
     // estado inicial
-    ldr     x0, =h_stack_n
+    adrp    x0, h_stack_n
+    add     x0, x0, :lo12:h_stack_n
     str     wzr, [x0]
-    ldr     x0, =h_cur_y
+    adrp    x0, h_cur_y
+    add     x0, x0, :lo12:h_cur_y
     str     wzr, [x0]
-    ldr     x0, =h_line_n
+    adrp    x0, h_line_n
+    add     x0, x0, :lo12:h_line_n
     str     wzr, [x0]
-    ldr     x0, =h_line_w
+    adrp    x0, h_line_w
+    add     x0, x0, :lo12:h_line_w
     str     wzr, [x0]
-    ldr     x0, =h_line_h
+    adrp    x0, h_line_h
+    add     x0, x0, :lo12:h_line_h
     str     wzr, [x0]
-    ldr     x0, =h_word_len
+    adrp    x0, h_word_len
+    add     x0, x0, :lo12:h_word_len
     str     wzr, [x0]
-    ldr     x0, =h_pending_space
+    adrp    x0, h_pending_space
+    add     x0, x0, :lo12:h_pending_space
     str     wzr, [x0]
-    ldr     x0, =h_gap_done
+    adrp    x0, h_gap_done
+    add     x0, x0, :lo12:h_gap_done
     str     wzr, [x0]
-    ldr     x0, =h_skip_depth
+    adrp    x0, h_skip_depth
+    add     x0, x0, :lo12:h_skip_depth
     str     wzr, [x0]
-    ldr     x0, =h_in_table
+    adrp    x0, h_in_table
+    add     x0, x0, :lo12:h_in_table
     str     wzr, [x0]
-    ldr     x0, =h_in_cell
+    adrp    x0, h_in_cell
+    add     x0, x0, :lo12:h_in_cell
     str     wzr, [x0]
-    ldr     x0, =h_row_started
+    adrp    x0, h_row_started
+    add     x0, x0, :lo12:h_row_started
     str     wzr, [x0]
-    ldr     x0, =html_link_n
+    adrp    x0, html_link_n
+    add     x0, x0, :lo12:html_link_n
     str     wzr, [x0]
-    ldr     x0, =html_image_n
+    adrp    x0, html_image_n
+    add     x0, x0, :lo12:html_image_n
     str     wzr, [x0]
-    ldr     x0, =html_title_buf
+    adrp    x0, html_title_buf
+    add     x0, x0, :lo12:html_title_buf
     strb    wzr, [x0]
-    ldr     x0, =html_title_len
+    adrp    x0, html_title_len
+    add     x0, x0, :lo12:html_title_len
     str     wzr, [x0]
-    ldr     x0, =html_bg_color
+    adrp    x0, html_bg_color
+    add     x0, x0, :lo12:html_bg_color
     mov     w1, #-1
     str     w1, [x0]
     bl      html_cur_defaults
     bl      html_recount
     bl      html_reset_line_ctx
+    bl      html_ext_layout_reset    // find/ancoras/formularios
 html_main_loop:
     cmp     x19, x20
     b.ge    html_main_done
@@ -4624,13 +5249,16 @@ html_main_loop:
     b.eq    2f
     add     x21, x21, #1
     b       1b
-2:  ldr     x0, =h_skip_depth
+2:  adrp    x0, h_skip_depth
+    add     x0, x0, :lo12:h_skip_depth
     ldr     w0, [x0]
     cbnz    w0, 3f
-    ldr     x0, =h_in_head
+    adrp    x0, h_in_head
+    add     x0, x0, :lo12:h_in_head
     ldr     w0, [x0]
     cbz     w0, 4f
-    ldr     x0, =h_in_title
+    adrp    x0, h_in_title
+    add     x0, x0, :lo12:h_in_title
     ldr     w0, [x0]
     cbz     w0, 3f
 4:  mov     x0, x19
@@ -4644,11 +5272,14 @@ html_main_tag:
     bl      html_scan_tag
     mov     w21, w0                 // tipo
     mov     w22, w1                 // id
-    ldr     x0, =h_tag_ptr
+    adrp    x0, h_tag_ptr
+    add     x0, x0, :lo12:h_tag_ptr
     str     x2, [x0]
-    ldr     x0, =h_tag_end
+    adrp    x0, h_tag_end
+    add     x0, x0, :lo12:h_tag_end
     str     x3, [x0]
-    ldr     x0, =h_next_ptr
+    adrp    x0, h_next_ptr
+    add     x0, x0, :lo12:h_next_ptr
     str     x4, [x0]
     mov     x23, x2
     mov     x24, x3
@@ -4656,10 +5287,12 @@ html_main_tag:
     cmp     w21, #0
     b.ne    1f
     // '<' literal
-    ldr     x0, =h_skip_depth
+    adrp    x0, h_skip_depth
+    add     x0, x0, :lo12:h_skip_depth
     ldr     w0, [x0]
     cbnz    w0, 9f
-    ldr     x0, =html_str_lt
+    adrp    x0, html_str_lt
+    add     x0, x0, :lo12:html_str_lt
     mov     w1, #1
     bl      html_word_put
 9:  mov     x19, x25
@@ -4670,7 +5303,8 @@ html_main_tag:
     b       html_main_loop
 2:  cmp     w21, #5
     b.ne    3f
-    ldr     x0, =h_skip_depth
+    adrp    x0, h_skip_depth
+    add     x0, x0, :lo12:h_skip_depth
     ldr     w0, [x0]
     cbnz    w0, 9f
     mov     x0, x23
@@ -4679,10 +5313,12 @@ html_main_tag:
 9:  mov     x19, x25
     b       html_main_loop
 3:  // a saltar subarvore?
-    ldr     x0, =h_skip_depth
+    adrp    x0, h_skip_depth
+    add     x0, x0, :lo12:h_skip_depth
     ldr     w0, [x0]
     cbz     w0, html_main_dispatch
-    ldr     x0, =h_skip_tag
+    adrp    x0, h_skip_tag
+    add     x0, x0, :lo12:h_skip_tag
     ldr     w0, [x0]
     cmp     w22, w0
     b.ne    9f
@@ -4693,12 +5329,14 @@ html_main_tag:
     mov     w0, w22
     bl      html_is_void
     cbnz    w0, 9f
-    ldr     x0, =h_skip_depth
+    adrp    x0, h_skip_depth
+    add     x0, x0, :lo12:h_skip_depth
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
     b       9f
-4:  ldr     x0, =h_skip_depth
+4:  adrp    x0, h_skip_depth
+    add     x0, x0, :lo12:h_skip_depth
     ldr     w1, [x0]
     sub     w1, w1, #1
     str     w1, [x0]
@@ -4711,11 +5349,16 @@ html_main_dispatch:
     bl      html_close_tag
     mov     x19, x25
     b       html_main_loop
-1:  // button abre '['
+1:  // button abre '[' (so marcador, sem formularios)
     cmp     w22, #46
     b.ne    2f
+    adrp    x0, html_forms_enabled
+    add     x0, x0, :lo12:html_forms_enabled
+    ldr     w0, [x0]
+    cbnz    w0, 2f
     bl      html_flush_word
-    ldr     x0, =html_str_lbracket
+    adrp    x0, html_str_lbracket
+    add     x0, x0, :lo12:html_str_lbracket
     mov     w1, #1
     mov     w2, #1
     mov     w3, #-1
@@ -4727,7 +5370,8 @@ html_main_dispatch:
     mov     w0, w22
     bl      html_is_void
     cbnz    w0, 9f
-    ldr     x0, =h_skip_depth
+    adrp    x0, h_skip_depth
+    add     x0, x0, :lo12:h_skip_depth
     ldr     w0, [x0]
     cbnz    w0, 9f                  // ja a saltar (ex select)
     mov     w0, w22
@@ -4738,7 +5382,8 @@ html_main_done:
     bl      html_flush_word
     mov     w0, #0
     bl      html_flush_line
-    ldr     x0, =h_cur_y
+    adrp    x0, h_cur_y
+    add     x0, x0, :lo12:h_cur_y
     ldr     w0, [x0]
     cbz     w0, 1f
     add     w0, w0, #8
@@ -4775,7 +5420,8 @@ html_draw:
     mov     w6, #0
     bl      html_layout             // medir (bg/titulo)
     str     w0, [sp, #56]
-    ldr     x0, =html_bg_color
+    adrp    x0, html_bg_color
+    add     x0, x0, :lo12:html_bg_color
     ldr     w0, [x0]
     cmp     w0, #0
     b.lt    1f
@@ -4783,7 +5429,8 @@ html_draw:
     sub     w1, w23, w24
     mov     w2, w21
     ldr     w3, [sp, #56]
-    ldr     x4, =html_bg_color
+    adrp    x4, html_bg_color
+    add     x4, x4, :lo12:html_bg_color
     ldr     w4, [x4]
     bl      fill_rect
 1:  mov     x0, x19
@@ -4803,14 +5450,17 @@ html_draw:
 // ---------- HTML -> texto simples ----------
 // ht_putc: w0=byte (respeita cap, conta sempre)
 ht_putc:
-    ldr     x1, =ht_len
+    adrp    x1, ht_len
+    add     x1, x1, :lo12:ht_len
     ldr     w2, [x1]
-    ldr     x3, =ht_cap
+    adrp    x3, ht_cap
+    add     x3, x3, :lo12:ht_cap
     ldr     w3, [x3]
     sub     w3, w3, #1
     cmp     w2, w3
     b.ge    1f
-    ldr     x3, =ht_out
+    adrp    x3, ht_out
+    add     x3, x3, :lo12:ht_out
     ldr     x3, [x3]
     strb    w0, [x3, x2]
 1:  add     w2, w2, #1
@@ -4833,10 +5483,12 @@ ht_puts:
 ht_newlines:
     stp     x19, x30, [sp, #-16]!
     mov     w19, w0
-    ldr     x0, =ht_len
+    adrp    x0, ht_len
+    add     x0, x0, :lo12:ht_len
     ldr     w0, [x0]
     cbz     w0, 9f
-    ldr     x0, =ht_nl_run
+    adrp    x0, ht_nl_run
+    add     x0, x0, :lo12:ht_nl_run
     ldr     w1, [x0]
 1:  cmp     w1, w19
     b.ge    9f
@@ -4845,10 +5497,12 @@ ht_newlines:
     mov     w0, #10
     bl      ht_putc
     add     w1, w1, #1
-    ldr     x0, =ht_nl_run
+    adrp    x0, ht_nl_run
+    add     x0, x0, :lo12:ht_nl_run
     str     w1, [x0]
     b       1b
-9:  ldr     x0, =ht_pending_space
+9:  adrp    x0, ht_pending_space
+    add     x0, x0, :lo12:ht_pending_space
     str     wzr, [x0]
     ldp     x19, x30, [sp], #16
     ret
@@ -4859,20 +5513,25 @@ ht_word:
     str     x30, [sp, #16]
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =ht_pending_space
+    adrp    x0, ht_pending_space
+    add     x0, x0, :lo12:ht_pending_space
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =ht_nl_run
+    adrp    x0, ht_nl_run
+    add     x0, x0, :lo12:ht_nl_run
     ldr     w0, [x0]
     cbnz    w0, 1f
-    ldr     x0, =ht_len
+    adrp    x0, ht_len
+    add     x0, x0, :lo12:ht_len
     ldr     w0, [x0]
     cbz     w0, 1f
     mov     w0, #' '
     bl      ht_putc
-1:  ldr     x0, =ht_pending_space
+1:  adrp    x0, ht_pending_space
+    add     x0, x0, :lo12:ht_pending_space
     str     wzr, [x0]
-    ldr     x0, =ht_nl_run
+    adrp    x0, ht_nl_run
+    add     x0, x0, :lo12:ht_nl_run
     str     wzr, [x0]
     mov     w0, #0
 2:  cmp     w0, w20
@@ -4901,25 +5560,35 @@ html_to_text:
     bl      html_strlen
     mov     x20, x0
 1:  add     x20, x19, x20
-    ldr     x0, =ht_out
+    adrp    x0, ht_out
+    add     x0, x0, :lo12:ht_out
     str     x2, [x0]
-    ldr     x0, =ht_cap
+    adrp    x0, ht_cap
+    add     x0, x0, :lo12:ht_cap
     str     w3, [x0]
-    ldr     x0, =ht_len
+    adrp    x0, ht_len
+    add     x0, x0, :lo12:ht_len
     str     wzr, [x0]
-    ldr     x0, =ht_nl_run
+    adrp    x0, ht_nl_run
+    add     x0, x0, :lo12:ht_nl_run
     str     wzr, [x0]
-    ldr     x0, =ht_pending_space
+    adrp    x0, ht_pending_space
+    add     x0, x0, :lo12:ht_pending_space
     str     wzr, [x0]
-    ldr     x0, =ht_skip_tag
+    adrp    x0, ht_skip_tag
+    add     x0, x0, :lo12:ht_skip_tag
     str     wzr, [x0]
-    ldr     x0, =ht_skip_depth
+    adrp    x0, ht_skip_depth
+    add     x0, x0, :lo12:ht_skip_depth
     str     wzr, [x0]
-    ldr     x0, =ht_list_depth
+    adrp    x0, ht_list_depth
+    add     x0, x0, :lo12:ht_list_depth
     str     wzr, [x0]
-    ldr     x0, =ht_link_href
+    adrp    x0, ht_link_href
+    add     x0, x0, :lo12:ht_link_href
     strb    wzr, [x0]
-    ldr     x0, =ht_in_head
+    adrp    x0, ht_in_head
+    add     x0, x0, :lo12:ht_in_head
     str     wzr, [x0]
 ht_loop:
     cmp     x19, x20
@@ -4936,10 +5605,12 @@ ht_loop:
     b.eq    2f
     add     x21, x21, #1
     b       1b
-2:  ldr     x0, =ht_skip_depth
+2:  adrp    x0, ht_skip_depth
+    add     x0, x0, :lo12:ht_skip_depth
     ldr     w0, [x0]
     cbnz    w0, 9f
-    ldr     x0, =ht_in_head
+    adrp    x0, ht_in_head
+    add     x0, x0, :lo12:ht_in_head
     ldr     w0, [x0]
     cbnz    w0, 9f
     // palavras do trecho
@@ -4952,13 +5623,15 @@ ht_text_loop:
     b.ne    3f
     add     x0, x22, #1
     mov     x1, x21
-    ldr     x2, =h_ent_buf
+    adrp    x2, h_ent_buf
+    add     x2, x2, :lo12:h_ent_buf
     bl      html_entity
     cbz     w1, 3f
     add     x22, x22, #1
     add     x22, x22, w1, uxtw
     mov     w23, w0                 // bytes da entidade
-    ldr     x0, =h_ent_buf
+    adrp    x0, h_ent_buf
+    add     x0, x0, :lo12:h_ent_buf
     ldrb    w2, [x0]
     cmp     w2, #' '
     b.ne    4f
@@ -4966,7 +5639,8 @@ ht_text_loop:
     b.ne    4f
     b       ht_text_space
 4:  mov     w1, w23
-    ldr     x0, =h_ent_buf
+    adrp    x0, h_ent_buf
+    add     x0, x0, :lo12:h_ent_buf
     bl      ht_word
     b       ht_text_loop
 3:  mov     x0, x22
@@ -4983,14 +5657,17 @@ ht_text_loop:
     b.eq    ht_text_space
     cmp     w0, #0xA0
     b.eq    ht_text_space
-    ldr     x1, =h_ent_buf
+    adrp    x1, h_ent_buf
+    add     x1, x1, :lo12:h_ent_buf
     bl      html_utf8_encode
     mov     w1, w0
-    ldr     x0, =h_ent_buf
+    adrp    x0, h_ent_buf
+    add     x0, x0, :lo12:h_ent_buf
     bl      ht_word_cont
     b       ht_text_loop
 ht_text_space:
-    ldr     x0, =ht_pending_space
+    adrp    x0, ht_pending_space
+    add     x0, x0, :lo12:ht_pending_space
     mov     w1, #1
     str     w1, [x0]
     b       ht_text_loop
@@ -5002,17 +5679,21 @@ ht_tag:
     bl      html_scan_tag
     mov     w21, w0                 // tipo
     mov     w22, w1                 // id
-    ldr     x0, =h_tag_ptr
+    adrp    x0, h_tag_ptr
+    add     x0, x0, :lo12:h_tag_ptr
     str     x2, [x0]
-    ldr     x0, =h_tag_end
+    adrp    x0, h_tag_end
+    add     x0, x0, :lo12:h_tag_end
     str     x3, [x0]
     mov     x23, x4                 // proximo
     cmp     w21, #0
     b.ne    1f
-    ldr     x0, =ht_skip_depth
+    adrp    x0, ht_skip_depth
+    add     x0, x0, :lo12:ht_skip_depth
     ldr     w0, [x0]
     cbnz    w0, 9f
-    ldr     x0, =html_str_lt
+    adrp    x0, html_str_lt
+    add     x0, x0, :lo12:html_str_lt
     mov     w1, #1
     bl      ht_word_cont
 9:  mov     x19, x23
@@ -5023,10 +5704,12 @@ ht_tag:
     b.ne    2f
     mov     x19, x23
     b       ht_loop
-2:  ldr     x0, =ht_skip_depth
+2:  adrp    x0, ht_skip_depth
+    add     x0, x0, :lo12:ht_skip_depth
     ldr     w0, [x0]
     cbz     w0, ht_dispatch
-    ldr     x0, =ht_skip_tag
+    adrp    x0, ht_skip_tag
+    add     x0, x0, :lo12:ht_skip_tag
     ldr     w0, [x0]
     cmp     w22, w0
     b.ne    9f
@@ -5034,12 +5717,14 @@ ht_tag:
     b.eq    3f
     cmp     w21, #1
     b.ne    9f
-    ldr     x0, =ht_skip_depth
+    adrp    x0, ht_skip_depth
+    add     x0, x0, :lo12:ht_skip_depth
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
     b       9f
-3:  ldr     x0, =ht_skip_depth
+3:  adrp    x0, ht_skip_depth
+    add     x0, x0, :lo12:ht_skip_depth
     ldr     w1, [x0]
     sub     w1, w1, #1
     str     w1, [x0]
@@ -5058,7 +5743,8 @@ ht_dispatch:
     // abertura
     cmp     w22, #2
     b.ne    1f
-    ldr     x0, =ht_in_head
+    adrp    x0, ht_in_head
+    add     x0, x0, :lo12:ht_in_head
     mov     w1, #1
     str     w1, [x0]
     b       ht_next
@@ -5079,37 +5765,47 @@ ht_dispatch:
     b.ne    3f
     mov     w0, #2
     bl      ht_newlines
-    ldr     x0, =html_str_hrtext
+    adrp    x0, html_str_hrtext
+    add     x0, x0, :lo12:html_str_hrtext
     bl      ht_puts
-    ldr     x0, =ht_nl_run
+    adrp    x0, ht_nl_run
+    add     x0, x0, :lo12:ht_nl_run
     str     wzr, [x0]
     mov     w0, #2
     bl      ht_newlines
     b       ht_next
 3:  cmp     w22, #41                // img
     b.ne    4f
-    ldr     x0, =html_at_alt
+    adrp    x0, html_at_alt
+    add     x0, x0, :lo12:html_at_alt
     bl      html_attr
-    ldr     x0, =html_str_imgtext
+    adrp    x0, html_str_imgtext
+    add     x0, x0, :lo12:html_str_imgtext
     mov     w1, #9
     bl      ht_word
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     ldrb    w0, [x0]
     cbz     w0, 5f
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     bl      ht_puts
 5:  mov     w0, #']'
     bl      ht_putc
-    ldr     x0, =ht_pending_space
+    adrp    x0, ht_pending_space
+    add     x0, x0, :lo12:ht_pending_space
     mov     w1, #1
     str     w1, [x0]
     b       ht_next
 4:  cmp     w22, #10                // a
     b.ne    6f
-    ldr     x0, =html_at_href
+    adrp    x0, html_at_href
+    add     x0, x0, :lo12:html_at_href
     bl      html_attr
-    ldr     x0, =ht_link_href
-    ldr     x1, =html_attr_buf
+    adrp    x0, ht_link_href
+    add     x0, x0, :lo12:ht_link_href
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
     mov     w2, #256
     bl      html_strcpy
     b       ht_next
@@ -5168,27 +5864,35 @@ ht_block1:
 ht_list_open:
     mov     w0, #1
     bl      ht_newlines
-    ldr     x0, =ht_list_depth
+    adrp    x0, ht_list_depth
+    add     x0, x0, :lo12:ht_list_depth
     ldr     w1, [x0]
     cmp     w1, #8
     b.ge    ht_next
-    ldr     x0, =ht_list_type
+    adrp    x0, ht_list_type
+    add     x0, x0, :lo12:ht_list_type
     strb    w22, [x0, x1]
-    ldr     x0, =ht_list_count
+    adrp    x0, ht_list_count
+    add     x0, x0, :lo12:ht_list_count
     str     wzr, [x0, w1, uxtw #2]
     cmp     w22, #28
     b.ne    1f
-    ldr     x0, =html_at_start
+    adrp    x0, html_at_start
+    add     x0, x0, :lo12:html_at_start
     bl      html_attr
     cbz     w0, 1f
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     bl      html_parse_uint
     sub     w0, w0, #1
-    ldr     x1, =ht_list_depth
+    adrp    x1, ht_list_depth
+    add     x1, x1, :lo12:ht_list_depth
     ldr     w1, [x1]
-    ldr     x2, =ht_list_count
+    adrp    x2, ht_list_count
+    add     x2, x2, :lo12:ht_list_count
     str     w0, [x2, w1, uxtw #2]
-1:  ldr     x0, =ht_list_depth
+1:  adrp    x0, ht_list_depth
+    add     x0, x0, :lo12:ht_list_depth
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
@@ -5196,7 +5900,8 @@ ht_list_open:
 ht_li_open:
     mov     w0, #1
     bl      ht_newlines
-    ldr     x0, =ht_list_depth
+    adrp    x0, ht_list_depth
+    add     x0, x0, :lo12:ht_list_depth
     ldr     w24, [x0]
     // recuo
     mov     w25, #1
@@ -5210,11 +5915,13 @@ ht_li_open:
     b       1b
 2:  cbz     w24, 3f
     sub     w24, w24, #1
-    ldr     x0, =ht_list_type
+    adrp    x0, ht_list_type
+    add     x0, x0, :lo12:ht_list_type
     ldrb    w0, [x0, x24]
     cmp     w0, #28
     b.ne    3f
-    ldr     x0, =ht_list_count
+    adrp    x0, ht_list_count
+    add     x0, x0, :lo12:ht_list_count
     ldr     w1, [x0, w24, uxtw #2]
     add     w1, w1, #1
     str     w1, [x0, w24, uxtw #2]
@@ -5230,21 +5937,26 @@ ht_li_open:
     bl      ht_putc
     mov     w0, #' '
     bl      ht_putc
-4:  ldr     x0, =ht_nl_run
+4:  adrp    x0, ht_nl_run
+    add     x0, x0, :lo12:ht_nl_run
     str     wzr, [x0]
-    ldr     x0, =ht_pending_space
+    adrp    x0, ht_pending_space
+    add     x0, x0, :lo12:ht_pending_space
     str     wzr, [x0]
     b       ht_next
 ht_cell_open:
-    ldr     x0, =ht_len
+    adrp    x0, ht_len
+    add     x0, x0, :lo12:ht_len
     ldr     w0, [x0]
     cbz     w0, ht_next
-    ldr     x0, =ht_nl_run
+    adrp    x0, ht_nl_run
+    add     x0, x0, :lo12:ht_nl_run
     ldr     w0, [x0]
     cbnz    w0, ht_next
     mov     w0, #9                  // tab entre celulas
     bl      ht_putc
-    ldr     x0, =ht_pending_space
+    adrp    x0, ht_pending_space
+    add     x0, x0, :lo12:ht_pending_space
     str     wzr, [x0]
     b       ht_next
 ht_row_open:
@@ -5252,25 +5964,30 @@ ht_row_open:
     bl      ht_newlines
     b       ht_next
 ht_skip_start:
-    ldr     x0, =ht_skip_tag
+    adrp    x0, ht_skip_tag
+    add     x0, x0, :lo12:ht_skip_tag
     str     w22, [x0]
-    ldr     x0, =ht_skip_depth
+    adrp    x0, ht_skip_depth
+    add     x0, x0, :lo12:ht_skip_depth
     mov     w1, #1
     str     w1, [x0]
     b       ht_next
 ht_close:
     cmp     w22, #2
     b.ne    1f
-    ldr     x0, =ht_in_head
+    adrp    x0, ht_in_head
+    add     x0, x0, :lo12:ht_in_head
     str     wzr, [x0]
     b       ht_next
 1:  cmp     w22, #10
     b.ne    2f
-    ldr     x0, =ht_link_href
+    adrp    x0, ht_link_href
+    add     x0, x0, :lo12:ht_link_href
     ldrb    w0, [x0]
     cbz     w0, ht_next
     // " (url)" se nao for ancora/mailto igual ao texto
-    ldr     x0, =ht_link_href
+    adrp    x0, ht_link_href
+    add     x0, x0, :lo12:ht_link_href
     ldrb    w0, [x0]
     cmp     w0, #'#'
     b.eq    3f
@@ -5278,16 +5995,20 @@ ht_close:
     bl      ht_putc
     mov     w0, #'('
     bl      ht_putc
-    ldr     x0, =ht_link_href
+    adrp    x0, ht_link_href
+    add     x0, x0, :lo12:ht_link_href
     bl      ht_puts
     mov     w0, #')'
     bl      ht_putc
-    ldr     x0, =ht_pending_space
+    adrp    x0, ht_pending_space
+    add     x0, x0, :lo12:ht_pending_space
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =ht_nl_run
+    adrp    x0, ht_nl_run
+    add     x0, x0, :lo12:ht_nl_run
     str     wzr, [x0]
-3:  ldr     x0, =ht_link_href
+3:  adrp    x0, ht_link_href
+    add     x0, x0, :lo12:ht_link_href
     strb    wzr, [x0]
     b       ht_next
 2:  cmp     w22, #27
@@ -5318,7 +6039,8 @@ ht_close:
     b.eq    ht_block1
     b       ht_next
 ht_list_close:
-    ldr     x0, =ht_list_depth
+    adrp    x0, ht_list_depth
+    add     x0, x0, :lo12:ht_list_depth
     ldr     w1, [x0]
     cbz     w1, ht_next
     sub     w1, w1, #1
@@ -5342,11 +6064,14 @@ ht_next:
 ht_done:
     mov     w0, #1
     bl      ht_newlines
-    ldr     x0, =ht_out
+    adrp    x0, ht_out
+    add     x0, x0, :lo12:ht_out
     ldr     x0, [x0]
-    ldr     x1, =ht_len
+    adrp    x1, ht_len
+    add     x1, x1, :lo12:ht_len
     ldr     w1, [x1]
-    ldr     x2, =ht_cap
+    adrp    x2, ht_cap
+    add     x2, x2, :lo12:ht_cap
     ldr     w2, [x2]
     sub     w2, w2, #1
     cmp     w1, w2
@@ -5367,20 +6092,25 @@ ht_word_cont:
     str     x30, [sp, #16]
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =ht_pending_space
+    adrp    x0, ht_pending_space
+    add     x0, x0, :lo12:ht_pending_space
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =ht_nl_run
+    adrp    x0, ht_nl_run
+    add     x0, x0, :lo12:ht_nl_run
     ldr     w0, [x0]
     cbnz    w0, 1f
-    ldr     x0, =ht_len
+    adrp    x0, ht_len
+    add     x0, x0, :lo12:ht_len
     ldr     w0, [x0]
     cbz     w0, 1f
     mov     w0, #' '
     bl      ht_putc
-1:  ldr     x0, =ht_pending_space
+1:  adrp    x0, ht_pending_space
+    add     x0, x0, :lo12:ht_pending_space
     str     wzr, [x0]
-    ldr     x0, =ht_nl_run
+    adrp    x0, ht_nl_run
+    add     x0, x0, :lo12:ht_nl_run
     str     wzr, [x0]
     mov     w0, #0
 2:  cmp     w0, w20
@@ -5456,30 +6186,42 @@ html_contains_ci:
 html_tag_hidden:
     stp     x19, x30, [sp, #-32]!
     str     x20, [sp, #16]
-    ldr     x0, =html_at_hidden
+    adrp    x0, html_at_hidden
+    add     x0, x0, :lo12:html_at_hidden
     bl      html_attr
     cbnz    w0, 9f
-    ldr     x0, =html_at_style
+    adrp    x0, html_at_style
+    add     x0, x0, :lo12:html_at_style
     bl      html_attr
     cbz     w0, 8f
-    ldr     x0, =h_style_copy
-    ldr     x1, =html_attr_buf
+    adrp    x0, h_style_copy
+    add     x0, x0, :lo12:h_style_copy
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
     mov     w2, #512
     bl      html_strcpy
-    ldr     x0, =h_style_copy
-    ldr     x1, =html_css_display
+    adrp    x0, h_style_copy
+    add     x0, x0, :lo12:h_style_copy
+    adrp    x1, html_css_display
+    add     x1, x1, :lo12:html_css_display
     bl      html_contains_ci
     cbz     w0, 1f
-    ldr     x0, =h_style_copy
-    ldr     x1, =html_str_none
+    adrp    x0, h_style_copy
+    add     x0, x0, :lo12:h_style_copy
+    adrp    x1, html_str_none
+    add     x1, x1, :lo12:html_str_none
     bl      html_contains_ci
     cbnz    w0, 9f
-1:  ldr     x0, =h_style_copy
-    ldr     x1, =html_css_vis
+1:  adrp    x0, h_style_copy
+    add     x0, x0, :lo12:h_style_copy
+    adrp    x1, html_css_vis
+    add     x1, x1, :lo12:html_css_vis
     bl      html_contains_ci
     cbz     w0, 8f
-    ldr     x0, =h_style_copy
-    ldr     x1, =html_str_hidden
+    adrp    x0, h_style_copy
+    add     x0, x0, :lo12:h_style_copy
+    adrp    x1, html_str_hidden
+    add     x1, x1, :lo12:html_str_hidden
     bl      html_contains_ci
     cbnz    w0, 9f
 8:  mov     w0, #0
@@ -5496,40 +6238,53 @@ html_tag_hidden:
 .equ HDOC_MAX_LINKS, 32
 
 hdoc_clear:
-    ldr     x0, =hdoc_len
+    adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     str     wzr, [x0]
-    ldr     x0, =hdoc_cursor
+    adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     str     wzr, [x0]
-    ldr     x0, =hdoc_anchor
+    adrp    x0, hdoc_anchor
+    add     x0, x0, :lo12:hdoc_anchor
     mov     w1, #-1
     str     w1, [x0]
-    ldr     x0, =hdoc_cur_style
+    adrp    x0, hdoc_cur_style
+    add     x0, x0, :lo12:hdoc_cur_style
     str     wzr, [x0]
-    ldr     x0, =hdoc_cur_size
+    adrp    x0, hdoc_cur_size
+    add     x0, x0, :lo12:hdoc_cur_size
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =hdoc_cur_block
+    adrp    x0, hdoc_cur_block
+    add     x0, x0, :lo12:hdoc_cur_block
     str     wzr, [x0]
-    ldr     x0, =hdoc_cur_align
+    adrp    x0, hdoc_cur_align
+    add     x0, x0, :lo12:hdoc_cur_align
     str     wzr, [x0]
-    ldr     x0, =hdoc_cur_color
-    ldr     w1, =0x0017323B
+    adrp    x0, hdoc_cur_color
+    add     x0, x0, :lo12:hdoc_cur_color
+    movz    w1, #12859
+    movk    w1, #23, lsl #16
     str     w1, [x0]
-    ldr     x0, =hdoc_link_n
+    adrp    x0, hdoc_link_n
+    add     x0, x0, :lo12:hdoc_link_n
     str     wzr, [x0]
-    ldr     x0, =hdoc_text
+    adrp    x0, hdoc_text
+    add     x0, x0, :lo12:hdoc_text
     strb    wzr, [x0]
     ret
 
 hdoc_len_fn:
 hdoc_get_len:
-    ldr     x0, =hdoc_len
+    adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     ldr     w0, [x0]
     ret
 
 // hdoc_set_cursor: w0=posicao (limitada ao documento)
 hdoc_set_cursor:
-    ldr     x1, =hdoc_len
+    adrp    x1, hdoc_len
+    add     x1, x1, :lo12:hdoc_len
     ldr     w1, [x1]
     cmp     w0, #0
     b.ge    1f
@@ -5537,39 +6292,48 @@ hdoc_set_cursor:
 1:  cmp     w0, w1
     b.le    2f
     mov     w0, w1
-2:  ldr     x1, =hdoc_cursor
+2:  adrp    x1, hdoc_cursor
+    add     x1, x1, :lo12:hdoc_cursor
     str     w0, [x1]
-    ldr     x1, =hdoc_anchor
+    adrp    x1, hdoc_anchor
+    add     x1, x1, :lo12:hdoc_anchor
     mov     w0, #-1
     str     w0, [x1]
     b       hd_sync_cur
 
 hdoc_get_cursor:
-    ldr     x0, =hdoc_cursor
+    adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     ldr     w0, [x0]
     ret
 
 // hd_attr_ptr: w0=pos -> x0=ptr atributo
 hd_attr_ptr:
-    ldr     x1, =hdoc_attr
+    adrp    x1, hdoc_attr
+    add     x1, x1, :lo12:hdoc_attr
     add     x0, x1, w0, uxtw #4
     ret
 
 // hd_write_cur_attr: x0=ptr atributo (estilo de escrita)
 hd_write_cur_attr:
-    ldr     x1, =hdoc_cur_style
+    adrp    x1, hdoc_cur_style
+    add     x1, x1, :lo12:hdoc_cur_style
     ldr     w1, [x1]
     strb    w1, [x0]
-    ldr     x1, =hdoc_cur_size
+    adrp    x1, hdoc_cur_size
+    add     x1, x1, :lo12:hdoc_cur_size
     ldr     w1, [x1]
     strb    w1, [x0, #1]
-    ldr     x1, =hdoc_cur_block
+    adrp    x1, hdoc_cur_block
+    add     x1, x1, :lo12:hdoc_cur_block
     ldr     w1, [x1]
     strb    w1, [x0, #2]
-    ldr     x1, =hdoc_cur_align
+    adrp    x1, hdoc_cur_align
+    add     x1, x1, :lo12:hdoc_cur_align
     ldr     w1, [x1]
     strb    w1, [x0, #3]
-    ldr     x1, =hdoc_cur_color
+    adrp    x1, hdoc_cur_color
+    add     x1, x1, :lo12:hdoc_cur_color
     ldr     w1, [x1]
     str     w1, [x0, #4]
     mov     w1, #-1
@@ -5586,9 +6350,11 @@ hd_insert:
     str     x30, [sp, #48]
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =hdoc_len
+    adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     ldr     w21, [x0]
-    ldr     x0, =hdoc_cursor
+    adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     ldr     w22, [x0]
     // limitar ao espaco
     mov     w0, #HDOC_MAX
@@ -5604,14 +6370,16 @@ hd_insert:
 2:  cbz     w24, 3f
     sub     w24, w24, #1
     add     w0, w22, w24
-    ldr     x1, =hdoc_text
+    adrp    x1, hdoc_text
+    add     x1, x1, :lo12:hdoc_text
     ldrb    w2, [x1, x0]
     add     w0, w0, w20
     strb    w2, [x1, x0]
     // atributo 16B
     add     w0, w22, w24
     lsl     w0, w0, #4
-    ldr     x1, =hdoc_attr
+    adrp    x1, hdoc_attr
+    add     x1, x1, :lo12:hdoc_attr
     add     x1, x1, w0, uxtw
     ldr     x2, [x1]
     ldr     x3, [x1, #8]
@@ -5625,7 +6393,8 @@ hd_insert:
     b.ge    5f
     ldrb    w0, [x19, x24]
     add     w1, w22, w24
-    ldr     x2, =hdoc_text
+    adrp    x2, hdoc_text
+    add     x2, x2, :lo12:hdoc_text
     strb    w0, [x2, x1]
     add     w0, w22, w24
     bl      hd_attr_ptr
@@ -5633,14 +6402,18 @@ hd_insert:
     add     w24, w24, #1
     b       4b
 5:  add     w21, w21, w20
-    ldr     x0, =hdoc_len
+    adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     str     w21, [x0]
     add     w22, w22, w20
-    ldr     x0, =hdoc_cursor
+    adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     str     w22, [x0]
-    ldr     x0, =hdoc_text
+    adrp    x0, hdoc_text
+    add     x0, x0, :lo12:hdoc_text
     strb    wzr, [x0, x21]
-    ldr     x0, =hdoc_anchor
+    adrp    x0, hdoc_anchor
+    add     x0, x0, :lo12:hdoc_anchor
     mov     w1, #-1
     str     w1, [x0]
 hd_insert_done:
@@ -5660,18 +6433,21 @@ hd_delete_range:
     mov     w20, w1
     cmp     w20, w19
     b.le    9f
-    ldr     x0, =hdoc_len
+    adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     ldr     w21, [x0]
     sub     w22, w20, w19           // apagados
     mov     w0, w20
 1:  cmp     w0, w21
     b.ge    2f
-    ldr     x1, =hdoc_text
+    adrp    x1, hdoc_text
+    add     x1, x1, :lo12:hdoc_text
     ldrb    w2, [x1, x0]
     sub     w3, w0, w22
     strb    w2, [x1, x3]
     lsl     w3, w0, #4
-    ldr     x1, =hdoc_attr
+    adrp    x1, hdoc_attr
+    add     x1, x1, :lo12:hdoc_attr
     add     x1, x1, w3, uxtw
     ldr     x2, [x1]
     ldr     x3, [x1, #8]
@@ -5682,13 +6458,17 @@ hd_delete_range:
     add     w0, w0, #1
     b       1b
 2:  sub     w21, w21, w22
-    ldr     x0, =hdoc_len
+    adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     str     w21, [x0]
-    ldr     x0, =hdoc_text
+    adrp    x0, hdoc_text
+    add     x0, x0, :lo12:hdoc_text
     strb    wzr, [x0, x21]
-    ldr     x0, =hdoc_cursor
+    adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     str     w19, [x0]
-    ldr     x0, =hdoc_anchor
+    adrp    x0, hdoc_anchor
+    add     x0, x0, :lo12:hdoc_anchor
     mov     w1, #-1
     str     w1, [x0]
 9:  ldr     x30, [sp, #32]
@@ -5698,11 +6478,13 @@ hd_delete_range:
 
 // hd_selection: -> w0=inicio w1=fim w2=1 se ha selecao
 hd_selection:
-    ldr     x0, =hdoc_anchor
+    adrp    x0, hdoc_anchor
+    add     x0, x0, :lo12:hdoc_anchor
     ldr     w0, [x0]
     cmp     w0, #0
     b.lt    8f
-    ldr     x1, =hdoc_cursor
+    adrp    x1, hdoc_cursor
+    add     x1, x1, :lo12:hdoc_cursor
     ldr     w1, [x1]
     cmp     w0, w1
     b.eq    8f
@@ -5712,7 +6494,8 @@ hd_selection:
     mov     w1, w2
 1:  mov     w2, #1
     ret
-8:  ldr     x0, =hdoc_cursor
+8:  adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     ldr     w0, [x0]
     mov     w1, w0
     mov     w2, #0
@@ -5722,14 +6505,17 @@ hd_selection:
 // (carater anterior, ou seguinte no inicio)
 hd_sync_cur:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =hdoc_len
+    adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     ldr     w0, [x0]
     cbz     w0, 9f
-    ldr     x0, =hdoc_cursor
+    adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     ldr     w19, [x0]
     cbz     w19, 1f
     sub     w19, w19, #1
-1:  ldr     x0, =hdoc_len
+1:  adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     ldr     w0, [x0]
     cmp     w19, w0
     b.lt    2f
@@ -5738,30 +6524,37 @@ hd_sync_cur:
     bl      hd_attr_ptr
     mov     x19, x0
     ldrb    w1, [x19]
-    ldr     x0, =hdoc_cur_style
+    adrp    x0, hdoc_cur_style
+    add     x0, x0, :lo12:hdoc_cur_style
     str     w1, [x0]
     ldrb    w1, [x19, #1]
-    ldr     x0, =hdoc_cur_size
+    adrp    x0, hdoc_cur_size
+    add     x0, x0, :lo12:hdoc_cur_size
     str     w1, [x0]
     ldrb    w1, [x19, #2]
-    ldr     x0, =hdoc_cur_block
+    adrp    x0, hdoc_cur_block
+    add     x0, x0, :lo12:hdoc_cur_block
     str     w1, [x0]
     ldrb    w1, [x19, #3]
-    ldr     x0, =hdoc_cur_align
+    adrp    x0, hdoc_cur_align
+    add     x0, x0, :lo12:hdoc_cur_align
     str     w1, [x0]
     ldr     w1, [x19, #4]
-    ldr     x0, =hdoc_cur_color
+    adrp    x0, hdoc_cur_color
+    add     x0, x0, :lo12:hdoc_cur_color
     str     w1, [x0]
 9:  ldp     x19, x30, [sp], #16
     ret
 
 hdoc_style_at_cursor:
-    ldr     x0, =hdoc_cur_style
+    adrp    x0, hdoc_cur_style
+    add     x0, x0, :lo12:hdoc_cur_style
     ldr     w0, [x0]
     ret
 
 hdoc_block_at_cursor:
-    ldr     x0, =hdoc_cur_block
+    adrp    x0, hdoc_cur_block
+    add     x0, x0, :lo12:hdoc_cur_block
     ldr     w0, [x0]
     ret
 
@@ -5820,7 +6613,8 @@ hdoc_toggle:
     b       4b
 6:  bl      hd_sync_cur
     b       9f
-5:  ldr     x0, =hdoc_cur_style
+5:  adrp    x0, hdoc_cur_style
+    add     x0, x0, :lo12:hdoc_cur_style
     ldr     w1, [x0]
     eor     w1, w1, w19
     str     w1, [x0]
@@ -5842,17 +6636,20 @@ hd_para_range:
 1:  // recuar ate \n
 2:  cbz     w19, 3f
     sub     w0, w19, #1
-    ldr     x1, =hdoc_text
+    adrp    x1, hdoc_text
+    add     x1, x1, :lo12:hdoc_text
     ldrb    w0, [x1, x0]
     cmp     w0, #10
     b.eq    3f
     sub     w19, w19, #1
     b       2b
-3:  ldr     x0, =hdoc_len
+3:  adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     ldr     w1, [x0]
 4:  cmp     w20, w1
     b.ge    5f
-    ldr     x0, =hdoc_text
+    adrp    x0, hdoc_text
+    add     x0, x0, :lo12:hdoc_text
     ldrb    w0, [x0, x20]
     cmp     w0, #10
     b.eq    5f
@@ -5869,7 +6666,8 @@ hdoc_set_block:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x30, [sp, #16]
     mov     w19, w0
-    ldr     x0, =hdoc_cur_block
+    adrp    x0, hdoc_cur_block
+    add     x0, x0, :lo12:hdoc_cur_block
     str     w19, [x0]
     // titulo implica tamanho
     cmp     w19, #1
@@ -5881,18 +6679,22 @@ hdoc_set_block:
     cmp     w19, #6
     b.le    4f
     b       1f
-2:  ldr     x0, =hdoc_cur_size
+2:  adrp    x0, hdoc_cur_size
+    add     x0, x0, :lo12:hdoc_cur_size
     mov     w1, #2
     str     w1, [x0]
     b       5f
-3:  ldr     x0, =hdoc_cur_size
+3:  adrp    x0, hdoc_cur_size
+    add     x0, x0, :lo12:hdoc_cur_size
     mov     w1, #1
     str     w1, [x0]
     b       5f
-4:  ldr     x0, =hdoc_cur_size
+4:  adrp    x0, hdoc_cur_size
+    add     x0, x0, :lo12:hdoc_cur_size
     str     wzr, [x0]
     b       5f
-1:  ldr     x0, =hdoc_cur_size
+1:  adrp    x0, hdoc_cur_size
+    add     x0, x0, :lo12:hdoc_cur_size
     mov     w1, #1
     str     w1, [x0]
 5:  bl      hd_para_range
@@ -5905,7 +6707,8 @@ hdoc_set_block:
     mov     w0, w20
     bl      hd_attr_ptr
     strb    w19, [x0, #2]
-    ldr     x1, =hdoc_cur_size
+    adrp    x1, hdoc_cur_size
+    add     x1, x1, :lo12:hdoc_cur_size
     ldr     w1, [x1]
     strb    w1, [x0, #1]
     cmp     w19, #1
@@ -5925,7 +6728,8 @@ hdoc_set_align:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x30, [sp, #16]
     mov     w19, w0
-    ldr     x0, =hdoc_cur_align
+    adrp    x0, hdoc_cur_align
+    add     x0, x0, :lo12:hdoc_cur_align
     str     w19, [x0]
     bl      hd_para_range
     mov     w20, w0
@@ -5945,7 +6749,8 @@ hdoc_set_color:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x30, [sp, #16]
     mov     w19, w0
-    ldr     x0, =hdoc_cur_color
+    adrp    x0, hdoc_cur_color
+    add     x0, x0, :lo12:hdoc_cur_color
     str     w19, [x0]
     bl      hd_selection
     cbz     w2, 9f
@@ -5968,11 +6773,13 @@ hdoc_insert_link:
     stp     x21, x22, [sp, #16]
     str     x30, [sp, #32]
     mov     x19, x0
-    ldr     x0, =hdoc_link_n
+    adrp    x0, hdoc_link_n
+    add     x0, x0, :lo12:hdoc_link_n
     ldr     w20, [x0]
     cmp     w20, #HDOC_MAX_LINKS
     b.ge    9f
-    ldr     x0, =hdoc_links
+    adrp    x0, hdoc_links
+    add     x0, x0, :lo12:hdoc_links
     mov     w1, #160
     mul     w1, w20, w1
     add     x0, x0, w1, uxtw
@@ -5980,7 +6787,8 @@ hdoc_insert_link:
     mov     w2, #160
     bl      html_strcpy
     add     w1, w20, #1
-    ldr     x0, =hdoc_link_n
+    adrp    x0, hdoc_link_n
+    add     x0, x0, :lo12:hdoc_link_n
     str     w1, [x0]
     bl      hd_selection
     cbnz    w2, 1f
@@ -5988,7 +6796,8 @@ hdoc_insert_link:
     mov     x0, x19
     bl      html_strlen
     mov     w21, w0                 // len
-    ldr     x0, =hdoc_cursor
+    adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     ldr     w22, [x0]               // inicio
     mov     x0, x19
     mov     w1, w21
@@ -6007,7 +6816,8 @@ hdoc_insert_link:
     ldrb    w1, [x0]
     orr     w1, w1, #HTML_ST_UNDER
     strb    w1, [x0]
-    ldr     w1, =0x000E5A8A
+    movz    w1, #23178
+    movk    w1, #14, lsl #16
     str     w1, [x0, #4]
     add     w21, w21, #1
     b       3b
@@ -6017,11 +6827,14 @@ hdoc_insert_link:
     ret
 
 hdoc_select_all:
-    ldr     x0, =hdoc_anchor
+    adrp    x0, hdoc_anchor
+    add     x0, x0, :lo12:hdoc_anchor
     str     wzr, [x0]
-    ldr     x0, =hdoc_len
+    adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     ldr     w0, [x0]
-    ldr     x1, =hdoc_cursor
+    adrp    x1, hdoc_cursor
+    add     x1, x1, :lo12:hdoc_cursor
     str     w0, [x1]
     ret
 
@@ -6078,13 +6891,15 @@ hd_key_back:
     bl      hd_sync_cur
     mov     w0, #1
     b       hd_key_ret
-1:  ldr     x0, =hdoc_cursor
+1:  adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     ldr     w20, [x0]
     cbz     w20, hd_key_none
     sub     w0, w20, #1
     // recuar sobre continuacoes UTF-8
 2:  cbz     w0, 3f
-    ldr     x1, =hdoc_text
+    adrp    x1, hdoc_text
+    add     x1, x1, :lo12:hdoc_text
     ldrb    w1, [x1, x0]
     and     w1, w1, #0xC0
     cmp     w1, #0x80
@@ -6106,7 +6921,8 @@ hd_key_enter:
     mov     w1, #1
     bl      hd_insert
     // apos titulo/citacao volta a paragrafo; item continua
-    ldr     x0, =hdoc_cur_block
+    adrp    x0, hdoc_cur_block
+    add     x0, x0, :lo12:hdoc_cur_block
     ldr     w1, [x0]
     cmp     w1, #1
     b.lt    2f
@@ -6115,55 +6931,66 @@ hd_key_enter:
     cmp     w1, #9
     b.ne    2f
 3:  str     wzr, [x0]
-    ldr     x0, =hdoc_cur_size
+    adrp    x0, hdoc_cur_size
+    add     x0, x0, :lo12:hdoc_cur_size
     mov     w1, #1
     str     w1, [x0]
 2:  mov     w0, #1
     b       hd_key_ret
 hd_key_left:
-    ldr     x0, =hdoc_anchor
+    adrp    x0, hdoc_anchor
+    add     x0, x0, :lo12:hdoc_anchor
     mov     w1, #-1
     str     w1, [x0]
-    ldr     x0, =hdoc_cursor
+    adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     ldr     w20, [x0]
     cbz     w20, hd_key_none
     sub     w20, w20, #1
 1:  cbz     w20, 2f
-    ldr     x1, =hdoc_text
+    adrp    x1, hdoc_text
+    add     x1, x1, :lo12:hdoc_text
     ldrb    w1, [x1, x20]
     and     w1, w1, #0xC0
     cmp     w1, #0x80
     b.ne    2f
     sub     w20, w20, #1
     b       1b
-2:  ldr     x0, =hdoc_cursor
+2:  adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     str     w20, [x0]
     bl      hd_sync_cur
     mov     w0, #1
     b       hd_key_ret
 hd_key_right:
-    ldr     x0, =hdoc_anchor
+    adrp    x0, hdoc_anchor
+    add     x0, x0, :lo12:hdoc_anchor
     mov     w1, #-1
     str     w1, [x0]
-    ldr     x0, =hdoc_cursor
+    adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     ldr     w20, [x0]
-    ldr     x0, =hdoc_len
+    adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     ldr     w0, [x0]
     cmp     w20, w0
     b.ge    hd_key_none
     add     w20, w20, #1
-1:  ldr     x0, =hdoc_len
+1:  adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     ldr     w0, [x0]
     cmp     w20, w0
     b.ge    2f
-    ldr     x1, =hdoc_text
+    adrp    x1, hdoc_text
+    add     x1, x1, :lo12:hdoc_text
     ldrb    w1, [x1, x20]
     and     w1, w1, #0xC0
     cmp     w1, #0x80
     b.ne    2f
     add     w20, w20, #1
     b       1b
-2:  ldr     x0, =hdoc_cursor
+2:  adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     str     w20, [x0]
     bl      hd_sync_cur
     mov     w0, #1
@@ -6175,12 +7002,14 @@ hd_key_down:
     mov     w20, #1
 hd_key_vert:
     // coluna = cursor - inicio da linha; alvo linha +-1
-    ldr     x0, =hdoc_cursor
+    adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     ldr     w21, [x0]
     mov     w0, w21
 1:  cbz     w0, 2f
     sub     w1, w0, #1
-    ldr     x2, =hdoc_text
+    adrp    x2, hdoc_text
+    add     x2, x2, :lo12:hdoc_text
     ldrb    w1, [x2, x1]
     cmp     w1, #10
     b.eq    2f
@@ -6196,7 +7025,8 @@ hd_key_vert:
     mov     w21, w0
 4:  cbz     w21, 5f
     sub     w1, w21, #1
-    ldr     x2, =hdoc_text
+    adrp    x2, hdoc_text
+    add     x2, x2, :lo12:hdoc_text
     ldrb    w1, [x2, x1]
     cmp     w1, #10
     b.eq    5f
@@ -6204,34 +7034,40 @@ hd_key_vert:
     b       4b
 5:  b       6f
 3:  // baixo: depois do proximo \n
-    ldr     x0, =hdoc_len
+    adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     ldr     w0, [x0]
     mov     w21, w21
 7:  cmp     w21, w0
     b.ge    hd_key_none
-    ldr     x2, =hdoc_text
+    adrp    x2, hdoc_text
+    add     x2, x2, :lo12:hdoc_text
     ldrb    w1, [x2, x21]
     add     w21, w21, #1
     cmp     w1, #10
     b.ne    7b
 6:  // avancar coluna sem passar fim da linha
     ldr     w1, [sp, #32]
-    ldr     x0, =hdoc_len
+    adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     ldr     w0, [x0]
 8:  cbz     w1, 9f
     cmp     w21, w0
     b.ge    9f
-    ldr     x2, =hdoc_text
+    adrp    x2, hdoc_text
+    add     x2, x2, :lo12:hdoc_text
     ldrb    w2, [x2, x21]
     cmp     w2, #10
     b.eq    9f
     add     w21, w21, #1
     sub     w1, w1, #1
     b       8b
-9:  ldr     x0, =hdoc_anchor
+9:  adrp    x0, hdoc_anchor
+    add     x0, x0, :lo12:hdoc_anchor
     mov     w1, #-1
     str     w1, [x0]
-    ldr     x0, =hdoc_cursor
+    adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     str     w21, [x0]
     bl      hd_sync_cur
     mov     w0, #1
@@ -6254,12 +7090,14 @@ hd_seg_width:
     cmp     w2, #71
     b.le    1f
     mov     w2, #71
-1:  ldr     x0, =h_tok_scratch
+1:  adrp    x0, h_tok_scratch
+    add     x0, x0, :lo12:h_tok_scratch
     mov     w3, #0
 2:  cmp     w3, w2
     b.ge    3f
     add     w4, w19, w3
-    ldr     x5, =hdoc_text
+    adrp    x5, hdoc_text
+    add     x5, x5, :lo12:hdoc_text
     ldrb    w4, [x5, x4]
     strb    w4, [x0, x3]
     add     w3, w3, #1
@@ -6270,7 +7108,8 @@ hd_seg_width:
     ldrb    w21, [x0, #1]           // tamanho
     ldrb    w2, [x0]
     and     w2, w2, #HTML_ST_BOLD
-    ldr     x0, =h_tok_scratch
+    adrp    x0, h_tok_scratch
+    add     x0, x0, :lo12:h_tok_scratch
     mov     w1, w21
     bl      html_text_width
     // segmentos longos partidos antes; largura aprox ok
@@ -6289,7 +7128,8 @@ hd_next_seg:
     mov     w21, #0                 // espaco antes
 1:  cmp     w19, w20
     b.ge    8f
-    ldr     x0, =hdoc_text
+    adrp    x0, hdoc_text
+    add     x0, x0, :lo12:hdoc_text
     ldrb    w0, [x0, x19]
     cmp     w0, #' '
     b.eq    2f
@@ -6307,7 +7147,8 @@ hd_next_seg:
     str     w3, [sp, #48]
 4:  cmp     w22, w20
     b.ge    7f
-    ldr     x0, =hdoc_text
+    adrp    x0, hdoc_text
+    add     x0, x0, :lo12:hdoc_text
     ldrb    w0, [x0, x22]
     cmp     w0, #' '
     b.eq    7f
@@ -6319,7 +7160,9 @@ hd_next_seg:
     ldr     x3, [sp, #40]
     // comparar estilo/tamanho/cor (bytes 0,1,4..7): mascara
     eor     x2, x2, x3
-    ldr     x3, =0xFFFFFFFF0000FFFF
+    movz    x3, #65535
+    movk    x3, #65535, lsl #32
+    movk    x3, #65535, lsl #48
     tst     x2, x3
     b.ne    7f
     ldr     w2, [x0, #8]
@@ -6352,51 +7195,68 @@ hd_layout:
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
-    ldr     x6, =hd_x
+    adrp    x6, hd_x
+    add     x6, x6, :lo12:hd_x
     str     w0, [x6]
-    ldr     x6, =hd_y
+    adrp    x6, hd_y
+    add     x6, x6, :lo12:hd_y
     str     w1, [x6]
-    ldr     x6, =hd_w
+    adrp    x6, hd_w
+    add     x6, x6, :lo12:hd_w
     str     w2, [x6]
-    ldr     x6, =hd_view_h
+    adrp    x6, hd_view_h
+    add     x6, x6, :lo12:hd_view_h
     str     w3, [x6]
-    ldr     x6, =hd_scroll
+    adrp    x6, hd_scroll
+    add     x6, x6, :lo12:hd_scroll
     str     w4, [x6]
-    ldr     x6, =hd_mode
+    adrp    x6, hd_mode
+    add     x6, x6, :lo12:hd_mode
     str     w5, [x6]
-    ldr     x6, =hd_cursor_x
+    adrp    x6, hd_cursor_x
+    add     x6, x6, :lo12:hd_cursor_x
     str     wzr, [x6]
-    ldr     x6, =hd_cursor_y
+    adrp    x6, hd_cursor_y
+    add     x6, x6, :lo12:hd_cursor_y
     str     wzr, [x6]
-    ldr     x6, =hd_click_pos
-    ldr     x7, =hdoc_cursor
+    adrp    x6, hd_click_pos
+    add     x6, x6, :lo12:hd_click_pos
+    adrp    x7, hdoc_cursor
+    add     x7, x7, :lo12:hdoc_cursor
     ldr     w7, [x7]
     str     w7, [x6]
     mov     w19, #0                 // pos paragrafo
     mov     w20, #0                 // y documento
-    ldr     x0, =hdoc_len
+    adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     ldr     w28, [x0]
 hd_para_loop:
     mov     w21, w19
 1:  cmp     w21, w28
     b.ge    2f
-    ldr     x0, =hdoc_text
+    adrp    x0, hdoc_text
+    add     x0, x0, :lo12:hdoc_text
     ldrb    w0, [x0, x21]
     cmp     w0, #10
     b.eq    2f
     add     w21, w21, #1
     b       1b
-2:  ldr     x0, =hd_para_start
+2:  adrp    x0, hd_para_start
+    add     x0, x0, :lo12:hd_para_start
     str     w19, [x0]
-    ldr     x0, =hd_para_end
+    adrp    x0, hd_para_end
+    add     x0, x0, :lo12:hd_para_end
     str     w21, [x0]
     cmp     w19, w28
     b.lt    3f
-    ldr     x0, =hdoc_cur_block
+    adrp    x0, hdoc_cur_block
+    add     x0, x0, :lo12:hdoc_cur_block
     ldr     w22, [x0]
-    ldr     x0, =hdoc_cur_align
+    adrp    x0, hdoc_cur_align
+    add     x0, x0, :lo12:hdoc_cur_align
     ldr     w23, [x0]
-    ldr     x0, =hdoc_cur_size
+    adrp    x0, hdoc_cur_size
+    add     x0, x0, :lo12:hdoc_cur_size
     ldr     w24, [x0]
     b       4f
 3:  mov     w0, w19
@@ -6404,9 +7264,11 @@ hd_para_loop:
     ldrb    w22, [x0, #2]
     ldrb    w23, [x0, #3]
     ldrb    w24, [x0, #1]
-4:  ldr     x0, =hd_para_block
+4:  adrp    x0, hd_para_block
+    add     x0, x0, :lo12:hd_para_block
     str     w22, [x0]
-    ldr     x0, =hd_para_align
+    adrp    x0, hd_para_align
+    add     x0, x0, :lo12:hd_para_align
     str     w23, [x0]
     mov     w25, #0
     cmp     w22, #7
@@ -6418,7 +7280,8 @@ hd_para_loop:
     mov     w25, #20
     b       6f
 5:  mov     w25, #28
-6:  ldr     x0, =hd_para_indent
+6:  adrp    x0, hd_para_indent
+    add     x0, x0, :lo12:hd_para_indent
     str     w25, [x0]
     // numero ol
     mov     w26, #1
@@ -6431,7 +7294,8 @@ hd_para_loop:
     mov     w1, w0
 9:  cbz     w1, 10f
     sub     w2, w1, #1
-    ldr     x3, =hdoc_text
+    adrp    x3, hdoc_text
+    add     x3, x3, :lo12:hdoc_text
     ldrb    w2, [x3, x2]
     cmp     w2, #10
     b.eq    10f
@@ -6446,11 +7310,13 @@ hd_para_loop:
     add     w26, w26, #1
     mov     w0, w1
     b       8b
-7:  ldr     x0, =hd_para_num
+7:  adrp    x0, hd_para_num
+    add     x0, x0, :lo12:hd_para_num
     str     w26, [x0]
     mov     w27, w19                // pos linha
     mov     w0, #1
-    ldr     x1, =hd_first_line
+    adrp    x1, hd_first_line
+    add     x1, x1, :lo12:hd_first_line
     str     w0, [x1]
     cmp     w19, w21
     b.lt    hd_line_loop
@@ -6458,24 +7324,30 @@ hd_para_loop:
     mov     w0, w24
     bl      html_line_height
     mov     w24, w0
-    ldr     x0, =hdoc_cursor
+    adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     ldr     w0, [x0]
     cmp     w0, w19
     b.ne    11f
-    ldr     x0, =hd_para_indent
+    adrp    x0, hd_para_indent
+    add     x0, x0, :lo12:hd_para_indent
     ldr     w0, [x0]
-    ldr     x1, =hd_cursor_x
+    adrp    x1, hd_cursor_x
+    add     x1, x1, :lo12:hd_cursor_x
     str     w0, [x1]
-    ldr     x1, =hd_cursor_y
+    adrp    x1, hd_cursor_y
+    add     x1, x1, :lo12:hd_cursor_y
     str     w20, [x1]
 11: bl      hd_line_common          // marcador/clique/desenho vazio
     add     w20, w20, w24
     b       hd_para_next
 hd_line_loop:
     // medir linha a partir de w27
-    ldr     x0, =hd_w
+    adrp    x0, hd_w
+    add     x0, x0, :lo12:hd_w
     ldr     w25, [x0]
-    ldr     x0, =hd_para_indent
+    adrp    x0, hd_para_indent
+    add     x0, x0, :lo12:hd_para_indent
     ldr     w0, [x0]
     sub     w25, w25, w0            // disponivel
     cmp     w25, #40
@@ -6487,7 +7359,8 @@ hd_line_loop:
     str     w27, [sp, #88]          // inicio linha
 hd_measure_seg:
     mov     w0, w22
-    ldr     x1, =hd_para_end
+    adrp    x1, hd_para_end
+    add     x1, x1, :lo12:hd_para_end
     ldr     w1, [x1]
     bl      hd_next_seg
     cmp     w0, #0
@@ -6547,34 +7420,43 @@ hd_measure_done:
     cbz     w24, 1f
     b       2f
 1:  mov     w24, #22
-2:  ldr     x0, =hd_line_start
+2:  adrp    x0, hd_line_start
+    add     x0, x0, :lo12:hd_line_start
     ldr     w1, [sp, #88]
     str     w1, [x0]
-    ldr     x0, =hd_line_end
+    adrp    x0, hd_line_end
+    add     x0, x0, :lo12:hd_line_end
     str     w22, [x0]
-    ldr     x0, =hd_line_w
+    adrp    x0, hd_line_w
+    add     x0, x0, :lo12:hd_line_w
     str     w23, [x0]
-    ldr     x0, =hd_line_h
+    adrp    x0, hd_line_h
+    add     x0, x0, :lo12:hd_line_h
     str     w24, [x0]
-    ldr     x0, =hd_line_y
+    adrp    x0, hd_line_y
+    add     x0, x0, :lo12:hd_line_y
     str     w20, [x0]
     bl      hd_draw_line
     add     w20, w20, w24
-    ldr     x0, =hd_first_line
+    adrp    x0, hd_first_line
+    add     x0, x0, :lo12:hd_first_line
     str     wzr, [x0]
     mov     w27, w22
-    ldr     x0, =hd_para_end
+    adrp    x0, hd_para_end
+    add     x0, x0, :lo12:hd_para_end
     ldr     w0, [x0]
     cmp     w27, w0
     b.lt    hd_line_loop
 hd_para_next:
-    ldr     x0, =hd_para_end
+    adrp    x0, hd_para_end
+    add     x0, x0, :lo12:hd_para_end
     ldr     w19, [x0]
     cmp     w19, w28
     b.ge    hd_layout_done
     add     w19, w19, #1            // saltar \n
     // folga entre paragrafos (nao entre itens)
-    ldr     x0, =hd_para_block
+    adrp    x0, hd_para_block
+    add     x0, x0, :lo12:hd_para_block
     ldr     w0, [x0]
     cmp     w0, #7
     b.eq    1f
@@ -6585,7 +7467,8 @@ hd_para_next:
     b.le    hd_para_loop
 hd_layout_done:
     mov     w0, w20
-    ldr     x1, =hd_cursor_y
+    adrp    x1, hd_cursor_y
+    add     x1, x1, :lo12:hd_cursor_y
     ldr     w1, [x1]
     ldr     x30, [sp, #80]
     ldp     x27, x28, [sp, #64]
@@ -6598,18 +7481,24 @@ hd_layout_done:
 // hd_line_common: paragrafo vazio (marcador/clique/cursor)
 hd_line_common:
     stp     x19, x30, [sp, #-16]!
-    ldr     x0, =hd_line_start
-    ldr     x1, =hd_para_start
+    adrp    x0, hd_line_start
+    add     x0, x0, :lo12:hd_line_start
+    adrp    x1, hd_para_start
+    add     x1, x1, :lo12:hd_para_start
     ldr     w1, [x1]
     str     w1, [x0]
-    ldr     x0, =hd_line_end
+    adrp    x0, hd_line_end
+    add     x0, x0, :lo12:hd_line_end
     str     w1, [x0]
-    ldr     x0, =hd_line_w
+    adrp    x0, hd_line_w
+    add     x0, x0, :lo12:hd_line_w
     str     wzr, [x0]
     mov     w0, w24
-    ldr     x1, =hd_line_h
+    adrp    x1, hd_line_h
+    add     x1, x1, :lo12:hd_line_h
     str     w0, [x1]
-    ldr     x0, =hd_line_y
+    adrp    x0, hd_line_y
+    add     x0, x0, :lo12:hd_line_y
     str     w20, [x0]
     bl      hd_draw_line
     ldp     x19, x30, [sp], #16
@@ -6623,33 +7512,43 @@ hd_draw_line:
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
-    ldr     x0, =hd_line_y
+    adrp    x0, hd_line_y
+    add     x0, x0, :lo12:hd_line_y
     ldr     w19, [x0]               // y documento
-    ldr     x0, =hd_line_h
+    adrp    x0, hd_line_h
+    add     x0, x0, :lo12:hd_line_h
     ldr     w20, [x0]
-    ldr     x0, =hd_y
+    adrp    x0, hd_y
+    add     x0, x0, :lo12:hd_y
     ldr     w0, [x0]
     add     w21, w19, w0
-    ldr     x0, =hd_scroll
+    adrp    x0, hd_scroll
+    add     x0, x0, :lo12:hd_scroll
     ldr     w0, [x0]
     sub     w21, w21, w0            // y ecra
     // x inicial
-    ldr     x0, =hd_x
+    adrp    x0, hd_x
+    add     x0, x0, :lo12:hd_x
     ldr     w22, [x0]
-    ldr     x0, =hd_para_indent
+    adrp    x0, hd_para_indent
+    add     x0, x0, :lo12:hd_para_indent
     ldr     w0, [x0]
     add     w22, w22, w0
-    ldr     x0, =hd_w
+    adrp    x0, hd_w
+    add     x0, x0, :lo12:hd_w
     ldr     w0, [x0]
-    ldr     x1, =hd_para_indent
+    adrp    x1, hd_para_indent
+    add     x1, x1, :lo12:hd_para_indent
     ldr     w1, [x1]
     sub     w0, w0, w1
-    ldr     x1, =hd_line_w
+    adrp    x1, hd_line_w
+    add     x1, x1, :lo12:hd_line_w
     ldr     w1, [x1]
     sub     w0, w0, w1              // sobra
     cmp     w0, #0
     b.le    1f
-    ldr     x1, =hd_para_align
+    adrp    x1, hd_para_align
+    add     x1, x1, :lo12:hd_para_align
     ldr     w1, [x1]
     cmp     w1, #1
     b.ne    2f
@@ -6662,18 +7561,22 @@ hd_draw_line:
 1:  str     w22, [sp, #88]          // x inicio texto
     // visivel?
     mov     w23, #0
-    ldr     x0, =hd_mode
+    adrp    x0, hd_mode
+    add     x0, x0, :lo12:hd_mode
     ldr     w0, [x0]
     cbnz    w0, 3f
     add     w0, w21, w20
-    ldr     x1, =hd_y
+    adrp    x1, hd_y
+    add     x1, x1, :lo12:hd_y
     ldr     w1, [x1]
     sub     w1, w1, #32
     cmp     w0, w1
     b.lt    3f
-    ldr     x1, =hd_y
+    adrp    x1, hd_y
+    add     x1, x1, :lo12:hd_y
     ldr     w1, [x1]
-    ldr     x2, =hd_view_h
+    adrp    x2, hd_view_h
+    add     x2, x2, :lo12:hd_view_h
     ldr     w2, [x2]
     add     w1, w1, w2
     add     w1, w1, #32
@@ -6682,30 +7585,37 @@ hd_draw_line:
     mov     w23, #1
 3:  // marcador / barra citacao
     cbz     w23, 4f
-    ldr     x0, =hd_first_line
+    adrp    x0, hd_first_line
+    add     x0, x0, :lo12:hd_first_line
     ldr     w0, [x0]
     cbz     w0, 5f
-    ldr     x0, =hd_para_block
+    adrp    x0, hd_para_block
+    add     x0, x0, :lo12:hd_para_block
     ldr     w24, [x0]
     cmp     w24, #7
     b.eq    6f
     cmp     w24, #8
     b.eq    7f
     b       5f
-6:  ldr     x0, =hd_x
+6:  adrp    x0, hd_x
+    add     x0, x0, :lo12:hd_x
     ldr     w0, [x0]
     add     w0, w0, #8
     mov     w1, w21
-    ldr     x2, =html_str_bullet
-    ldr     w3, =0x0017323B
+    adrp    x2, html_str_bullet
+    add     x2, x2, :lo12:html_str_bullet
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     mov     w4, #1
     mov     w5, #0
     bl      html_draw_text
     b       5f
 7:  // "N."
-    ldr     x0, =hd_para_num
+    adrp    x0, hd_para_num
+    add     x0, x0, :lo12:hd_para_num
     ldr     w0, [x0]
-    ldr     x1, =h_tok_scratch
+    adrp    x1, h_tok_scratch
+    add     x1, x1, :lo12:h_tok_scratch
     mov     w2, #0
     cmp     w0, #10
     b.lt    8f
@@ -6723,44 +7633,54 @@ hd_draw_line:
     strb    w0, [x1, x2]
     add     w2, w2, #1
     strb    wzr, [x1, x2]
-    ldr     x0, =hd_x
+    adrp    x0, hd_x
+    add     x0, x0, :lo12:hd_x
     ldr     w0, [x0]
     add     w0, w0, #4
     mov     w1, w21
-    ldr     x2, =h_tok_scratch
-    ldr     w3, =0x0017323B
+    adrp    x2, h_tok_scratch
+    add     x2, x2, :lo12:h_tok_scratch
+    movz    w3, #12859
+    movk    w3, #23, lsl #16
     mov     w4, #1
     mov     w5, #0
     bl      html_draw_text
-5:  ldr     x0, =hd_para_block
+5:  adrp    x0, hd_para_block
+    add     x0, x0, :lo12:hd_para_block
     ldr     w0, [x0]
     cmp     w0, #9
     b.ne    4f
-    ldr     x0, =hd_x
+    adrp    x0, hd_x
+    add     x0, x0, :lo12:hd_x
     ldr     w0, [x0]
     add     w0, w0, #4
     mov     w1, w21
     mov     w2, #3
     mov     w3, w20
-    ldr     w4, =0x00E88B3A
+    movz    w4, #35642
+    movk    w4, #232, lsl #16
     bl      fill_rect
 4:  // segmentos
-    ldr     x0, =hd_line_start
+    adrp    x0, hd_line_start
+    add     x0, x0, :lo12:hd_line_start
     ldr     w24, [x0]               // pos
     mov     w25, w22                // x cursor desenho
 hd_draw_seg:
-    ldr     x0, =hd_line_end
+    adrp    x0, hd_line_end
+    add     x0, x0, :lo12:hd_line_end
     ldr     w0, [x0]
     cmp     w24, w0
     b.ge    hd_draw_line_end
     mov     w0, w24
-    ldr     x1, =hd_para_end
+    adrp    x1, hd_para_end
+    add     x1, x1, :lo12:hd_para_end
     ldr     w1, [x1]
     bl      hd_next_seg
     cmp     w0, #0
     b.lt    hd_draw_line_end
     // limitar ao fim da linha (segmento partido)
-    ldr     x3, =hd_line_end
+    adrp    x3, hd_line_end
+    add     x3, x3, :lo12:hd_line_end
     ldr     w3, [x3]
     cmp     w1, w3
     b.le    1f
@@ -6770,7 +7690,8 @@ hd_draw_seg:
     str     w2, [sp, #92]           // espaco (sobrescreve sel ini - guardado abaixo)
     // espaco antes
     cbz     w2, 2f
-    ldr     x0, =hd_line_start
+    adrp    x0, hd_line_start
+    add     x0, x0, :lo12:hd_line_start
     ldr     w0, [x0]
     ldr     w1, [sp, #96]
     cmp     w1, w0
@@ -6781,7 +7702,8 @@ hd_draw_seg:
     bl      hd_seg_width
     mov     w26, w0                 // largura seg
     // cursor dentro/antes deste segmento?
-    ldr     x0, =hdoc_cursor
+    adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     ldr     w27, [x0]
     ldr     w0, [sp, #96]
     cmp     w27, w0
@@ -6797,27 +7719,34 @@ hd_draw_seg:
     add     w0, w25, w0
     b       5f
 4:  mov     w0, w25
-5:  ldr     x1, =hd_x
+5:  adrp    x1, hd_x
+    add     x1, x1, :lo12:hd_x
     ldr     w1, [x1]
     sub     w0, w0, w1
-    ldr     x1, =hd_cursor_x
+    adrp    x1, hd_cursor_x
+    add     x1, x1, :lo12:hd_cursor_x
     str     w0, [x1]
-    ldr     x1, =hd_cursor_y
+    adrp    x1, hd_cursor_y
+    add     x1, x1, :lo12:hd_cursor_y
     str     w19, [x1]
 3:  // clique nesta linha/segmento?
-    ldr     x0, =hd_mode
+    adrp    x0, hd_mode
+    add     x0, x0, :lo12:hd_mode
     ldr     w0, [x0]
     cbz    w0, 6f
-    ldr     x0, =hd_click_y
+    adrp    x0, hd_click_y
+    add     x0, x0, :lo12:hd_click_y
     ldr     w0, [x0]
     cmp     w0, w19
     b.lt    6f
     add     w1, w19, w20
     cmp     w0, w1
     b.ge    6f
-    ldr     x0, =hd_click_x
+    adrp    x0, hd_click_x
+    add     x0, x0, :lo12:hd_click_x
     ldr     w0, [x0]
-    ldr     x1, =hd_x
+    adrp    x1, hd_x
+    add     x1, x1, :lo12:hd_x
     ldr     w1, [x1]
     add     w0, w0, w1              // x absoluto
     cmp     w0, w25
@@ -6834,9 +7763,11 @@ hd_draw_seg:
     cbz     w26, 7f
     udiv    w0, w0, w26
 7:  add     w0, w0, w2
-    ldr     x1, =hd_click_pos
+    adrp    x1, hd_click_pos
+    add     x1, x1, :lo12:hd_click_pos
     str     w0, [x1]
-    ldr     x1, =hd_click_found
+    adrp    x1, hd_click_found
+    add     x1, x1, :lo12:hd_click_found
     mov     w0, #1
     str     w0, [x1]
 6:  cbz     w23, 10f
@@ -6853,7 +7784,8 @@ hd_draw_seg:
     mov     w1, w21
     mov     w2, w26
     mov     w3, w20
-    ldr     w4, =0x00CFE3F5
+    movz    w4, #58357
+    movk    w4, #207, lsl #16
     bl      fill_rect
 11: // texto do segmento
     ldr     w0, [sp, #96]
@@ -6862,13 +7794,15 @@ hd_draw_seg:
     cmp     w2, #71
     b.le    12f
     mov     w2, #71
-12: ldr     x0, =h_tok_scratch
+12: adrp    x0, h_tok_scratch
+    add     x0, x0, :lo12:h_tok_scratch
     mov     w3, #0
 13: cmp     w3, w2
     b.ge    14f
     ldr     w4, [sp, #96]
     add     w4, w4, w3
-    ldr     x5, =hdoc_text
+    adrp    x5, hdoc_text
+    add     x5, x5, :lo12:hdoc_text
     ldrb    w4, [x5, x4]
     strb    w4, [x0, x3]
     add     w3, w3, #1
@@ -6883,7 +7817,8 @@ hd_draw_seg:
     lsr     w1, w1, #1
     add     w1, w21, w1
     mov     w0, w25
-    ldr     x2, =h_tok_scratch
+    adrp    x2, h_tok_scratch
+    add     x2, x2, :lo12:h_tok_scratch
     ldr     w3, [x27, #4]
     ldrb    w4, [x27, #1]
     ldrb    w5, [x27]
@@ -6920,70 +7855,89 @@ hd_draw_seg:
     b       hd_draw_seg
 hd_draw_line_end:
     // cursor no fim da linha/paragrafo
-    ldr     x0, =hdoc_cursor
+    adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     ldr     w27, [x0]
-    ldr     x0, =hd_line_end
+    adrp    x0, hd_line_end
+    add     x0, x0, :lo12:hd_line_end
     ldr     w0, [x0]
     cmp     w27, w0
     b.ne    1f
-    ldr     x0, =hd_para_end
+    adrp    x0, hd_para_end
+    add     x0, x0, :lo12:hd_para_end
     ldr     w0, [x0]
     cmp     w27, w0
     b.ne    1f
     mov     w0, w25
-    ldr     x1, =hd_x
+    adrp    x1, hd_x
+    add     x1, x1, :lo12:hd_x
     ldr     w1, [x1]
     sub     w0, w0, w1
-    ldr     x1, =hd_cursor_x
+    adrp    x1, hd_cursor_x
+    add     x1, x1, :lo12:hd_cursor_x
     str     w0, [x1]
-    ldr     x1, =hd_cursor_y
+    adrp    x1, hd_cursor_y
+    add     x1, x1, :lo12:hd_cursor_y
     str     w19, [x1]
 1:  // clique: linha certa mas x fora dos segmentos
-    ldr     x0, =hd_mode
+    adrp    x0, hd_mode
+    add     x0, x0, :lo12:hd_mode
     ldr     w0, [x0]
     cbz    w0, 9f
-    ldr     x0, =hd_click_found
+    adrp    x0, hd_click_found
+    add     x0, x0, :lo12:hd_click_found
     ldr     w0, [x0]
     cbnz    w0, 9f
-    ldr     x0, =hd_click_y
+    adrp    x0, hd_click_y
+    add     x0, x0, :lo12:hd_click_y
     ldr     w0, [x0]
     cmp     w0, w19
     b.lt    9f
     add     w1, w19, w20
     cmp     w0, w1
     b.ge    9f
-    ldr     x0, =hd_click_x
+    adrp    x0, hd_click_x
+    add     x0, x0, :lo12:hd_click_x
     ldr     w0, [x0]
-    ldr     x1, =hd_x
+    adrp    x1, hd_x
+    add     x1, x1, :lo12:hd_x
     ldr     w1, [x1]
     add     w0, w0, w1
     cmp     w0, w25
     b.lt    2f
-    ldr     x0, =hd_line_end
+    adrp    x0, hd_line_end
+    add     x0, x0, :lo12:hd_line_end
     ldr     w0, [x0]
     b       3f
-2:  ldr     x0, =hd_line_start
+2:  adrp    x0, hd_line_start
+    add     x0, x0, :lo12:hd_line_start
     ldr     w0, [x0]
-3:  ldr     x1, =hd_click_pos
+3:  adrp    x1, hd_click_pos
+    add     x1, x1, :lo12:hd_click_pos
     str     w0, [x1]
-    ldr     x1, =hd_click_found
+    adrp    x1, hd_click_found
+    add     x1, x1, :lo12:hd_click_found
     mov     w0, #1
     str     w0, [x1]
 9:  // cursor desenhado (modo desenho)
     cbz     w23, 8f
-    ldr     x0, =hd_cursor_y
+    adrp    x0, hd_cursor_y
+    add     x0, x0, :lo12:hd_cursor_y
     ldr     w0, [x0]
     cmp     w0, w19
     b.ne    8f
-    ldr     x0, =hd_cursor_x
+    adrp    x0, hd_cursor_x
+    add     x0, x0, :lo12:hd_cursor_x
     ldr     w0, [x0]
-    ldr     x1, =hd_x
+    adrp    x1, hd_x
+    add     x1, x1, :lo12:hd_x
     ldr     w1, [x1]
     add     w0, w0, w1
     mov     w1, w21
     mov     w2, #2
     mov     w3, w20
-    ldr     w4, =0x0017323B
+    movz    w4, #12859
+    movk    w4, #23, lsl #16
     bl      fill_rect
 8:  ldr     x30, [sp, #80]
     ldp     x27, x28, [sp, #64]
@@ -7007,14 +7961,17 @@ hdoc_draw:
 hdoc_click:
     stp     x19, x20, [sp, #-48]!
     stp     x21, x30, [sp, #16]
-    ldr     x4, =hd_click_x
+    adrp    x4, hd_click_x
+    add     x4, x4, :lo12:hd_click_x
     str     w0, [x4]
-    ldr     x4, =hd_click_y
+    adrp    x4, hd_click_y
+    add     x4, x4, :lo12:hd_click_y
     add     w1, w1, w3              // y documento = y vista+scroll
     str     w1, [x4]
     mov     w19, w2
     mov     w20, w3
-    ldr     x4, =hd_click_found
+    adrp    x4, hd_click_found
+    add     x4, x4, :lo12:hd_click_found
     str     wzr, [x4]
     mov     w0, #0
     mov     w1, #0
@@ -7023,11 +7980,14 @@ hdoc_click:
     mov     w4, #0
     mov     w5, #1
     bl      hd_layout
-    ldr     x0, =hd_click_pos
+    adrp    x0, hd_click_pos
+    add     x0, x0, :lo12:hd_click_pos
     ldr     w0, [x0]
-    ldr     x1, =hdoc_cursor
+    adrp    x1, hdoc_cursor
+    add     x1, x1, :lo12:hdoc_cursor
     str     w0, [x1]
-    ldr     x1, =hdoc_anchor
+    adrp    x1, hdoc_anchor
+    add     x1, x1, :lo12:hdoc_anchor
     mov     w0, #-1
     str     w0, [x1]
     bl      hd_sync_cur
@@ -7048,28 +8008,33 @@ hs_escape_char:
     mov     w19, w0
     cmp     w19, #'&'
     b.ne    1f
-    ldr     x0, =html_str_amp
+    adrp    x0, html_str_amp
+    add     x0, x0, :lo12:html_str_amp
     bl      hs_puts
     b       9f
 1:  cmp     w19, #'<'
     b.ne    2f
-    ldr     x0, =html_str_lt_ent
+    adrp    x0, html_str_lt_ent
+    add     x0, x0, :lo12:html_str_lt_ent
     bl      hs_puts
     b       9f
 2:  cmp     w19, #'>'
     b.ne    3f
-    ldr     x0, =html_str_gt_ent
+    adrp    x0, html_str_gt_ent
+    add     x0, x0, :lo12:html_str_gt_ent
     bl      hs_puts
     b       9f
 3:  cmp     w19, #0x22
     b.ne    4f
-    ldr     x0, =html_str_quot_ent
+    adrp    x0, html_str_quot_ent
+    add     x0, x0, :lo12:html_str_quot_ent
     bl      hs_puts
     b       9f
 4:  cmp     w19, #128
     b.lt    5f
     // &#NN;
-    ldr     x0, =html_str_num_ent
+    adrp    x0, html_str_num_ent
+    add     x0, x0, :lo12:html_str_num_ent
     bl      hs_puts
     mov     w0, w19
     bl      ht_put_dec
@@ -7110,23 +8075,29 @@ hdoc_serialize_html:
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #80]
-    ldr     x2, =ht_out
+    adrp    x2, ht_out
+    add     x2, x2, :lo12:ht_out
     str     x0, [x2]
-    ldr     x2, =ht_cap
+    adrp    x2, ht_cap
+    add     x2, x2, :lo12:ht_cap
     str     w1, [x2]
-    ldr     x2, =ht_len
+    adrp    x2, ht_len
+    add     x2, x2, :lo12:ht_len
     str     wzr, [x2]
-    ldr     x0, =html_str_doc_open
+    adrp    x0, html_str_doc_open
+    add     x0, x0, :lo12:html_str_doc_open
     bl      hs_puts
     mov     w19, #0                 // pos
-    ldr     x0, =hdoc_len
+    adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     ldr     w28, [x0]
     mov     w27, #0                 // lista aberta 0/7/8
 hs_para_loop:
     mov     w21, w19
 1:  cmp     w21, w28
     b.ge    2f
-    ldr     x0, =hdoc_text
+    adrp    x0, hdoc_text
+    add     x0, x0, :lo12:hdoc_text
     ldrb    w0, [x0, x21]
     cmp     w0, #10
     b.eq    2f
@@ -7134,9 +8105,11 @@ hs_para_loop:
     b       1b
 2:  cmp     w19, w28
     b.lt    3f
-    ldr     x0, =hdoc_cur_block
+    adrp    x0, hdoc_cur_block
+    add     x0, x0, :lo12:hdoc_cur_block
     ldr     w22, [x0]
-    ldr     x0, =hdoc_cur_align
+    adrp    x0, hdoc_cur_align
+    add     x0, x0, :lo12:hdoc_cur_align
     ldr     w23, [x0]
     b       4f
 3:  mov     w0, w19
@@ -7154,11 +8127,13 @@ hs_para_loop:
     // fechar lista aberta, paragrafo normal
     cmp     w27, #7
     b.ne    hs_close_ol1
-    ldr     x0, =html_str_ul_close
+    adrp    x0, html_str_ul_close
+    add     x0, x0, :lo12:html_str_ul_close
     bl      hs_puts
     b       hs_list_clear
 hs_close_ol1:
-    ldr     x0, =html_str_ol_close
+    adrp    x0, html_str_ol_close
+    add     x0, x0, :lo12:html_str_ol_close
     bl      hs_puts
 hs_list_clear:
     mov     w27, #0
@@ -7167,20 +8142,24 @@ hs_list_want:
     cbz     w27, hs_list_open
     cmp     w27, #7
     b.ne    hs_close_ol2
-    ldr     x0, =html_str_ul_close
+    adrp    x0, html_str_ul_close
+    add     x0, x0, :lo12:html_str_ul_close
     bl      hs_puts
     b       hs_list_open
 hs_close_ol2:
-    ldr     x0, =html_str_ol_close
+    adrp    x0, html_str_ol_close
+    add     x0, x0, :lo12:html_str_ol_close
     bl      hs_puts
 hs_list_open:
     cmp     w22, #7
     b.ne    hs_open_ol
-    ldr     x0, =html_str_ul_open
+    adrp    x0, html_str_ul_open
+    add     x0, x0, :lo12:html_str_ul_open
     bl      hs_puts
     b       hs_list_set
 hs_open_ol:
-    ldr     x0, =html_str_ol_open
+    adrp    x0, html_str_ol_open
+    add     x0, x0, :lo12:html_str_ol_open
     bl      hs_puts
 hs_list_set:
     mov     w27, w22
@@ -7196,32 +8175,39 @@ hs_list_done:
     b.lt    hs_tag_p
     cmp     w22, #6
     b.gt    hs_tag_p
-    ldr     x0, =html_str_h_open
+    adrp    x0, html_str_h_open
+    add     x0, x0, :lo12:html_str_h_open
     bl      hs_puts
     add     w0, w22, #'0'
     bl      hs_putc
     b       hs_tag_align
 hs_tag_li:
-    ldr     x0, =html_str_li_open
+    adrp    x0, html_str_li_open
+    add     x0, x0, :lo12:html_str_li_open
     bl      hs_puts
     b       hs_tag_align
 hs_tag_quote:
-    ldr     x0, =html_str_quote_open
+    adrp    x0, html_str_quote_open
+    add     x0, x0, :lo12:html_str_quote_open
     bl      hs_puts
     b       hs_tag_align
 hs_tag_p:
-    ldr     x0, =html_str_p_open
+    adrp    x0, html_str_p_open
+    add     x0, x0, :lo12:html_str_p_open
     bl      hs_puts
 hs_tag_align:
     cbz     w23, 1f
-    ldr     x0, =html_str_align_attr
+    adrp    x0, html_str_align_attr
+    add     x0, x0, :lo12:html_str_align_attr
     bl      hs_puts
     cmp     w23, #1
     b.ne    2f
-    ldr     x0, =html_str_center
+    adrp    x0, html_str_center
+    add     x0, x0, :lo12:html_str_center
     bl      hs_puts
     b       3f
-2:  ldr     x0, =html_str_right
+2:  adrp    x0, html_str_right
+    add     x0, x0, :lo12:html_str_right
     bl      hs_puts
 3:  mov     w0, #0x22
     bl      hs_putc
@@ -7247,7 +8233,9 @@ hs_run_loop:
     ldr     x1, [x0]
     ldr     x2, [sp, #88]
     eor     x1, x1, x2
-    ldr     x2, =0xFFFFFFFF0000FFFF
+    movz    x2, #65535
+    movk    x2, #65535, lsl #32
+    movk    x2, #65535, lsl #48
     tst     x1, x2
     b.ne    2f
     ldr     w1, [x0, #8]
@@ -7260,68 +8248,82 @@ hs_run_loop:
     ldr     w0, [x26, #8]
     cmp     w0, #0
     b.lt    3f
-    ldr     x0, =html_str_a_open
+    adrp    x0, html_str_a_open
+    add     x0, x0, :lo12:html_str_a_open
     bl      hs_puts
     ldr     w0, [x26, #8]
-    ldr     x1, =hdoc_links
+    adrp    x1, hdoc_links
+    add     x1, x1, :lo12:hdoc_links
     mov     w2, #160
     mul     w2, w0, w2
     add     x0, x1, w2, uxtw
     bl      hs_puts
-    ldr     x0, =html_str_a_mid
+    adrp    x0, html_str_a_mid
+    add     x0, x0, :lo12:html_str_a_mid
     bl      hs_puts
 3:  // span se cor nao omissa ou tamanho != 1
     ldr     w0, [x26, #4]
-    ldr     w1, =0x0017323B
+    movz    w1, #12859
+    movk    w1, #23, lsl #16
     cmp     w0, w1
     b.ne    4f
     ldrb    w0, [x26, #1]
     cmp     w0, #1
     b.eq    5f
-4:  ldr     x0, =html_str_span_open
+4:  adrp    x0, html_str_span_open
+    add     x0, x0, :lo12:html_str_span_open
     bl      hs_puts
     ldr     w0, [x26, #4]
     bl      hs_put_hex6
     ldrb    w0, [x26, #1]
     cmp     w0, #1
     b.eq    6f
-    ldr     x0, =html_str_fontsize
+    adrp    x0, html_str_fontsize
+    add     x0, x0, :lo12:html_str_fontsize
     bl      hs_puts
     ldrb    w0, [x26, #1]
     cbz     w0, 7f
-    ldr     x0, =html_str_px20
+    adrp    x0, html_str_px20
+    add     x0, x0, :lo12:html_str_px20
     bl      hs_puts
     b       6f
-7:  ldr     x0, =html_str_px12
+7:  adrp    x0, html_str_px12
+    add     x0, x0, :lo12:html_str_px12
     bl      hs_puts
-6:  ldr     x0, =html_str_span_mid
+6:  adrp    x0, html_str_span_mid
+    add     x0, x0, :lo12:html_str_span_mid
     bl      hs_puts
 5:  ldrb    w0, [x26]
     tst     w0, #HTML_ST_BOLD
     b.eq    8f
-    ldr     x0, =html_str_b_open
+    adrp    x0, html_str_b_open
+    add     x0, x0, :lo12:html_str_b_open
     bl      hs_puts
 8:  ldrb    w0, [x26]
     tst     w0, #HTML_ST_ITALIC
     b.eq    9f
-    ldr     x0, =html_str_i_open
+    adrp    x0, html_str_i_open
+    add     x0, x0, :lo12:html_str_i_open
     bl      hs_puts
 9:  ldrb    w0, [x26]
     tst     w0, #HTML_ST_UNDER
     b.eq    10f
-    ldr     x0, =html_str_u_open
+    adrp    x0, html_str_u_open
+    add     x0, x0, :lo12:html_str_u_open
     bl      hs_puts
 10: ldrb    w0, [x26]
     tst     w0, #HTML_ST_STRIKE
     b.eq    11f
-    ldr     x0, =html_str_s_open
+    adrp    x0, html_str_s_open
+    add     x0, x0, :lo12:html_str_s_open
     bl      hs_puts
 11: // texto da corrida w24..w25
     mov     w0, w24
 12: cmp     w0, w25
     b.ge    13f
     str     w0, [sp, #88]
-    ldr     x1, =hdoc_text
+    adrp    x1, hdoc_text
+    add     x1, x1, :lo12:hdoc_text
     add     x0, x1, w0, uxtw
     add     x1, x0, #8
     bl      html_utf8_decode
@@ -7334,43 +8336,51 @@ hs_run_loop:
 13: ldrb    w0, [x26]
     tst     w0, #HTML_ST_STRIKE
     b.eq    14f
-    ldr     x0, =html_str_s_close
+    adrp    x0, html_str_s_close
+    add     x0, x0, :lo12:html_str_s_close
     bl      hs_puts
 14: ldrb    w0, [x26]
     tst     w0, #HTML_ST_UNDER
     b.eq    15f
-    ldr     x0, =html_str_u_close
+    adrp    x0, html_str_u_close
+    add     x0, x0, :lo12:html_str_u_close
     bl      hs_puts
 15: ldrb    w0, [x26]
     tst     w0, #HTML_ST_ITALIC
     b.eq    16f
-    ldr     x0, =html_str_i_close
+    adrp    x0, html_str_i_close
+    add     x0, x0, :lo12:html_str_i_close
     bl      hs_puts
 16: ldrb    w0, [x26]
     tst     w0, #HTML_ST_BOLD
     b.eq    17f
-    ldr     x0, =html_str_b_close
+    adrp    x0, html_str_b_close
+    add     x0, x0, :lo12:html_str_b_close
     bl      hs_puts
 17: ldr     w0, [x26, #4]
-    ldr     w1, =0x0017323B
+    movz    w1, #12859
+    movk    w1, #23, lsl #16
     cmp     w0, w1
     b.ne    18f
     ldrb    w0, [x26, #1]
     cmp     w0, #1
     b.eq    19f
-18: ldr     x0, =html_str_span_close
+18: adrp    x0, html_str_span_close
+    add     x0, x0, :lo12:html_str_span_close
     bl      hs_puts
 19: ldr     w0, [x26, #8]
     cmp     w0, #0
     b.lt    20f
-    ldr     x0, =html_str_a_close
+    adrp    x0, html_str_a_close
+    add     x0, x0, :lo12:html_str_a_close
     bl      hs_puts
 20: mov     w24, w25
     b       hs_run_loop
 hs_para_close:
     cmp     w19, w21
     b.lt    1f
-    ldr     x0, =html_str_br
+    adrp    x0, html_str_br
+    add     x0, x0, :lo12:html_str_br
     bl      hs_puts
 1:  cmp     w22, #7
     b.eq    2f
@@ -7382,20 +8392,24 @@ hs_para_close:
     b.lt    4f
     cmp     w22, #6
     b.gt    4f
-    ldr     x0, =html_str_h_close
+    adrp    x0, html_str_h_close
+    add     x0, x0, :lo12:html_str_h_close
     bl      hs_puts
     add     w0, w22, #'0'
     bl      hs_putc
     mov     w0, #'>'
     bl      hs_putc
     b       5f
-2:  ldr     x0, =html_str_li_close
+2:  adrp    x0, html_str_li_close
+    add     x0, x0, :lo12:html_str_li_close
     bl      hs_puts
     b       5f
-3:  ldr     x0, =html_str_quote_close
+3:  adrp    x0, html_str_quote_close
+    add     x0, x0, :lo12:html_str_quote_close
     bl      hs_puts
     b       5f
-4:  ldr     x0, =html_str_p_close
+4:  adrp    x0, html_str_p_close
+    add     x0, x0, :lo12:html_str_p_close
     bl      hs_puts
 5:  mov     w0, #10
     bl      hs_putc
@@ -7409,18 +8423,24 @@ hs_done:
     cbz     w27, 1f
     cmp     w27, #7
     b.ne    2f
-    ldr     x0, =html_str_ul_close
+    adrp    x0, html_str_ul_close
+    add     x0, x0, :lo12:html_str_ul_close
     bl      hs_puts
     b       1f
-2:  ldr     x0, =html_str_ol_close
+2:  adrp    x0, html_str_ol_close
+    add     x0, x0, :lo12:html_str_ol_close
     bl      hs_puts
-1:  ldr     x0, =html_str_doc_close
+1:  adrp    x0, html_str_doc_close
+    add     x0, x0, :lo12:html_str_doc_close
     bl      hs_puts
-    ldr     x0, =ht_out
+    adrp    x0, ht_out
+    add     x0, x0, :lo12:ht_out
     ldr     x0, [x0]
-    ldr     x1, =ht_len
+    adrp    x1, ht_len
+    add     x1, x1, :lo12:ht_len
     ldr     w1, [x1]
-    ldr     x2, =ht_cap
+    adrp    x2, ht_cap
+    add     x2, x2, :lo12:ht_cap
     ldr     w2, [x2]
     sub     w2, w2, #1
     cmp     w1, w2
@@ -7443,21 +8463,26 @@ hdoc_serialize_text:
     stp     x23, x24, [sp, #32]
     stp     x25, x26, [sp, #48]
     str     x30, [sp, #64]
-    ldr     x2, =ht_out
+    adrp    x2, ht_out
+    add     x2, x2, :lo12:ht_out
     str     x0, [x2]
-    ldr     x2, =ht_cap
+    adrp    x2, ht_cap
+    add     x2, x2, :lo12:ht_cap
     str     w1, [x2]
-    ldr     x2, =ht_len
+    adrp    x2, ht_len
+    add     x2, x2, :lo12:ht_len
     str     wzr, [x2]
     mov     w19, #0
-    ldr     x0, =hdoc_len
+    adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     ldr     w26, [x0]
     mov     w25, #0                 // contador ol
 hst_para:
     mov     w21, w19
 1:  cmp     w21, w26
     b.ge    2f
-    ldr     x0, =hdoc_text
+    adrp    x0, hdoc_text
+    add     x0, x0, :lo12:hdoc_text
     ldrb    w0, [x0, x21]
     cmp     w0, #10
     b.eq    2f
@@ -7465,7 +8490,8 @@ hst_para:
     b       1b
 2:  cmp     w19, w26
     b.lt    3f
-    ldr     x0, =hdoc_cur_block
+    adrp    x0, hdoc_cur_block
+    add     x0, x0, :lo12:hdoc_cur_block
     ldr     w22, [x0]
     b       4f
 3:  mov     w0, w19
@@ -7473,7 +8499,8 @@ hst_para:
     ldrb    w22, [x0, #2]
 4:  cmp     w22, #7
     b.ne    5f
-    ldr     x0, =html_str_dash_space
+    adrp    x0, html_str_dash_space
+    add     x0, x0, :lo12:html_str_dash_space
     bl      hs_puts
     mov     w25, #0
     b       6f
@@ -7482,13 +8509,15 @@ hst_para:
     add     w25, w25, #1
     mov     w0, w25
     bl      ht_put_dec
-    ldr     x0, =html_str_dot_space
+    adrp    x0, html_str_dot_space
+    add     x0, x0, :lo12:html_str_dot_space
     bl      hs_puts
     b       6f
 7:  mov     w25, #0
     cmp     w22, #9
     b.ne    6f
-    ldr     x0, =html_str_gt_space
+    adrp    x0, html_str_gt_space
+    add     x0, x0, :lo12:html_str_gt_space
     bl      hs_puts
 6:  mov     w24, w19
     mov     w23, #-1                // link anterior
@@ -7503,9 +8532,11 @@ hst_char:
     // mudou link: fechar anterior com (url)
     cmp     w23, #0
     b.lt    2f
-    ldr     x0, =html_str_link_open
+    adrp    x0, html_str_link_open
+    add     x0, x0, :lo12:html_str_link_open
     bl      hs_puts
-    ldr     x0, =hdoc_links
+    adrp    x0, hdoc_links
+    add     x0, x0, :lo12:hdoc_links
     mov     w1, #160
     mul     w1, w23, w1
     add     x0, x0, w1, uxtw
@@ -7515,15 +8546,18 @@ hst_char:
 2:  mov     w0, w24
     bl      hd_attr_ptr
     ldr     w23, [x0, #8]
-1:  ldr     x0, =hdoc_text
+1:  adrp    x0, hdoc_text
+    add     x0, x0, :lo12:hdoc_text
     add     x0, x0, w24, uxtw
     add     x1, x0, #8
     bl      html_utf8_decode
     add     w24, w24, w1
-    ldr     x1, =h_ent_buf
+    adrp    x1, h_ent_buf
+    add     x1, x1, :lo12:h_ent_buf
     bl      html_utf8_encode
     mov     w1, w0
-    ldr     x0, =h_ent_buf
+    adrp    x0, h_ent_buf
+    add     x0, x0, :lo12:h_ent_buf
     mov     w2, #0
 3:  cmp     w2, w1
     b.ge    hst_char
@@ -7533,15 +8567,18 @@ hst_char:
     bl      hs_putc
     ldr     w2, [sp, #72]
     ldr     w1, [sp, #76]
-    ldr     x0, =h_ent_buf
+    adrp    x0, h_ent_buf
+    add     x0, x0, :lo12:h_ent_buf
     add     w2, w2, #1
     b       3b
 hst_para_end:
     cmp     w23, #0
     b.lt    1f
-    ldr     x0, =html_str_link_open
+    adrp    x0, html_str_link_open
+    add     x0, x0, :lo12:html_str_link_open
     bl      hs_puts
-    ldr     x0, =hdoc_links
+    adrp    x0, hdoc_links
+    add     x0, x0, :lo12:hdoc_links
     mov     w1, #160
     mul     w1, w23, w1
     add     x0, x0, w1, uxtw
@@ -7559,11 +8596,14 @@ hst_para_end:
 hst_done:
     mov     w0, #10
     bl      hs_putc
-    ldr     x0, =ht_out
+    adrp    x0, ht_out
+    add     x0, x0, :lo12:ht_out
     ldr     x0, [x0]
-    ldr     x1, =ht_len
+    adrp    x1, ht_len
+    add     x1, x1, :lo12:ht_len
     ldr     w1, [x1]
-    ldr     x2, =ht_cap
+    adrp    x2, ht_cap
+    add     x2, x2, :lo12:ht_cap
     ldr     w2, [x2]
     sub     w2, w2, #1
     cmp     w1, w2
@@ -7593,7 +8633,8 @@ hdoc_load_text:
 1:  mov     x0, x19
     mov     w1, w20
     bl      hd_insert
-    ldr     x0, =hdoc_cursor
+    adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     str     wzr, [x0]
     bl      hd_sync_cur
     ldr     x30, [sp, #16]
@@ -7620,18 +8661,24 @@ hdoc_load_html:
     mov     x20, x0
 1:  add     x20, x19, x20
     bl      hdoc_clear
-    ldr     x0, =hd_imp_list
+    adrp    x0, hd_imp_list
+    add     x0, x0, :lo12:hd_imp_list
     str     wzr, [x0]
-    ldr     x0, =hd_imp_skip
+    adrp    x0, hd_imp_skip
+    add     x0, x0, :lo12:hd_imp_skip
     str     wzr, [x0]
-    ldr     x0, =hd_imp_skip_tag
+    adrp    x0, hd_imp_skip_tag
+    add     x0, x0, :lo12:hd_imp_skip_tag
     str     wzr, [x0]
-    ldr     x0, =hd_imp_link
+    adrp    x0, hd_imp_link
+    add     x0, x0, :lo12:hd_imp_link
     mov     w1, #-1
     str     w1, [x0]
-    ldr     x0, =hd_imp_pending_nl
+    adrp    x0, hd_imp_pending_nl
+    add     x0, x0, :lo12:hd_imp_pending_nl
     str     wzr, [x0]
-    ldr     x0, =hd_imp_pending_space
+    adrp    x0, hd_imp_pending_space
+    add     x0, x0, :lo12:hd_imp_pending_space
     str     wzr, [x0]
 hd_imp_loop:
     cmp     x19, x20
@@ -7647,7 +8694,8 @@ hd_imp_loop:
     b.eq    2f
     add     x21, x21, #1
     b       1b
-2:  ldr     x0, =hd_imp_skip
+2:  adrp    x0, hd_imp_skip
+    add     x0, x0, :lo12:hd_imp_skip
     ldr     w0, [x0]
     cbnz    w0, 9f
     mov     x22, x19
@@ -7659,13 +8707,15 @@ hd_imp_text:
     b.ne    3f
     add     x0, x22, #1
     mov     x1, x21
-    ldr     x2, =h_ent_buf
+    adrp    x2, h_ent_buf
+    add     x2, x2, :lo12:h_ent_buf
     bl      html_entity
     cbz     w1, 3f
     add     x22, x22, #1
     add     x22, x22, w1, uxtw
     mov     w23, w0                 // bytes da entidade
-    ldr     x0, =h_ent_buf
+    adrp    x0, h_ent_buf
+    add     x0, x0, :lo12:h_ent_buf
     ldrb    w2, [x0]
     cmp     w2, #' '
     b.ne    4f
@@ -7673,7 +8723,8 @@ hd_imp_text:
     b.ne    4f
     b       hd_imp_space
 4:  mov     w1, w23
-    ldr     x0, =h_ent_buf
+    adrp    x0, h_ent_buf
+    add     x0, x0, :lo12:h_ent_buf
     bl      hd_imp_word
     b       hd_imp_text
 3:  mov     x0, x22
@@ -7690,14 +8741,17 @@ hd_imp_text:
     b.eq    hd_imp_text
     cmp     w0, #0xA0
     b.eq    hd_imp_space
-    ldr     x1, =h_ent_buf
+    adrp    x1, h_ent_buf
+    add     x1, x1, :lo12:h_ent_buf
     bl      html_utf8_encode
     mov     w1, w0
-    ldr     x0, =h_ent_buf
+    adrp    x0, h_ent_buf
+    add     x0, x0, :lo12:h_ent_buf
     bl      hd_imp_word
     b       hd_imp_text
 hd_imp_space:
-    ldr     x0, =hd_imp_pending_space
+    adrp    x0, hd_imp_pending_space
+    add     x0, x0, :lo12:hd_imp_pending_space
     mov     w1, #1
     str     w1, [x0]
     b       hd_imp_text
@@ -7709,14 +8763,17 @@ hd_imp_tag:
     bl      html_scan_tag
     mov     w21, w0
     mov     w22, w1
-    ldr     x0, =h_tag_ptr
+    adrp    x0, h_tag_ptr
+    add     x0, x0, :lo12:h_tag_ptr
     str     x2, [x0]
-    ldr     x0, =h_tag_end
+    adrp    x0, h_tag_end
+    add     x0, x0, :lo12:h_tag_end
     str     x3, [x0]
     mov     x23, x4
     cmp     w21, #0
     b.ne    1f
-    ldr     x0, =html_str_lt
+    adrp    x0, html_str_lt
+    add     x0, x0, :lo12:html_str_lt
     mov     w1, #1
     bl      hd_imp_word
     mov     x19, x23
@@ -7725,10 +8782,12 @@ hd_imp_tag:
     b.eq    9f
     cmp     w21, #5
     b.eq    9f
-    ldr     x0, =hd_imp_skip
+    adrp    x0, hd_imp_skip
+    add     x0, x0, :lo12:hd_imp_skip
     ldr     w0, [x0]
     cbz     w0, hd_imp_dispatch
-    ldr     x0, =hd_imp_skip_tag
+    adrp    x0, hd_imp_skip_tag
+    add     x0, x0, :lo12:hd_imp_skip_tag
     ldr     w0, [x0]
     cmp     w22, w0
     b.ne    9f
@@ -7736,12 +8795,14 @@ hd_imp_tag:
     b.eq    2f
     cmp     w21, #1
     b.ne    9f
-    ldr     x0, =hd_imp_skip
+    adrp    x0, hd_imp_skip
+    add     x0, x0, :lo12:hd_imp_skip
     ldr     w1, [x0]
     add     w1, w1, #1
     str     w1, [x0]
     b       9f
-2:  ldr     x0, =hd_imp_skip
+2:  adrp    x0, hd_imp_skip
+    add     x0, x0, :lo12:hd_imp_skip
     ldr     w1, [x0]
     sub     w1, w1, #1
     str     w1, [x0]
@@ -7774,17 +8835,22 @@ hd_imp_dispatch:
     b       hd_imp_next
 1:  cmp     w22, #41                // img
     b.ne    2f
-    ldr     x0, =html_at_alt
+    adrp    x0, html_at_alt
+    add     x0, x0, :lo12:html_at_alt
     bl      html_attr
-    ldr     x0, =html_str_imgtext
+    adrp    x0, html_str_imgtext
+    add     x0, x0, :lo12:html_str_imgtext
     mov     w1, #9
     bl      hd_imp_word
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     bl      html_strlen
     mov     w1, w0
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     bl      hd_imp_word
-    ldr     x0, =html_str_rbracket
+    adrp    x0, html_str_rbracket
+    add     x0, x0, :lo12:html_str_rbracket
     mov     w1, #1
     bl      hd_imp_word
     b       hd_imp_next
@@ -7792,21 +8858,24 @@ hd_imp_dispatch:
     b.eq    3f
     cmp     w22, #28
     b.ne    4f
-3:  ldr     x0, =hd_imp_list
+3:  adrp    x0, hd_imp_list
+    add     x0, x0, :lo12:hd_imp_list
     str     w22, [x0]
     bl      hd_imp_newline
     b       hd_imp_next
 4:  cmp     w22, #29                // li
     b.ne    5f
     bl      hd_imp_newline
-    ldr     x0, =hd_imp_list
+    adrp    x0, hd_imp_list
+    add     x0, x0, :lo12:hd_imp_list
     ldr     w0, [x0]
     cmp     w0, #28
     b.eq    6f
     mov     w0, #7
     b       7f
 6:  mov     w0, #8
-7:  ldr     x1, =hdoc_cur_block
+7:  adrp    x1, hdoc_cur_block
+    add     x1, x1, :lo12:hdoc_cur_block
     str     w0, [x1]
     b       hd_imp_next
 5:  cmp     w22, #21
@@ -7815,9 +8884,11 @@ hd_imp_dispatch:
     b.gt    8f
     bl      hd_imp_newline
     sub     w0, w22, #20
-    ldr     x1, =hdoc_cur_block
+    adrp    x1, hdoc_cur_block
+    add     x1, x1, :lo12:hdoc_cur_block
     str     w0, [x1]
-    ldr     x0, =hdoc_cur_style
+    adrp    x0, hdoc_cur_style
+    add     x0, x0, :lo12:hdoc_cur_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_BOLD
     str     w1, [x0]
@@ -7825,7 +8896,8 @@ hd_imp_dispatch:
 8:  cmp     w22, #20                // blockquote
     b.ne    9f
     bl      hd_imp_newline
-    ldr     x0, =hdoc_cur_block
+    adrp    x0, hdoc_cur_block
+    add     x0, x0, :lo12:hdoc_cur_block
     mov     w1, #9
     str     w1, [x0]
     b       hd_imp_next
@@ -7843,157 +8915,196 @@ hd_imp_dispatch:
     b.eq    hd_imp_cell
     cmp     w22, #11
     b.ne    10f
-    ldr     x0, =hdoc_cur_style
+    adrp    x0, hdoc_cur_style
+    add     x0, x0, :lo12:hdoc_cur_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_BOLD
     str     w1, [x0]
     b       hd_imp_next
 10: cmp     w22, #12
     b.ne    11f
-    ldr     x0, =hdoc_cur_style
+    adrp    x0, hdoc_cur_style
+    add     x0, x0, :lo12:hdoc_cur_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_ITALIC
     str     w1, [x0]
     b       hd_imp_next
 11: cmp     w22, #13
     b.ne    12f
-    ldr     x0, =hdoc_cur_style
+    adrp    x0, hdoc_cur_style
+    add     x0, x0, :lo12:hdoc_cur_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_UNDER
     str     w1, [x0]
     b       hd_imp_next
 12: cmp     w22, #14
     b.ne    13f
-    ldr     x0, =hdoc_cur_style
+    adrp    x0, hdoc_cur_style
+    add     x0, x0, :lo12:hdoc_cur_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_STRIKE
     str     w1, [x0]
     b       hd_imp_next
 13: cmp     w22, #10                // a
     b.ne    14f
-    ldr     x0, =html_at_href
+    adrp    x0, html_at_href
+    add     x0, x0, :lo12:html_at_href
     bl      html_attr
-    ldr     x0, =hdoc_link_n
+    adrp    x0, hdoc_link_n
+    add     x0, x0, :lo12:hdoc_link_n
     ldr     w24, [x0]
     cmp     w24, #HDOC_MAX_LINKS
     b.ge    hd_imp_next
-    ldr     x0, =hdoc_links
+    adrp    x0, hdoc_links
+    add     x0, x0, :lo12:hdoc_links
     mov     w1, #160
     mul     w1, w24, w1
     add     x0, x0, w1, uxtw
-    ldr     x1, =html_attr_buf
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
     mov     w2, #160
     bl      html_strcpy
     add     w1, w24, #1
-    ldr     x0, =hdoc_link_n
+    adrp    x0, hdoc_link_n
+    add     x0, x0, :lo12:hdoc_link_n
     str     w1, [x0]
-    ldr     x0, =hd_imp_link
+    adrp    x0, hd_imp_link
+    add     x0, x0, :lo12:hd_imp_link
     str     w24, [x0]
-    ldr     x0, =hdoc_cur_style
+    adrp    x0, hdoc_cur_style
+    add     x0, x0, :lo12:hdoc_cur_style
     ldr     w1, [x0]
     orr     w1, w1, #HTML_ST_UNDER
     str     w1, [x0]
-    ldr     x0, =hdoc_cur_color
-    ldr     w1, =0x000E5A8A
+    adrp    x0, hdoc_cur_color
+    add     x0, x0, :lo12:hdoc_cur_color
+    movz    w1, #23178
+    movk    w1, #14, lsl #16
     str     w1, [x0]
     b       hd_imp_next
 14: // span/font: cor via style/color
-    ldr     x0, =html_at_color
+    adrp    x0, html_at_color
+    add     x0, x0, :lo12:html_at_color
     bl      html_attr
     cbz     w0, 15f
-    ldr     x0, =html_attr_buf
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
     bl      html_parse_color
     cbz     w1, 15f
-    ldr     x1, =hdoc_cur_color
+    adrp    x1, hdoc_cur_color
+    add     x1, x1, :lo12:hdoc_cur_color
     str     w0, [x1]
-15: ldr     x0, =html_at_style
+15: adrp    x0, html_at_style
+    add     x0, x0, :lo12:html_at_style
     bl      html_attr
     cbz     w0, hd_imp_next
-    ldr     x0, =h_style_copy
-    ldr     x1, =html_attr_buf
+    adrp    x0, h_style_copy
+    add     x0, x0, :lo12:h_style_copy
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
     mov     w2, #512
     bl      html_strcpy
     // reutilizar parser CSS sobre h_* e copiar de volta
     bl      html_cur_defaults
-    ldr     x0, =h_style_copy
+    adrp    x0, h_style_copy
+    add     x0, x0, :lo12:h_style_copy
     bl      html_apply_style
-    ldr     x0, =h_color
+    adrp    x0, h_color
+    add     x0, x0, :lo12:h_color
     ldr     w0, [x0]
-    ldr     x1, =hdoc_cur_color
+    adrp    x1, hdoc_cur_color
+    add     x1, x1, :lo12:hdoc_cur_color
     str     w0, [x1]
-    ldr     x0, =h_style
+    adrp    x0, h_style
+    add     x0, x0, :lo12:h_style
     ldr     w0, [x0]
     cbz     w0, hd_imp_next
-    ldr     x1, =hdoc_cur_style
+    adrp    x1, hdoc_cur_style
+    add     x1, x1, :lo12:hdoc_cur_style
     ldr     w2, [x1]
     orr     w2, w2, w0
     str     w2, [x1]
     b       hd_imp_next
 hd_imp_para:
     bl      hd_imp_newline
-    ldr     x0, =hdoc_cur_block
+    adrp    x0, hdoc_cur_block
+    add     x0, x0, :lo12:hdoc_cur_block
     str     wzr, [x0]
-    ldr     x0, =hdoc_cur_style
+    adrp    x0, hdoc_cur_style
+    add     x0, x0, :lo12:hdoc_cur_style
     str     wzr, [x0]
-    ldr     x0, =hdoc_cur_color
-    ldr     w1, =0x0017323B
+    adrp    x0, hdoc_cur_color
+    add     x0, x0, :lo12:hdoc_cur_color
+    movz    w1, #12859
+    movk    w1, #23, lsl #16
     str     w1, [x0]
     b       hd_imp_next
 hd_imp_cell:
-    ldr     x0, =hd_imp_pending_space
+    adrp    x0, hd_imp_pending_space
+    add     x0, x0, :lo12:hd_imp_pending_space
     mov     w1, #1
     str     w1, [x0]
     b       hd_imp_next
 hd_imp_skip_start:
-    ldr     x0, =hd_imp_skip_tag
+    adrp    x0, hd_imp_skip_tag
+    add     x0, x0, :lo12:hd_imp_skip_tag
     str     w22, [x0]
-    ldr     x0, =hd_imp_skip
+    adrp    x0, hd_imp_skip
+    add     x0, x0, :lo12:hd_imp_skip
     mov     w1, #1
     str     w1, [x0]
     b       hd_imp_next
 hd_imp_close:
     cmp     w22, #11
     b.ne    1f
-    ldr     x0, =hdoc_cur_style
+    adrp    x0, hdoc_cur_style
+    add     x0, x0, :lo12:hdoc_cur_style
     ldr     w1, [x0]
     bic     w1, w1, #HTML_ST_BOLD
     str     w1, [x0]
     b       hd_imp_next
 1:  cmp     w22, #12
     b.ne    2f
-    ldr     x0, =hdoc_cur_style
+    adrp    x0, hdoc_cur_style
+    add     x0, x0, :lo12:hdoc_cur_style
     ldr     w1, [x0]
     bic     w1, w1, #HTML_ST_ITALIC
     str     w1, [x0]
     b       hd_imp_next
 2:  cmp     w22, #13
     b.ne    3f
-    ldr     x0, =hdoc_cur_style
+    adrp    x0, hdoc_cur_style
+    add     x0, x0, :lo12:hdoc_cur_style
     ldr     w1, [x0]
     bic     w1, w1, #HTML_ST_UNDER
     str     w1, [x0]
     b       hd_imp_next
 3:  cmp     w22, #14
     b.ne    4f
-    ldr     x0, =hdoc_cur_style
+    adrp    x0, hdoc_cur_style
+    add     x0, x0, :lo12:hdoc_cur_style
     ldr     w1, [x0]
     bic     w1, w1, #HTML_ST_STRIKE
     str     w1, [x0]
     b       hd_imp_next
 4:  cmp     w22, #10
     b.ne    5f
-    ldr     x0, =hd_imp_link
+    adrp    x0, hd_imp_link
+    add     x0, x0, :lo12:hd_imp_link
     mov     w1, #-1
     str     w1, [x0]
-    ldr     x0, =hdoc_cur_color
-    ldr     w1, =0x0017323B
+    adrp    x0, hdoc_cur_color
+    add     x0, x0, :lo12:hdoc_cur_color
+    movz    w1, #12859
+    movk    w1, #23, lsl #16
     str     w1, [x0]
     b       hd_imp_next
 5:  cmp     w22, #27
     b.eq    6f
     cmp     w22, #28
     b.ne    7f
-6:  ldr     x0, =hd_imp_list
+6:  adrp    x0, hd_imp_list
+    add     x0, x0, :lo12:hd_imp_list
     str     wzr, [x0]
     bl      hd_imp_newline
     b       hd_imp_next
@@ -8018,9 +9129,11 @@ hd_imp_next:
     mov     x19, x23
     b       hd_imp_loop
 hd_imp_done:
-    ldr     x0, =hdoc_cursor
+    adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     str     wzr, [x0]
-    ldr     x0, =hdoc_anchor
+    adrp    x0, hdoc_anchor
+    add     x0, x0, :lo12:hdoc_anchor
     mov     w1, #-1
     str     w1, [x0]
     bl      hd_sync_cur
@@ -8034,13 +9147,16 @@ hd_imp_done:
 
 // hd_imp_newline: marca quebra (aplicada na proxima palavra)
 hd_imp_newline:
-    ldr     x0, =hdoc_len
+    adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     ldr     w0, [x0]
     cbz     w0, 9f
-    ldr     x0, =hd_imp_pending_nl
+    adrp    x0, hd_imp_pending_nl
+    add     x0, x0, :lo12:hd_imp_pending_nl
     mov     w1, #1
     str     w1, [x0]
-    ldr     x0, =hd_imp_pending_space
+    adrp    x0, hd_imp_pending_space
+    add     x0, x0, :lo12:hd_imp_pending_space
     str     wzr, [x0]
 9:  ret
 
@@ -8050,17 +9166,21 @@ hd_imp_word:
     stp     x21, x30, [sp, #16]
     mov     x19, x0
     mov     w20, w1
-    ldr     x0, =hd_imp_pending_nl
+    adrp    x0, hd_imp_pending_nl
+    add     x0, x0, :lo12:hd_imp_pending_nl
     ldr     w0, [x0]
     cbz     w0, 1f
-    ldr     x0, =hd_imp_pending_nl
+    adrp    x0, hd_imp_pending_nl
+    add     x0, x0, :lo12:hd_imp_pending_nl
     str     wzr, [x0]
     // so quebra se ultimo carater nao for \n
-    ldr     x0, =hdoc_len
+    adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     ldr     w0, [x0]
     cbz     w0, 1f
     sub     w0, w0, #1
-    ldr     x1, =hdoc_text
+    adrp    x1, hdoc_text
+    add     x1, x1, :lo12:hdoc_text
     ldrb    w0, [x1, x0]
     cmp     w0, #10
     b.eq    1f
@@ -8069,16 +9189,20 @@ hd_imp_word:
     add     x0, sp, #32
     mov     w1, #1
     bl      hd_insert
-1:  ldr     x0, =hd_imp_pending_space
+1:  adrp    x0, hd_imp_pending_space
+    add     x0, x0, :lo12:hd_imp_pending_space
     ldr     w0, [x0]
     cbz     w0, 2f
-    ldr     x0, =hd_imp_pending_space
+    adrp    x0, hd_imp_pending_space
+    add     x0, x0, :lo12:hd_imp_pending_space
     str     wzr, [x0]
-    ldr     x0, =hdoc_len
+    adrp    x0, hdoc_len
+    add     x0, x0, :lo12:hdoc_len
     ldr     w0, [x0]
     cbz     w0, 2f
     sub     w0, w0, #1
-    ldr     x1, =hdoc_text
+    adrp    x1, hdoc_text
+    add     x1, x1, :lo12:hdoc_text
     ldrb    w0, [x1, x0]
     cmp     w0, #10
     b.eq    2f
@@ -8089,19 +9213,22 @@ hd_imp_word:
     add     x0, sp, #32
     mov     w1, #1
     bl      hd_insert
-2:  ldr     x0, =hdoc_cursor
+2:  adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     ldr     w21, [x0]
     mov     x0, x19
     mov     w1, w20
     bl      hd_insert
     // aplicar link aos bytes inseridos
-    ldr     x0, =hd_imp_link
+    adrp    x0, hd_imp_link
+    add     x0, x0, :lo12:hd_imp_link
     ldr     w0, [x0]
     cmp     w0, #0
     b.lt    9f
     str     w0, [sp, #36]
     mov     w1, w21
-3:  ldr     x0, =hdoc_cursor
+3:  adrp    x0, hdoc_cursor
+    add     x0, x0, :lo12:hdoc_cursor
     ldr     w0, [x0]
     cmp     w1, w0
     b.ge    9f
@@ -9228,3 +10355,2317 @@ hdoc_text: .space 8193
 hdoc_attr: .space 8192*16
 .section .text,"ax",@progbits
 
+
+// ============================================================
+// Extensao v0.13 (Navegador): CSS via web_css.S, formularios,
+// zoom de texto, localizar, ancoras. So ativa com
+// html_css_enabled/html_forms_enabled (browser.S liga; o
+// e-mail nao, e mantem o comportamento antigo).
+// Desenvolvido por tiagoclc.
+// ============================================================
+
+.equ HF_MAX_FORMS, 8
+.equ HF_MAX_CTRLS, 48
+// formulario 288B: action[256]@0 method@256 (0 GET 1 POST)
+//   enctype_mau@260 (1=multipart/outro: recusar honesto)
+// controlo 640B: kind@0 form@4 checked@8 disabled@12
+//   x@16 y@20 w@24 h@28 name[64]@32 value[256]@96
+//   label[64]@352 opcoes[192]@416 n_opcoes@608 sel@612
+//   maxlength@616
+// kinds: 0 texto 1 senha 2 checkbox 3 radio 4 submit
+//   5 button 6 reset 7 hidden 8 select 9 textarea
+//   10 file (desativado) 11 image (=submit)
+.equ HF_K_TEXT, 0
+.equ HF_K_PASS, 1
+.equ HF_K_CHECK, 2
+.equ HF_K_RADIO, 3
+.equ HF_K_SUBMIT, 4
+.equ HF_K_BUTTON, 5
+.equ HF_K_RESET, 6
+.equ HF_K_HIDDEN, 7
+.equ HF_K_SELECT, 8
+.equ HF_K_TEXTAREA, 9
+.equ HF_K_FILE, 10
+.equ HF_K_IMAGE, 11
+
+// h_eff_size: -> w1 tamanho efetivo (zoom de texto; preserva
+// x0/x2). 3 tamanhos de fonte: zoom<=80 desce, >=125 sobe.
+h_eff_size:
+    adrp    x1, h_size
+    add     x1, x1, :lo12:h_size
+    ldr     w1, [x1]
+    adrp    x3, html_zoom_pct
+    add     x3, x3, :lo12:html_zoom_pct
+    ldr     w3, [x3]
+    cmp     w3, #80
+    b.gt    1f
+    sub     w1, w1, #1
+    b       2f
+1:  cmp     w3, #125
+    b.lt    2f
+    add     w1, w1, #1
+2:  cmp     w1, #0
+    b.ge    3f
+    mov     w1, #0
+3:  cmp     w1, #2
+    b.le    4f
+    mov     w1, #2
+4:  ret
+
+// html_ext_layout_reset: inicio de cada html_layout
+html_ext_layout_reset:
+    adrp    x0, html_find_count
+    add     x0, x0, :lo12:html_find_count
+    str     wzr, [x0]
+    adrp    x0, html_find_n
+    add     x0, x0, :lo12:html_find_n
+    str     wzr, [x0]
+    adrp    x0, h_anchor_n
+    add     x0, x0, :lo12:h_anchor_n
+    str     wzr, [x0]
+    adrp    x0, h_pending_control
+    add     x0, x0, :lo12:h_pending_control
+    mov     w1, #-1
+    str     w1, [x0]
+    adrp    x0, hcss_pending_valid
+    add     x0, x0, :lo12:hcss_pending_valid
+    str     wzr, [x0]
+    // formularios: guardar valores se mesma geracao de doc
+    adrp    x0, html_forms_enabled
+    add     x0, x0, :lo12:html_forms_enabled
+    ldr     w0, [x0]
+    cbz     w0, 9f
+    adrp    x0, html_doc_gen
+    add     x0, x0, :lo12:html_doc_gen
+    ldr     w0, [x0]
+    adrp    x1, hf_last_gen
+    add     x1, x1, :lo12:hf_last_gen
+    ldr     w1, [x1]
+    cmp     w0, w1
+    b.ne    1f
+    // copiar controlos atuais p/ hf_prev (valores editados)
+    adrp    x0, html_ctrls
+    add     x0, x0, :lo12:html_ctrls
+    adrp    x1, hf_prev_ctrls
+    add     x1, x1, :lo12:hf_prev_ctrls
+    mov     x2, #(HF_MAX_CTRLS*640/8)
+2:  ldr     x3, [x0], #8
+    str     x3, [x1], #8
+    subs    x2, x2, #1
+    b.ne    2b
+    adrp    x0, html_ctrl_n
+    add     x0, x0, :lo12:html_ctrl_n
+    ldr     w0, [x0]
+    adrp    x1, hf_prev_n
+    add     x1, x1, :lo12:hf_prev_n
+    str     w0, [x1]
+    b       3f
+1:  adrp    x0, hf_prev_n
+    add     x0, x0, :lo12:hf_prev_n
+    str     wzr, [x0]
+    adrp    x0, html_doc_gen
+    add     x0, x0, :lo12:html_doc_gen
+    ldr     w0, [x0]
+    adrp    x1, hf_last_gen
+    add     x1, x1, :lo12:hf_last_gen
+    str     w0, [x1]
+3:  adrp    x0, html_form_n
+    add     x0, x0, :lo12:html_form_n
+    str     wzr, [x0]
+    adrp    x0, html_ctrl_n
+    add     x0, x0, :lo12:html_ctrl_n
+    str     wzr, [x0]
+    adrp    x0, html_cur_form
+    add     x0, x0, :lo12:html_cur_form
+    mov     w1, #-1
+    str     w1, [x0]
+9:  ret
+
+// ---------- ancoras por id ----------
+html_anchor_record:
+    stp     x19, x30, [sp, #-16]!
+    adrp    x0, html_at_id
+    add     x0, x0, :lo12:html_at_id
+    bl      html_attr
+    cbz     w0, 9f
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
+    ldrb    w0, [x0]
+    cbz     w0, 9f
+    adrp    x0, h_anchor_n
+    add     x0, x0, :lo12:h_anchor_n
+    ldr     w19, [x0]
+    cmp     w19, #64
+    b.ge    9f
+    adrp    x0, h_anchors
+    add     x0, x0, :lo12:h_anchors
+    mov     w1, #72
+    mul     w1, w19, w1
+    add     x0, x0, w1, uxtw
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
+    mov     w2, #64
+    bl      html_strcpy
+    adrp    x0, h_anchors
+    add     x0, x0, :lo12:h_anchors
+    mov     w1, #72
+    mul     w1, w19, w1
+    add     x0, x0, w1, uxtw
+    adrp    x1, h_cur_y
+    add     x1, x1, :lo12:h_cur_y
+    ldr     w1, [x1]
+    str     w1, [x0, #64]
+    adrp    x0, h_anchor_n
+    add     x0, x0, :lo12:h_anchor_n
+    add     w19, w19, #1
+    str     w19, [x0]
+9:  ldp     x19, x30, [sp], #16
+    ret
+
+// html_anchor_y: x0=nome -> w0=y documento ou -1
+html_anchor_y:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     x19, x0
+    adrp    x0, h_anchor_n
+    add     x0, x0, :lo12:h_anchor_n
+    ldr     w20, [x0]
+    mov     w21, #0
+1:  cmp     w21, w20
+    b.ge    8f
+    adrp    x0, h_anchors
+    add     x0, x0, :lo12:h_anchors
+    mov     w1, #72
+    mul     w1, w21, w1
+    add     x0, x0, w1, uxtw
+    mov     x1, x19
+    bl      html_streq_ci
+    cbz     w0, 2f
+    adrp    x0, h_anchors
+    add     x0, x0, :lo12:h_anchors
+    mov     w1, #72
+    mul     w1, w21, w1
+    add     x0, x0, w1, uxtw
+    ldr     w0, [x0, #64]
+    b       9f
+2:  add     w21, w21, #1
+    b       1b
+8:  mov     w0, #-1
+9:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// ---------- localizar ----------
+// html_find_set: x0=termo Latin-1 (ou 0/vazio limpa)
+html_find_set:
+    adrp    x1, html_find_buf
+    add     x1, x1, :lo12:html_find_buf
+    mov     w2, #0
+    cbz     x0, 9f
+1:  ldrb    w3, [x0, x2]
+    cbz     w3, 9f
+    cmp     w2, #120
+    b.ge    9f
+    cmp     w3, #0x80
+    b.lt    2f
+    // Latin-1 -> UTF-8
+    lsr     w4, w3, #6
+    orr     w4, w4, #0xC0
+    strb    w4, [x1], #1
+    and     w4, w3, #0x3F
+    orr     w4, w4, #0x80
+    strb    w4, [x1], #1
+    add     w2, w2, #1
+    b       1b
+2:  strb    w3, [x1], #1
+    add     w2, w2, #1
+    b       1b
+9:  strb    wzr, [x1]
+    ret
+
+// hf_contains_ci: x0=texto x1=termo -> w0=1 se contem (ASCII ci)
+hf_contains_ci:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     x19, x0
+    mov     x20, x1
+    mov     x21, #0                 // pos no texto
+1:  ldrb    w0, [x19, x21]
+    cbz     w0, 8f
+    mov     x22, #0                 // pos no termo
+2:  ldrb    w0, [x20, x22]
+    cbz     w0, 7f                  // termo inteiro casou
+    add     x3, x21, x22
+    ldrb    w1, [x19, x3]
+    cbz     w1, 8f
+    // baixar caixa ASCII dos dois
+    cmp     w0, #'A'
+    b.lt    3f
+    cmp     w0, #'Z'
+    b.gt    3f
+    add     w0, w0, #32
+3:  cmp     w1, #'A'
+    b.lt    4f
+    cmp     w1, #'Z'
+    b.gt    4f
+    add     w1, w1, #32
+4:  cmp     w0, w1
+    b.ne    5f
+    add     x22, x22, #1
+    b       2b
+5:  add     x21, x21, #1
+    b       1b
+7:  mov     w0, #1
+    b       9f
+8:  mov     w0, #0
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// html_find_scan_line: linha atual (tokens) vs termo.
+// Conta ocorrencias (frase pode atravessar tokens da linha;
+// partida entre linhas nao casa), regista y e marca tokens.
+html_find_scan_line:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    adrp    x0, html_find_buf
+    add     x0, x0, :lo12:html_find_buf
+    ldrb    w0, [x0]
+    cbz     w0, 9f
+    // montar texto da linha: tokens separados por espaco
+    adrp    x19, hf_line_text
+    add     x19, x19, :lo12:hf_line_text
+    mov     w20, #0                 // pos
+    mov     w21, #0                 // i token
+    adrp    x0, h_line_n
+    add     x0, x0, :lo12:h_line_n
+    ldr     w22, [x0]
+1:  cmp     w21, w22
+    b.ge    3f
+    cbz     w21, 2f
+    cmp     w20, #1000
+    b.ge    3f
+    mov     w0, #' '
+    strb    w0, [x19, x20]
+    add     w20, w20, #1
+2:  adrp    x0, h_tokens
+    add     x0, x0, :lo12:h_tokens
+    lsl     w1, w21, #7
+    add     x0, x0, w1, uxtw
+    mov     w23, #0
+21: ldrb    w1, [x0, x23]
+    cbz     w1, 22f
+    cmp     w20, #1000
+    b.ge    22f
+    strb    w1, [x19, x20]
+    add     w20, w20, #1
+    add     w23, w23, #1
+    b       21b
+22: add     w21, w21, #1
+    b       1b
+3:  strb    wzr, [x19, x20]
+    adrp    x0, hf_line_text
+    add     x0, x0, :lo12:hf_line_text
+    adrp    x1, html_find_buf
+    add     x1, x1, :lo12:html_find_buf
+    bl      hf_contains_ci
+    cbz     w0, 9f
+    // contar ocorrencias nao sobrepostas
+    mov     w21, #0                 // pos
+    adrp    x0, html_find_buf
+    add     x0, x0, :lo12:html_find_buf
+    bl      html_strlen
+    mov     w23, w0                 // len termo
+4:  adrp    x0, hf_line_text
+    add     x0, x0, :lo12:hf_line_text
+    add     x0, x0, w21, uxtw
+    adrp    x1, html_find_buf
+    add     x1, x1, :lo12:html_find_buf
+    bl      hf_contains_ci
+    cbz     w0, 6f
+    // achar posicao exata: avancar ate casar no inicio
+    mov     w24, w21
+41: adrp    x0, hf_line_text
+    add     x0, x0, :lo12:hf_line_text
+    add     x0, x0, w24, uxtw
+    // prefixo casa? comparar w23 bytes ci
+    mov     w1, #0
+42: cmp     w1, w23
+    b.ge    43f
+    ldrb    w2, [x0, x1]
+    cbz     w2, 6f
+    adrp    x3, html_find_buf
+    add     x3, x3, :lo12:html_find_buf
+    ldrb    w3, [x3, x1]
+    cmp     w2, #'A'
+    b.lt    44f
+    cmp     w2, #'Z'
+    b.gt    44f
+    add     w2, w2, #32
+44: cmp     w3, #'A'
+    b.lt    45f
+    cmp     w3, #'Z'
+    b.gt    45f
+    add     w3, w3, #32
+45: cmp     w2, w3
+    b.ne    46f
+    add     w1, w1, #1
+    b       42b
+46: add     w24, w24, #1
+    b       41b
+43: // ocorrencia em w24
+    adrp    x0, html_find_count
+    add     x0, x0, :lo12:html_find_count
+    ldr     w1, [x0]
+    add     w1, w1, #1
+    str     w1, [x0]
+    adrp    x0, html_find_n
+    add     x0, x0, :lo12:html_find_n
+    ldr     w1, [x0]
+    cmp     w1, #64
+    b.ge    47f
+    adrp    x2, html_find_ys
+    add     x2, x2, :lo12:html_find_ys
+    adrp    x3, h_cur_y
+    add     x3, x3, :lo12:h_cur_y
+    ldr     w3, [x3]
+    str     w3, [x2, x1, lsl #2]
+    add     w1, w1, #1
+    str     w1, [x0]
+47: add     w21, w24, w23
+    cmp     w23, #0
+    b.gt    4b
+6:  // marcar tokens: contem termo ou termo contem token
+    mov     w21, #0
+61: cmp     w21, w22
+    b.ge    9f
+    adrp    x19, h_tokens
+    add     x19, x19, :lo12:h_tokens
+    lsl     w0, w21, #7
+    add     x19, x19, w0, uxtw
+    mov     x0, x19
+    adrp    x1, html_find_buf
+    add     x1, x1, :lo12:html_find_buf
+    bl      hf_contains_ci
+    cbnz    w0, 62f
+    adrp    x0, html_find_buf
+    add     x0, x0, :lo12:html_find_buf
+    mov     x1, x19
+    bl      hf_contains_ci
+    cbz     w0, 63f
+62: mov     w0, #1
+    str     w0, [x19, #104]
+63: add     w21, w21, #1
+    b       61b
+9:  ldr     x30, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+// ---------- CSS (web_css.S) ----------
+// Pilha paralela por nivel: tag[32] id[64] class[128]
+// estilo wcss_style[104] valido. hcss_apply_current calcula
+// o elemento atual (antes do push) e guarda pendente;
+// html_push copia o pendente p/ o nivel.
+hcss_push_pending:
+    adrp    x0, h_stack_n
+    add     x0, x0, :lo12:h_stack_n
+    ldr     w1, [x0]
+    cmp     w1, #HTML_STACK_MAX
+    b.ge    9f
+    adrp    x2, hcss_valid
+    add     x2, x2, :lo12:hcss_valid
+    adrp    x3, hcss_pending_valid
+    add     x3, x3, :lo12:hcss_pending_valid
+    ldr     w3, [x3]
+    strb    w3, [x2, x1]
+    cbz     w3, 9f
+    // tag
+    adrp    x0, hcss_tags
+    add     x0, x0, :lo12:hcss_tags
+    mov     w2, #32
+    mul     w2, w1, w2
+    add     x0, x0, w2, uxtw
+    adrp    x2, hcss_pend_tag
+    add     x2, x2, :lo12:hcss_pend_tag
+    mov     w3, #0
+1:  cmp     w3, #32
+    b.ge    2f
+    ldrb    w4, [x2, x3]
+    strb    w4, [x0, x3]
+    add     w3, w3, #1
+    b       1b
+2:  adrp    x0, hcss_ids
+    add     x0, x0, :lo12:hcss_ids
+    mov     w2, #64
+    mul     w2, w1, w2
+    add     x0, x0, w2, uxtw
+    adrp    x2, hcss_pend_id
+    add     x2, x2, :lo12:hcss_pend_id
+    mov     w3, #0
+1:  cmp     w3, #64
+    b.ge    2f
+    ldrb    w4, [x2, x3]
+    strb    w4, [x0, x3]
+    add     w3, w3, #1
+    b       1b
+2:  adrp    x0, hcss_classes
+    add     x0, x0, :lo12:hcss_classes
+    mov     w2, #128
+    mul     w2, w1, w2
+    add     x0, x0, w2, uxtw
+    adrp    x2, hcss_pend_class
+    add     x2, x2, :lo12:hcss_pend_class
+    mov     w3, #0
+1:  cmp     w3, #128
+    b.ge    2f
+    ldrb    w4, [x2, x3]
+    strb    w4, [x0, x3]
+    add     w3, w3, #1
+    b       1b
+2:  adrp    x0, hcss_styles
+    add     x0, x0, :lo12:hcss_styles
+    mov     w2, #104
+    mul     w2, w1, w2
+    add     x0, x0, w2, uxtw
+    adrp    x2, hcss_pend_style
+    add     x2, x2, :lo12:hcss_pend_style
+    mov     w3, #0
+1:  cmp     w3, #104
+    b.ge    9f
+    ldrb    w4, [x2, x3]
+    strb    w4, [x0, x3]
+    add     w3, w3, #1
+    b       1b
+9:  adrp    x0, hcss_pending_valid
+    add     x0, x0, :lo12:hcss_pending_valid
+    str     wzr, [x0]
+    ret
+
+// hcss_apply_current: elemento da tag atual -> w0=1 escondido
+hcss_apply_current:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    // tag/id/class/style -> buffers pendentes
+    adrp    x0, hcss_pend_tag
+    add     x0, x0, :lo12:hcss_pend_tag
+    adrp    x1, html_tag_name
+    add     x1, x1, :lo12:html_tag_name
+    mov     w2, #32
+    bl      html_strcpy
+    adrp    x0, html_at_id
+    add     x0, x0, :lo12:html_at_id
+    bl      html_attr
+    adrp    x0, hcss_pend_id
+    add     x0, x0, :lo12:hcss_pend_id
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
+    mov     w2, #64
+    bl      html_strcpy
+    adrp    x0, html_at_class
+    add     x0, x0, :lo12:html_at_class
+    bl      html_attr
+    adrp    x0, hcss_pend_class
+    add     x0, x0, :lo12:hcss_pend_class
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
+    mov     w2, #128
+    bl      html_strcpy
+    adrp    x0, html_at_style
+    add     x0, x0, :lo12:html_at_style
+    bl      html_attr
+    adrp    x0, hcss_pend_inline
+    add     x0, x0, :lo12:hcss_pend_inline
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
+    mov     w2, #512
+    bl      html_strcpy
+    // elem
+    adrp    x19, hcss_elem
+    add     x19, x19, :lo12:hcss_elem
+    adrp    x0, hcss_pend_tag
+    add     x0, x0, :lo12:hcss_pend_tag
+    str     x0, [x19]
+    adrp    x0, hcss_pend_id
+    add     x0, x0, :lo12:hcss_pend_id
+    ldrb    w1, [x0]
+    cbz     w1, 1f
+    str     x0, [x19, #8]
+    b       2f
+1:  str     xzr, [x19, #8]
+2:  adrp    x0, hcss_pend_class
+    add     x0, x0, :lo12:hcss_pend_class
+    ldrb    w1, [x0]
+    cbz     w1, 1f
+    str     x0, [x19, #16]
+    b       2f
+1:  str     xzr, [x19, #16]
+2:  adrp    x0, hcss_pend_inline
+    add     x0, x0, :lo12:hcss_pend_inline
+    ldrb    w1, [x0]
+    cbz     w1, 1f
+    str     x0, [x19, #24]
+    b       2f
+1:  str     xzr, [x19, #24]
+2:  // ancestrais: niveis empilhados validos
+    adrp    x0, h_stack_n
+    add     x0, x0, :lo12:h_stack_n
+    ldr     w20, [x0]               // profundidade
+    mov     w21, #0                 // n ancestrais
+    mov     w22, #0                 // nivel
+3:  cmp     w22, w20
+    b.ge    4f
+    adrp    x0, hcss_valid
+    add     x0, x0, :lo12:hcss_valid
+    ldrb    w0, [x0, x22]
+    cbz     w0, 31f
+    adrp    x23, hcss_ancestors
+    add     x23, x23, :lo12:hcss_ancestors
+    mov     w0, #32
+    mul     w0, w21, w0
+    add     x23, x23, w0, uxtw
+    adrp    x0, hcss_tags
+    add     x0, x0, :lo12:hcss_tags
+    mov     w1, #32
+    mul     w1, w22, w1
+    add     x0, x0, w1, uxtw
+    str     x0, [x23]
+    adrp    x0, hcss_ids
+    add     x0, x0, :lo12:hcss_ids
+    mov     w1, #64
+    mul     w1, w22, w1
+    add     x0, x0, w1, uxtw
+    ldrb    w1, [x0]
+    cbz     w1, 32f
+    str     x0, [x23, #8]
+    b       33f
+32: str     xzr, [x23, #8]
+33: adrp    x0, hcss_classes
+    add     x0, x0, :lo12:hcss_classes
+    mov     w1, #128
+    mul     w1, w22, w1
+    add     x0, x0, w1, uxtw
+    ldrb    w1, [x0]
+    cbz     w1, 34f
+    str     x0, [x23, #16]
+    b       35f
+34: str     xzr, [x23, #16]
+35: str     xzr, [x23, #24]
+    add     w21, w21, #1
+31: add     w22, w22, #1
+    b       3b
+4:  // font-size do pai
+    mov     w24, #16
+    cbz     w20, 5f
+    sub     w0, w20, #1
+    adrp    x1, hcss_valid
+    add     x1, x1, :lo12:hcss_valid
+    ldrb    w1, [x1, w0, uxtw]
+    cbz     w1, 5f
+    adrp    x1, hcss_styles
+    add     x1, x1, :lo12:hcss_styles
+    mov     w2, #104
+    mul     w2, w0, w2
+    add     x1, x1, w2, uxtw
+    ldr     w24, [x1, #12]
+    cmp     w24, #6
+    b.ge    41f
+    mov     w24, #16
+41: cmp     w24, #96
+    b.le    5f
+    mov     w24, #96
+5:  mov     x0, x19
+    adrp    x1, hcss_ancestors
+    add     x1, x1, :lo12:hcss_ancestors
+    mov     w2, w21
+    adrp    x3, hcss_pend_style
+    add     x3, x3, :lo12:hcss_pend_style
+    adrp    x4, h_doc_w
+    add     x4, x4, :lo12:h_doc_w
+    ldr     w4, [x4]
+    mov     w5, #0
+    mov     w6, w24
+    bl      wcss_compute
+    // heranca do pai
+    cbz     w20, 6f
+    sub     w0, w20, #1
+    adrp    x1, hcss_valid
+    add     x1, x1, :lo12:hcss_valid
+    ldrb    w1, [x1, w0, uxtw]
+    cbz     w1, 6f
+    adrp    x0, hcss_pend_style
+    add     x0, x0, :lo12:hcss_pend_style
+    sub     w1, w20, #1
+    adrp    x2, hcss_styles
+    add     x2, x2, :lo12:hcss_styles
+    mov     w3, #104
+    mul     w3, w1, w3
+    add     x1, x2, w3, uxtw
+    bl      wcss_inherit
+6:  adrp    x0, hcss_pending_valid
+    add     x0, x0, :lo12:hcss_pending_valid
+    mov     w1, #1
+    str     w1, [x0]
+    // mapear p/ h_*
+    adrp    x19, hcss_pend_style
+    add     x19, x19, :lo12:hcss_pend_style
+    ldr     w20, [x19]              // mascara
+    mov     w21, #0                 // escondido
+    // display none (bit6) / visibility hidden (bit7)
+    tst     w20, #(1<<6)
+    b.eq    61f
+    ldr     w0, [x19, #28]
+    cmp     w0, #3
+    b.ne    61f
+    mov     w21, #1
+61: tst     w20, #(1<<7)
+    b.eq    62f
+    ldr     w0, [x19, #32]
+    cbz     w0, 62f
+    mov     w21, #1
+62: cbnz    w21, 9f
+    // color (bit0)
+    tst     w20, #1
+    b.eq    63f
+    ldr     w0, [x19, #4]
+    lsr     w1, w0, #24
+    cbz     w1, 63f                 // transparente: manter
+    and     w0, w0, #0xFFFFFF
+    adrp    x1, h_color
+    add     x1, x1, :lo12:h_color
+    str     w0, [x1]
+63: // background (bit1)
+    tst     w20, #2
+    b.eq    64f
+    ldr     w0, [x19, #8]
+    lsr     w1, w0, #24
+    cbz     w1, 64f
+    and     w0, w0, #0xFFFFFF
+    adrp    x1, hcss_pend_tag
+    add     x1, x1, :lo12:hcss_pend_tag
+    adrp    x2, html_str_body
+    add     x2, x2, :lo12:html_str_body
+    mov     x3, x0
+    mov     x0, x1
+    mov     x1, x2
+    str     w3, [sp, #56]
+    bl      html_streq_ci
+    ldr     w3, [sp, #56]
+    cbz     w0, 631f
+    adrp    x1, html_bg_color
+    add     x1, x1, :lo12:html_bg_color
+    str     w3, [x1]
+    b       64f
+631: adrp    x1, h_bg
+    add     x1, x1, :lo12:h_bg
+    str     w3, [x1]
+64: // font-size (bit2): px -> 3 tamanhos
+    tst     w20, #4
+    b.eq    65f
+    ldr     w0, [x19, #12]
+    cmp     w0, #13
+    b.ge    641f
+    mov     w0, #0
+    b       643f
+641: cmp     w0, #20
+    b.ge    642f
+    mov     w0, #1
+    b       643f
+642: mov     w0, #2
+643: adrp    x1, h_size
+    add     x1, x1, :lo12:h_size
+    str     w0, [x1]
+65: // font-weight (bit3)
+    tst     w20, #8
+    b.eq    66f
+    ldr     w0, [x19, #16]
+    adrp    x1, h_style
+    add     x1, x1, :lo12:h_style
+    ldr     w2, [x1]
+    cmp     w0, #600
+    b.lt    651f
+    orr     w2, w2, #HTML_ST_BOLD
+    b       652f
+651: bic     w2, w2, #HTML_ST_BOLD
+652: str     w2, [x1]
+66: // font-style (bit4)
+    tst     w20, #16
+    b.eq    67f
+    ldr     w0, [x19, #20]
+    adrp    x1, h_style
+    add     x1, x1, :lo12:h_style
+    ldr     w2, [x1]
+    cbz     w0, 661f
+    orr     w2, w2, #HTML_ST_ITALIC
+    b       662f
+661: bic     w2, w2, #HTML_ST_ITALIC
+662: str     w2, [x1]
+67: // text-align (bit5); justify -> esquerda (honesto)
+    tst     w20, #32
+    b.eq    68f
+    ldr     w0, [x19, #24]
+    cmp     w0, #2
+    b.le    671f
+    mov     w0, #0
+671: adrp    x1, h_align
+    add     x1, x1, :lo12:h_align
+    str     w0, [x1]
+68: // text-decoration (bit23)
+    mov     w0, #1
+    lsl     w0, w0, #23
+    tst     w20, w0
+    b.eq    69f
+    ldr     w0, [x19, #96]
+    adrp    x1, h_style
+    add     x1, x1, :lo12:h_style
+    ldr     w2, [x1]
+    tst     w0, #1
+    b.eq    681f
+    orr     w2, w2, #HTML_ST_UNDER
+    b       682f
+681: bic     w2, w2, #HTML_ST_UNDER
+682: tst     w0, #2
+    b.eq    683f
+    orr     w2, w2, #HTML_ST_STRIKE
+    b       684f
+683: bic     w2, w2, #HTML_ST_STRIKE
+684: str     w2, [x1]
+69: // margin-left (bit11) + padding-left (bit15) -> recuo
+    mov     w22, #0
+    mov     w0, #1
+    lsl     w0, w0, #11
+    tst     w20, w0
+    b.eq    691f
+    ldr     w0, [x19, #48]
+    cmp     w0, #0
+    b.lt    691f
+    add     w22, w22, w0
+691: mov     w0, #1
+    lsl     w0, w0, #15
+    tst     w20, w0
+    b.eq    692f
+    ldr     w0, [x19, #64]
+    cmp     w0, #0
+    b.lt    692f
+    add     w22, w22, w0
+692: cbz     w22, 693f
+    cmp     w22, #320
+    b.le    694f
+    mov     w22, #320
+694: adrp    x0, h_indent
+    add     x0, x0, :lo12:h_indent
+    ldr     w1, [x0]
+    add     w1, w1, w22
+    cmp     w1, #480
+    b.le    695f
+    mov     w1, #480
+695: str     w1, [x0]
+693: // margin-top (bit8): folga se linha vazia
+    mov     w0, #1
+    lsl     w0, w0, #8
+    tst     w20, w0
+    b.eq    9f
+    ldr     w0, [x19, #36]
+    cmp     w0, #0
+    b.le    9f
+    adrp    x1, h_line_n
+    add     x1, x1, :lo12:h_line_n
+    ldr     w1, [x1]
+    cbnz    w1, 9f
+    cmp     w0, #64
+    b.le    696f
+    mov     w0, #64
+696: adrp    x1, h_cur_y
+    add     x1, x1, :lo12:h_cur_y
+    ldr     w2, [x1]
+    cbz     w2, 9f
+    add     w2, w2, w0
+    str     w2, [x1]
+9:  mov     w0, w21
+    ldr     x30, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// ---------- formularios ----------
+html_tag_form:
+    adrp    x0, html_forms_enabled
+    add     x0, x0, :lo12:html_forms_enabled
+    ldr     w0, [x0]
+    cbnz    w0, 1f
+    mov     w20, #4
+    b       html_tag_block
+1:  mov     w0, #4
+    bl      html_block_break
+    bl      html_apply_common_attrs
+    cbnz    w0, html_tag_skip_push
+    mov     w0, #51
+    bl      html_push
+    bl      html_recount
+    bl      html_reset_line_ctx
+    adrp    x0, html_cur_form
+    add     x0, x0, :lo12:html_cur_form
+    ldr     w0, [x0]
+    cmp     w0, #0
+    b.ge    html_tag_ret            // form aninhado: ignorar
+    adrp    x0, html_form_n
+    add     x0, x0, :lo12:html_form_n
+    ldr     w19, [x0]
+    cmp     w19, #HF_MAX_FORMS
+    b.ge    html_tag_ret
+    adrp    x20, html_forms
+    add     x20, x20, :lo12:html_forms
+    mov     w0, #288
+    mul     w0, w19, w0
+    add     x20, x20, w0, uxtw
+    // action resolvida
+    adrp    x0, html_at_action
+    add     x0, x0, :lo12:html_at_action
+    bl      html_attr
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
+    add     x1, x20, #0
+    mov     w2, #256
+    bl      html_resolve_url
+    str     wzr, [x20, #256]        // GET
+    str     wzr, [x20, #260]
+    adrp    x0, html_at_method
+    add     x0, x0, :lo12:html_at_method
+    bl      html_attr
+    cbz     w0, 2f
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
+    adrp    x1, html_str_post
+    add     x1, x1, :lo12:html_str_post
+    bl      html_streq_ci
+    cbz     w0, 2f
+    mov     w0, #1
+    str     w0, [x20, #256]
+2:  adrp    x0, html_at_enctype
+    add     x0, x0, :lo12:html_at_enctype
+    bl      html_attr
+    cbz     w0, 3f
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
+    ldrb    w0, [x0]
+    cbz     w0, 3f
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
+    adrp    x1, html_str_urlenc
+    add     x1, x1, :lo12:html_str_urlenc
+    bl      html_prefix_ci
+    cbnz    w0, 3f
+    mov     w0, #1                  // multipart/outro: recusar
+    str     w0, [x20, #260]
+3:  adrp    x0, html_form_n
+    add     x0, x0, :lo12:html_form_n
+    add     w1, w19, #1
+    str     w1, [x0]
+    adrp    x0, html_cur_form
+    add     x0, x0, :lo12:html_cur_form
+    str     w19, [x0]
+    b       html_tag_ret
+
+// hf_ctrl_ptr: w0=idx -> x0=entrada
+hf_form_ptr:
+    adrp    x1, html_forms
+    add     x1, x1, :lo12:html_forms
+    mov     w2, #288
+    mul     w2, w0, w2
+    add     x0, x1, w2, uxtw
+    ret
+hf_ctrl_ptr:
+    adrp    x1, html_ctrls
+    add     x1, x1, :lo12:html_ctrls
+    mov     w2, #640
+    mul     w2, w0, w2
+    add     x0, x1, w2, uxtw
+    ret
+
+// hf_new_ctrl: w0=kind, nome em hf_tmp_name -> w0=idx ou -1
+// Repoe valor/checked/sel do layout anterior (mesma geracao,
+// mesmo indice+nome+kind): editar nao se perde ao redesenhar.
+hf_new_ctrl:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, w0
+    adrp    x0, html_ctrl_n
+    add     x0, x0, :lo12:html_ctrl_n
+    ldr     w20, [x0]
+    cmp     w20, #HF_MAX_CTRLS
+    b.ge    8f
+    mov     w0, w20
+    bl      hf_ctrl_ptr
+    mov     x21, x0
+    mov     w1, #0
+1:  cmp     w1, #640
+    b.ge    2f
+    strb    wzr, [x21, x1]
+    add     w1, w1, #1
+    b       1b
+2:  str     w19, [x21]
+    adrp    x0, html_cur_form
+    add     x0, x0, :lo12:html_cur_form
+    ldr     w0, [x0]
+    str     w0, [x21, #4]
+    mov     w0, #-1
+    str     w0, [x21, #16]
+    add     x0, x21, #32
+    adrp    x1, hf_tmp_name
+    add     x1, x1, :lo12:hf_tmp_name
+    mov     w2, #64
+    bl      html_strcpy
+    // repor do anterior?
+    adrp    x0, hf_prev_n
+    add     x0, x0, :lo12:hf_prev_n
+    ldr     w0, [x0]
+    cmp     w20, w0
+    b.ge    7f
+    adrp    x22, hf_prev_ctrls
+    add     x22, x22, :lo12:hf_prev_ctrls
+    mov     w0, #640
+    mul     w0, w20, w0
+    add     x22, x22, w0, uxtw
+    ldr     w0, [x22]
+    cmp     w0, w19
+    b.ne    7f
+    add     x0, x22, #32
+    adrp    x1, hf_tmp_name
+    add     x1, x1, :lo12:hf_tmp_name
+    bl      html_streq_ci
+    cbz     w0, 7f
+    ldr     w0, [x22, #8]
+    str     w0, [x21, #8]           // checked
+    ldr     w0, [x22, #612]
+    str     w0, [x21, #612]         // sel
+    add     x0, x21, #96
+    add     x1, x22, #96
+    mov     w2, #256
+    bl      html_strcpy             // value editado
+    mov     w0, #1
+    adrp    x1, hf_restored
+    add     x1, x1, :lo12:hf_restored
+    str     w0, [x1]
+7:  adrp    x0, html_ctrl_n
+    add     x0, x0, :lo12:html_ctrl_n
+    add     w1, w20, #1
+    str     w1, [x0]
+    mov     w0, w20
+    b       9f
+8:  mov     w0, #-1
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// hf_ctrl_token: w0=idx x1=texto w2=largura forcada
+hf_ctrl_token:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, w0
+    mov     x20, x1
+    mov     w21, w2
+    bl      html_avail_w
+    cmp     w21, w0
+    b.le    1f
+    mov     w21, w0
+1:  cmp     w21, #24
+    b.ge    2f
+    mov     w21, #24
+2:  adrp    x0, h_pending_control
+    add     x0, x0, :lo12:h_pending_control
+    str     w19, [x0]
+    mov     x0, x20
+    bl      html_strlen
+    mov     w1, w0
+    mov     x0, x20
+    mov     w2, #1
+    mov     w3, w21
+    bl      html_add_token
+    adrp    x0, h_pending_control
+    add     x0, x0, :lo12:h_pending_control
+    mov     w1, #-1
+    str     w1, [x0]
+    // altura minima da linha p/ a caixa
+    mov     w0, w19
+    bl      hf_ctrl_ptr
+    ldr     w0, [x0]
+    mov     w22, #28
+    cmp     w0, #HF_K_TEXTAREA
+    b.ne    3f
+    mov     w22, #52
+3:  adrp    x0, h_line_h
+    add     x0, x0, :lo12:h_line_h
+    ldr     w1, [x0]
+    cmp     w1, w22
+    b.ge    9f
+    str     w22, [x0]
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// html_ctrl_record_box: w0=idx w1=x w2=y w3=w w4=h (ecra)
+html_ctrl_record_box:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     w19, w1
+    mov     w20, w2
+    str     w3, [sp, #24]
+    str     w4, [sp, #28]
+    bl      hf_ctrl_ptr
+    ldr     w1, [x0, #16]
+    cmp     w1, #0
+    b.ge    1f
+    str     w19, [x0, #16]
+    str     w20, [x0, #20]
+    ldr     w1, [sp, #24]
+    str     w1, [x0, #24]
+    ldr     w1, [sp, #28]
+    str     w1, [x0, #28]
+    b       9f
+1:  // unir
+    ldr     w1, [x0, #16]
+    cmp     w19, w1
+    b.ge    2f
+    str     w19, [x0, #16]
+    mov     w1, w19
+2:  ldr     w2, [x0, #20]
+    cmp     w20, w2
+    b.ge    3f
+    str     w20, [x0, #20]
+    mov     w2, w20
+3:  ldr     w3, [x0, #24]
+    add     w3, w3, w1
+    ldr     w4, [sp, #24]
+    add     w4, w4, w19
+    cmp     w4, w3
+    b.le    4f
+    mov     w3, w4
+4:  sub     w3, w3, w1
+    str     w3, [x0, #24]
+    ldr     w3, [x0, #28]
+    add     w3, w3, w2
+    ldr     w4, [sp, #28]
+    add     w4, w4, w20
+    cmp     w4, w3
+    b.le    5f
+    mov     w3, w4
+5:  sub     w3, w3, w2
+    str     w3, [x0, #28]
+9:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// html_ctrl_at: w0=x w1=y -> w0=idx ou -1
+html_ctrl_at:
+    adrp    x2, html_ctrl_n
+    add     x2, x2, :lo12:html_ctrl_n
+    ldr     w2, [x2]
+1:  cbz     w2, 8f
+    sub     w2, w2, #1
+    adrp    x3, html_ctrls
+    add     x3, x3, :lo12:html_ctrls
+    mov     w4, #640
+    mul     w4, w2, w4
+    add     x3, x3, w4, uxtw
+    ldr     w4, [x3, #16]
+    cmp     w4, #0
+    b.lt    1b
+    cmp     w0, w4
+    b.lt    1b
+    ldr     w5, [x3, #24]
+    add     w5, w5, w4
+    cmp     w0, w5
+    b.ge    1b
+    ldr     w4, [x3, #20]
+    cmp     w1, w4
+    b.lt    1b
+    ldr     w5, [x3, #28]
+    add     w5, w5, w4
+    cmp     w1, w5
+    b.ge    1b
+    mov     w0, w2
+    ret
+8:  mov     w0, #-1
+    ret
+
+// html_ctrl_draw_box: w0=idx w1=x w2=y w3=w w4=h
+html_ctrl_draw_box:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    mov     w20, w1
+    mov     w21, w2
+    mov     w22, w3
+    mov     w23, w4
+    mov     w24, w0
+    str     w20, [sp, #60]          // caixa x (w20 reusado)
+    bl      hf_ctrl_ptr
+    mov     x19, x0
+    ldr     w0, [x19]
+    cmp     w0, #HF_K_CHECK
+    b.eq    9f
+    cmp     w0, #HF_K_RADIO
+    b.eq    9f
+    cmp     w0, #HF_K_HIDDEN
+    b.eq    9f
+    mov     w0, w21
+    mov     w1, w23
+    bl      html_visible_y
+    cbz     w0, 9f
+    // fundo
+    movz    w4, #65535
+    movk    w4, #255, lsl #16
+    ldr     w0, [x19]
+    cmp     w0, #HF_K_SUBMIT
+    b.lt    1f
+    cmp     w0, #HF_K_RESET
+    b.gt    1f
+    movz    w4, #59094
+    movk    w4, #237, lsl #16
+1:  cmp     w0, #HF_K_IMAGE
+    b.ne    2f
+    movz    w4, #59094
+    movk    w4, #237, lsl #16
+2:  ldr     w0, [x19, #12]
+    cbz     w0, 3f
+    movz    w4, #59624
+    movk    w4, #232, lsl #16
+3:  mov     w0, w20
+    mov     w1, w21
+    add     w1, w1, #2
+    mov     w2, w22
+    sub     w3, w23, #4
+    bl      fill_rect
+    // borda (ambar se foco)
+    movz    w4, #43144
+    movk    w4, #180, lsl #16
+    adrp    x0, html_focus_ctrl
+    add     x0, x0, :lo12:html_focus_ctrl
+    ldr     w0, [x0]
+    cmp     w0, w24
+    b.ne    4f
+    movz    w4, #35642
+    movk    w4, #232, lsl #16
+4:  str     w4, [sp, #56]
+    mov     w0, w20
+    mov     w1, w21
+    add     w1, w1, #2
+    mov     w2, w22
+    mov     w3, #1
+    bl      fill_rect
+    mov     w0, w20
+    add     w1, w21, w23
+    sub     w1, w1, #3
+    mov     w2, w22
+    mov     w3, #1
+    ldr     w4, [sp, #56]
+    bl      fill_rect
+    mov     w0, w20
+    mov     w1, w21
+    add     w1, w1, #2
+    mov     w2, #1
+    sub     w3, w23, #4
+    ldr     w4, [sp, #56]
+    bl      fill_rect
+    add     w0, w20, w22
+    sub     w0, w0, #1
+    mov     w1, w21
+    add     w1, w1, #2
+    mov     w2, #1
+    sub     w3, w23, #4
+    ldr     w4, [sp, #56]
+    bl      fill_rect
+    // cursor de texto
+    adrp    x0, html_focus_ctrl
+    add     x0, x0, :lo12:html_focus_ctrl
+    ldr     w0, [x0]
+    cmp     w0, w24
+    b.ne    9f
+    ldr     w0, [x19]
+    cmp     w0, #HF_K_TEXT
+    b.eq    5f
+    cmp     w0, #HF_K_PASS
+    b.eq    5f
+    cmp     w0, #HF_K_TEXTAREA
+    b.ne    9f
+5:  // prefixo ate ao cursor (senha: asteriscos)
+    adrp    x0, html_ctrl_cursor
+    add     x0, x0, :lo12:html_ctrl_cursor
+    ldr     w20, [x0]               // pos bytes (reusa w20? x guardado)
+    b       6f
+6:  adrp    x0, hf_disp
+    add     x0, x0, :lo12:hf_disp
+    mov     w1, #0
+    ldr     w2, [x19]
+    cmp     w2, #HF_K_PASS
+    b.eq    7f
+61: cmp     w1, w20
+    b.ge    8f
+    cmp     w1, #200
+    b.ge    8f
+    add     x2, x19, #96
+    ldrb    w3, [x2, x1]
+    cbz     w3, 8f
+    strb    w3, [x0, x1]
+    add     w1, w1, #1
+    b       61b
+7:  cmp     w1, w20
+    b.ge    8f
+    cmp     w1, #200
+    b.ge    8f
+    mov     w3, #'*'
+    strb    w3, [x0, x1]
+    add     w1, w1, #1
+    b       7b
+8:  strb    wzr, [x0, x1]
+    adrp    x0, hf_disp
+    add     x0, x0, :lo12:hf_disp
+    mov     w1, #1
+    mov     w2, #0
+    bl      html_text_width
+    // x do cursor = caixa x + 8 + largura (w20 foi reusado:
+    // recuperar caixa x do registo)
+    ldr     w1, [sp, #60]
+81: add     w0, w0, w1
+    add     w0, w0, #8
+    add     w2, w1, w22
+    sub     w2, w2, #6
+    cmp     w0, w2
+    b.le    82f
+    mov     w0, w2
+82: add     w1, w21, #6
+    mov     w2, #2
+    sub     w3, w23, #12
+    movz    w4, #12859
+    movk    w4, #23, lsl #16
+    bl      fill_rect
+9:  ldr     x30, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+// hf_get_name: nome do controlo atual -> hf_tmp_name
+hf_get_name:
+    stp     x29, x30, [sp, #-16]!
+    adrp    x0, html_at_name
+    add     x0, x0, :lo12:html_at_name
+    bl      html_attr
+    adrp    x0, hf_tmp_name
+    add     x0, x0, :lo12:hf_tmp_name
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
+    mov     w2, #64
+    bl      html_strcpy
+    adrp    x0, hf_restored
+    add     x0, x0, :lo12:hf_restored
+    str     wzr, [x0]
+    ldp     x29, x30, [sp], #16
+    ret
+
+// hf_finish_ctrl: w0=idx; disabled/checked/maxlength da tag;
+// valor inicial (value=) se nao reposto. hf_tmp_value pronto.
+hf_finish_ctrl:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    mov     w19, w0
+    bl      hf_ctrl_ptr
+    mov     x20, x0
+    adrp    x0, html_at_disabled
+    add     x0, x0, :lo12:html_at_disabled
+    bl      html_attr
+    str     w0, [x20, #12]
+    adrp    x0, html_at_checked
+    add     x0, x0, :lo12:html_at_checked
+    bl      html_attr
+    cbz     w0, 1f
+    adrp    x0, hf_restored
+    add     x0, x0, :lo12:hf_restored
+    ldr     w0, [x0]
+    cbnz    w0, 1f
+    mov     w0, #1
+    str     w0, [x20, #8]
+1:  adrp    x0, html_at_maxlength
+    add     x0, x0, :lo12:html_at_maxlength
+    bl      html_attr
+    cbz     w0, 2f
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
+    bl      html_parse_uint
+    str     w0, [x20, #616]
+2:  adrp    x0, hf_restored
+    add     x0, x0, :lo12:hf_restored
+    ldr     w0, [x0]
+    cbnz    w0, 9f
+    add     x0, x20, #96
+    adrp    x1, hf_tmp_value
+    add     x1, x1, :lo12:hf_tmp_value
+    mov     w2, #256
+    bl      html_strcpy
+9:  mov     w0, w19
+    ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+// hf_disp_text: w0=idx -> hf_disp = texto a mostrar (com
+// 2 espacos de margem), w0=largura sugerida
+hf_disp_text:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    mov     w19, w0
+    bl      hf_ctrl_ptr
+    mov     x20, x0
+    adrp    x21, hf_disp
+    add     x21, x21, :lo12:hf_disp
+    mov     w0, #' '
+    strb    w0, [x21]
+    strb    w0, [x21, #1]
+    ldr     w0, [x20]
+    cmp     w0, #HF_K_CHECK
+    b.eq    1f
+    cmp     w0, #HF_K_RADIO
+    b.eq    2f
+    cmp     w0, #HF_K_PASS
+    b.eq    3f
+    cmp     w0, #HF_K_TEXT
+    b.eq    4f
+    cmp     w0, #HF_K_TEXTAREA
+    b.eq    4f
+    cmp     w0, #HF_K_SELECT
+    b.eq    5f
+    // botoes/file: label
+    add     x0, x21, #2
+    add     x1, x20, #352
+    mov     w2, #62
+    bl      html_strcpy
+    b       6f
+1:  ldr     w0, [x20, #8]
+    cbz     w0, 11f
+    adrp    x1, html_str_cb_on
+    add     x1, x1, :lo12:html_str_cb_on
+    b       12f
+11: adrp    x1, html_str_cb_off
+    add     x1, x1, :lo12:html_str_cb_off
+12: add     x0, x21, #2
+    mov     w2, #62
+    bl      html_strcpy
+    mov     w0, #34
+    b       9f
+2:  ldr     w0, [x20, #8]
+    cbz     w0, 21f
+    adrp    x1, html_str_rb_on
+    add     x1, x1, :lo12:html_str_rb_on
+    b       22f
+21: adrp    x1, html_str_rb_off
+    add     x1, x1, :lo12:html_str_rb_off
+22: add     x0, x21, #2
+    mov     w2, #62
+    bl      html_strcpy
+    mov     w0, #34
+    b       9f
+3:  // senha: asteriscos (ou placeholder)
+    add     x0, x20, #96
+    bl      html_strlen
+    cbz     w0, 4f
+    cmp     w0, #40
+    b.le    31f
+    mov     w0, #40
+31: mov     w1, #0
+32: cmp     w1, w0
+    b.ge    33f
+    mov     w2, #'*'
+    add     x3, x21, #2
+    strb    w2, [x3, x1]
+    add     w1, w1, #1
+    b       32b
+33: add     x3, x21, #2
+    strb    wzr, [x3, x1]
+    b       6f
+4:  // texto/textarea: valor (ultima linha) ou placeholder
+    add     x0, x20, #96
+    ldrb    w0, [x0]
+    cbnz    w0, 41f
+    add     x0, x21, #2
+    add     x1, x20, #352
+    mov     w2, #62
+    bl      html_strcpy
+    b       6f
+41: // ultima linha do valor, cauda se longa
+    add     x22, x20, #96
+    mov     x0, x22
+    bl      html_strlen
+    mov     w1, w0                  // fim
+42: cbz     w1, 43f
+    sub     w1, w1, #1
+    ldrb    w2, [x22, x1]
+    cmp     w2, #10
+    b.ne    42b
+    add     w1, w1, #1
+43: add     x22, x22, w1, uxtw      // inicio da linha
+    mov     x0, x22
+    bl      html_strlen
+    cmp     w0, #58
+    b.le    44f
+    sub     w0, w0, #58
+    add     x22, x22, w0, uxtw
+44: add     x0, x21, #2
+    mov     x1, x22
+    mov     w2, #62
+    bl      html_strcpy
+    b       6f
+5:  // select: rotulo da opcao escolhida + " v"
+    mov     w0, w19
+    bl      hf_option_label          // -> hf_tmp_value
+    add     x0, x21, #2
+    adrp    x1, hf_tmp_value
+    add     x1, x1, :lo12:hf_tmp_value
+    mov     w2, #56
+    bl      html_strcpy
+    mov     x0, x21
+    bl      html_strlen
+    adrp    x1, html_str_sel_arrow
+    add     x1, x1, :lo12:html_str_sel_arrow
+    add     x0, x21, w0, uxtw
+    mov     w2, #8
+    bl      html_strcpy
+6:  mov     x0, x21
+    mov     w1, #1
+    mov     w2, #0
+    bl      html_text_width
+    add     w0, w0, #16
+    cmp     w0, #64
+    b.ge    9f
+    mov     w0, #64
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// hf_option_label: w0=idx -> hf_tmp_value = rotulo sel
+hf_option_label:
+    stp     x19, x20, [sp, #-32]!
+    str     x30, [sp, #16]
+    bl      hf_ctrl_ptr
+    mov     x19, x0
+    ldr     w20, [x19, #612]        // sel
+    add     x19, x19, #416          // opcoes
+    mov     w1, #0                  // i
+1:  ldrb    w2, [x19]
+    cbz     w2, 8f
+    cmp     w1, w20
+    b.eq    3f
+    // saltar ate \x01
+2:  ldrb    w2, [x19], #1
+    cbz     w2, 8f
+    cmp     w2, #1
+    b.ne    2b
+    add     w1, w1, #1
+    b       1b
+3:  // valor \x02 rotulo \x01: rotulo apos \x02 (ou valor)
+    mov     x0, x19
+4:  ldrb    w2, [x0]
+    cbz     w2, 5f
+    cmp     w2, #1
+    b.eq    5f
+    cmp     w2, #2
+    b.eq    6f
+    add     x0, x0, #1
+    b       4b
+6:  add     x0, x0, #1
+    mov     x19, x0
+5:  adrp    x0, hf_tmp_value
+    add     x0, x0, :lo12:hf_tmp_value
+    mov     w1, #0
+51: cmp     w1, #60
+    b.ge    52f
+    ldrb    w2, [x19, x1]
+    cbz     w2, 52f
+    cmp     w2, #1
+    b.eq    52f
+    strb    w2, [x0, x1]
+    add     w1, w1, #1
+    b       51b
+52: strb    wzr, [x0, x1]
+    b       9f
+8:  adrp    x0, hf_tmp_value
+    add     x0, x0, :lo12:hf_tmp_value
+    strb    wzr, [x0]
+9:  ldr     x30, [sp, #16]
+    ldp     x19, x20, [sp], #32
+    ret
+
+html_form_input:
+    stp     x19, x20, [sp, #-64]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    bl      hf_get_name
+    adrp    x0, html_at_type
+    add     x0, x0, :lo12:html_at_type
+    bl      html_attr
+    adrp    x0, hf_tmp_type
+    add     x0, x0, :lo12:hf_tmp_type
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
+    mov     w2, #64
+    bl      html_strcpy
+    adrp    x0, html_at_value
+    add     x0, x0, :lo12:html_at_value
+    bl      html_attr
+    adrp    x0, hf_tmp_value
+    add     x0, x0, :lo12:hf_tmp_value
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
+    mov     w2, #256
+    bl      html_strcpy
+    adrp    x0, html_at_placeholder
+    add     x0, x0, :lo12:html_at_placeholder
+    bl      html_attr
+    adrp    x0, hf_tmp_label
+    add     x0, x0, :lo12:hf_tmp_label
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
+    mov     w2, #64
+    bl      html_strcpy
+    // kind pelo type
+    mov     w19, #HF_K_TEXT
+    adrp    x0, hf_tmp_type
+    add     x0, x0, :lo12:hf_tmp_type
+    adrp    x1, html_str_password
+    add     x1, x1, :lo12:html_str_password
+    bl      html_streq_ci
+    cbz     w0, 1f
+    mov     w19, #HF_K_PASS
+    b       10f
+1:  adrp    x0, hf_tmp_type
+    add     x0, x0, :lo12:hf_tmp_type
+    adrp    x1, html_str_checkbox
+    add     x1, x1, :lo12:html_str_checkbox
+    bl      html_streq_ci
+    cbz     w0, 1f
+    mov     w19, #HF_K_CHECK
+    b       10f
+1:  adrp    x0, hf_tmp_type
+    add     x0, x0, :lo12:hf_tmp_type
+    adrp    x1, html_str_radio
+    add     x1, x1, :lo12:html_str_radio
+    bl      html_streq_ci
+    cbz     w0, 1f
+    mov     w19, #HF_K_RADIO
+    b       10f
+1:  adrp    x0, hf_tmp_type
+    add     x0, x0, :lo12:hf_tmp_type
+    adrp    x1, html_str_submit
+    add     x1, x1, :lo12:html_str_submit
+    bl      html_streq_ci
+    cbz     w0, 1f
+    mov     w19, #HF_K_SUBMIT
+    b       10f
+1:  adrp    x0, hf_tmp_type
+    add     x0, x0, :lo12:hf_tmp_type
+    adrp    x1, html_str_image_t
+    add     x1, x1, :lo12:html_str_image_t
+    bl      html_streq_ci
+    cbz     w0, 1f
+    mov     w19, #HF_K_IMAGE
+    b       10f
+1:  adrp    x0, hf_tmp_type
+    add     x0, x0, :lo12:hf_tmp_type
+    adrp    x1, html_str_button_t
+    add     x1, x1, :lo12:html_str_button_t
+    bl      html_streq_ci
+    cbz     w0, 1f
+    mov     w19, #HF_K_BUTTON
+    b       10f
+1:  adrp    x0, hf_tmp_type
+    add     x0, x0, :lo12:hf_tmp_type
+    adrp    x1, html_str_reset
+    add     x1, x1, :lo12:html_str_reset
+    bl      html_streq_ci
+    cbz     w0, 1f
+    mov     w19, #HF_K_RESET
+    b       10f
+1:  adrp    x0, hf_tmp_type
+    add     x0, x0, :lo12:hf_tmp_type
+    adrp    x1, html_str_hidden
+    add     x1, x1, :lo12:html_str_hidden
+    bl      html_streq_ci
+    cbz     w0, 1f
+    mov     w19, #HF_K_HIDDEN
+    b       10f
+1:  adrp    x0, hf_tmp_type
+    add     x0, x0, :lo12:hf_tmp_type
+    adrp    x1, html_str_file
+    add     x1, x1, :lo12:html_str_file
+    bl      html_streq_ci
+    cbz     w0, 10f
+    mov     w19, #HF_K_FILE
+10: mov     w0, w19
+    bl      hf_new_ctrl
+    cmp     w0, #0
+    b.lt    9f
+    mov     w20, w0
+    bl      hf_finish_ctrl
+    mov     w0, w20
+    bl      hf_ctrl_ptr
+    mov     x21, x0
+    // label: placeholder ou omissao por kind
+    add     x0, x21, #352
+    adrp    x1, hf_tmp_label
+    add     x1, x1, :lo12:hf_tmp_label
+    mov     w2, #64
+    bl      html_strcpy
+    add     x0, x21, #352
+    ldrb    w0, [x0]
+    cbnz    w0, 11f
+    cmp     w19, #HF_K_SUBMIT
+    b.eq    12f
+    cmp     w19, #HF_K_IMAGE
+    b.eq    12f
+    cmp     w19, #HF_K_RESET
+    b.eq    13f
+    cmp     w19, #HF_K_BUTTON
+    b.eq    14f
+    cmp     w19, #HF_K_FILE
+    b.ne    11f
+    adrp    x1, html_str_file_label
+    add     x1, x1, :lo12:html_str_file_label
+    b       15f
+12: add     x0, x21, #96
+    ldrb    w0, [x0]
+    cbz     w0, 121f
+    add     x1, x21, #96
+    b       15f
+121: adrp    x1, html_str_send
+    add     x1, x1, :lo12:html_str_send
+    b       15f
+13: add     x0, x21, #96
+    ldrb    w0, [x0]
+    cbz     w0, 131f
+    add     x1, x21, #96
+    b       15f
+131: adrp    x1, html_str_clear
+    add     x1, x1, :lo12:html_str_clear
+    b       15f
+14: add     x0, x21, #96
+    ldrb    w0, [x0]
+    cbz     w0, 141f
+    add     x1, x21, #96
+    b       15f
+141: adrp    x1, html_str_button_label
+    add     x1, x1, :lo12:html_str_button_label
+15: add     x0, x21, #352
+    mov     w2, #64
+    bl      html_strcpy
+11: cmp     w19, #HF_K_FILE
+    b.ne    16f
+    mov     w0, #1
+    str     w0, [x21, #12]          // file: desativado
+16: cmp     w19, #HF_K_HIDDEN
+    b.eq    9f
+    mov     w0, w20
+    bl      hf_disp_text
+    mov     w22, w0
+    // texto: largura por size= ou 220
+    cmp     w19, #HF_K_TEXT
+    b.eq    17f
+    cmp     w19, #HF_K_PASS
+    b.ne    18f
+17: mov     w22, #220
+    adrp    x0, html_at_size
+    add     x0, x0, :lo12:html_at_size
+    bl      html_attr
+    cbz     w0, 18f
+    adrp    x0, html_attr_buf
+    add     x0, x0, :lo12:html_attr_buf
+    bl      html_parse_uint
+    cbz     w0, 18f
+    mov     w1, #8
+    mul     w22, w0, w1
+    add     w22, w22, #16
+    cmp     w22, #80
+    b.ge    18f
+    mov     w22, #80
+18: mov     w0, w20
+    adrp    x1, hf_disp
+    add     x1, x1, :lo12:hf_disp
+    mov     w2, w22
+    bl      hf_ctrl_token
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #64
+    ret
+
+html_form_button:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    bl      hf_get_name
+    adrp    x0, html_at_type
+    add     x0, x0, :lo12:html_at_type
+    bl      html_attr
+    adrp    x0, hf_tmp_type
+    add     x0, x0, :lo12:hf_tmp_type
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
+    mov     w2, #64
+    bl      html_strcpy
+    adrp    x0, html_at_value
+    add     x0, x0, :lo12:html_at_value
+    bl      html_attr
+    adrp    x0, hf_tmp_value
+    add     x0, x0, :lo12:hf_tmp_value
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
+    mov     w2, #256
+    bl      html_strcpy
+    mov     w19, #HF_K_SUBMIT       // omissao do <button>
+    adrp    x0, hf_tmp_type
+    add     x0, x0, :lo12:hf_tmp_type
+    adrp    x1, html_str_button_t
+    add     x1, x1, :lo12:html_str_button_t
+    bl      html_streq_ci
+    cbz     w0, 1f
+    mov     w19, #HF_K_BUTTON
+    b       2f
+1:  adrp    x0, hf_tmp_type
+    add     x0, x0, :lo12:hf_tmp_type
+    adrp    x1, html_str_reset
+    add     x1, x1, :lo12:html_str_reset
+    bl      html_streq_ci
+    cbz     w0, 2f
+    mov     w19, #HF_K_RESET
+2:  mov     w0, w19
+    bl      hf_new_ctrl
+    cmp     w0, #0
+    b.lt    9f
+    mov     w20, w0
+    bl      hf_finish_ctrl
+    mov     w0, w20
+    bl      hf_ctrl_ptr
+    mov     x21, x0
+    // rotulo: texto do conteudo (ate </button) ou value/omissao
+    bl      hf_scan_inner_text      // -> hf_tmp_label
+    add     x0, x21, #352
+    adrp    x1, hf_tmp_label
+    add     x1, x1, :lo12:hf_tmp_label
+    mov     w2, #64
+    bl      html_strcpy
+    add     x0, x21, #352
+    ldrb    w0, [x0]
+    cbnz    w0, 3f
+    add     x0, x21, #96
+    ldrb    w0, [x0]
+    cbz     w0, 4f
+    add     x1, x21, #96
+    b       5f
+4:  adrp    x1, html_str_send
+    add     x1, x1, :lo12:html_str_send
+5:  add     x0, x21, #352
+    mov     w2, #64
+    bl      html_strcpy
+3:  mov     w0, w20
+    bl      hf_disp_text
+    mov     w2, w0
+    mov     w0, w20
+    adrp    x1, hf_disp
+    add     x1, x1, :lo12:hf_disp
+    bl      hf_ctrl_token
+9:  ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+// hf_scan_inner_text: texto entre a tag atual e o proximo '<'
+// (aparado) -> hf_tmp_label. Nao avanca o parser.
+hf_scan_inner_text:
+    adrp    x0, h_next_ptr
+    add     x0, x0, :lo12:h_next_ptr
+    ldr     x0, [x0]
+    adrp    x1, h_src_end
+    add     x1, x1, :lo12:h_src_end
+    ldr     x1, [x1]
+    adrp    x2, hf_tmp_label
+    add     x2, x2, :lo12:hf_tmp_label
+    mov     w3, #0
+    mov     w4, #0                  // ja escreveu algo
+1:  cmp     x0, x1
+    b.ge    9f
+    ldrb    w5, [x0]
+    cmp     w5, #'<'
+    b.eq    9f
+    add     x0, x0, #1
+    cmp     w5, #' '
+    b.eq    2f
+    cmp     w5, #9
+    b.eq    2f
+    cmp     w5, #10
+    b.eq    2f
+    cmp     w5, #13
+    b.eq    2f
+    mov     w4, #1
+    cmp     w3, #60
+    b.ge    1b
+    strb    w5, [x2, x3]
+    add     w3, w3, #1
+    b       1b
+2:  cbz     w4, 1b
+    cmp     w3, #60
+    b.ge    1b
+    mov     w5, #' '
+    strb    w5, [x2, x3]
+    add     w3, w3, #1
+    b       1b
+9:  // aparar espaco final
+    cbz     w3, 91f
+    sub     w3, w3, #1
+    ldrb    w5, [x2, x3]
+    cmp     w5, #' '
+    b.eq    9b
+    add     w3, w3, #1
+91: strb    wzr, [x2, x3]
+    ret
+
+html_form_textarea:
+    stp     x19, x20, [sp, #-48]!
+    stp     x21, x22, [sp, #16]
+    str     x30, [sp, #32]
+    bl      hf_get_name
+    adrp    x0, html_at_placeholder
+    add     x0, x0, :lo12:html_at_placeholder
+    bl      html_attr
+    adrp    x0, hf_tmp_label
+    add     x0, x0, :lo12:hf_tmp_label
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
+    mov     w2, #64
+    bl      html_strcpy
+    // valor inicial: conteudo ate </textarea (sem entidades)
+    adrp    x0, h_next_ptr
+    add     x0, x0, :lo12:h_next_ptr
+    ldr     x19, [x0]
+    adrp    x0, h_src_end
+    add     x0, x0, :lo12:h_src_end
+    ldr     x20, [x0]
+    adrp    x21, hf_tmp_value
+    add     x21, x21, :lo12:hf_tmp_value
+    mov     w22, #0
+    // saltar newline inicial
+    cmp     x19, x20
+    b.ge    2f
+    ldrb    w0, [x19]
+    cmp     w0, #10
+    b.ne    1f
+    add     x19, x19, #1
+1:  cmp     x19, x20
+    b.ge    2f
+    ldrb    w0, [x19]
+    cmp     w0, #'<'
+    b.eq    2f
+    cmp     w22, #250
+    b.ge    11f
+    strb    w0, [x21, x22]
+    add     w22, w22, #1
+11: add     x19, x19, #1
+    b       1b
+2:  strb    wzr, [x21, x22]
+    mov     w0, #HF_K_TEXTAREA
+    bl      hf_new_ctrl
+    cmp     w0, #0
+    b.lt    9f
+    mov     w19, w0
+    bl      hf_finish_ctrl
+    mov     w0, w19
+    bl      hf_ctrl_ptr
+    add     x0, x0, #352
+    adrp    x1, hf_tmp_label
+    add     x1, x1, :lo12:hf_tmp_label
+    mov     w2, #64
+    bl      html_strcpy
+    mov     w0, #6
+    bl      html_block_break
+    mov     w0, w19
+    bl      hf_disp_text
+    mov     w0, w19
+    adrp    x1, hf_disp
+    add     x1, x1, :lo12:hf_disp
+    mov     w2, #360
+    bl      hf_ctrl_token
+9:  // saltar o conteudo (o parser fecha em </textarea)
+    adrp    x0, h_skip_tag
+    add     x0, x0, :lo12:h_skip_tag
+    mov     w1, #49
+    str     w1, [x0]
+    adrp    x0, h_skip_depth
+    add     x0, x0, :lo12:h_skip_depth
+    mov     w1, #1
+    str     w1, [x0]
+    ldr     x30, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #48
+    ret
+
+html_form_select:
+    stp     x19, x20, [sp, #-80]!
+    stp     x21, x22, [sp, #16]
+    stp     x23, x24, [sp, #32]
+    str     x30, [sp, #48]
+    bl      hf_get_name
+    adrp    x0, hf_tmp_value
+    add     x0, x0, :lo12:hf_tmp_value
+    strb    wzr, [x0]
+    mov     w0, #HF_K_SELECT
+    bl      hf_new_ctrl
+    cmp     w0, #0
+    b.lt    9f
+    mov     w19, w0
+    bl      hf_finish_ctrl
+    mov     w0, w19
+    bl      hf_ctrl_ptr
+    mov     x20, x0                 // controlo
+    // varrer opcoes a partir de h_next_ptr
+    adrp    x0, h_next_ptr
+    add     x0, x0, :lo12:h_next_ptr
+    ldr     x21, [x0]               // cursor fonte
+    adrp    x0, h_src_end
+    add     x0, x0, :lo12:h_src_end
+    ldr     x22, [x0]
+    mov     w23, #0                 // pos opcoes
+    mov     w24, #0                 // n opcoes
+    str     wzr, [sp, #56]          // sel da fonte (-1 nenhum)
+    mov     w0, #-1
+    str     w0, [sp, #56]
+1:  cmp     x21, x22
+    b.ge    8f
+    ldrb    w0, [x21]
+    cmp     w0, #'<'
+    b.ne    11f
+    add     x21, x21, #1
+    b       1b
+11: add     x21, x21, #1
+    str     wzr, [sp, #52]          // fecho?
+    cmp     x21, x22
+    b.ge    8f
+    ldrb    w0, [x21]
+    cmp     w0, #'/'
+    b.ne    111f
+    mov     w0, #1
+    str     w0, [sp, #52]
+    add     x21, x21, #1
+111: // nome da tag
+    adrp    x0, hf_tmp_type
+    add     x0, x0, :lo12:hf_tmp_type
+    mov     w1, #0
+12: cmp     x21, x22
+    b.ge    8f
+    ldrb    w2, [x21]
+    cmp     w2, #'a'
+    b.lt    13f
+    cmp     w2, #'z'
+    b.le    14f
+13: cmp     w2, #'A'
+    b.lt    15f
+    cmp     w2, #'Z'
+    b.gt    15f
+14: cmp     w1, #30
+    b.ge    15f
+    mov     w3, w2
+    cmp     w3, #'A'
+    b.lt    141f
+    cmp     w3, #'Z'
+    b.gt    141f
+    add     w3, w3, #32
+141: strb    w3, [x0, x1]
+    add     w1, w1, #1
+    add     x21, x21, #1
+    b       12b
+15: strb    wzr, [x0, x1]
+    // fim da tag (respeitar aspas simples)
+    mov     x23, x21                // inicio conteudo tag
+    mov     w1, #0                  // aspa
+16: cmp     x21, x22
+    b.ge    8f
+    ldrb    w2, [x21]
+    cbz     w1, 161f
+    cmp     w2, w1
+    b.ne    162f
+    mov     w1, #0
+    b       162f
+161: cmp     w2, #0x22
+    b.eq    163f
+    cmp     w2, #0x27
+    b.ne    164f
+163: mov     w1, w2
+    b       162f
+164: cmp     w2, #'>'
+    b.eq    17f
+162: add     x21, x21, #1
+    b       16b
+17: // x23..x21 = conteudo; x21 aponta '>'
+    adrp    x0, hf_tmp_type
+    add     x0, x0, :lo12:hf_tmp_type
+    adrp    x1, html_str_select
+    add     x1, x1, :lo12:html_str_select
+    bl      html_streq_ci
+    cbnz    w0, 8f                  // </select> ou select aninhado
+    adrp    x0, hf_tmp_type
+    add     x0, x0, :lo12:hf_tmp_type
+    adrp    x1, html_str_option
+    add     x1, x1, :lo12:html_str_option
+    bl      html_streq_ci
+    cbz     w0, 18f
+    // opcao: attrs via html_attr (trocar h_tag_ptr/end)
+    adrp    x0, h_tag_ptr
+    add     x0, x0, :lo12:h_tag_ptr
+    ldr     x1, [x0]
+    str     x1, [sp, #64]
+    adrp    x0, h_tag_end
+    add     x0, x0, :lo12:h_tag_end
+    ldr     x1, [x0]
+    str     x1, [sp, #72]
+    adrp    x0, h_tag_ptr
+    add     x0, x0, :lo12:h_tag_ptr
+    sub     x1, x23, #6             // "option" antes dos attrs
+    str     x1, [x0]
+    adrp    x0, h_tag_end
+    add     x0, x0, :lo12:h_tag_end
+    str     x21, [x0]
+    adrp    x0, html_at_value
+    add     x0, x0, :lo12:html_at_value
+    bl      html_attr
+    str     w0, [sp, #60]           // tem value=
+    adrp    x0, hf_tmp_value
+    add     x0, x0, :lo12:hf_tmp_value
+    adrp    x1, html_attr_buf
+    add     x1, x1, :lo12:html_attr_buf
+    mov     w2, #128
+    bl      html_strcpy
+    adrp    x0, html_at_selected
+    add     x0, x0, :lo12:html_at_selected
+    bl      html_attr
+    cbz     w0, 171f
+    str     w24, [sp, #56]
+171: adrp    x0, h_tag_ptr
+    add     x0, x0, :lo12:h_tag_ptr
+    ldr     x1, [sp, #64]
+    str     x1, [x0]
+    adrp    x0, h_tag_end
+    add     x0, x0, :lo12:h_tag_end
+    ldr     x1, [sp, #72]
+    str     x1, [x0]
+    // texto ate '<'
+    add     x21, x21, #1
+    adrp    x0, hf_tmp_label
+    add     x0, x0, :lo12:hf_tmp_label
+    mov     w1, #0
+    mov     w2, #0
+172: cmp     x21, x22
+    b.ge    173f
+    ldrb    w3, [x21]
+    cmp     w3, #'<'
+    b.eq    173f
+    add     x21, x21, #1
+    cmp     w3, #' '
+    b.eq    174f
+    cmp     w3, #9
+    b.eq    174f
+    cmp     w3, #10
+    b.eq    174f
+    cmp     w3, #13
+    b.eq    174f
+    mov     w2, #1
+    cmp     w1, #60
+    b.ge    172b
+    strb    w3, [x0, x1]
+    add     w1, w1, #1
+    b       172b
+174: cbz     w2, 172b
+    cmp     w1, #60
+    b.ge    172b
+    mov     w3, #' '
+    strb    w3, [x0, x1]
+    add     w1, w1, #1
+    b       172b
+173: cbz     w1, 175f
+    sub     w1, w1, #1
+    ldrb    w3, [x0, x1]
+    cmp     w3, #' '
+    b.eq    173b
+    add     w1, w1, #1
+175: strb    wzr, [x0, x1]
+    // acrescentar "valor\x02rotulo\x01" se couber
+    cmp     w24, #24
+    b.ge    1b
+    ldr     w0, [sp, #60]
+    cbnz    w0, 176f
+    adrp    x0, hf_tmp_value
+    add     x0, x0, :lo12:hf_tmp_value        // sem value: valor=texto
+    adrp    x1, hf_tmp_label
+    add     x1, x1, :lo12:hf_tmp_label
+    mov     w2, #128
+    bl      html_strcpy
+176: add     x23, x20, #416
+    ldr     w0, [x20, #608]
+    // pos = strlen(opcoes)
+    mov     x0, x23
+    bl      html_strlen
+    mov     w23, w0
+    adrp    x0, hf_tmp_value
+    add     x0, x0, :lo12:hf_tmp_value
+    bl      html_strlen
+    add     w1, w23, w0
+    adrp    x0, hf_tmp_label
+    add     x0, x0, :lo12:hf_tmp_label
+    bl      html_strlen
+    add     w1, w1, w0
+    add     w1, w1, #3
+    cmp     w1, #190
+    b.gt    1b
+    add     x0, x20, #416
+    add     x0, x0, w23, uxtw
+    adrp    x1, hf_tmp_value
+    add     x1, x1, :lo12:hf_tmp_value
+    mov     w2, #128
+    bl      html_strcpy
+    add     x0, x20, #416
+    bl      html_strlen
+    add     x1, x20, #416
+    mov     w2, #2
+    strb    w2, [x1, x0]
+    add     x0, x0, #1
+    add     x0, x1, x0
+    adrp    x1, hf_tmp_label
+    add     x1, x1, :lo12:hf_tmp_label
+    mov     w2, #64
+    bl      html_strcpy
+    add     x0, x20, #416
+    bl      html_strlen
+    add     x1, x20, #416
+    mov     w2, #1
+    strb    w2, [x1, x0]
+    add     x0, x0, #1
+    strb    wzr, [x1, x0]
+    add     w24, w24, #1
+    b       1b
+18: add     x21, x21, #1
+    b       1b
+8:  str     w24, [x20, #608]
+    // sel: reposto > selected da fonte > 0
+    adrp    x0, hf_restored
+    add     x0, x0, :lo12:hf_restored
+    ldr     w0, [x0]
+    cbnz    w0, 81f
+    ldr     w0, [sp, #56]
+    cmp     w0, #0
+    b.lt    81f
+    str     w0, [x20, #612]
+81: ldr     w0, [x20, #612]
+    cmp     w0, w24
+    b.lt    82f
+    str     wzr, [x20, #612]
+82: mov     w0, w19
+    bl      hf_disp_text
+    mov     w2, w0
+    cmp     w2, #160
+    b.ge    83f
+    mov     w2, #160
+83: mov     w0, w19
+    adrp    x1, hf_disp
+    add     x1, x1, :lo12:hf_disp
+    bl      hf_ctrl_token
+9:  ldr     x30, [sp, #48]
+    ldp     x23, x24, [sp, #32]
+    ldp     x21, x22, [sp, #16]
+    ldp     x19, x20, [sp], #80
+    ret
+
+.section .rodata,"a",@progbits
+html_at_id:      .asciz "id"
+html_at_class:   .asciz "class"
+html_at_name:    .asciz "name"
+html_at_action:  .asciz "action"
+html_at_method:  .asciz "method"
+html_at_enctype: .asciz "enctype"
+html_at_checked: .asciz "checked"
+html_at_disabled:.asciz "disabled"
+html_at_maxlength:.asciz "maxlength"
+html_at_selected:.asciz "selected"
+html_str_body:   .asciz "body"
+html_str_post:   .asciz "post"
+html_str_urlenc: .asciz "application/x-www-form-urlencoded"
+html_str_password:.asciz "password"
+html_str_submit: .asciz "submit"
+html_str_image_t:.asciz "image"
+html_str_button_t:.asciz "button"
+html_str_reset:  .asciz "reset"
+html_str_file:   .asciz "file"
+html_str_select: .asciz "select"
+html_str_option: .asciz "option"
+html_str_send:   .asciz "Enviar"
+html_str_clear:  .asciz "Limpar"
+html_str_button_label: .asciz "Bot\343o"
+html_str_file_label: .asciz "Arquivo (n\343o suportado)"
+html_str_cb_off: .asciz "[ ]"
+html_str_cb_on:  .asciz "[x]"
+html_str_rb_off: .asciz "( )"
+html_str_rb_on:  .asciz "(o)"
+html_str_sel_arrow: .asciz " v"
+.section .data,"aw",@progbits
+.align 2
+html_zoom_pct:   .word 100
+html_doc_gen:    .word 0
+hf_last_gen:     .word -1
+.section .bss,"aw",@nobits
+.align 3
+html_css_enabled:   .word 0
+html_forms_enabled: .word 0
+html_find_count: .word 0
+html_find_n:     .word 0
+html_find_ys:    .space 64*4
+html_find_buf:   .space 256
+hf_line_text:    .space 1024
+h_anchor_n:      .word 0
+h_anchors:       .space 64*72
+h_pending_control: .word 0
+html_form_n:     .word 0
+html_ctrl_n:     .word 0
+html_cur_form:   .word 0
+html_focus_ctrl: .word 0
+html_ctrl_cursor:.word 0
+hf_restored:     .word 0
+hf_prev_n:       .word 0
+html_forms:      .space 8*288
+html_ctrls:      .space 48*640
+hf_prev_ctrls:   .space 48*640
+hf_tmp_name:     .space 64
+hf_tmp_type:     .space 64
+hf_tmp_label:    .space 64
+hf_tmp_value:    .space 256
+hf_disp:         .space 256
+hcss_pending_valid: .word 0
+hcss_pend_tag:   .space 32
+hcss_pend_id:    .space 64
+hcss_pend_class: .space 128
+hcss_pend_inline:.space 512
+hcss_elem:       .space 32
+hcss_ancestors:  .space 48*32
+hcss_pend_style: .space 104
+hcss_valid:      .space 48
+hcss_tags:       .space 48*32
+hcss_ids:        .space 48*64
+hcss_classes:    .space 48*128
+hcss_styles:     .space 48*104
+.section .text,"ax",@progbits
