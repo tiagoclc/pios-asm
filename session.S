@@ -1122,6 +1122,7 @@ up_field:
     mov     w3, #40
     mov     w4, w6
     bl      set_hit
+    bl      clip_set_full           // clip residual corta rotulo
     mov     w0, w19
     mov     w1, w20
     mov     w2, w21
