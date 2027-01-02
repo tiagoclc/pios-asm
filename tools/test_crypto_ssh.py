@@ -6,11 +6,11 @@ X25519 (RFC 7748), SHA-512 (FIPS 180-4, contra hashlib),
 HMAC-SHA256 (RFC 4231) e HKDF-SHA256 (RFC 5869). Primitivas para
 reaproveitar na fase TLS e, depois dela, no servidor SSH.
 
-ssh.S: configuracao do futuro servidor SSH (desligado por padrao,
+ssh.S: configuracao do servidor SSH (desligado por padrao,
 porta 22, validacao 1..65535) e politica de autenticacao por
 usuario e senha: guard/administradores entram, comum e recusado
-mesmo com a senha certa. NAO prova servidor SSH nenhum: ele entra
-depois da fase TLS e nada escuta em porta alguma nesta fase.
+mesmo com a senha certa. O servidor completo contra cliente
+OpenSSH real e provado em tools/test_ssh_openssh.py.
 
 Uso: python3 tools/test_crypto_ssh.py
 Requer: clang, ld.lld, unicorn.
@@ -43,6 +43,70 @@ tag_buf: .space 64
 .section .text,"ax",@progbits
 .globl _start
 _start: ret
+
+.globl fs_mount, fs_stat_path, fs_read_path, fs_write_path, fs_mkdir
+.globl fs_read_at, fs_delete_tree, fs_copy_path, fs_move, fs_create_file
+.globl fs_space_info, fs_perm_id, tcp_listen, tcp_unlisten, tcp_accept
+.globl tcp_conn_send, tcp_conn_recv, tcp_conn_close, tcp_conn_state, tcp_conn_eof
+.globl net_now_ms, uptime_seconds, tls_entropy, kmalloc, kfree
+fs_mount: mov w0, #-1
+ ret
+fs_stat_path: mov w0, #-1
+ ret
+fs_read_path: mov w0, #-1
+ ret
+fs_write_path: mov w0, #1
+ ret
+fs_mkdir: mov w0, #-1
+ ret
+fs_read_at: mov w0, #-1
+ ret
+fs_delete_tree: mov w0, #-1
+ ret
+fs_copy_path: mov w0, #-1
+ ret
+fs_move: mov w0, #-1
+ ret
+fs_create_file: mov w0, #-1
+ ret
+fs_space_info: mov w0, #-1
+ ret
+fs_perm_id: mov w0, #0
+ ret
+tcp_listen: mov w0, #-1
+ ret
+tcp_unlisten: ret
+tcp_accept: mov w0, #-1
+ ret
+tcp_conn_send: mov w0, #0
+ ret
+tcp_conn_recv: mov w0, #0
+ ret
+tcp_conn_close: ret
+tcp_conn_state: mov w0, #0
+ ret
+tcp_conn_eof: mov w0, #1
+ ret
+net_now_ms: mov x0, #0
+ ret
+uptime_seconds: mov x0, #0
+ ret
+tls_entropy: mov w0, #-1
+ ret
+kmalloc: mov x0, #0
+ ret
+kfree: ret
+.section .bss,"aw",@nobits
+.globl wall_year, wall_month, wall_day, wall_hour, wall_min, wall_sec
+.globl fs_table, fs_slots
+wall_year: .space 4
+wall_month: .space 4
+wall_day: .space 4
+wall_hour: .space 4
+wall_min: .space 4
+wall_sec: .space 4
+fs_table: .space 288
+fs_slots: .space 4
 """
 
 
@@ -56,7 +120,7 @@ def build(tmp):
     src = os.path.join(tmp, "t.S")
     with open(src, "w") as f:
         f.write(STUBS)
-        for nome in ("fs4.S", "users.S", "crypto.S", "ssh.S"):
+        for nome in ("fs4.S", "users.S", "crypto.S", "tls_crypto.S", "ssh.S"):
             with open(os.path.join(ROOT, nome)) as g:
                 f.write(g.read())
     ld = os.path.join(tmp, "l.ld")

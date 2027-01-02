@@ -261,7 +261,7 @@ def rsa_verify(mod, exp, digest, hash_alg, sig, padding, salt_len):
             return 1
         masked = em[:k - hlen - 1]
         h = em[k - hlen - 1:k - 1]
-        top_bits = 8 * k - n.bit_length()
+        top_bits = 8 * k - (n.bit_length() - 1)  # emBits=modBits-1
         if masked[0] >> (8 - top_bits):
             return 1
         db = bytes(x ^ y for x, y in

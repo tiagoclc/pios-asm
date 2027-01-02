@@ -40,7 +40,7 @@ ocupam disco no PC; ao gravar no cartao vao a zeros).
 Layout de exemplos: os ficheiros do nivel superior da PASTA
 sao organizados em pastas em portugues (Usuário/Documentos,
 Músicas, Imagens, Vídeos, Downloads; .cfg em
-Sistema/Configurações) e cria-se a estrutura v0.10
+Sistema/Configurações) e cria-se a estrutura v0.11
 (Sistema/... + Usuário/...). Subpastas ja existentes na
 PASTA sao copiadas como estao. --layout tree copia a arvore
 tal e qual, sem organizar. A imagem nasce com a conta
@@ -96,7 +96,7 @@ def com_fabrica(tree):
             dados = f.read()
         tree[f"Sistema/Aplicativos/{nome}.pia"] = dados
         tree[f"Sistema/Recuperação/{nome}.pia"] = dados
-        reg = (f"nome={nome}\nversao=0.10\nautor=tiagoclc\n"
+        reg = (f"nome={nome}\nversao=0.11\nautor=tiagoclc\n"
                f"api=1\nicone=32x32\ntamanho={len(dados)}\n"
                f"origem=fabrica\nid_sistema={aid}\n"
                f"tipo={'pia' if tipo == 'pia' else 'interno'}\n"
@@ -110,7 +110,7 @@ def com_fabrica(tree):
         with open(sons, "rb") as f:
             tree["Sistema/Sons/alarme.mp3"] = f.read()
     tree["Sistema/Configurações/registro.txt"] = \
-        b"PiOS-ASM v0.10: aplicativos de fabrica instalados\n"
+        b"PiOS-ASM v0.11: aplicativos de fabrica instalados\n"
     return arvore_v09(tree)
 
 
