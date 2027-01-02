@@ -58,7 +58,8 @@ typedef int pios_i32;
 #define PIOS_ERRO_OCUPADO_APP (-11)
 #define PIOS_ERRO_RECUSOU (-12)
 #define PIOS_ERRO_NAO_SUPORTADO (-20)
-#define PIOS_ERRO_TLS (-21)        /* HTTPS ainda nao existe */
+#define PIOS_ERRO_TLS_LEGADO (-21) /* antigo: HTTPS indisponivel;
+                                      ja nao e devolvido (v0.10) */
 #define PIOS_ERRO_SEM_REDE (-22)
 #define PIOS_ERRO_TEMPO (-23)
 #define PIOS_ERRO_PEDIDO (-24)
@@ -66,7 +67,12 @@ typedef int pios_i32;
 #define PIOS_ERRO_DNS (-26)
 #define PIOS_ERRO_LIGACAO (-27)
 #define PIOS_ERRO_HTTP (-28)
-
+#define PIOS_ERRO_CERT_VALIDADE (-29) /* expirado/ainda nao valido */
+#define PIOS_ERRO_CERT_NOME (-30)     /* nao corresponde ao servidor */
+#define PIOS_ERRO_CERT_CONFIANCA (-31)/* cadeia/assinatura nao confiavel */
+#define PIOS_ERRO_CONEXAO_SEGURA (-32)/* falha TLS generica */
+#define PIOS_ERRO_SEM_DATA (-33)      /* data/hora por acertar (NTP):
+                                         sem verificar validade */
 /* Retorno reservado dos callbacks: pedir para fechar */
 #define PIOS_FECHAR 2
 /* desc.flags */
@@ -231,7 +237,9 @@ struct PiosApi {
     int (*rede_tcp_estado)(PiosTcpEstado *out);                   /* @304 estado */
     void (*rede_tcp_fechar)(void);                                /* @312 */
     int (*rede_http_get)(const char *url, void *buf, int max,
-                         int timeout_ms); /* @320 corpo ou erro; https=-21 */
+                         int timeout_ms); /* @320 corpo ou erro; https via TLS 1.3
+                         com verificacao de certificado:
+                         -29/-30/-31/-32/-33 (ver acima) */
     int (*bluetooth_estado)(PiosBluetoothEstado *out);            /* @328 presente */
     int (*bluetooth_sondar)(void); /* @336 0 ok, 1 sem resposta HCI */
     int (*bluetooth_procurar)(void *out, int max); /* @344 -20 (esqueleto) */

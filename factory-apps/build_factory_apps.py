@@ -28,7 +28,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AQUI = os.path.join(ROOT, "factory-apps")
 PACOTES = os.path.join(AQUI, "pacotes")
-VERSAO = "0.9"
+VERSAO = "0.10"
 AUTOR = "tiagoclc"
 
 spec = importlib.util.spec_from_file_location(

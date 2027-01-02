@@ -69,8 +69,25 @@ pub const COR_AMBAR: u32 = 0x00E8_8B3A;
 pub const COR_VERDE: u32 = 0x001E_7A4F;
 pub const COR_CORAL: u32 = 0x00D9_4F3D;
 pub const ERRO_NAO_SUPORTADO: i32 = -20;
-pub const ERRO_TLS: i32 = -21;
+/// Antigo "HTTPS indisponivel"; ja nao e devolvido (v0.10).
+pub const ERRO_TLS_LEGADO: i32 = -21;
 pub const ERRO_SEM_REDE: i32 = -22;
+pub const ERRO_TEMPO: i32 = -23;
+pub const ERRO_PEDIDO: i32 = -24;
+pub const ERRO_OCUPADO: i32 = -25;
+pub const ERRO_DNS: i32 = -26;
+pub const ERRO_LIGACAO: i32 = -27;
+pub const ERRO_HTTP: i32 = -28;
+/// Certificado expirado ou ainda nao valido.
+pub const ERRO_CERT_VALIDADE: i32 = -29;
+/// Certificado nao corresponde ao servidor.
+pub const ERRO_CERT_NOME: i32 = -30;
+/// Cadeia/assinatura nao confiavel.
+pub const ERRO_CERT_CONFIANCA: i32 = -31;
+/// Falha generica da conexao segura (TLS).
+pub const ERRO_CONEXAO_SEGURA: i32 = -32;
+/// Data/hora por acertar: sem NTP nao ha verificacao de validade.
+pub const ERRO_SEM_DATA: i32 = -33;
 
 pub type Desenhar = extern "C" fn(&Api, i32, i32) -> i32;
 pub type Clique = extern "C" fn(&Api, i32, i32, i32, i32) -> i32;
@@ -377,7 +394,11 @@ impl Api {
         e
     }
     pub fn rede_tcp_fechar(&self) { (self.rede_tcp_fechar_)() }
-    /// Corpo da resposta ou erro negativo; https = ERRO_TLS.
+    /// Corpo da resposta ou erro negativo. https:// usa
+    /// TLS 1.3 com verificacao de certificado; certificado
+    /// invalido devolve ERRO_CERT_* (-29/-30/-31), falha TLS
+    /// ERRO_CONEXAO_SEGURA (-32) e falta de data ERRO_SEM_DATA
+    /// (-33) - nunca cai para http://.
     pub fn rede_http_get(&self, url: &[u8], buf: &mut [u8], timeout_ms: i32) -> i32 {
         (self.rede_http_get_)(url.as_ptr(), buf.as_mut_ptr(),
                               buf.len() as i32, timeout_ms)
