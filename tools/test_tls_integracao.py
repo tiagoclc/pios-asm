@@ -46,6 +46,11 @@ STUBS = r"""
 .globl fill_rounded_rect, fill_circle, text_width_p, text_width
 .globl draw_offset_set, clip_set, clip_set_full, uart_try_getc
 .globl font_p_tables, fill_squircle_rect, gradient_squircle_rect
+.globl bnet_close, wcss_compute, wcss_inherit
+bnet_close:  // sem Navegador: pool vazio; CSS desligado
+wcss_compute:
+wcss_inherit:
+    ret
 fill_rect:
 blend_pixel:
 draw_text_p:

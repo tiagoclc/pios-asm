@@ -51,6 +51,10 @@ def build_harness(tmp, with_mail=False):
         helpers += extract(mail, f"// {fn}:", f"// {nxt}:")
     mail_all = open(mail).read() if with_mail else ""
     mail_stubs = """
+bnet_close:  // sem Navegador: pool vazio; CSS desligado
+wcss_compute:
+wcss_inherit:
+    ret
 fs_read_file:                   // x0=nome x1=buf w2=max -> w0=bytes/-1
     ldr     x3, =fs_mode
     ldr     w3, [x3]

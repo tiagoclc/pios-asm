@@ -52,7 +52,13 @@ def build_symbols(tmp):
                 syms[parts[2]] = int(parts[0], 16)
             except ValueError:
                 pass
-    with open(os.path.join(ROOT, "kernel8.img"), "rb") as f:
+    # codigo do mesmo ELF dos simbolos (kernel8.img em disco
+    # pode estar desatualizado face as fontes)
+    img = os.path.join(tmp, "kernel8.img")
+    subprocess.run(["ld.lld", "--oformat=binary", "-T",
+                    os.path.join(ROOT, "linker.ld"), obj,
+                    "-o", img], check=True)
+    with open(img, "rb") as f:
         return f.read(), syms
 
 
@@ -174,7 +180,8 @@ class Kernel:
 
     def read_cfg(self):
         buf = self.syms["wp_tmp_path"]  # reutilizado so p/ leitura
-        name = self.put_str(self.syms["set_cfg_buf"], "settings.cfg")
+        name = self.put_str(self.syms["set_cfg_buf"],
+                            "/Sistema/Configurações/settings.cfg")
         # ler para um buffer afastado (md_scratch)
         n = self.call("fs_read_file", name, self.syms["md_scratch"],
                       4096)
