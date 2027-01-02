@@ -1,4 +1,4 @@
-# PiOS-ASM v0.11 — Raspberry Pi 3, 4 e 5, 100% assembly
+# PiOS-ASM v0.12 — Raspberry Pi 3, 4 e 5, 100% assembly
 
 Sistema operacional bare-metal em assembly AArch64 para o
 Raspberry Pi 3 (BCM2837), o Raspberry Pi 4 (BCM2711) e o
@@ -26,6 +26,13 @@ hardware, e o que cada um prova é dito sem exagero:
 | Raspberry Pi 3 | `kernel8.img` | QEMU `raspi3b` + Unicorn |
 | Raspberry Pi 4 | `kernel8-2711.img` | QEMU `raspi4b` + Unicorn; hardware por provar |
 | Raspberry Pi 5 | `kernel_2712.img` | Compila; **por provar** (sem máquina QEMU conhecida, sem hardware) |
+
+O Wi-Fi da v0.12 segue a mesma regra: driver escrito e
+provado no PC contra um modelo do chip e vetores
+criptográficos, **nenhuma ligação a rede real ainda** —
+e no Pi 5 ainda nem é utilizável (sem driver de cartão
+para ler o firmware e sem vídeo para as Configurações).
+Limites por placa em [`docs/WIFI.md`](docs/WIFI.md).
 
 O firmware oficial redistribuível de cada placa vive em
 pastas separadas — `firmware/pi3/`, `firmware/pi4/` e
@@ -60,7 +67,55 @@ O restante das capturas — gaveta, Alt+Tab, cada aplicativo
 e cada seção das Configurações — está em
 [`screenshots/`](screenshots/).
 
-## O que a v0.11 traz
+## O que a v0.12 traz
+
+- **Driver Wi-Fi SDIO/FullMAC completo em assembly
+  próprio** (`wifi.S`, integração em `net.S`,
+  criptografia em `wifi_wpa.S`): enumeração SDIO por
+  placa, upload do **firmware oficial de cada placa**
+  (trio `.bin` + `.clm_blob` + `.txt` com nome específico
+  do modelo, já incluído na imagem em
+  `/Sistema/Firmware/` com as licenças Cypress/Synaptics
+  — não é código nosso; origem e hashes em
+  `firmware/WIFI.md`), SDPCM/BCDC, **scan** assíncrono
+  com nome/ponto de acesso/canal/sinal/segurança,
+  associação e TX/RX Ethernet ligados à pilha IP:
+  **DHCP ou IP manual** por Wi-Fi e, com IP, e-mail, NTP,
+  TLS e SSH sobre Wi-Fi. **Um meio de cada vez** — cabo e
+  Wi-Fi não coexistem; o último a ligar ganha, com troca
+  de MAC/IP e queda das ligações abertas. **País
+  regulatório fixo PT** (Portugal), ainda sem seletor.
+  Segurança com os limites ditos: redes abertas e
+  WPA2-Personal (handshake do firmware no Pi 3B; do
+  sistema, com PMK/PTK/MIC/GTK próprios, nos chips
+  43455/43456), rede mista WPA2/WPA3 liga como WPA2, e
+  **WPA3-only não é prometido** — a matemática SAE está
+  escrita e provada contra vetores, mas o transporte de
+  quadros de autenticação do anfitrião que estes
+  firmwares pedem (`extsae`) ainda não está
+  implementado, por isso a tentativa pode falhar com
+  erro dito. WEP, WPA-Enterprise e OWE devolvem erro
+  claro. A senha guardada fica **cifrada**
+  (ChaCha20-Poly1305, chave derivada da conta da sessão
+  com HKDF, nunca em texto simples), logo a rede
+  conhecida liga automaticamente **após** o início de
+  sessão; cópias da senha e PMK/PTK são apagadas da
+  memória ao ligar/desligar/falhar. No **Pi 3 o cartão
+  microSD passou para o SDHOST** e o Arasan ficou só
+  para o Wi-Fi: os dois coexistem por desenho. Provado
+  no PC: driver contra **modelo Python do chip** no
+  Unicorn (`tools/test_wifi_driver.py`), criptografia
+  contra **vetores oficiais** e referências
+  independentes (`tools/test_wifi_wpa.py`), firmware nas
+  imagens (`tools/test_wifi_firmware_imagem.py`) e
+  SDHOST contra modelo de registos e no QEMU `raspi3b`
+  (`tools/test_sdhost.py`). **Nada disto ligou a uma rede
+  real**: rádio, firmware real e DHCP por Wi-Fi só a
+  placa prova. Guia do usuário e limites por placa
+  (Pi 3B só 2,4 GHz; Pi 3B+/4B 43455; Pi 400/CM4 43456;
+  CM4 só com módulo wireless; Pi 5 ainda não utilizável)
+  em [`docs/WIFI.md`](docs/WIFI.md).
+O restante continua das versões anteriores:
 
 - **Servidor SSH-2 completo em assembly próprio**
   (`ssh.S`): desligado por padrão, ativável e com porta
@@ -85,10 +140,9 @@ e cada seção das Configurações — está em
   recusados, shell/exec/SFTP/SCP conferem byte a byte) e
   assinatura Ed25519 contra vetores RFC 8032
   (`tools/test_ssh_crypto.py`). Guia em
-  [`docs/SSH.md`](docs/SSH.md). É preciso rede cabeada com
-  IP; nada disto foi testado em hardware real.
-
-O restante continua das versões anteriores:
+  [`docs/SSH.md`](docs/SSH.md). É preciso rede com IP
+  (cabo ou Wi-Fi, um meio de cada vez); nada disto foi
+  testado em hardware real.
 
 - **Cliente TLS 1.3 completo em assembly próprio**
   (`tls.S`, `tls_crypto.S`, `tls_x509.S` e as raízes em
@@ -277,7 +331,10 @@ O restante continua das versões anteriores:
   prometer 4K fluido no Pi 3, cujo teto prático continua
   1024×768. Pi 4 provado em QEMU `raspi4b`; Pi 5 por provar
   (GENET, xHCI, RP1 e KMS ainda sem driver, com erro
-  honesto em vez de travar).
+  honesto em vez de travar). Wi-Fi por placa: Arasan
+  SDIO no Pi 3 (cartão no SDHOST) e no Pi 4 (cartão no
+  EMMC2), SDHCI do BCM2712 escrito no Pi 5 mas ainda não
+  utilizável sem SD/vídeo nessa placa.
 - **Depuração por USB no Pi 4/5**: console de depuração
   como porta série USB (CDC-ACM) pelo USB-C, sem adaptador
   GPIO, com comandos `usbgadget` e `log`. No Pi 3B/3B+ isso
@@ -289,13 +346,14 @@ O restante continua das versões anteriores:
 - **SSH**: servidor completo acima; a seção SSH das
   Configurações mostra o estado real e aplica ativar,
   desligar e trocar a porta de imediato.
-- **Wi-Fi: interface completa, driver na fila**:
-  seção Wi-Fi com lista de redes com rolagem, pedido de
-  senha, configuração manual e senha guardada
-  **criptografada**
-  (ChaCha20-Poly1305, chave derivada com HKDF). O driver
-  SDIO ainda não está funcional e a interface diz o estado
-  com verdade; internet continua por cabo Ethernet.
+- **Wi-Fi ligado à interface**: seção Wi-Fi com scan
+  real, lista com rolagem (sinal e segurança por rede),
+  senha com Mostrar/Ocultar, Ligar/Esquecer, IP manual
+  avançado e estado real do driver; ícone e menu da
+  barra superior com estado ligado/pronto/sem driver.
+  Driver, firmware, país PT, um meio de cada vez e
+  limites por placa no item da v0.12 acima e em
+  [`docs/WIFI.md`](docs/WIFI.md).
 - **PiOSFS v4 ligado ao kernel** (ver a seção do sistema de
   arquivos): área da partição inteira em GB conforme o
   cartão, journaling com recuperação, nomes até 255 bytes e
@@ -330,11 +388,13 @@ O restante continua das versões anteriores:
   Ethernet — o Pi não tem RTC; sem rede vale a hora
   guardada mais o tempo decorrido. Formato 12/24 horas em
   Configurações > Data e hora (não no aplicativo Relógio).
-- **Rede cabeada**: Ethernet (LAN9514 no Pi 3), ARP, IPv4,
-  ICMP, DHCP, DNS, TCP e configuração manual de LAN (IP,
-  máscara, gateway, DNS) guardada nas preferências.
-  Bluetooth com procura e pareamento nas Configurações,
-  por provar em hardware.
+- **Rede**: Ethernet (LAN9514 no Pi 3; GENET do Pi 4 e
+  GEM do Pi 5 ainda sem driver) e Wi-Fi (acima), um meio
+  de cada vez, com ARP, IPv4, ICMP, DHCP, DNS, TCP e
+  configuração manual de IP por meio (IP, máscara,
+  gateway, DNS) guardada nas preferências. Bluetooth com
+  procura e pareamento nas Configurações, por provar em
+  hardware.
 - **Calculadora com `%`** (200+10% = 220), Monitor de
   recursos com gráficos por núcleo, galeria de Imagens com
   miniaturas, biblioteca de Vídeo e de Música com fila,
@@ -377,6 +437,7 @@ sem SD ficam os padrões e salvar mostra aviso.
   Fontes/          fontes TTF/OTF instaladas pelo usuário
   Aplicativos/     só aplicativos instalados (.pia + .reg)
   Recuperação/     cópia dos 18 aplicativos de fábrica
+  Firmware/        firmware Wi-Fi oficial da placa + licenças
   Dados/           dados dos aplicativos (ex.: relogio.cfg)
   Lixeira/         arquivos excluídos, restauráveis
   Sons/            som padrão de alarme/timer
@@ -429,7 +490,7 @@ copy-on-write, metadados encenados, diário com CRC,
 confirmação atômica e checkpoint; na montagem, transação
 confirmada reaplica e rasgada descarta — estado antigo ou
 novo, nunca mistura. Limites ditos: metadados acima de 62
-blocos confirmam o bitmap em lotes (corte entre fases pode
+blocos confirmam o bitmap em etapas (corte entre fases pode
 vazar blocos, nunca corrompe); flush de cache interno do
 cartão não está ligado, por isso a garantia em hardware
 está por provar. Permissões impostas por caminho (pasta
@@ -474,9 +535,10 @@ ambiente (sem preempção).
 | Firmware | `firmware/pi3/` (`bootcode.bin`, `start.elf`) | `firmware/pi4/` (`start4.elf`, EEPROM) | `firmware/pi5/` (EEPROM, sem `start*.elf`) |
 | Prova | QEMU `raspi3b` + Unicorn | QEMU `raspi4b` + Unicorn | compila; por provar |
 | GUI | framebuffer mailbox 1024×768 | framebuffer mailbox; buffers até 4K | sem driver de vídeo ainda (KMS futuro) |
-| SD | EMMC | EMMC2, mesmo driver, por provar | sem driver (xdhci) |
+| SD | SDHOST (Arasan livre p/ Wi-Fi), por provar em hardware | EMMC2, por provar | sem driver (SDHCI BCM2712 por fazer) |
 | USB HID | DWC2 + hub LAN9514, por provar | portas USB-A são xHCI: sem driver | xHCI do RP1: sem driver |
 | Ethernet | LAN9514 por USB, por provar | GENET: sem driver | GEM no RP1: sem driver |
+| Wi-Fi | Arasan SDIO, CYW43438 (3B, 2,4 GHz) / CYW43455 (3B+), escrito, por provar | Arasan SDIO, CYW43455 (4B) / CYW43456 (400/CM4), escrito, por provar | SDHCI BCM2712 escrito, **não utilizável** sem SD/vídeo |
 | Áudio | PWM no jack, por provar | deslocamentos partilhados, por provar | sem driver (sem jack) |
 | Depuração USB | impossível no 3B/3B+ (ver abaixo) | CDC-ACM pelo USB-C, por provar | CDC-ACM pelo USB-C, por provar |
 
@@ -504,7 +566,8 @@ users.S fs.S fs4.S sd.S usb.S usbgadget.S net.S mail.S
 html.S media.S mp3.S aac.S h264.S h264_inter.S
 h264_deblock.S h264_pslice.S fonts.S sound.S pia.S
 crypto.S tls_crypto.S tls_x509.S tls.S tls_roots.inc
-ssh.S topbar_state.S topbar_draw.S topbar_menu.S
+ssh.S wifi.S wifi_wpa.S
+topbar_state.S topbar_draw.S topbar_menu.S
                    código do sistema, 100% assembly AArch64
 *.inc              dados: fontes e tabelas padrão MP3/AAC/H.264
 Makefile           make / make pi4 / make pi5 / make placas
@@ -518,12 +581,12 @@ sons/              som padrão de alarme
 firmware/pi3|pi4|pi5/  firmware oficial por placa + licenças
 licences/          MIT do projeto, OFL das fontes, Broadcom, DejaVu
 screenshots/       capturas de todas as interfaces (origem no nome)
-docs/              PIA, PLACAS, DEPURACAO-USB, PIOSFS-V4-E-USUARIOS,
-                   planos de TLS/navegador e notas técnicas
+docs/              PIA, PLACAS, WIFI, SSH, DEPURACAO-USB,
+                   PIOSFS-V4-E-USUARIOS e notas técnicas
 tools/             ferramentas de PC: mkfs, make_pia, make_sd_image,
                    piosfs4 (modelo v4), geradores e testes test_*.py
 README.md          este arquivo
-RELEASE-v0.11.md   notas da versão
+RELEASE-v0.12.md   notas da versão
 ```
 
 ## Compilar e testar no PC
@@ -549,13 +612,18 @@ Precisa de `clang` e `ld.lld` (testes Unicorn também de
     python3 tools/test_tls_e2e.py      # fim-a-fim real vs openssl
     python3 tools/test_fonts.py        # fontes e instalação TTF
     python3 tools/test_usbgadget.py    # depuração USB CDC-ACM
+    python3 tools/test_wifi_driver.py  # driver Wi-Fi vs modelo do chip
+    python3 tools/test_wifi_wpa.py     # WPA2/WPA3 vs vetores oficiais
+    python3 tools/test_wifi_firmware_imagem.py # firmware Wi-Fi nas imagens
+    python3 tools/test_sdhost.py       # SDHOST Pi 3 / EMMC2 Pi 4 (modelo)
 
 Há mais testes em `tools/test_*.py` (mídia, arquivos,
 `.pia`, rede, Wi-Fi, SSH/criptografia, placas, janela).
 QEMU: `qemu-system-aarch64 -M raspi3b -kernel kernel8.img
 -serial stdio` (Pi 4: `-M raspi4b -kernel
 kernel8-2711.img`). O emulador não prova USB físico, SD
-real, Ethernet, som no jack nem tempos reais.
+real, Ethernet, Wi-Fi (o chip não é modelado), som no
+jack nem tempos reais.
 
 ## Imagem de cartão SD
 
@@ -563,11 +631,14 @@ real, Ethernet, som no jack nem tempos reais.
 
 Monta a imagem mínima de distribuição de **42 MiB**
 (44.040.192 bytes): partição 1 FAT32 de 33 MiB com o
-firmware oficial da placa, `config.txt` e o kernel dessa
-placa (`all` junta os três conjuntos e os três kernels no
-mesmo cartão; o firmware escolhe pela seção do
-`config.txt`); partição 2 de 8 MiB com PiOSFS v4 e os exemplos
-organizados nas pastas do sistema. Grave com Raspberry Pi
+firmware oficial de arranque da placa, `config.txt` e o
+kernel dessa placa (`all` junta os três conjuntos e os
+três kernels no mesmo cartão; o firmware escolhe pela
+seção do `config.txt`); partição 2 de 8 MiB com PiOSFS v4,
+os exemplos organizados nas pastas do sistema e, em
+`/Sistema/Firmware/`, o trio de firmware Wi-Fi oficial
+do modelo com as licenças (`all` junta os trios de todas
+as placas). Grave com Raspberry Pi
 Imager, balenaEtcher ou `dd` no cartão inteiro. Gravada
 num cartão maior (16/32/64/128 GB), a imagem expande-se na
 primeira inicialização para o resto do cartão inteiro —
@@ -578,15 +649,15 @@ ver a seção do PiOSFS v4 acima.
 > apaga o disco errado. Na primeira inicialização, entre com
 > `guard` / `1234` e troque a senha quando o sistema pedir.
 
-## Pacotes da versão v0.11
+## Pacotes da versão v0.12
 
 | Pacote | Tamanho | SHA-256 |
 |---|---|---|
-| `pios-asm-pi3-v0.11-sd.img.xz` | 2.842.092 bytes | `fa0da984a2a52f316ce8935aa74e7b875a512f5b23cf4a4c7a5804a0c1c952cf` |
-| `pios-asm-pi4-v0.11-sd.img.xz` | 2.514.720 bytes | `1dad9ac506542e1379a2b492ccc67403e1528fbeaecb8812ca7544f298262ac1` |
-| `pios-asm-pi5-v0.11-sd.img.xz` | 1.368.444 bytes | `283f7171a38633147470223d309572c1ae37c912fa47ff5018522ebb20d4a839` |
-| `pios-asm-all-v0.11-sd.img.xz` | 3.087.836 bytes | `e2c27e5c39871d2645bc2916e7efcce209a302853e0ed03e16504627da8e805a` |
-| `pios-asm-v0.11.zip` | 17.370.921 bytes | `daef63c31f2266b1b412139257d413cb64350c9ec69ed41c923a86acb98c0bb2` |
+| `pios-asm-pi3-v0.12-sd.img.xz` | 3.357.992 bytes | `40c0834a309e0c73d2291785e856cfb471f10e1480fec3cd4d22c62f0a793cf3` |
+| `pios-asm-pi4-v0.12-sd.img.xz` | 2.994.436 bytes | `e753cdddd74024591e2cc43344ccb41e4b959271b9359389fb56ff40c0878c25` |
+| `pios-asm-pi5-v0.12-sd.img.xz` | 1.682.688 bytes | `51149d49e22ac4d9359e8e18f82459ce23a96881f7422ea0caa89abe599dec19` |
+| `pios-asm-all-v0.12-sd.img.xz` | 3.778.240 bytes | `83b3759fc85e3c664ad929dbc94c6181789c22f267a717efa1caac61c836ec25` |
+| `pios-asm-v0.12.zip` | ver release | hash na página da release |
 
 ## Ordem de teste no Pi real
 
@@ -617,20 +688,33 @@ reporte a saída do primeiro passo que parar:
    certa o TLS recusa, de propósito) e E-mail contra
    servidor real nas portas seguras 465/993 — certificado
    mau tem de dar erro claro, nunca cair para texto simples.
-6. SSH (Pi 3 com LAN): ativar em Configurações > SSH,
-   ligar do PC com `ssh guard@<ip>` conferindo a
-   impressão digital da chave do anfitrião, confirmar que
-   usuário comum é recusado e que `sftp`/`scp` movem um
-   arquivo nos dois sentidos.
-7. Mídia com som: Música tocando MP3 e AAC, MIDI, Vídeo
+6. Wi-Fi (Pi 3B/3B+/4B/400/CM4 com wireless; no Pi 5 é
+   esperado não utilizável nesta versão): em
+   Configurações > Wi-Fi, Atualizar e confirmar que a
+   lista real aparece (no Pi 3B só 2,4 GHz); ligar a uma
+   rede WPA2 e a uma aberta, confirmar estado, IP por
+   DHCP, ping, NTP e que guardar arquivos continua a
+   funcionar com o Wi-Fi ligado (no Pi 3 é o teste do
+   SDHOST + Arasan ao mesmo tempo); reiniciar, entrar e
+   confirmar o auto-ligar após o início de sessão; rede
+   mista WPA2/WPA3 deve ligar como WPA2 e WPA3-only deve
+   falhar com erro dito, nunca fingir. Registrar o estado
+   exato de cada falha — é a primeira prova de rádio.
+7. SSH (Pi 3 com LAN ou Wi-Fi; Pi 4 só por Wi-Fi): ativar
+   em Configurações > SSH, ligar do PC com
+   `ssh guard@<ip>` conferindo a impressão digital da
+   chave do anfitrião, confirmar que usuário comum é
+   recusado e que `sftp`/`scp` movem um arquivo nos dois
+   sentidos.
+8. Mídia com som: Música tocando MP3 e AAC, MIDI, Vídeo
    MJPEG e H.264 (MP4 e Annex B, 480p) — ouvir se o PWM
    aguenta sem falhas (Pi 3) e medir os fps reais do H.264,
    que só a placa prova.
-8. Registrar placa, versão do firmware, fonte de detecção
+9. Registrar placa, versão do firmware, fonte de detecção
    e a primeira linha que falhar. Sem esse registro, nada
    passa a «provado».
 
-## Limitações conhecidas (v0.11)
+## Limitações conhecidas (v0.12)
 
 - Nada testado em hardware real; Pi 5 por provar por
   inteiro (sem QEMU, sem driver de vídeo/SD/USB/Ethernet).
@@ -647,9 +731,16 @@ reporte a saída do primeiro passo que parar:
   fraca (jitter/estado, sem RNG de hardware confirmado);
   validade depende da data/hora (NTP). SSH: um cliente e
   um canal de cada vez, envios até 2 MiB por arquivo, sem
-  reencaminhamento de portas/agente/X11 e datas SFTP a
-  zero (o PiOSFS não guarda datas). Wi-Fi é só interface e
-  senha criptografada — sem driver.
+  reencaminhamento de portas/X11 e datas SFTP a zero (o
+  PiOSFS não guarda datas). Wi-Fi escrito mas **nunca
+  ligado a rede real**: WPA3-only não prometido (SAE
+  externo do anfitrião por implementar; misto liga como
+  WPA2), sem WEP/Enterprise/OWE, sem nome oculto manual,
+  sem modo AP, país fixo PT sem seletor, uma rede
+  conhecida, um meio de cada vez, SDIO por polling sem
+  DMA, débito por medir e Pi 5 ainda não utilizável (sem
+  SD/vídeo); SDHOST do Pi 3 por provar em hardware
+  (PIO sem DMA, 25 MHz conservadores).
 - H.264 é Constrained Baseline (perfil 66) mais o
   subconjunto CAVLC I/P dos perfis Main (77) e High (100)
   — com predição ponderada explícita e listas de escala
@@ -681,22 +772,19 @@ reporte a saída do primeiro passo que parar:
 
 ## Roadmap, nesta fila
 
-Ordem prevista (o SSH entrou na v0.11):
+Ordem prevista (o Wi-Fi entrou na v0.12):
 
-1. **Driver Wi-Fi** — driver SDIO com o firmware oficial
-   redistribuível e pilha WPA2/WPA3 em assembly (a
-   interface completa, com lista/rolagem e a senha
-   criptografada, já está pronta).
-2. **Navegador** — motor HTML/CSS/JavaScript em assembly
+1. **Navegador** — motor HTML/CSS/JavaScript em assembly
    sobre HTTPS, por fases provadas, com abas, favoritos,
    histórico e downloads para Downloads como meta — sem
    prometer a web moderna inteira numa versão só.
-3. **Limitações** — corrigir faseadamente as limitações
-   conhecidas acima (revogação OCSP/CRL, proteção
-   de memória, hotplug USB, Bluetooth completo, streaming
-   de mídia, PNG Adam7, JPEG progressivo…), até sobrar só o
-   teste em hardware real.
-4. **Office** — melhoria grande do Editor de texto, da
+2. **Limitações** — corrigir faseadamente as limitações
+   conhecidas acima (SAE externo do WPA3, seletor de
+   país, revogação OCSP/CRL, proteção de memória, hotplug
+   USB, Bluetooth completo, streaming de mídia, PNG
+   Adam7, JPEG progressivo…), até sobrar só o teste em
+   hardware real.
+3. **Office** — melhoria grande do Editor de texto, da
    Planilha e das Apresentações: grade maior, fórmulas e
    formatação antes de formatos binários `.xlsx`/`.pptx`.
 
@@ -712,9 +800,17 @@ Ordem prevista (o SSH entrou na v0.11):
   licenciada sob a Mozilla Public License 2.0 (MPL-2.0),
   https://www.mozilla.org/en-US/MPL/2.0/; os certificados
   em si são dados públicos das autoridades emissoras.
-- **Firmware oficial da Raspberry Pi/Broadcom**:
+- **Firmware oficial da Raspberry Pi/Broadcom** (arranque):
   redistribuível para uso em Raspberry Pi, com as licenças
   de cada placa em `firmware/pi3/`, `firmware/pi4/` e
   `firmware/pi5/`. Não é código nosso.
+- **Firmware Wi-Fi oficial** (Broadcom/Cypress/Synaptics,
+  em `/Sistema/Firmware/` na imagem e em `firmware/pi3|pi4|pi5/`):
+  binário redistribuível sem modificações, só para uso
+  com os chips do respetivo fabricante, com os textos em
+  `firmware/LICENCE.cypress-wifi.txt` e
+  `firmware/LICENCE.synaptics-wifi.txt`. Não é software
+  livre nem MIT. Origem, versões e hashes em
+  `firmware/WIFI.md`.
 
 Desenvolvido por tiagoclc.

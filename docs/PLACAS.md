@@ -3,9 +3,11 @@
 Desenvolvido por tiagoclc.
 
 O mesmo código-fonte (100% assembly AArch64) compila três imagens.
-**Estado honesto: só o Pi 3 está provado, e só em emulador
-(QEMU `raspi3b`). Pi 4 e Pi 5 estão por provar em hardware.**
-Nenhuma placa foi testada em hardware real ainda.
+**Estado honesto: Pi 3 e Pi 4 estão provados só em emulador
+(QEMU `raspi3b`/`raspi4b`) e Unicorn; Pi 5 só compila.**
+Nenhuma placa foi testada em hardware real ainda — o Wi-Fi
+da v0.12 incluído: driver escrito e provado contra modelo
+do chip e vetores, nenhuma ligação a rede real.
 
 ## Imagens e arranque
 
@@ -39,6 +41,8 @@ da placa na primeira vez; `--no-download` falha se faltar).
 | Firmware VideoCore | `start.elf`+`fixup.dat` | `start4.elf`+`fixup4.dat` | — (EEPROM) |
 | Device tree | `bcm2710-rpi-3-b[-plus].dtb` | `bcm2711-rpi-4-b/400/cm4.dtb` | `bcm2712-rpi-5-b.dtb` |
 | Bluetooth patchram | `BCM43430A1.hcd` | `BCM4345C0.hcd` | `BCM4345C0.hcd` |
+| Firmware Wi-Fi | 43430 (3B, build 43436s) + 43455 (3B+), trio por modelo | 43455 (4B/CM4) + 43456 (400/CM4 rev. 9), trio por modelo | 43455 (5B), trio por modelo |
+| Licenças Wi-Fi | Cypress + Synaptics | Cypress + Synaptics | Cypress |
 | Licenças | `LICENCE.broadcom`, `BCM-LEGAL.txt` | idem | idem |
 | Kernel PiOS-ASM | `kernel8.img` | `kernel8-2711.img` | `kernel_2712.img` |
 | config.txt | partilhado, secção `[pi3]` | `[pi4]` | `[pi5]`+`pciex4_reset=0` |
@@ -48,7 +52,12 @@ KMS futuro precisa de `overlays/vc4-kms-v3d.dtbo` (Pi 4) /
 do `make_sd_image.py` só escreve a raiz; é pré-requisito do
 driver KMS, registado aqui para não fingir que já lá está.
 `tools/firmware/` é a localização antiga (só Pi 3); a fonte de
-verdade passa a ser `firmware/<placa>/`.
+verdade passa a ser `firmware/<placa>/`. O firmware Wi-Fi
+não vai na partição FAT: a imagem injeta o trio do modelo
+em `/Sistema/Firmware/` no PiOSFS (o kernel não lê FAT),
+com as licenças; origem/versões/hashes e limites WPA3 por
+firmware em `firmware/WIFI.md`, guia do usuário em
+`docs/WIFI.md`.
 
 Nota de compilação: os `.include` do assembler **não** passam pelo
 pré-processador. Por isso `PIOS_BOARD` (macro `-D` do Makefile) só é
@@ -104,7 +113,8 @@ de compilação em `boot.S`. `hal_driver_status(subsistema)` devolve:
 | GPIO | `0x3F200000` | `0xFE200000` | RP1 `0x1F000D0000` |
 | UART PL011 | `0x3F201000` | `0xFE201000` | depuração `0x107D001000` |
 | Mailbox | `0x3F00B880` | `0xFE00B880` | `0x107C013880` |
-| SD | EMMC `0x3F300000` | EMMC2 `0xFE340000` | xdhci `0x107C0FF000` |
+| SD (cartão) | SDHOST `0x3F202000` (GPIO48–53 ALT0) | EMMC2 `0xFE340000` | SDHCI BCM2712, sem driver |
+| Wi-Fi SDIO | Arasan `0x3F300000` (GPIO34–39 ALT3) | Arasan `0xFE300000` (GPIO34–39 ALT3) | SDHCI BCM2712 `0x1001100000` (não RP1), WL_ON GPIO28 |
 | USB | DWC2 `0x3F980000` | DWC2 `0xFE980000` (só USB-C OTG) | xHCI RP1 (PCIe) |
 | Ethernet | LAN9514 via USB | GENET `0xFD580000` | GEM no RP1 (PCIe) |
 | IRQ | local `0x40000000` | GIC-400 `0xFF841000/0xFF842000` | GIC `0x107FFF9000/0x107FFFA000` |
@@ -132,17 +142,24 @@ Implementado = código existe; provado = executado e verificado.
 | Framebuffer/GUI | provado QEMU raspi3b 1024×768 | provado QEMU raspi4b (início de sessão); hardware por provar | sem driver (KMS futuro); mailbox com timeout, shell continua |
 | IRQ/timer 100 Hz | local BCM2837, provado QEMU | GIC-400 novo (`hal_gic_*`); arranque raspi4b OK, ticks por confirmar na shell | GIC novo, por provar |
 | SMP núcleos 1–3 | spin table, provado QEMU raspi3b | spin table, provado QEMU raspi4b 3/3; hardware por provar | sem driver PSCI (só núcleo 0) |
-| SD/PiOSFS | EMMC, por provar em hardware | EMMC2 mesmo driver, por provar | sem driver (xdhci) |
+| SD/PiOSFS | **SDHOST** (v0.12), modelo + QEMU `raspi3b`; hardware por provar | EMMC2, por provar em hardware | sem driver (SDHCI BCM2712 por fazer) |
 | USB HID | DWC2+hub LAN9514, por provar em hardware | portas USB-A são xHCI VL805/PCIe: **sem driver** | xHCI RP1: **sem driver** |
 | Depuração USB CDC-ACM | 3B/3B+: impossível (hub LAN9514); registo `depuracao.log` + série GPIO. Zero/3A+: `usbgadget otg` explícito | DWC2 USB-C gadget implementado, por provar em hardware | DWC2 BCM2712 USB-C gadget implementado, por provar em hardware (ver `docs/DEPURACAO-USB.md`) |
 | Ethernet | LAN9514 (USB), por provar em hardware | GENET: **sem driver** | GEM RP1: **sem driver** |
-| Wi-Fi/Bluetooth | esqueleto/deteção (CYW43438) | sem driver | sem driver |
+| Wi-Fi | Driver SDIO/FullMAC escrito (CYW43438 3B só 2,4 GHz / CYW43455 3B+), scan/WPA2/DHCP, modelo+vetores; hardware por provar | Driver escrito (CYW43455 4B / CYW43456 400/CM4), modelo+vetores; hardware por provar | Código SDHCI/WL_ON escrito, **não utilizável** sem SD/vídeo |
+| Bluetooth | procura/pareamento escritos, por provar em hardware | por provar em hardware | sem driver |
 | Áudio PWM | implementado, por provar em hardware | offsets partilhados, por provar | sem driver (sem jack; HDMI/RP1 futuro) |
 | H.264 (software) | até 1280×720, por provar fps em hardware | até 3840×2160, por provar fps em hardware | até 3840×2160, por provar em hardware |
 
 Na imagem Pi 5 o arranque não sonda SD/rede/som (endereços Pi 3/4
 seriam errados): deteção + UART + GIC/timer + shell série é o que
-está pronto, com mensagem honesta no arranque. Comandos que chamam
+está pronto, com mensagem honesta no arranque. O Wi-Fi do
+Pi 5 não está no RP1: é um SDHCI do próprio BCM2712
+(`0x1001100000`, pinos GPIO30–35, WL_ON GPIO28); o código
+desse caminho está escrito, mas sem driver de cartão para
+ler `/Sistema/Firmware` e sem vídeo para as Configurações
+não é utilizável — e o mux brcmstb/WL_ON por mailbox está
+por confirmar em placa. Comandos que chamam
 drivers inexistentes devem consultar `hal_driver_status` e devolver
 erro claro — gancho descrito para `net.S`/`usb.S` quando saírem da
 integração (hoje a guarda é o arranque Pi 5 não os chamar).
@@ -224,17 +241,28 @@ integração (hoje a guarda é o arranque Pi 5 não os chamar).
 4. SD: `sdinfo`, `mbr`, `ls` (Pi 4: EMMC2; Pi 5: só depois do
    driver xdhci — hoje deve dar erro honesto, não pendurar).
 5. USB/Ethernet só onde há driver (Pi 3); Pi 4/Pi 5 devem falhar
-   com erro claro até GENET/xHCI/RP1 existirem.
+   com erro claro até GENET/xHCI/RP1 existirem. Wi-Fi
+   (3B/3B+/4B/400/CM4 com wireless): scan real, WPA2 e
+   rede aberta com DHCP, arquivos a guardar com Wi-Fi
+   ligado (Pi 3: SDHOST + Arasan), auto-ligar após o
+   início de sessão, mista como WPA2 e WPA3-only a falhar
+   com erro dito; no Pi 5, «não utilizável» é o esperado.
 6. Registar: versão do firmware, fonte de deteção, primeira linha
    que falhar. Sem esse registo, nada passa a «provado».
 
-## Nota pronta para README/release (integração)
+## Resumo multi-placa (v0.12)
 
-> Multi-placa (v0.8): o mesmo código compila `kernel8.img` (Pi 3),
-> `kernel8-2711.img` (Pi 4) e `kernel_2712.img` (Pi 5), com deteção
-> da placa no arranque (device tree/MIDR), camada de hardware
-> `hal.S`, GIC-400 para Pi 4/Pi 5 e interface/buffers preparados
-> até 3840×2160 nas imagens Pi 4/Pi 5. Só o Pi 3 está provado, em
-> QEMU `raspi3b`; Pi 4/Pi 5 estão por provar em hardware (GENET,
-> xHCI, RP1 e KMS ainda sem driver, com erro honesto). Ver
-> `docs/PLACAS.md`. Desenvolvido por tiagoclc.
+Multi-placa: o mesmo código compila `kernel8.img` (Pi 3),
+`kernel8-2711.img` (Pi 4) e `kernel_2712.img` (Pi 5), com
+deteção da placa no arranque (device tree/MIDR), camada de
+hardware `hal.S`, GIC-400 para Pi 4/Pi 5, firmware de
+arranque e de Wi-Fi por placa e interface/buffers
+preparados até 3840×2160 nas imagens Pi 4/Pi 5. Pi 3 e
+Pi 4 provados só em QEMU/Unicorn; Pi 5 por provar (GENET,
+xHCI, RP1, KMS e SD ainda sem driver, com erro honesto;
+Wi-Fi escrito mas não utilizável sem SD/vídeo). No Pi 3 o
+cartão está no SDHOST e o Wi-Fi no Arasan (país
+regulatório PT fixo, um meio de cada vez, senha guardada
+cifrada). Ver
+`docs/WIFI.md` para o Wi-Fi por modelo (3B/3B+/4B/400/CM4/5).
+Desenvolvido por tiagoclc.
