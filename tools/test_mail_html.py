@@ -16,6 +16,9 @@ STUBS = r"""
 .globl fs_read_path, fs_write_path, fs_write_file, fs_read_file
 .globl fs_mkdir, fs_list_path, fs_stat_path, fs_move, fs_delete_tree
 .globl tcp_connect, tcp_send, tcp_recv, tcp_close, tcp_abort
+.globl tls_connect, tls_send, tls_recv, tls_close
+.globl tls_upgrade, tls_last_error, tls_last_x509_error
+.globl tls_set_alpn, net_resolve, tcp_rx_count
 .globl net_parse_ip, net_parse_dec, net_now_ms, net_poll
 .globl net_memcpy, net_memset, uptime_seconds, pia_api_http_get
 .globl md_decode_image, md_load_name, md_open_loaded
@@ -93,6 +96,39 @@ tcp_send: ret
 tcp_recv: ret
 tcp_close: ret
 tcp_abort: ret
+// TLS doble: este teste e do motor de e-mail/HTML; o TLS
+// real prova-se em test_tls*.py. Regista ALPN p/ conferir
+// que o e-mail limpa a oferta antes de ligar.
+tls_set_alpn:
+    ldr x9,=stub_tls_alpn_len
+    str w1,[x9]
+    mov w0,#0
+    ret
+tls_connect:
+    ldr x9,=stub_tls_alpn_at_connect
+    ldr x10,=stub_tls_alpn_len
+    ldr w10,[x10]
+    str w10,[x9]
+    mov w0,#-2
+    ret
+tls_upgrade:
+    ldr x9,=stub_tls_alpn_at_connect
+    ldr x10,=stub_tls_alpn_len
+    ldr w10,[x10]
+    str w10,[x9]
+    mov w0,#-2
+    ret
+tls_send: mov w0,#-1
+    ret
+tls_recv: mov w0,#-1
+    ret
+tls_close: ret
+tls_last_error: mov w0,#-2
+    ret
+tls_last_x509_error: mov w0,#0
+    ret
+net_resolve: mov w0,#-1
+    ret
 net_parse_ip: ret
 net_parse_dec: ret
 net_now_ms: ret
@@ -126,6 +162,10 @@ menu_ctx_open: ret
 app_on_open: ret
 editor_load: ret
 .section .data,"aw",@progbits
+stub_tls_alpn_len: .word 8
+stub_tls_alpn_at_connect: .word -1
+tcp_rx_count: .word 0
+
 .align 3
 .globl fb_ptr, fb_pitch, clip_on, clip_x0, clip_x1, clip_y0, clip_y1
 .globl draw_off_x, draw_off_y, win_content_x, win_content_y

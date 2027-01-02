@@ -201,12 +201,12 @@ def main():
           call("hal_layout", 0, 768, OUT_ADDR) == 0xFFFFFFFF)
 
     # --- tetos H.264 (desenho, nao promessa) ---
-    for board, wh in ((3, (1280, 720)), (4, (1920, 1080)),
+    for board, wh in ((3, (1280, 720)), (4, (3840, 2160)),
                       (5, (3840, 2160))):
         rc = call("hal_h264_target", board, OUT_ADDR)
         got = struct.unpack("<2I", uc.mem_read(OUT_ADDR, 8))
-        check(f"H.264 alvo Pi{board} {got} estado=sem driver",
-              got == wh and rc == 2)
+        check(f"H.264 alvo Pi{board} {got} estado=software",
+              got == wh and rc == 0)
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} verificacoes OK")

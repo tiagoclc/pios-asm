@@ -329,6 +329,89 @@ tcp_recv:
     ret
 9:  mov w0, #0
     ret
+// ---- TLS doble (v0.10): regista ALPN/porta/host, serve
+// stub_tcp_resp e fecha limpo (last_error=0) ----
+.globl tls_connect, tls_send, tls_recv, tls_close
+.globl tls_upgrade, tls_last_error, tls_last_x509_error
+.globl tls_set_alpn
+tls_set_alpn:
+    ldr x9, =stub_tls_alpn_len
+    str w1, [x9]
+    ldr x9, =stub_tls_alpn
+    mov w10, #0
+1:  cmp w10, w1
+    b.ge 2f
+    ldrb w11, [x0, x10]
+    strb w11, [x9, x10]
+    add w10, w10, #1
+    b 1b
+2:  strb wzr, [x9, x10]
+    mov w0, #0
+    ret
+tls_connect:
+    ldr x9, =stub_tls_connect_n
+    ldr w10, [x9]
+    add w10, w10, #1
+    str w10, [x9]
+    ldr x9, =stub_tls_porta
+    str w1, [x9]
+    ldr x9, =stub_tls_host
+    mov w10, #0
+1:  cmp w10, w3
+    b.ge 2f
+    ldrb w11, [x2, x10]
+    strb w11, [x9, x10]
+    add w10, w10, #1
+    b 1b
+2:  strb wzr, [x9, x10]
+    ldr x9, =stub_tls_connect_ret
+    ldr w0, [x9]
+    ret
+tls_upgrade:
+    mov w0, #-1
+    ret
+tls_send:
+    b tcp_send
+tls_recv:
+    ldr x9, =stub_tcp_resp_len
+    ldr w10, [x9]
+    ldr x11, =stub_tcp_resp_pos
+    ldr w12, [x11]
+    cmp w12, w10
+    b.ge 9f
+    sub w13, w10, w12
+    cmp w13, w1
+    b.le 1f
+    mov w13, w1
+1:  ldr x14, =stub_tcp_resp
+    add x14, x14, w12, uxtw
+    mov w15, #0
+2:  cmp w15, w13
+    b.ge 3f
+    ldrb w16, [x14, x15]
+    strb w16, [x0, x15]
+    add w15, w15, #1
+    b 2b
+3:  add w12, w12, w13
+    str w12, [x11]
+    mov w0, w13
+    ret
+9:  mov w0, #-1
+    ret
+tls_close:
+    ldr x9, =stub_tls_close_n
+    ldr w10, [x9]
+    add w10, w10, #1
+    str w10, [x9]
+    ret
+tls_last_error:
+    ldr x9, =stub_tls_last_error
+    ldr w0, [x9]
+    ret
+tls_last_x509_error:
+    ldr x9, =stub_tls_x509_error
+    ldr w0, [x9]
+    ret
 tcp_close:
 tcp_abort:
     ldr x9, =tcp_state
@@ -429,6 +512,15 @@ stub_tcp_resp_pos: .word 0
 stub_text_log: .space 8192
 stub_tcp_req: .space 2048
 stub_tcp_resp: .space 4096
+stub_tls_connect_n: .word 0
+stub_tls_close_n: .word 0
+stub_tls_porta: .word 0
+stub_tls_connect_ret: .word 0
+stub_tls_last_error: .word 0
+stub_tls_x509_error: .word 0
+stub_tls_alpn_len: .word 0
+stub_tls_alpn: .space 32
+stub_tls_host: .space 128
 disk_buf: .space 16777216
 .section .text,"ax",@progbits
 
@@ -763,10 +855,49 @@ def main():
               and p.word("pia_running") == 0, "unload limpo")
 
         print("API direta (https/bluetooth/notificacao):")
+        # https via TLS (doble): corpo, porta 443, ALPN http/1.1
+        resp = b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nOla https!"
+        p.uc.mem_write(syms["stub_tcp_resp"], resp)
+        p.uc.mem_write(syms["stub_tcp_resp_len"],
+                       struct.pack("<i", len(resp)))
+        p.uc.mem_write(syms["stub_tcp_resp_pos"], struct.pack("<i", 0))
+        p.uc.mem_write(syms["stub_tcp_req_len"], struct.pack("<i", 0))
         r = p.call_addr(p.api_ptr(320),
                         p.put_str("arg1", "https://example.com/"),
                         syms["out_buf"], 4096, 5000)
-        check(r == -21, f"https -> -21 TLS indisponivel ({r})")
+        corpo = bytes(p.uc.mem_read(syms["out_buf"], max(r, 0)))
+        req = bytes(p.uc.mem_read(
+            syms["stub_tcp_req"], p.word("stub_tcp_req_len")))
+        check(r == 10 and corpo == b"Ola https!",
+              f"https corpo via TLS ({r} {corpo!r})")
+        check(p.word("stub_tls_porta") == 443
+              and p.word("stub_tls_connect_n") == 1
+              and bytes(p.uc.mem_read(syms["stub_tls_host"], 12))
+              == b"example.com\0",
+              "https tls_connect 443/host")
+        check(p.word("stub_tls_alpn_len") == 8
+              and bytes(p.uc.mem_read(syms["stub_tls_alpn"], 9))
+              == b"http/1.1\0",
+              "https ALPN http/1.1 reposto")
+        check(b"GET / HTTP/1.0" in req
+              and b"Host: example.com" in req,
+              f"https pedido: {req.splitlines()[:2]}")
+        # certificado mau: -30, sem fallback para http
+        p.uc.mem_write(syms["stub_tls_connect_ret"],
+                       struct.pack("<i", -8))
+        p.uc.mem_write(syms["stub_tls_last_error"],
+                       struct.pack("<i", -8))
+        p.uc.mem_write(syms["stub_tls_x509_error"],
+                       struct.pack("<i", -5))
+        p.uc.mem_write(syms["stub_tcp_req_len"], struct.pack("<i", 0))
+        r = p.call_addr(p.api_ptr(320),
+                        p.put_str("arg1", "https://example.com/"),
+                        syms["out_buf"], 4096, 5000)
+        check(r == -30 and p.word("stub_tcp_req_len") == 0,
+              f"https certificado nome errado -> -30 ({r})")
+        for sym in ("stub_tls_connect_ret", "stub_tls_last_error",
+                    "stub_tls_x509_error"):
+            p.uc.mem_write(syms[sym], struct.pack("<i", 0))
         r = p.call_addr(p.api_ptr(344), syms["out_buf"], 16)
         check(r == -20, "bluetooth_procurar -> -20 esqueleto")
         p.call_addr(p.api_ptr(328), syms["out_buf"])

@@ -42,9 +42,12 @@ Matriz (docs/plano-h264.md seccao 5), por fase de construcao
     listas explicitas/ausentes/use_default) bit a bit;
     erro claro sem crash: CABAC (isolado por remendo do
     perfil do SPS para baseline), High com transformada
-    8x8, B/bipred, truncados, lixo/vazio, 1920x1080 acima
-    do teto de 1280x720; fuzz curto com mutacoes
-    deterministicas (semente fixa)
+    8x8, B/bipred, truncados, lixo/vazio; fuzz curto com
+    mutacoes deterministicas (semente fixa)
+  6 teto por placa (--placa 3/4/5, omissao 3): Pi 3
+    1280x720 e erro claro em 1920x1080; Pi 4/Pi 5
+    1920x1080 e 3840x2160 I/P bit a bit, erro claro
+    acima de 3840x2160
 Nota perfis: o x264 forca Main para weightp=2 e High
 para cqm; nao ha SPS baseline remendado nesses casos --
 o descodificador aceita perfis 66/77/100 apenas no
@@ -62,7 +65,7 @@ falha o caso, em vez de passar em silencio. Contagem de
 instrucoes limitada por AU; PC fora da sentinela = timeout
 ou crash, nunca sucesso.
 
-Uso: python3 tools/test_h264.py [--fase 1..5] [--caso txt]
+Uso: python3 tools/test_h264.py [--fase 1..6] [--placa 3|4|5] [--caso txt]
      [--fuzz N] [--rapido] [--list] [--keep]
      [--weighted-decodifica]
 Requer: clang, ld.lld, unicorn, ffmpeg com libx264.
@@ -195,6 +198,14 @@ CASES = [
      ["-g", "30", "-qp", "28"],
      BASE_X264 + ":ref=2:constrained-intra=1",
      ["constrained_intra=1"]),
+    # fase 6: teto por placa (so correm na placa indicada;
+    # no Pi 3 sao substituidos pelo caso especial de teto)
+    ("gop-p-1920x1080", 6, "testsrc2", (1920, 1080), 3,
+     ["-g", "30", "-qp", "28"], BASE_X264 + ":ref=4", ["ref=4"]),
+    ("gop-p-3840x2160", 6, "testsrc2", (3840, 2160), 6,
+     ["-g", "30", "-qp", "28"], BASE_X264 + ":ref=4", ["ref=4"]),
+    ("idr-3840x2160-testsrc2", 6, "testsrc2", (3840, 2160), 2,
+     ["-g", "1", "-qp", "32"], BASE_X264 + ":ref=1", []),
 ]
 ESPECIAIS = [
     ("tabelas-cavlc", 1),
@@ -214,13 +225,16 @@ ESPECIAIS = [
     ("truncado-erro", 5),
     ("sps-truncado-erro", 5),
     ("vazio-e-lixo", 5),
-    ("dimensoes-1920x1080-teto", 5),
+    ("dimensoes-acima-do-teto", 6),
     ("length-prefix-truncado", 5),
     ("fuzz-curto", 5),
 ]
 
 
 # ---------------------------------------------------------------- build
+BOARD = 3
+
+
 def build(tmp):
     """Compila h264.S (+inter/deblock se existirem). Devolve
     (dados, simbolos, fim_bss, stubs) ou levanta RuntimeError
@@ -235,12 +249,13 @@ def build(tmp):
         f.write(linker)
     objs = []
     for src in fontes:
-        wrap = os.path.join(tmp, "wrap-" + src)
-        with open(wrap, "w") as f:
-            f.write(f'.include "{src}"\n')
+        # compilar a fonte directamente: via .include o
+        # pre-processador nao revisita o ficheiro e o
+        # -DPIOS_BOARD nao chegava aos tetos H.264
         obj = os.path.join(tmp, src + ".o")
-        r = subprocess.run(["clang", "--target=aarch64-none-elf", "-c",
-                            wrap, "-o", obj], cwd=ROOT,
+        r = subprocess.run(["clang", "--target=aarch64-none-elf",
+                            f"-DPIOS_BOARD={BOARD}", "-c",
+                            src, "-o", obj], cwd=ROOT,
                            capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError(f"clang {src}:\n{r.stderr.strip()}")
@@ -291,6 +306,18 @@ def build(tmp):
                 fim = max(fim, syms[parts[2]])
         except ValueError:
             continue
+    # fim real do BSS pelas seccoes: simbolos .space podem
+    # nao trazer tamanho (ex.: DPB 4K de 62 MiB) e o mapa
+    # Unicorn ficava curto -> escrita fora do mapa
+    out = subprocess.run(["readelf", "-S", "-W", elf],
+                         capture_output=True, text=True).stdout
+    for line in out.splitlines():
+        m = re.search(r"\.(?:text|rodata|data|bss)\s+\w+\s+"
+                      r"([0-9a-f]+)\s+[0-9a-f]+\s+([0-9a-f]+)",
+                      line)
+        if m:
+            fim = max(fim, int(m.group(1), 16) +
+                      int(m.group(2), 16))
     with open(binary, "rb") as f:
         data = f.read()
     return data, syms, fim, fontes, stubs
@@ -395,7 +422,8 @@ class VM:
 
     def _frame_valido(self, w, h, stride, py, pu, pv, esperado,
                       permitir_grande=False):
-        max_w, max_h = (4096, 4096) if permitir_grande else (1280, 720)
+        max_w, max_h = ((4096, 4096) if permitir_grande else
+                        ((3840, 2160) if BOARD >= 4 else (1280, 720)))
         if not (16 <= w <= max_w and 16 <= h <= max_h):
             return False
         if esperado and (w, h) != esperado:
@@ -771,7 +799,9 @@ def encode(tmp, nome, fonte, frames, args, x264, perfil="baseline",
     path = os.path.join(tmp, nome + "." + ext)
     cmd = ["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", fonte,
            "-frames:v", str(frames), "-c:v", "libx264",
-           "-profile:v", perfil, "-level", "4.0"] + args + \
+           "-profile:v", perfil, "-level",
+           "5.1" if "3840x2160" in fonte or "4096" in fonte
+           else "4.0"] + args + \
           ["-x264-params", x264, "-pix_fmt", "yuv420p", path]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
@@ -905,7 +935,8 @@ def length_prefixed(nals, ls):
 
 # ---------------------------------------------------------------- main
 def main(argv):
-    fase, filtro, fuzz_n = 5, "", 150
+    global BOARD
+    fase, filtro, fuzz_n = 6, "", 150
     rapido = listar = keep = False
     i = 0
     while i < len(argv):
@@ -913,6 +944,9 @@ def main(argv):
         if a == "--fase":
             i += 1
             fase = int(argv[i])
+        elif a == "--placa":
+            i += 1
+            BOARD = int(argv[i])
         elif a == "--caso":
             i += 1
             filtro = argv[i]
@@ -931,11 +965,15 @@ def main(argv):
             print(f"opcao desconhecida: {a}")
             return 2
         i += 1
-    if not 1 <= fase <= 5:
-        print("--fase tem de ser 1..5")
+    if not 1 <= fase <= 6:
+        print("--fase tem de ser 1..6")
+        return 2
+    if BOARD not in (3, 4, 5):
+        print("--placa tem de ser 3, 4 ou 5")
         return 2
 
-    casos = [c for c in CASES if c[1] <= fase and filtro in c[0]]
+    casos = [c for c in CASES if c[1] <= fase and filtro in c[0]
+             and (BOARD >= 4 or c[1] < 6)]
     especiais = [e for e in ESPECIAIS
                  if e[1] <= fase and filtro in e[0]]
     if listar:
@@ -1302,18 +1340,19 @@ def main(argv):
                 regista(nome, ok, "; ".join(detalhes) +
                         " (esperado !=0, sem frame/crash)")
 
-            elif nome == "dimensoes-1920x1080-teto":
-                path, fluxo = fluxo_base("hd1080", 1920, 1080, 3,
-                                         args=["-g", "30", "-qp", "40"])
-                ref, _ = framemd5(path)
+            elif nome == "dimensoes-acima-do-teto":
+                w, h = (1920, 1080) if BOARD == 3 else (4096, 2160)
+                path, fluxo = fluxo_base(f"acima-teto-pi{BOARD}",
+                                         w, h, 2,
+                                         args=["-g", "30", "-qp", "40"],
+                                         kind="smptebars")
                 hashes, rcs, _ = decode_aus(
-                    novo_vm(), split_aus(fluxo), (1920, 1080),
+                    novo_vm(), split_aus(fluxo), (w, h),
                     permitir_grande=True)
-                # erro claro OU exacto acima do teto; errado/crash nao
-                ok = (any(rc < 0 for rc in rcs) and not hashes) or \
-                    hashes == ref
-                regista(nome, ok, f"rcs={rcs} frames={len(hashes)} "
-                                  "(esperado erro de teto ou exacto)")
+                ok = any(rc < 0 for rc in rcs) and not hashes
+                regista(nome, ok, f"Pi {BOARD} {w}x{h} rcs={rcs} "
+                                  f"frames={len(hashes)} "
+                                  "(esperado erro de teto)")
 
             elif nome == "length-prefix-truncado":
                 _, fluxo = fluxo_base("lptrunc", 176, 144, 5)

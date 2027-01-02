@@ -107,6 +107,30 @@ md_load_name:
 pia_api_http_get:
     mov     w0, #-1
     ret
+// TLS doble: este cenario e TCP/e-mail em texto simples; o
+// TLS real prova-se em test_tls*.py. Regista o ALPN limpo.
+tls_set_alpn:
+    ldr     x9, =stub_tls_alpn_len
+    str     w1, [x9]
+    mov     w0, #0
+    ret
+tls_connect:
+tls_upgrade:
+    mov     w0, #-2
+    ret
+tls_send:
+tls_recv:
+    mov     w0, #-1
+    ret
+tls_close:
+    mov     w0, #0
+    ret
+tls_last_error:
+    mov     w0, #-2
+    ret
+tls_last_x509_error:
+    mov     w0, #0
+    ret
 uptime_seconds:
     mov     w0, #0
     ret
@@ -119,6 +143,7 @@ font_p_tables:                  // stub: tabelas a zero, altura 8
 .section .data,"aw",@progbits
 .align 3
 md_file_len: .word 0
+stub_tls_alpn_len: .word 8
 md_img_w: .word 0
 md_img_h: .word 0
 clip_on: .word 0
