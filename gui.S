@@ -3097,13 +3097,31 @@ bi_done:
 //   +32 texto +36 icone +40 estado +44 estilo +48 fonte
 //   (-1 auto, 0/1/2) +52 custom (1=cores dadas)
 btn_render:
-    stp     x19, x20, [sp, #-112]!
+    stp     x19, x20, [sp, #-144]!
     stp     x21, x22, [sp, #16]
     stp     x23, x24, [sp, #32]
     stp     x25, x26, [sp, #48]
     stp     x27, x28, [sp, #64]
     str     x30, [sp, #96]
     mov     x19, x0
+    // clip de entrada guardado e reposto em btn_done: a face
+    // (SSAA) e o rotulo nao podem deixar clip residual nem
+    // pisar os registos guardados do chamador
+    ldr     x1, =clip_on
+    ldr     w1, [x1]
+    str     w1, [sp, #112]
+    ldr     x1, =clip_x0
+    ldr     w1, [x1]
+    str     w1, [sp, #116]
+    ldr     x1, =clip_y0
+    ldr     w1, [x1]
+    str     w1, [sp, #120]
+    ldr     x1, =clip_x1
+    ldr     w1, [x1]
+    str     w1, [sp, #124]
+    ldr     x1, =clip_y1
+    ldr     w1, [x1]
+    str     w1, [sp, #128]
     ldr     w20, [x19]              // x
     ldr     w21, [x19, #4]          // y
     ldr     w22, [x19, #8]          // w
@@ -3449,24 +3467,12 @@ btn_label_ok:
     add     w1, w1, w0
     // recortar o rotulo ao interior do botao (respiro 8),
     // intersectando com o clip atual e repondo-o no fim
-    str     w1, [sp, #72]           // y do texto
-    ldr     x0, =clip_x0
-    ldr     w0, [x0]
-    str     w0, [sp, #56]
-    ldr     x0, =clip_y0
-    ldr     w0, [x0]
-    str     w0, [sp, #60]
-    ldr     x0, =clip_x1
-    ldr     w0, [x0]
-    str     w0, [sp, #64]
-    ldr     x0, =clip_y1
-    ldr     w0, [x0]
-    str     w0, [sp, #68]
+    str     w1, [sp, #132]          // y do texto
     add     w0, w20, #8
     ldr     x1, =draw_off_x         // clip e absoluto; botao
     ldr     w1, [x1]                // pode ser relativo (.pia)
     add     w0, w0, w1
-    ldr     w1, [sp, #56]
+    ldr     w1, [sp, #116]
     cmp     w0, w1
     b.ge    1f
     mov     w0, w1
@@ -3474,7 +3480,7 @@ btn_label_ok:
     ldr     x2, =draw_off_y
     ldr     w2, [x2]
     add     w1, w1, w2
-    ldr     w2, [sp, #60]
+    ldr     w2, [sp, #120]
     cmp     w1, w2
     b.ge    1f
     mov     w1, w2
@@ -3483,7 +3489,7 @@ btn_label_ok:
     ldr     x3, =draw_off_x
     ldr     w3, [x3]
     add     w2, w2, w3
-    ldr     w3, [sp, #64]
+    ldr     w3, [sp, #124]
     cmp     w2, w3
     b.le    1f
     mov     w2, w3
@@ -3491,29 +3497,40 @@ btn_label_ok:
     ldr     x4, =draw_off_y
     ldr     w4, [x4]
     add     w3, w3, w4
-    ldr     w4, [sp, #68]
+    ldr     w4, [sp, #128]
     cmp     w3, w4
     b.le    1f
     mov     w3, w4
 1:  bl      clip_set
     mov     w0, w27
-    ldr     w1, [sp, #72]
+    ldr     w1, [sp, #132]
     ldr     x2, [x19, #16]
     ldr     w3, [x19, #32]
     mov     w4, w24
     bl      draw_text_p
-    ldr     w0, [sp, #56]
-    ldr     w1, [sp, #60]
-    ldr     w2, [sp, #64]
-    ldr     w3, [sp, #68]
-    bl      clip_set
 btn_done:
+    // repor clip de entrada (rectangulo + ligado/desligado)
+    ldr     w0, [sp, #116]
+    ldr     x1, =clip_x0
+    str     w0, [x1]
+    ldr     w0, [sp, #120]
+    ldr     x1, =clip_y0
+    str     w0, [x1]
+    ldr     w0, [sp, #124]
+    ldr     x1, =clip_x1
+    str     w0, [x1]
+    ldr     w0, [sp, #128]
+    ldr     x1, =clip_y1
+    str     w0, [x1]
+    ldr     w0, [sp, #112]
+    ldr     x1, =clip_on
+    str     w0, [x1]
     ldr     x30, [sp, #96]
     ldp     x27, x28, [sp, #64]
     ldp     x25, x26, [sp, #48]
     ldp     x23, x24, [sp, #32]
     ldp     x21, x22, [sp, #16]
-    ldp     x19, x20, [sp], #112
+    ldp     x19, x20, [sp], #144
     ret
 
 // draw_button2: ver cabecalho da seccao
@@ -6052,7 +6069,7 @@ gui_exit:
 .section .rodata,"a",@progbits
 gui_str_x:      .asciz "X"
 gui_str_win1:   .asciz "Terminal"
-gui_str_win1a:  .asciz "PiOS-ASM v0.8 - GUI em assembly"
+gui_str_win1a:  .asciz "PiOS-ASM v0.9 - GUI em assembly"
 gui_str_win1b:  .asciz "m mover janela - r redimensionar - z min - x max"
 gui_str_win1c:  .asciz "Ctrl-T ou ` : alternar apps (alt+tab serie)"
 gui_str_win1d:  .asciz "Dock embaixo; l gaveta; espaco: clique; q sai."
