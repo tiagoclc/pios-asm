@@ -6069,7 +6069,7 @@ gui_exit:
 .section .rodata,"a",@progbits
 gui_str_x:      .asciz "X"
 gui_str_win1:   .asciz "Terminal"
-gui_str_win1a:  .asciz "PiOS-ASM v0.10 - GUI em assembly"
+gui_str_win1a:  .asciz "PiOS-ASM v0.11 - GUI em assembly"
 gui_str_win1b:  .asciz "m mover janela - r redimensionar - z min - x max"
 gui_str_win1c:  .asciz "Ctrl-T ou ` : alternar apps (alt+tab serie)"
 gui_str_win1d:  .asciz "Dock embaixo; l gaveta; espaco: clique; q sai."
