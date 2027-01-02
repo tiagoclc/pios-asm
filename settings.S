@@ -830,12 +830,39 @@ set_draw_done:
 // ---------- integracao v0.8: rede manual + bonds BT ----------
 // net_apply_manual: w0=iface (0 LAN, 1 Wi-Fi) w1=dhcp
 // x2=ptr p/ 5x IPv4 (ip/mascara/gateway/dns1/dns2, ordem de
-// rede). LAN: monta struct net_config e chama
-// net_config_apply (net.S). Wi-Fi sem driver: 2 (so guardado).
+// rede). Monta struct net_config e chama net_config_apply
+// (net.S) se esse meio estiver ativo/ligado; senao 2 (so
+// guardado, aplica ao ligar). Um meio de cada vez: aplicar
+// LAN com Wi-Fi ativo e Ethernet presente troca de meio.
 net_apply_manual:
     stp     x19, x20, [sp, #-32]!
     str     x30, [sp, #16]
-    cbnz    w0, 9f                  // Wi-Fi: sem driver ainda
+    cbz     w0, 1f
+    // Wi-Fi: so aplica se associado (meio ativo)
+    ldr     x3, =wifi_connected
+    ldr     w3, [x3]
+    cbz     w3, 9f
+    b       2f
+1:  // LAN: se Wi-Fi ativo e ha Ethernet, Wi-Fi desliga
+    ldr     x3, =net_iface_active
+    ldr     w3, [x3]
+    cmp     w3, #2
+    b.ne    2f
+    ldr     x3, =net_dev_addr
+    ldr     w3, [x3]
+    cbz     w3, 9f                  // sem Ethernet: so guardado
+    str     w1, [sp, #24]
+    str     x2, [sp, #28]
+    bl      wifi_switch_to_ethernet
+    ldr     x0, =net_mac
+    ldr     x1, =net_eth_mac
+    ldr     w2, [x1]
+    str     w2, [x0]
+    ldrh    w2, [x1, #4]
+    strh    w2, [x0, #4]
+    ldr     w1, [sp, #24]
+    ldr     x2, [sp, #28]
+2:
     ldr     x19, =set_net_struct
     str     w1, [x19]
     mov     w20, #0
@@ -1485,14 +1512,13 @@ set_draw_net:
     bl      draw_text_small
     b       set_draw_done
 
-// ---- Wi-Fi: lista/senha/rede conhecida; sem driver ----
-// Sem driver SDIO ainda: a lista vem vazia (wifi_scan_n=0)
-// com mensagem clara. A interface e completa e provada com
-// dados injetados em teste (rotulado): nome/sinal/cadeado,
-// senha mostrar/ocultar, ligar guarda a rede conhecida com
-// a senha cifrada (ChaCha20-Poly1305, chave derivada da
-// conta), estado ligado/IP quando o driver existir.
-// IP manual fica como avancado. Driver: roadmap pos-TLS.
+// ---- Wi-Fi: lista/senha/rede conhecida (driver v0.12) ----
+// Scan/ligar assincronos via net.S (wifi_scan_request/
+// wifi_connect_request, wifi_tick); tabelas com BSSID/
+// canal/auth. Senha guardada cifrada (ChaCha20-Poly1305,
+// chave da conta), apagada da RAM apos ligar. Estado real
+// em wifi_status_str/wifi_conn_str; sem firmware/driver a
+// lista vem vazia com o erro dito. IP manual avancado.
 set_draw_wifi:
     stp     x19, x20, [sp, #-64]!
     stp     x21, x22, [sp, #16]
@@ -1504,13 +1530,16 @@ set_draw_wifi:
     mov     w2, w21
     mov     w3, #430
     bl      set_card
-    // estado: ligado (driver/teste) ou sem driver
+    // estado: ligado, estado do driver, ou sem driver
     ldr     x0, =wifi_connected
     ldr     w0, [x0]
     cbz     w0, 1f
     ldr     x4, =wifi_conn_str
     b       2f
-1:  ldr     x4, =str_wifi_no_driver
+1:  ldr     x4, =wifi_status_str
+    ldrb    w0, [x4]
+    cbnz    w0, 2f
+    ldr     x4, =str_wifi_no_driver
 2:  mov     w0, w19
     add     w1, w20, #76
     mov     w2, w21
@@ -1629,10 +1658,22 @@ set_draw_wifi:
     ldr     x2, =wifi_tmp_str
     ldr     w3, =COL_MUTED
     bl      draw_text_t
-    ldr     x0, =wifi_scan_secure
+    ldr     x0, =wifi_scan_auth
     ldrb    w0, [x0, x20]
     cbz     w0, 3f
+    cmp     w0, #3
+    b.eq    5f
+    cmp     w0, #4
+    b.eq    6f
+    cmp     w0, #2
+    b.eq    7f
     ldr     x2, =str_wifi_secure
+    b       4f
+5:  ldr     x2, =str_wifi_wpa3
+    b       4f
+6:  ldr     x2, =str_wifi_mixed
+    b       4f
+7:  ldr     x2, =str_wifi_wpa2
     b       4f
 3:  ldr     x2, =str_wifi_open
 4:  sub     w0, w21, #120
@@ -1659,7 +1700,13 @@ set_draw_wifi_empty:
     bl      draw_text_t
     add     w0, w19, #18
     add     w1, w20, #236
-    ldr     x2, =str_wifi_empty2
+    ldr     x2, =wifi_driver_present
+    ldr     w2, [x2]
+    cbz     w2, 1f
+    ldr     x2, =str_wifi_empty3
+    b       2f
+1:  ldr     x2, =str_wifi_empty2
+2:
     ldr     w3, =COL_MUTED
     bl      draw_text_small
     ldr     x0, =cfg_wifi_ssid
@@ -1999,9 +2046,11 @@ wifi_save_known:
     cmp     w1, #32
     b.lt    1b
     strb    wzr, [x0, x1]
-2:  mov     w0, #0
+2:  bl      wifi_wipe_settings_secrets
+    mov     w0, #0
     b       8f
-9:  mov     w0, #-1
+9:  bl      wifi_wipe_settings_secrets
+    mov     w0, #-1
 8:  ldr     x30, [sp, #32]
     ldp     x21, x22, [sp, #16]
     ldp     x19, x20, [sp], #96
@@ -2132,23 +2181,60 @@ wifi_load_known_pass:
     cbnz    w0, 9f
     ldr     x0, =wifi_pass_buf
     strb    wzr, [x0, x19]
+    bl      wifi_wipe_settings_secrets
     mov     w0, #0
     b       8f
-9:  mov     w0, #-1
+9:  bl      wifi_wipe_settings_secrets
+    ldr     x0, =wifi_pass_buf
+    mov     x1, #64
+    bl      wifi_wipe
+    mov     w0, #-1
 8:  ldr     x30, [sp, #16]
     ldp     x19, x20, [sp], #64
     ret
 
-// wifi_scan_refresh: sem driver, lista vazia honesta.
-// O driver futuro (SDIO/WPA) preenche wifi_scan_* aqui.
+// wifi_scan_refresh: arranca scan real (assincrono; as
+// tabelas wifi_scan_* chegam via wifi_tick). Sem firmware/
+// driver: lista vazia e erro dito no estado.
 wifi_scan_refresh:
+    stp     x19, x30, [sp, #-16]!
     ldr     x0, =wifi_scan_n
     str     wzr, [x0]
     ldr     x0, =wifi_sel
     mov     w1, #-1
     str     w1, [x0]
-    ldr     x0, =str_wifi_empty_status
-    b       set_set_status
+    bl      wifi_scan_request
+    ldr     x0, =wifi_status_str
+    ldrb    w0, [x0]
+    cbz     w0, 1f
+    ldr     x0, =wifi_status_str
+    bl      set_set_status
+    b       2f
+1:  ldr     x0, =str_wifi_empty_status
+    bl      set_set_status
+2:  ldp     x19, x30, [sp], #16
+    ret
+
+// wifi_wipe_settings_secrets: chave/ikm/nonce/cifrado/tag
+wifi_wipe_settings_secrets:
+    stp     x19, x30, [sp, #-16]!
+    ldr     x0, =wifi_key
+    mov     x1, #32
+    bl      wifi_wipe
+    ldr     x0, =wifi_ikm
+    mov     x1, #48
+    bl      wifi_wipe
+    ldr     x0, =wifi_nonce
+    mov     x1, #12
+    bl      wifi_wipe
+    ldr     x0, =wifi_cipher
+    mov     x1, #64
+    bl      wifi_wipe
+    ldr     x0, =wifi_tag
+    mov     x1, #16
+    bl      wifi_wipe
+    ldp     x19, x30, [sp], #16
+    ret
 
 // set_wifi_key: w0=tecla no campo da senha
 set_wifi_key:
@@ -4172,24 +4258,81 @@ san_wifi_show:
     b       san_done
 san_wifi_connect:
     ldr     x0, =wifi_sel
-    ldr     w0, [x0]
-    cmp     w0, #0
+    ldr     w19, [x0]
+    cmp     w19, #0
     b.lt    san_done
-    mov     w1, #33
-    mul     w0, w0, w1
+    ldr     x0, =wifi_scan_n
+    ldr     w0, [x0]
+    cmp     w19, w0
+    b.ge    san_done
+    // auth da tabela; aberta nao pede senha
+    ldr     x0, =wifi_scan_auth
+    ldrb    w20, [x0, x19]
+    cmp     w20, #0
+    b.eq    1f
+    ldr     x0, =wifi_pass_buf
+    bl      set_strlen
+    cmp     w0, #8
+    b.lt    san_wifi_pass_short
+    cmp     w0, #63
+    b.gt    san_wifi_pass_short
+1:  // guardar conhecida cifrada + settings.cfg ANTES de
+    // ligar (no Pi 3 ligar tira o microSD do Arasan)
+    mov     w0, #33
+    mul     w0, w19, w0
     ldr     x1, =wifi_scan_names
     add     x0, x1, w0, uxtw
     ldr     x1, =wifi_pass_buf
     bl      wifi_save_known
-    cbnz    w0, 1f
+    cbnz    w0, san_wifi_save_fail
     bl      settings_save
     ldr     x0, =wifi_focus
     str     wzr, [x0]
-    // sem driver: guardada, nao ligada (honesto)
-    ldr     x0, =str_wifi_saved_no_driver
+    // ligar (assincrono; estado em wifi_status_str)
+    mov     w0, #33
+    mul     w0, w19, w0
+    ldr     x1, =wifi_scan_names
+    add     x0, x1, w0, uxtw
+    ldr     x1, =wifi_pass_buf
+    cmp     w20, #0
+    b.ne    2f
+    mov     x1, #0
+2:  mov     w2, w20
+    mov     w0, #6
+    mul     w0, w19, w0
+    ldr     x3, =wifi_scan_bssid
+    add     x3, x3, w0, uxtw
+    mov     w0, #33
+    mul     w0, w19, w0
+    ldr     x1, =wifi_scan_names
+    add     x0, x1, w0, uxtw
+    ldr     x1, =wifi_pass_buf
+    cmp     w20, #0
+    b.ne    3f
+    mov     x1, #0
+3:  ldr     x4, =wifi_scan_chan
+    ldrb    w4, [x4, x19]
+    ldr     x5, =wifi_scan_akm
+    ldr     w5, [x5, x19, lsl #2]
+    ldr     x6, =wifi_scan_cipher
+    ldr     w6, [x6, x19, lsl #2]
+    bl      wifi_connect_request
+    // apagar senha do campo (copia ja tratada em net.S)
+    ldr     x0, =wifi_pass_buf
+    mov     x1, #64
+    bl      wifi_wipe
+    ldr     x0, =wifi_pass_disp
+    mov     x1, #64
+    bl      wifi_wipe
+    ldr     x0, =wifi_status_str
     bl      set_set_status
     b       san_done
-1:  ldr     x0, =str_wifi_save_fail
+san_wifi_pass_short:
+    ldr     x0, =str_wifi_pass_short
+    bl      set_set_status
+    b       san_done
+san_wifi_save_fail:
+    ldr     x0, =str_wifi_save_fail
     bl      set_set_status
     b       san_done
 san_wifi_advanced:
@@ -4197,12 +4340,18 @@ san_wifi_advanced:
     bl      set_toggle_var
     b       san_done
 san_wifi_forget:
+    bl      wifi_forget             // desliga + repoe SD (Pi3)
     ldr     x0, =cfg_wifi_ssid
     strb    wzr, [x0]
     ldr     x0, =cfg_wifi_enc
     strb    wzr, [x0]
     ldr     x0, =wifi_pass_buf
-    strb    wzr, [x0]
+    mov     x1, #64
+    bl      wifi_wipe
+    ldr     x0, =wifi_pass_disp
+    mov     x1, #64
+    bl      wifi_wipe
+    bl      wifi_wipe_settings_secrets
     bl      settings_save
     ldr     x0, =str_wifi_forgotten
     bl      set_set_status
@@ -6060,7 +6209,7 @@ set_sec_subs_en:
     .quad str_sub_store_en, str_sub_apps_en, str_sub_fonts_en
     .quad str_sub_about_en, str_sub_lang
     .quad str_sub_users_en, str_sub_ssh_en
-str_sub_wifi_en:  .asciz "No driver: real status"
+str_sub_wifi_en:  .asciz "Driver SDIO: real status"
 str_sub_sound_en: .asciz "PWM audio on the headphone jack"
 str_sub_look_en:  .asciz "Theme, wallpaper and dock"
 str_sub_time_en:  .asciz "No RTC: adjustable base + uptime"
@@ -6109,7 +6258,7 @@ str_sec_apps:  .asciz "Aplicativos"
 str_sec_fonts: .asciz "Fontes"
 str_sec_about: .asciz "Sobre"
 str_sub_net:   .asciz "Ethernet LAN9514 por USB, DHCP"
-str_sub_wifi:  .asciz "Sem driver: status real"
+str_sub_wifi:  .asciz "Driver SDIO: estado real"
 str_sub_bt:    .asciz "HCI por mini-UART (BCM43438)"
 str_sub_sound: .asciz "\301udio PWM na sa\355da de fones de ouvido"
 str_sub_look:  .asciz "Tema, plano de fundo e dock"
@@ -6161,15 +6310,20 @@ str_set_net_starting: .asciz "Inicializando Ethernet..."
 str_set_net_off: .asciz "Ethernet desligada (sem polling na interface)"
 str_set_net_note: .asciz "Conex\365es seguras (HTTPS e e-mail): ativas, com verifica\347\343o de certificado."
 str_set_net_tls:  .asciz "Para o certificado ser aceito, a data e a hora precisam estar certas."
-str_set_wifi_none: .asciz "Sem driver Wi-Fi"
+str_set_wifi_none: .asciz "Wi-Fi desligado"
 str_wifi_no_driver: .asciz "Sem driver Wi-Fi (lista vazia)"
 str_wifi_networks: .asciz "Redes dispon\355veis"
 str_wifi_refresh: .asciz "Atualizar"
 str_wifi_secure: .asciz "Protegida"
+str_wifi_wpa2: .asciz "WPA2"
+str_wifi_wpa3: .asciz "WPA3"
+str_wifi_mixed: .asciz "WPA2/3"
+str_wifi_pass_short: .asciz "Senha WPA: 8 a 63 caracteres."
 str_wifi_open: .asciz "Aberta"
 str_wifi_empty1: .asciz "Nenhuma rede encontrada."
-str_wifi_empty2: .asciz "Wi-Fi ainda n\343o est\341 dispon\355vel nesta vers\343o."
-str_wifi_empty_status: .asciz "Nenhuma rede: sem driver Wi-Fi ainda."
+str_wifi_empty2: .asciz "Sem firmware/driver: ver /Sistema/Firmware."
+str_wifi_empty3: .asciz "Toque em Atualizar para procurar outra vez."
+str_wifi_empty_status: .asciz "Nenhuma rede encontrada."
 str_wifi_known: .asciz "Rede conhecida guardada:"
 str_wifi_pass: .asciz "Senha"
 str_wifi_show: .asciz "Mostrar"
@@ -6179,8 +6333,8 @@ str_wifi_advanced: .asciz "Avan\347ado (IP manual)"
 str_wifi_back: .asciz "Voltar \340s redes"
 str_wifi_forget: .asciz "Esquecer rede"
 str_wifi_note: .asciz "A senha fica guardada cifrada, nunca em texto simples."
-str_wifi_adv_note: .asciz "IP manual do Wi-Fi: guardado para quando o Wi-Fi estiver dispon\355vel."
-str_wifi_saved_no_driver: .asciz "Rede guardada (senha cifrada). Sem driver: ainda n\343o ligou."
+str_wifi_adv_note: .asciz "IP manual do Wi-Fi: aplicado ao ligar (DHCP ou fixo)."
+str_wifi_saved_no_driver: .asciz "Rede guardada (senha cifrada)."
 str_wifi_save_fail: .asciz "N\343o foi poss\355vel guardar a rede."
 str_wifi_forgotten: .asciz "Rede conhecida esquecida."
 str_wifi_info: .asciz "PiOS-ASM Wi-Fi senha v1"
@@ -6241,7 +6395,7 @@ str_set_trash_n: .asciz "Na lixeira"
 str_set_open_files: .asciz "Abrir Arquivos"
 str_set_open_trash: .asciz "Abrir Lixeira"
 str_set_about_name: .asciz "PiOS-ASM"
-str_set_about_ver: .asciz "Vers\343o 0.11 - 18 aplicativos"
+str_set_about_ver: .asciz "Vers\343o 0.12 - 18 aplicativos"
 str_set_cpu: .asciz "Processador"
 str_set_cpu_v: .asciz "BCM2837 Cortex-A53 (Pi 3)"
 str_set_arch: .asciz "Arquitetura"
@@ -6263,7 +6417,7 @@ str_set_dhcp: .asciz "DHCP autom\341tico"
 str_set_apply: .asciz "Aplicar"
 str_set_net_applied: .asciz "Rede manual aplicada e guardada."
 str_set_net_dhcp_on: .asciz "DHCP ligado: a renovar endere\347o."
-str_set_wifi_dhcp_saved: .asciz "DHCP do Wi-Fi guardado (sem driver ainda)."
+str_set_wifi_dhcp_saved: .asciz "DHCP do Wi-Fi: aplicado ao ligar."
 str_set_net_bad_ip: .asciz "Endere\347o inv\341lido: usa 4 n\372meros 0-255 com pontos."
 str_set_net_bad_mask: .asciz "M\341scara inv\341lida: ex. 255.255.255.0."
 str_set_net_bad_gw: .asciz "Gateway fora da sub-rede do IP/m\341scara."
@@ -6380,7 +6534,7 @@ wifi_sel:       .word -1
 wifi_focus:     .word 0
 wifi_pass_show: .word 0
 wifi_advanced:  .word 0
-wifi_connected: .word 0
+// wifi_connected definido em net.S (seccao TCP)
 wifi_scan_n:    .word 0
 wifi_list_first: .word 0
 set_apps_page:  .word 0
@@ -6399,6 +6553,11 @@ cfg_wifi_enc:   .space 192
 wifi_scan_names: .space 1056
 wifi_scan_signal: .space 32
 wifi_scan_secure: .space 32
+wifi_scan_bssid: .space 192
+wifi_scan_chan:  .space 32
+wifi_scan_auth:  .space 32
+wifi_scan_akm:   .space 128
+wifi_scan_cipher:.space 128
 wifi_conn_str:  .space 96
 wifi_pass_buf:  .space 64
 wifi_pass_disp: .space 64

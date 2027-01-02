@@ -13445,10 +13445,27 @@ md_draw_img:
     ldr     w3, =MD_MUTED
     bl      md_text
     GV      w0, md_main_x
-    add     w0, w0, #72
+    add     w0, w0, #82
     GV      w1, md_wh
     sub     w1, w1, #86
     GV      w2, md_img_w
+    ldr     w3, =MD_INK
+    bl      md_dec                  // w0=largura do numero
+    mov     w19, w0
+    GV      w0, md_main_x
+    add     w0, w0, #88
+    add     w0, w0, w19
+    GV      w1, md_wh
+    sub     w1, w1, #86
+    GP      x2, md_an_x             // "x"
+    ldr     w3, =MD_MUTED
+    bl      md_text
+    GV      w0, md_main_x
+    add     w0, w0, #104
+    add     w0, w0, w19
+    GV      w1, md_wh
+    sub     w1, w1, #86
+    GV      w2, md_img_h
     ldr     w3, =MD_INK
     bl      md_dec
     b       2f

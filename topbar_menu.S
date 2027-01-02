@@ -286,7 +286,7 @@ tbm_draw_wifi:
     b.eq    2f
     ldr     x24, =tbm_str_desligado
     b       3f
-1:  ldr     x24, =tbm_str_conectado
+1:  ldr     x24, =wifi_conn_str
     b       3f
 2:  ldr     x24, =tbm_str_sem_driver
 3:  ldr     x25, =tbm_str_wifi_btn
@@ -574,7 +574,7 @@ tbm_str_conectada:     .asciz "Conectada"
 tbm_str_sem_conexao:   .asciz "Sem conex\343o"
 tbm_str_conectado:     .asciz "Conectado"
 tbm_str_desligado:     .asciz "Desligado"
-tbm_str_sem_driver:    .asciz "Sem driver Wi-Fi ainda"
+tbm_str_sem_driver:    .asciz "Sem firmware/driver Wi-Fi"
 tbm_str_ativo:         .asciz "Ativo"
 tbm_str_indisponivel:  .asciz "Indispon\355vel"
 tbm_str_lan_btn:       .asciz "Abrir configura\347\365es..."

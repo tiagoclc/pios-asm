@@ -1,5 +1,5 @@
 // ============================================================
-// PiOS-ASM v0.11 - sistema operacional bare-metal para Raspberry Pi 3
+// PiOS-ASM v0.12 - sistema operacional bare-metal para Raspberry Pi 3
 // 100% assembly AArch64. Sem C, sem bibliotecas, sem Linux.
 //
 // Arranque: o firmware do Pi carrega kernel8.img em 0x80000 e
@@ -2291,6 +2291,16 @@ exec_ok:
     cbz     w0, do_net
 
     ldr     x0, =line_buffer
+    ldr     x1, =str_cmd_wifi
+    bl      strcmp
+    cbz     w0, do_wifi
+
+    ldr     x0, =line_buffer
+    ldr     x1, =str_cmd_wifi_off
+    bl      strcmp
+    cbz     w0, do_wifi_off
+
+    ldr     x0, =line_buffer
     ldr     x1, =str_cmd_bt
     bl      strcmp
     cbz     w0, do_bt
@@ -2474,6 +2484,13 @@ do_sdtest:
 do_net:
     bl      cmd_net
     b       exec_done
+do_wifi:
+    bl      cmd_wifi
+    b       exec_done
+do_wifi_off:
+    bl      wifi_disconnect_user
+    bl      wifi_status_print
+    b       exec_done
 do_bt:
     bl      cmd_bt
     b       exec_done
@@ -2577,6 +2594,7 @@ exec_done:
 .include "usb.S"
 .include "usbgadget.S" // depuracao USB CDC-ACM + registo (docs/DEPURACAO-USB.md)
 .include "net.S"
+.include "wifi.S" // driver Wi-Fi FullMAC SDIO/SDPCM/BCDC
 .include "mail.S"
 .include "sound.S"
 .include "media.S"
@@ -2588,6 +2606,7 @@ exec_done:
 .include "settings.S"
 .include "crypto.S" // ChaCha/Poly1305/X25519/SHA-512 p/ TLS e SSH
 .include "tls_crypto.S" // AES-GCM/SHA-256/384/P-256/P-384/RSA/Ed25519
+.include "wifi_wpa.S" // WPA2/WPA3: PBKDF2/PTK/MIC/GTK/SAE (apos tls_crypto)
 .include "tls_x509.S"   // X.509 + raizes Mozilla (tls_roots.inc)
 .include "tls.S"        // TLS 1.3 (https/SMTPS/IMAPS/STARTTLS)
 .include "ssh.S"    // config SSH (servidor apos TLS; desligado)
@@ -2599,7 +2618,7 @@ exec_done:
 // ------------------------------------------------------------
 .section .rodata,"a",@progbits
 msg_banner:
-    .asciz "PiOS-ASM v0.11 - Raspberry Pi 3/4/5, 100% assembly AArch64\n"
+    .asciz "PiOS-ASM v0.12 - Raspberry Pi 3/4/5, 100% assembly AArch64\n"
 msg_pi5_partial:
     .asciz "Pi 5: SD/USB/Ethernet/GPIO (RP1) e video KMS ainda sem driver; shell serie ativa. Ver docs/PLACAS.md\n"
 msg_help_hint:
@@ -2609,7 +2628,7 @@ msg_prompt:
 msg_unknown:
     .asciz "Comando desconhecido: "
 msg_help:
-    .asciz "Comandos:\n  help    esta ajuda\n  info    placa, CPU, nivel de excecao, framebuffer\n  placa   placa detetada (Pi 3/4/5) e fonte\n  uptime  segundos desde a inicializacao\n  echo X  imprime X\n  clear   limpa a tela HDMI\n  gui     ambiente grafico (q sai)\n  sdinfo  inicializa/mostra o cartao SD\n  mbr     particoes do cartao\n  ls      arquivos PiOSFS (particao 2)\n  cat X   mostra o arquivo X\n  usb     inicializa USB/HID (experimental)\n  usbgadget [ligar|desligar|otg]  consola depuracao USB CDC-ACM (Pi4/Pi5 USB-C)\n  log [salvar|auto]  registo depuracao (depuracao.log no cartao)\n  write N T  salva texto T no arquivo N (PiOSFS v4)\n  rm N    exclui o arquivo N\n  sdtest  testa escrita SD em bloco reservado\n  net     Ethernet LAN9514: DHCP/ARP/ping\n  bt      Bluetooth: bt scan/list/pair N [PIN]/unpair N/off\n  nucleo  IRQ/ticks/tarefas/heap/nucleos SMP\n  heap    auto-teste do alocador\n  tarefas demo do escalonador preemptivo (A/B/C)\n  ntp [servidor]  acertar relogio/calendario pela rede (sem RTC)\n  eco [porta]  servidor TCP de eco (listen; q sai)\n  tcp IP/NOME PORTA [texto]  cliente TCP (execute net antes)\n  beep [Hz]  tom no jack de fones\n  som     estado do audio PWM (som teste/off)\n  reboot  reinicia o Pi\n  halt    para o CPU\n"
+    .asciz "Comandos:\n  help    esta ajuda\n  info    placa, CPU, nivel de excecao, framebuffer\n  placa   placa detetada (Pi 3/4/5) e fonte\n  uptime  segundos desde a inicializacao\n  echo X  imprime X\n  clear   limpa a tela HDMI\n  gui     ambiente grafico (q sai)\n  sdinfo  inicializa/mostra o cartao SD\n  mbr     particoes do cartao\n  ls      arquivos PiOSFS (particao 2)\n  cat X   mostra o arquivo X\n  usb     inicializa USB/HID (experimental)\n  usbgadget [ligar|desligar|otg]  consola depuracao USB CDC-ACM (Pi4/Pi5 USB-C)\n  log [salvar|auto]  registo depuracao (depuracao.log no cartao)\n  write N T  salva texto T no arquivo N (PiOSFS v4)\n  rm N    exclui o arquivo N\n  sdtest  testa escrita SD em bloco reservado\n  net     Ethernet LAN9514: DHCP/ARP/ping\n  wifi    Wi-Fi: firmware/scan/estado (wifi off desliga)\n  bt      Bluetooth: bt scan/list/pair N [PIN]/unpair N/off\n  nucleo  IRQ/ticks/tarefas/heap/nucleos SMP\n  heap    auto-teste do alocador\n  tarefas demo do escalonador preemptivo (A/B/C)\n  ntp [servidor]  acertar relogio/calendario pela rede (sem RTC)\n  eco [porta]  servidor TCP de eco (listen; q sai)\n  tcp IP/NOME PORTA [texto]  cliente TCP (execute net antes)\n  beep [Hz]  tom no jack de fones\n  som     estado do audio PWM (som teste/off)\n  reboot  reinicia o Pi\n  halt    para o CPU\n"
 msg_info1:
     .asciz "MIDR_EL1: 0x"
 msg_info2:
@@ -2654,6 +2673,8 @@ str_cmd_write:  .asciz "write "
 str_cmd_rm:     .asciz "rm "
 str_cmd_sdtest: .asciz "sdtest"
 str_cmd_net:     .asciz "net"
+str_cmd_wifi:    .asciz "wifi"
+str_cmd_wifi_off:.asciz "wifi off"
 str_cmd_bt:      .asciz "bt"
 str_cmd_tcp:     .asciz "tcp "
 str_cmd_beep:    .asciz "beep"
