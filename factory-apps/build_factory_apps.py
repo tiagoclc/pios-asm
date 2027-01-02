@@ -10,7 +10,7 @@ modulo interno -- ver docs/PIA.md).
 
 Uso:
   python3 factory-apps/build_factory_apps.py
-      Gera factory-apps/pacotes/<slug>.pia (18 pacotes).
+      Gera factory-apps/pacotes/<slug>.pia (19 pacotes).
   python3 factory-apps/build_factory_apps.py --check
       Verifica que os pacotes gravados sao os que as
       fontes atuais geram (sem escrever nada).
@@ -28,7 +28,7 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AQUI = os.path.join(ROOT, "factory-apps")
 PACOTES = os.path.join(AQUI, "pacotes")
-VERSAO = "0.12"
+VERSAO = "0.13"
 AUTOR = "tiagoclc"
 
 spec = importlib.util.spec_from_file_location(
@@ -76,6 +76,9 @@ APPS = [
      "Lixeira do sistema", 0x5A5A5A, 0x8A8A8A, "lixo"),
     (17, "Configurações", "configuracoes", None, "interno", True,
      "Configurações do sistema", 0x334A52, 0x5F7A8A, "engrenagem"),
+    (18, "Navegador", "navegador", None, "interno", False,
+     "Navegador web (HTTP/HTTPS, CSS e JavaScript)",
+     0x0E5A7A, 0x35A4BC, "globo"),
 ]
 
 # Fonte 5x7 minima para glifos de letra/digito.
@@ -218,6 +221,14 @@ def icone(app):
         ret(14, 7, 4, 3)
         for x in (14, 17):
             ret(x, 15, 1, 8, 0xFF000000 | esc)
+    elif glifo == "globo":
+        circulo(16, 16, 11)
+        circulo(16, 16, 9, 0xFFBFE3F2)
+        for yy in (11, 16, 21):
+            linha(7, yy, 25, yy, 0xFF0E5A7A)
+        for xx in (11, 16, 21):
+            linha(xx, 7, xx, 25, 0xFF0E5A7A)
+        circulo(16, 16, 2, 0xFFE88B3A)
     elif glifo == "engrenagem":
         for dx, dy in [(0, -11), (0, 11), (-11, 0), (11, 0),
                        (-8, -8), (8, 8), (-8, 8), (8, -8)]:
@@ -268,7 +279,7 @@ def compilar(fonte):
 
 
 def construir():
-    """Devolve {slug: bytes do pacote} para os 21 apps."""
+    """Devolve {slug: bytes do pacote} para os 19 apps."""
     codigos = {}
     pacotes = {}
     for app in APPS:
